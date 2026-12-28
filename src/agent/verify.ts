@@ -17,10 +17,12 @@ import { deferredDependency } from '../layout/certification-error.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts'
 import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
-import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
+import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
+import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
+import { validateOrdinaryPositionedDrawing } from '../scene/positioned.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import type { OutputSecurityDiagnostic } from '../output-security.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
@@ -33,7 +35,7 @@ import { isSequenceCommentLine } from '../sequence/statements.ts'
 import { readSequenceText } from '../sequence/text.ts'
 import { wcagCssContrastRatio } from '../shared/color-math.ts'
 import { sameExtensionIdentity } from '../shared/extension-identity.ts'
-import { edgeWarningIds, positionedEdgeWarningIds } from '../shared/edge-selectors.ts'
+import { graphEdgePublicIds, positionedGraphEdgePublicIds } from '../shared/edge-selectors.ts'
 import { explicitFamilyConfigDiagnostics, familyConfigDiagnostics } from '../shared/family-config-diagnostics.ts'
 import type { Direction, PositionedGraph, RenderOptions } from '../types.ts'
 import { formatBarValue } from '../xychart/axis-utils.ts'
@@ -45,7 +47,7 @@ import { renderErrorOrigin } from './error-origin.ts'
 import { builtinFamilyMetadata, extractLabelsGeneric, getFamily } from './families.ts'
 import { detectsFlowchartFamily, familyRoutingRevision } from '../shared/family-router.ts'
 import { WeightedLru } from '../experimental/weighted-lru.ts'
-import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact } from './family-layouts.ts'
+import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact, retainVerifiedLayout } from './family-layouts.ts'
 import { flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { subgraphsFollowingParentDirection } from '../flowchart/subgraph-direction.ts'
 import { mermaidCleanupWarnings } from './cleanup-warnings.ts'
@@ -161,6 +163,17 @@ function roundtripFaithfulnessWarnings(d: ParsedDiagram): LayoutWarning[] {
 }
 
 /** The legacy ok flag is an error gate, never a task-correctness certificate. */
+export function libraryVerifyMermaid(input: ParsedDiagram | string, opts: VerifyOptions = {}): VerifyResult {
+  // A library caller's step renders and lays out the source it verified:
+  // verify keeps both answers for it, unless the surface calling the
+  // library said what its own following calls read.
+  return withDefaultVerifyKeeping(LIBRARY_KEEPING, () => verifyMermaid(input, opts))
+}
+
+const LIBRARY_KEEPING = Object.freeze({ svg: true, layout: true })
+
+/** Verify inside the package: keeps what the calling surface's scope asks
+ * for, and nothing outside one. */
 export function verifyMermaid(input: ParsedDiagram | string, opts: VerifyOptions = {}): VerifyResult {
   admitVerifyOptions(opts)
   // Verify asks for certification and is refused as the render would be.
@@ -412,12 +425,32 @@ function withRenderParity(result: VerifyResult, opts: VerifyOptions, positioned:
   try {
     const artifact = positioned()
     if (!artifact) throw new Error(`Mermaid family "${result.layout.kind}" has no positioned graphical artifact`)
-    const rendered = renderPositionedMermaidSVG(artifact.request, artifact.layoutResult, shared?.diagnostics ?? [])
+    const diagnostics = shared?.diagnostics ?? []
+    const rendered = renderPositionedMermaidSVG(artifact.request, artifact.layoutResult, diagnostics)
     if (shared) shared.rendered = rendered
+    keepVerifiedOutputs(artifact, rendered, diagnostics)
     return { ...result, ...(rendered.layoutCertification ? { layoutCertification: rendered.layoutCertification } : {}) }
   } catch (e) {
     return { ...result, ok: false, ...(e instanceof PaintLayoutCertificationError ? { layoutCertification: e.certification } : {}), warnings: [...result.warnings, positioned.failure(e)] }
   }
+}
+
+/** The SVG and layout JSON of this request are finished: keep them, as far
+ * as the surface's keeping scope asks, for an ordinary render and layout of
+ * the same inputs, which follow verify in an agent's step. Not under strict
+ * layout safety, which is in the key: every strict request asks for its
+ * certificate, which the entries do not hold, so it draws and lays out again
+ * and never reads them. (`certify: true` is a control option outside the
+ * key: a following request without it reads the entries.) Only when an
+ * ordinary request would draw them too: verify's
+ * cross-checked Scene is not charged every budget the ordinary drawing is, so
+ * that drawing is made, and a refusal keeps nothing. */
+function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: ResolvedGraphicalExecution, diagnostics: OutputSecurityDiagnostic[]): void {
+  const keeping = verifyKeeping()
+  if ((!keeping.svg && !keeping.layout) || artifact.request.renderOptions.layoutSafety === 'strict') return
+  try { validateOrdinaryPositionedDrawing(artifact.request, artifact.layoutResult) } catch { return }
+  retainVerifiedSvg(artifact.request, rendered, diagnostics)
+  retainVerifiedLayout(artifact)
 }
 
 /**
@@ -670,7 +703,7 @@ function titledGroups(layout: RenderedLayout, positioned: unknown): CompactnessG
 /** EDGE_RANK_SLACK and EDGE_UNDER_GROUP_TITLE over a positioned graph
  * (flowchart, swimlane, agentflow, state) and its public projection. */
 export function graphCompactnessWarnings(positioned: PositionedGraph, graph: import('../types.ts').MermaidGraph, layout: RenderedLayout): LayoutWarning[] {
-  const edgeIds = positionedEdgeWarningIds(positioned.edges)
+  const edgeIds = positionedGraphEdgePublicIds(positioned)
   return compactnessWarnings({
     nodes: layout.nodes,
     edges: positioned.edges.map(edge => ({
@@ -1153,7 +1186,7 @@ function stateNoteSeatWarnings(positioned: PositionedGraph, family: Readonly<Rec
 /** Tier 1 — structural: misanchored edges, unknown shapes, overlong labels. */
 function graphStructureWarnings(graph: import('../types.ts').MermaidGraph, cap: number): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
-  const edgeIds = edgeWarningIds(graph.edges)
+  const edgeIds = graphEdgePublicIds(graph)
   for (const [index, edge] of graph.edges.entries()) {
     const hasSource = graph.nodes.has(edge.source) || Boolean(findSubgraphById(graph.subgraphs, edge.source))
     const hasTarget = graph.nodes.has(edge.target) || Boolean(findSubgraphById(graph.subgraphs, edge.target))
@@ -1217,7 +1250,7 @@ export function graphGeometryWarnings(positioned: PositionedGraph, graph: import
       if (o > 0) warnings.push({ code: 'NODE_OVERLAP', a: a.id, b: b.id, areaPx: Math.round(o) })
     }
   }
-  const edgeIds = positionedEdgeWarningIds(positioned.edges)
+  const edgeIds = positionedGraphEdgePublicIds(positioned)
   for (const e of positioned.edges) {
     const c = countSelfCrossings(e.points)
     if (c > 0) warnings.push({ code: 'ROUTE_SELF_CROSS', edge: edgeIds.get(e)!, count: c })
@@ -1302,7 +1335,7 @@ function warningKey(w: LayoutWarning): string {
 
 function lintFlowchartGraph(graph: import('../types.ts').MermaidGraph): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
-  const edgeIds = edgeWarningIds(graph.edges)
+  const edgeIds = graphEdgePublicIds(graph)
   const firstBySignature = new Map<string, { edge: string; from: string; to: string; label?: string }>()
   graph.edges.forEach((edge, index) => {
     const signature = JSON.stringify({

@@ -67,6 +67,7 @@ async function answers({ under, over }: Sources, svgOnly: boolean, divide?: stri
     const { renderMermaidSVG, renderResolvedScene } = await import('./src/index.ts')
     const { layoutMermaid, parseRegisteredMermaid, renderMermaidPNG, verifyMermaid } = await import('./src/agent/index.ts')
     const { renderAndVerifyMermaid } = await import('./src/agent/verify.ts')
+    const { runSourceTool } = await import('./src/mcp/source-tools.ts')
     const { withSceneDrawing } = await import('./src/__tests__/helpers/scene-drawing.ts')
     const surfaces = svgOnly ? { svg: source => renderMermaidSVG(source) } : {
       svg: source => renderMermaidSVG(source),
@@ -78,6 +79,10 @@ async function answers({ under, over }: Sources, svgOnly: boolean, divide?: stri
       scene: source => renderResolvedScene(source),
       verify: source => { const { ok, warnings } = verifyMermaid(source), failed = warnings.find(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR'); if (failed || !ok) throw new Error(failed?.reason ?? 'not ok') },
       both: source => renderAndVerifyMermaid(source).svg,
+      // An agent's step: what verify keeps answers the call that follows it.
+      'verify, svg': source => { verifyMermaid(source); return renderMermaidSVG(source) },
+      'verify, layout': source => { verifyMermaid(source); return surfaces.layout(source) },
+      preview: source => { const result = runSourceTool('preview', { source }); if (!result.ok) throw new Error(JSON.stringify(result)) },
     }
     const answer = (surface, source) => {
       try { surfaces[surface](source); return 'accepted' } catch (error) {
@@ -103,7 +108,7 @@ describe('every surface gives the expected answer with both drawings at each Sce
     if (!sources) throw new Error(`${limit} needs a source on either side of it, or the reason none reaches it`)
     if ('unreachable' in sources) return
     const named = (messages: Record<string, string>) => Object.fromEntries(Object.entries(messages).map(([surface, message]) => [surface, REFUSALS.find(refusal => message.includes(refusal)) ?? message]))
-    const every = (answer: Answer, otherwise?: Answers) => Object.fromEntries(['svg', 'layout', 'strict security', 'strict safety', 'sketch', 'scene', 'verify', 'both']
+    const every = (answer: Answer, otherwise?: Answers) => Object.fromEntries(['svg', 'layout', 'strict security', 'strict safety', 'sketch', 'scene', 'verify', 'both', 'verify, svg', 'verify, layout', 'preview']
       .map(surface => [surface, otherwise?.[surface] ?? answer]))
     const { divided, refusal, otherwise } = sources
 

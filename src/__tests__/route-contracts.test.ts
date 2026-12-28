@@ -1460,8 +1460,8 @@ describe('ROUTE_HITCH tripwire (issue #25 acceptance criterion 3)', () => {
     const [a, b] = e.points as [{ x: number; y: number }, { x: number; y: number }]
     e.points = [a, { x: (a.x + b.x) / 2, y: a.y }, { x: (a.x + b.x) / 2, y: a.y + 10 }, { x: b.x, y: a.y + 10 }]
     const hitches = findRouteHitches(positioned, graph)
-    expect(hitches.some(h => h.edge === 'B->C#0')).toBe(true)
-    expect(hitches.find(h => h.edge === 'B->C#0')!.deviationPx).toBe(10)
+    expect(hitches.some(h => h.edge === 'B->C')).toBe(true)
+    expect(hitches.find(h => h.edge === 'B->C')!.deviationPx).toBe(10)
   })
 
   it('validation never mutates the layout it inspects', () => {
@@ -1500,7 +1500,7 @@ describe('bundle exemptions belong to constructed routes (#265)', () => {
       : [a, { x: a.x, y: first }, { x: a.x + 12, y: first }, { x: a.x + 12, y: second }, { x: b.x, y: second }, b]
     const { straightened: _straightened, ...saved } = edge.routeCertificate!
     edge.routeCertificate = { ...saved, invariant: 'bundle', bendCount: 4 }
-    expect(findRouteHitches(positioned, graph)).toContainEqual(expect.objectContaining({ edge: 'A->B#0' }))
+    expect(findRouteHitches(positioned, graph)).toContainEqual(expect.objectContaining({ edge: 'A->B' }))
     const assessment = assessLayout(graph, positioned)
     expect(hardViolations(assessment)).toContainEqual(expect.objectContaining({ metric: 'hitches' }))
     expect(assessment.metrics.totalBends).toBe(4)
@@ -1527,7 +1527,7 @@ describe('bundle exemptions belong to constructed routes (#265)', () => {
     edge.points = [a, { x: a.x + 16, y: a.y }, { x: a.x + 16, y: a.y + 12 }, { x: b.x - 16, y: a.y + 12 }, { x: b.x - 16, y: b.y }, b]
     const { straightened: _straightened, ...copied } = bundle.edges[0]!.routeCertificate!
     edge.routeCertificate = { ...copied, invariant: 'bundle', edgeIndex: edge.edgeIndex!, bendCount: 4 }
-    expect(findRouteHitches(positioned, graph)).toContainEqual(expect.objectContaining({ edge: 'A->B#0' }))
+    expect(findRouteHitches(positioned, graph)).toContainEqual(expect.objectContaining({ edge: 'A->B' }))
   })
 
   it('reissuing a certificate cannot inherit a bundle exemption after changing its lane', () => {
@@ -2078,7 +2078,7 @@ describe('validation ignores non-staircase routes', () => {
     // Diagonal middle segment: not orthogonal routing, so not a "hitch" —
     // it is a different kind of corruption that EDGE rendering would surface.
     e.points = [a, { x: (a.x + b.x) / 2, y: a.y + 15 }, b]
-    expect(findRouteHitches(positioned, graph).filter(h => h.edge === 'B->C#0')).toEqual([])
+    expect(findRouteHitches(positioned, graph).filter(h => h.edge === 'B->C')).toEqual([])
   })
 })
 
@@ -2536,8 +2536,8 @@ describe('ROUTE_HITCH tripwire covers feedback lanes', () => {
     const [a, b] = back.points as [{ x: number; y: number }, { x: number; y: number }]
     back.points = [a, { x: (a.x + b.x) / 2, y: a.y }, { x: (a.x + b.x) / 2, y: a.y + 10 }, { x: b.x, y: a.y + 10 }]
     const hitches = findRouteHitches(positioned, graph)
-    expect(hitches.some(h => h.edge === 'B->A#0')).toBe(true)
-    expect(hitches.find(h => h.edge === 'B->A#0')!.deviationPx).toBe(10)
+    expect(hitches.some(h => h.edge === 'B->A')).toBe(true)
+    expect(hitches.find(h => h.edge === 'B->A')!.deviationPx).toBe(10)
   })
 })
 
@@ -2722,7 +2722,7 @@ describe('edge-targeted findings name the edge the edge operations resolve', () 
       const pair = `${edge.source}->${edge.target}`
       const k = seen.get(pair) ?? 0
       seen.set(pair, k + 1)
-      return edge.id ?? `${pair}#${k}`
+      return edge.id ?? (k === 0 ? pair : `${pair}#${k}`)
     })
   }
   const label = fc.constantFrom('', 'go', 'x'.repeat(41))
@@ -2792,7 +2792,7 @@ describe('routes through a foreign self-loop', () => {
     const mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 }
     const route = positioned.edges.find(edge => edge.source === 'B')!
     route.points = [{ x: mid.x, y: mid.y }, { x: mid.x, y: mid.y - 500 }]
-    expect(through(auditRouteContracts(positioned, graph))).toEqual(['B->C#0 through A->A#0'])
+    expect(through(auditRouteContracts(positioned, graph))).toEqual(['B->C through A->A'])
   })
 })
 
@@ -3608,7 +3608,7 @@ describe('DECISION_BRANCH_UNLABELED lint (ISO 5807 10.3.1.2 / ANSI X3.5 4.10.2)'
   it.each(['Q{Decide}', 'Q@{ shape: diam, label: "Decide" }', 'Q@{ shape: decision, label: "Decide" }'])('fires once per unlabeled branch of a multi-exit decision drawn as %s', decision => {
     const { warnings } = verifyMermaid(`flowchart LR\n  ${decision} -- yes --> A[Go]\n  Q --> B[Stop]`)
     const hits = warnings.filter(w => w.code === 'DECISION_BRANCH_UNLABELED')
-    expect(hits).toEqual([{ code: 'DECISION_BRANCH_UNLABELED', node: 'Q', edge: 'Q->B#0' }])
+    expect(hits).toEqual([{ code: 'DECISION_BRANCH_UNLABELED', node: 'Q', edge: 'Q->B' }])
   })
 
   it('stays silent for fully labeled decisions, single exits, and non-decisions', () => {

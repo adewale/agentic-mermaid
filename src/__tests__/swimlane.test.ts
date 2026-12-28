@@ -146,6 +146,21 @@ test('implicit lane identities cannot collide with authored nodes and unsupporte
   expect(serializeMermaid(parsed.value).trimEnd()).toBe(unsafe)
 })
 
+// The renderers read source that parses only with its XML references decoded
+// as decoded (divergences.md, "Flowchart entity references in the render
+// path"); the typed parse keeps it as written instead of refusing it.
+test.each([
+  ['swimlane-beta LR\n  subgraph ops [Ops]\n    a[A]\n  end\n  classDef attention fill"&amp;\\:#fff2cc,stroke:#d6a500,color:#111;\n  class a attention;', 'swimlane'],
+  ['flowchart LR\n  a[A] --&gt; b', 'flowchart'],
+] as const)('source the renderer reads only decoded is kept as written, not refused: %j', (input, family) => {
+  expect(renderMermaidSVG(input)).toContain('<svg')
+  const parsed = parseRegisteredMermaid(input)
+  expect(parsed.ok && parsed.value.body).toEqual({ kind: 'opaque', family, source: input })
+  const warnings = verifyMermaid(input).warnings
+  expect(warnings.filter(warning => warning.code === 'RENDER_FAILED')).toEqual([])
+  expect(warnings.some(warning => warning.code === 'UNSUPPORTED_SYNTAX')).toBe(true)
+})
+
 // Probe (no real diagram in the corpus has a node outside a lane): a start
 // event written before the first lane leads the pool in its untitled lane, an
 // end event written after the lanes joins it, and verify names both.

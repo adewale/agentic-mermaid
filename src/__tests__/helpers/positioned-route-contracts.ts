@@ -23,7 +23,7 @@ import { laneMarkerBlocker, ownsLayoutRouteInputs, routeCandidateMarkerBlocker, 
 import { createSelfLoopGeometryRouter } from '../../layout/route-self-loops.ts'
 import { terminalAssignment, type TerminalAssignment } from '../../layout/terminal-assignment.ts'
 import { clearanceBoxes, routeClearanceFindings } from '../../route-clearance.ts'
-import { positionedEdgeWarningIds } from '../../shared/edge-selectors.ts'
+import { positionedGraphEdgePublicIds } from '../../shared/edge-selectors.ts'
 import { labelRectangle } from '../../shared/edge-label-geometry.ts'
 import { nodeLaneCell, nodeLaneIndexForQuery } from '../../shared/node-lane-index.ts'
 import { routeChannelMayBlock } from '../../shared/route-channel-geometry.ts'
@@ -169,7 +169,7 @@ function scanRouteHitches(positioned: Drawing, graph: MermaidGraph, style: Label
   const classes: RouteClass[] = []
   for (const edge of positioned.edges) if (edge.edgeIndex !== undefined && edge.routeCertificate) classes[edge.edgeIndex] = edge.routeCertificate.routeClass
   const { axis, ctx } = buildRouteLaneContext(positioned, graph, style, classes, hasBundleRouteExemption, true)
-  const nodeMap = indexRouteNodes(positioned.nodes), warningIds = positionedEdgeWarningIds(positioned.edges)
+  const nodeMap = indexRouteNodes(positioned.nodes), warningIds = positionedGraphEdgePublicIds(positioned)
   return scanGeometryRouteHitches<PositionedNode, PositionedEdge>({
     proof: { edges: positioned.edges, axis, sideUse: ctx.sideUse!,
       node: id => nodeMap.get(id), shape: node => node, edge: edge => edge, points: edge => edge.points,

@@ -1,6 +1,7 @@
 import { routeEntersBox, slideGroupCornerContact, type EdgeSegment } from '../../../layout/passes/elk-edges.ts'
 import { rectangleFromEdges } from '../../../shared/rectangle.ts'
 import type { RouteStorage } from './model.ts'
+import { BasaltInvariantError } from '../../invariant-error.ts'
 
 /** Consume kernel pieces using explicit source occurrence and segment order.
  * Local kernel IDs never allocate semantic identity or a final drawing ID. */
@@ -15,7 +16,7 @@ export function extractSourceRoutes(state: RouteStorage): void {
   const collect = (at: number): void => {
     for (const handle of placement.nodes[at]!.edges ?? []) {
       const edge = placement.edges[handle]!, input = topology.edges[handle]!, sourceIndex = input.sourceIndex
-      if (!graph.edges[sourceIndex]) throw new Error('Placed route has no explicit source occurrence')
+      if (!graph.edges[sourceIndex]) throw new BasaltInvariantError('Placed route has no explicit source occurrence')
       const hostBox = placement.nodes[edge.host]!.box, container = origins.get(placement.nodes[edge.container]!.id) ?? edge.host
       const oldX = original.boxes.x[hostBox]! / 128, oldY = original.boxes.y[hostBox]! / 128, origin = state.box(placement.nodes[container]!.box)
       const points: Array<{ x: number; y: number }> = []
@@ -28,7 +29,7 @@ export function extractSourceRoutes(state: RouteStorage): void {
       if (label) labelPosition = { x: original.boxes.x[label.box]! / 128 - oldX + original.boxes.width[label.box]! / 128 / 2 + origin.x, y: original.boxes.y[label.box]! / 128 - oldY + original.boxes.height[label.box]! / 128 / 2 + origin.y }
       let row = segments.get(sourceIndex)
       if (!row) { row = { owner: edge.owner, parts: [], handles: [] }; segments.set(sourceIndex, row) }
-      if (row.owner !== edge.owner) throw new Error('Hierarchy segments disagree on semantic owner')
+      if (row.owner !== edge.owner) throw new BasaltInvariantError('Hierarchy segments disagree on semantic owner')
       row.parts.push({ order: input.input.hierarchySegment?.order ?? 0, points, labelPosition }); row.handles.push(handle)
     }
     for (const child of placement.nodes[at]!.children ?? []) collect(child)

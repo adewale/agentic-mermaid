@@ -1,5 +1,6 @@
 import { parserObservationActive, observeParserMutation } from '../shared/parser-observation.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
+import { reportUnappliedStyle } from '../shared/authored-style-paint.ts'
 // Adapted from Pele (458322a5b8abb1ae57ddf127c32017ab9fb14a92), copyright (c) 2026 kepano.
 // MIT license; see pele-license.txt in this directory.
 import { PeleError } from './errors.ts'
@@ -138,10 +139,11 @@ export class RequirementDb implements RequirementModel {
       this.copy(authored, styles)
       this.authoredStyles.set(id, authored)
     }
-    for (const id of ids) {
+    for (const [at, id] of ids.entries()) {
       const node = this.node(id)
       // Mermaid stops at the first unknown id, leaving the rest of the list unstyled.
-      if (!styles || !node) return
+      if (!styles) return
+      if (!node) return reportUnappliedStyle(`style ${ids.slice(at).join(',')}`, id, 'requirement or element')
       this.apply(node, styles)
       ;(node.directStyles ??= []).push(...styles.flatMap(s => s.split(',')))
       for (const s of styles) {
@@ -153,7 +155,10 @@ export class RequirementDb implements RequirementModel {
   setClass(ids: string[], classNames: string[]): void {
     for (const id of ids) {
       const node = this.node(id)
-      if (!node) continue
+      if (!node) {
+        reportUnappliedStyle(`class ${id}`, id, 'requirement or element')
+        continue
+      }
       for (const name of classNames) {
         node.classes.push(name)
         if (parserObservationActive('requirement')) observeParserMutation('requirement', 'setClass', { id, className: name })

@@ -19,10 +19,12 @@ import { calculatePathMidpoint } from '../../../layout/geometry.ts'
 import { connectorPolylineGeometry } from '../../../scene/connector-path-projection.ts'
 import { buildStyleBlock, svgOpenTag } from '../../../theme.ts'
 import { flowchartMarkerResources, graphEdgePathProjection, markerIdPrefix, markerSuffix } from '../../../graph-connectors.ts'
-import { graphEdgeOccurrences, graphMarkerDefinitions } from '../../../graph-edge-drawing.ts'
+import { graphMarkerDefinitions } from '../../../graph-edge-drawing.ts'
+import { connectorOccurrences } from '../../paint/connectors.ts'
 import { c4LabelBox } from './labels.ts'
 import { c4SourceLine } from '../../../c4/projection.ts'
 import { c4BoundaryTitleAnchor } from './title.ts'
+import { BasaltInvariantError } from '../../invariant-error.ts'
 
 /** The C4 paint program on Basalt, for any drawing factory (the direct
  * writer or the Scene). It carries the part of the shared graph lowering C4
@@ -127,7 +129,7 @@ export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
   ]
   if (positioned.title) parts.push(marks.text(diagramTitleFields(positioned.title, style)))
   parts.push(...positioned.groups.map(frame))
-  for (const { reference: edge, sceneId, publicId } of graphEdgeOccurrences(positioned.edges, edge => edge, edge => edge.points.length, c4BoxIds(positioned))) parts.push(connector(relationshipFields(edge, style, sceneId, publicId, markerResources)))
+  for (const { reference: edge, sceneId, publicId } of connectorOccurrences(positioned.edges, edge => edge, edge => edge.points.length, edge => edge.id!)) parts.push(connector(relationshipFields(edge, style, sceneId, publicId, markerResources)))
   const labels = positioned.edges.flatMap(edge => {
     if (!edge.label || !edge.labelBlock || !edge.labelPosition) return []
     const item = relationshipById.get(edge.id!)!, block = edge.labelBlock, { x, y } = edge.labelPosition, color = item.style.textColor ?? item.style.fontColor ?? style.edgeTextColor ?? 'var(--_text-sec)'
@@ -233,14 +235,6 @@ function c4MarkerResources(edges: readonly PositionedEdge[], style: ResolvedRend
   return flowchartMarkerResources(colors, new Set(), false, false)
 }
 
-/** The ids a relationship's public id must not repeat. */
-function c4BoxIds(positioned: PositionedC4Diagram): ReadonlySet<string> {
-  const taken = new Set(positioned.nodes.map(node => node.id))
-  const addGroupIds = (groups: readonly PositionedGroup[]): void => groups.forEach(group => { taken.add(group.id); addGroupIds(group.children) })
-  addGroupIds(positioned.groups)
-  return taken
-}
-
 /** A routed relationship's connector fields as the shared graph lowering
  * wrote them: solid or dotted, an end arrow and an optional start arrow in its
  * stroke colour, its caption as a companion label. */
@@ -259,7 +253,7 @@ function relationshipFields(edge: PositionedEdge, style: ResolvedRenderStyle, sc
   const resource = (position: 'start' | 'end'): MarkerDescriptor => {
     const id = `${markerIdPrefix((position === 'start' ? edge.startMarker : edge.endMarker) ?? 'arrow')}${position === 'start' ? '-start' : ''}${color ? `-${markerSuffix(color)}` : ''}`
     const marker = markerResources.find(candidate => candidate.id === id)
-    if (!marker) throw new Error(`Missing marker resource "${id}"`)
+    if (!marker) throw new BasaltInvariantError(`Missing marker resource "${id}"`)
     return marker
   }
   const startMarker = edge.hasArrowStart ? resource('start') : undefined, endMarker = edge.hasArrowEnd ? resource('end') : undefined
@@ -281,7 +275,7 @@ function relationshipFields(edge: PositionedEdge, style: ResolvedRenderStyle, sc
   })
   if (style.edgeBendRadius > 0) {
     const projection = graphEdgePathProjection({ points, style: edge.style, inlineStyle: edge.inlineStyle, hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }, style)
-    if (!projection) throw new Error(`Missing path projection for C4 relationship "${sceneId}"`)
+    if (!projection) throw new BasaltInvariantError(`Missing path projection for C4 relationship "${sceneId}"`)
     return fields(projection.geometry, projection.contours)
   }
   return fields(connectorPolylineGeometry(points))

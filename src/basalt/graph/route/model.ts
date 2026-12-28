@@ -1,3 +1,4 @@
+import { graphEdgePublicIds } from '../../../shared/edge-selectors.ts'
 import { transferConstructedBundleRoute } from '../../../layout/bundle-routes.ts'
 import { observeRouteStage } from './observation.ts'
 import { expandJunctionRoutes, type JunctionContraction } from '../../../layout/junction-contraction.ts'
@@ -24,6 +25,7 @@ import type { GeometryView, GeometrySlab, SpatialIndex, GeometryCheckpoint, Poin
 import type { DirectPlacement } from '../place/direct.ts'
 import type { DensePlacementTopology } from '../place/topology.ts'
 import type { IdentityEntry, IdentityTable } from '../../core/tables.ts'
+import { BasaltInvariantError } from '../../invariant-error.ts'
 
 export type RoutingSetup = GraphPlacementRouting
 export interface RouteNode { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidNode>; readonly labelBlock: PixelTextBlock; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle>; readonly classNames?: readonly string[]; readonly iconFallbackBlock?: PixelTextBlock }
@@ -37,7 +39,9 @@ export interface RouteEdge {
   readonly to: number
   readonly path: number
   readonly label?: number
-  readonly presentation: ReturnType<typeof graphEdgePresentation> & Pick<PositionedEdge, 'routeCertificate'>
+  /** `publicId` is the edge's one public name (graphEdgePublicIds), computed
+   * once per graph and read by every Basalt surface. */
+  readonly presentation: ReturnType<typeof graphEdgePresentation> & Pick<PositionedEdge, 'routeCertificate'> & { readonly publicId: string }
   data: RouteEdgeData
   readonly labelBlock?: PixelTextBlock
   readonly segments: readonly number[]
@@ -110,7 +114,7 @@ export interface RouteDrawingInputs {
   readonly identities: IdentityTable
   readonly nodes: readonly (Pick<RouteNode, 'owner' | 'box' | 'labelBlock' | 'inlineStyle' | 'classNames' | 'iconFallbackBlock'> & { readonly source: Readonly<Pick<MermaidNode, 'id' | 'label' | 'labelContent' | 'shape' | 'semanticShape' | 'borders' | 'floatingNoteId' | 'href' | 'icon' | 'image' | 'imageFrame' | 'iconForm'>> })[]
   readonly groups: readonly (Pick<RouteGroup, 'owner' | 'box' | 'children' | 'labelBlock' | 'headerHeight' | 'inlineStyle'> & { readonly source: Readonly<Pick<MermaidSubgraph, 'id' | 'label' | 'labelContent' | 'concurrencyRegion' | 'headerMinHeight' | 'titleOffset'> & Pick<PositionedGroup, 'poolLane' | 'sideHeader'>> })[]
-  readonly edges: readonly (Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'label' | 'labelPositionPresent' | 'labelBlock'> & { readonly presentation: Pick<PositionedEdge, keyof RouteEdge['presentation']> })[]
+  readonly edges: readonly (Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'label' | 'labelPositionPresent' | 'labelBlock'> & { readonly presentation: Pick<PositionedEdge, Exclude<keyof RouteEdge['presentation'], 'publicId'>> & { readonly publicId: string } })[]
   readonly notes: readonly Omit<RouteNote, 'sourceIndex'>[]
   point(at: number): { x: number; y: number }
   transferConstruction(at: number, target: object): void
@@ -144,7 +148,7 @@ export function routeFeatures(graph: Pick<MermaidGraph, 'edges'>): RouteFeatures
 
 export function createRouteStorage(placement: DirectPlacement, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup, junction?: RouteJunctionInput) {
   const pendingJunction = junction
-  const features = routeFeatures(graph)
+  const features = routeFeatures(graph), publicIds = graphEdgePublicIds(graph)
   const noteSources = graph.stateNotes ?? []
   const noteOwners = noteSources.map(source => placement.identities.intern({ id: source.id, role: 'note' }))
 
@@ -324,7 +328,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     /** Actual initial source-row construction. No caller presentation or
      * immutable-fact input is accepted by this constructor path. */
     extractSourceEdge(sourceIndex: number, row: { owner: number; parts: EdgeSegment[]; handles: number[] }, margins: MarginInfo | undefined, marginEdgeIndex: number): number {
-      const presentation = graphEdgePresentation(graph, sourceIndex), route = joinLayoutSegments(row.parts, Boolean(presentation.label), margins, marginEdgeIndex)
+      const presentation = { ...graphEdgePresentation(graph, sourceIndex), publicId: publicIds[sourceIndex]! }, route = joinLayoutSegments(row.parts, Boolean(presentation.label), margins, marginEdgeIndex)
       if (route.rerouted) marginEdgeIndex++
       const identity = placement.identities.entries[row.owner]!
       const labelBlock = presentation.label === undefined ? undefined : graphTextBlock(resolveLabelContent(presentation.label, presentation.labelContent), storage.setup.style, 'edge')
@@ -422,7 +426,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         if (!edge.labelPositionPresent) { remember(() => { edges[at] = edge }); edges[at] = { ...edge, labelPositionPresent: true } }
         return
       }
-      throw new Error('Label removal requires active primitive storage')
+      throw new BasaltInvariantError('Label removal requires active primitive storage')
     },
     translateBox(at: number, dx: number, dy: number): void {
       const before = box(at)
@@ -447,7 +451,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   // and its canvas. Only handles/metadata survive the publication; geometry
   // remains in this slab, with removed route ranges explicitly retired.
   function publishJunctionExpansion(): void {
-    const { authored, contraction, owners } = pendingJunction!
+    const { authored, contraction, owners } = pendingJunction!, authoredIds = graphEdgePublicIds(authored)
     const frame = storage.checkpoint(), before = { graph, nodes, groups, edges, bundleTokens, bundleMembers, bends, straight, counters, sourceRoster, layout: storage.layout, lanes: storage.lanes, final: storage.final, noteInputs: storage.noteInputs, drawing: storage.drawing }
     let closed = false
     remember(() => {
@@ -466,7 +470,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         edges: before.edges, index: edge => edge.presentation.edgeIndex, points: edge => pathPoints(edge.path), claim: edge => edge.presentation.routeCertificate,
         kept(edge, at) {
           const token = oldTokens.get(edge)!, witness = constructedGeometryBeforeRewrite(token, edge.presentation, pathPoints(edge.path))
-          const presentation = { ...edge.presentation, ...graphEdgePresentation(authored, at), ...(edge.presentation.routeCertificate ? { routeCertificate: { ...edge.presentation.routeCertificate, edgeIndex: at } } : {}) }
+          const presentation = { ...edge.presentation, ...graphEdgePresentation(authored, at), publicId: authoredIds[at]!, ...(edge.presentation.routeCertificate ? { routeCertificate: { ...edge.presentation.routeCertificate, edgeIndex: at } } : {}) }
           const owner = owners[at]!, identity = placement.identities.entries[owner]!
           const row = { ...edge, owner, from: identity.from!, to: identity.to!, sourceIndex: at, presentation, data: createRouteEdgeData(presentation, edge.labelBlock) }
           tokens.set(row, token)
@@ -479,7 +483,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
           const owner = owners[at]!, identity = placement.identities.entries[owner]!, path = writePath(owner, points)
           const route = contraction.routes[at] as readonly [number, number]
           const collector = before.edges.find(edge => edge.sourceIndex === route[0]), distributor = before.edges.find(edge => edge.sourceIndex === route[1])
-          const presentation = graphEdgePresentation(authored, at)
+          const presentation = { ...graphEdgePresentation(authored, at), publicId: authoredIds[at]! }
           const row: RouteEdge = { sourceIndex: at, labelPositionPresent: false, owner, from: identity.from!, to: identity.to!, path,
             presentation, data: createRouteEdgeData(presentation, undefined), segments: [...(collector?.segments ?? []), ...(distributor?.segments ?? [])] }
           tokens.set(row, {})

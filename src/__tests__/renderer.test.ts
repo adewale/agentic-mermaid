@@ -368,14 +368,14 @@ describe('renderSvg – edges', () => {
 
   it.each([0, 6])('keeps heterogeneous edge identities, labels and markers isolated at bend radius %s', bendRadius => {
     const rows: { source: string; identity: string; start?: string; end?: string; label?: string; startShape?: string; endShape?: string }[] = [
-      { source: 'A --- B', identity: 'edge:A-&gt;B#0' },
+      { source: 'A --- B', identity: 'A-&gt;B' },
       { source: 'A named@--- B', identity: 'named' },
-      { source: 'A ---|雪 & first| B', identity: 'edge:A-&gt;B#2', label: '雪 &amp; first' },
-      { source: 'A --> B', identity: 'edge:A-&gt;B#3', end: 'arrowhead' },
+      { source: 'A ---|雪 & first| B', identity: 'A-&gt;B#2', label: '雪 &amp; first' },
+      { source: 'A --> B', identity: 'A-&gt;B#3', end: 'arrowhead' },
       { source: 'A both@<-->|both| B', identity: 'both', start: 'arrowhead-start', end: 'arrowhead', label: 'both' },
       { source: 'A decorated@<-->|private| B', identity: 'decorated', start: 'arrowhead-start-23f00', end: 'arrowhead-23f00', label: 'private' },
       { source: 'A other@o-.-x|Ω < second| B', identity: 'other', start: 'circlehead-start-23ff0000-fixed', end: 'crosshead-23ff0000-fixed', label: 'Ω &lt; second', startShape: 'circle', endShape: 'cross' },
-      { source: 'A --- B', identity: 'edge:A-&gt;B#7' },
+      { source: 'A --- B', identity: 'A-&gt;B#7' },
     ]
     const source = [
       'flowchart LR',

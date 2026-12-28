@@ -671,7 +671,7 @@ describe('accept what pinned Mermaid accepts', () => {
     const graph = parsed.ok && parsed.value.body.kind === 'flowchart' ? parsed.value.body.graph : undefined
     const groupIds = (groups: NonNullable<typeof graph>['subgraphs']): string[] => groups.flatMap(group => [group.id, ...groupIds(group.children)])
     expect({
-      drawn: [...svg.matchAll(/data-id="([^":]*)"/g)].map(match => decodeXML(match[1]!)).sort(),
+      drawn: [...svg.matchAll(/data-id="([^":]*)"(?! data-role="edge")/g)].map(match => decodeXML(match[1]!)).sort(),
       typed: graph ? [...graph.nodes.keys(), ...groupIds(graph.subgraphs)].sort() : [],
       label: svg.includes(text),
     }).toEqual({

@@ -7,6 +7,7 @@ import { DiagramWorkLimitError } from '../../shared/diagram-limits.ts'
 import { observeFallback } from '../../performance-observations.ts'
 import { measureRenderStage } from '../../render-stages.ts'
 import type { MermaidGraph } from '../../types.ts'
+import { BasaltInvariantError } from '../invariant-error.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from './place/topology.ts'
 import { placeLinearRanks } from './place/linear.ts'
@@ -98,8 +99,9 @@ function createPlacements(graph: MermaidGraph, production: ReturnType<typeof gra
     },
     place(candidateOptions: RouteProductionOptions) {
       const { identities, root } = placementIdentities(working, request?.source.originalText ?? '')
-      // Internal authored occurrence identity; public draw IDs are allocated
-      // later in actual extraction order and still retain authored edge.id.
+      // Internal authored occurrence identity. An edge's public name is not
+      // this: it is computed once per graph (graphEdgePublicIds) and held on
+      // the edge's presentation row.
       const authoredOwners = graph.edges.map((edge, at) => identities.intern({ id: `source-edge:${at}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
       const keptOwners = new Map<number, number>()
       contraction?.routes.forEach((route, at) => { if (typeof route === 'number') keptOwners.set(route, authoredOwners[at]!) })
@@ -132,7 +134,7 @@ function createPlacements(graph: MermaidGraph, production: ReturnType<typeof gra
             break
           } catch (error) {
             if (error instanceof DiagramWorkLimitError || error instanceof DeferredDependencyError) throw error
-            lastError = error instanceof NonFiniteDirectPlacementError ? new Error('ELK returned non-finite layout geometry') : error
+            lastError = error instanceof NonFiniteDirectPlacementError ? new BasaltInvariantError('ELK returned non-finite layout geometry') : error
             reason = error instanceof NonFiniteDirectPlacementError ? 'non-finite-geometry' : 'exception'
           }
         }

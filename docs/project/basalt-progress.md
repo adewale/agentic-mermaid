@@ -66,20 +66,40 @@ session). Decisions 1-93 (plan §10) set the rules; the performance programme
   about 46 MB (OLD 48-49, Main 46-47). Peer page open ÷ A, small diagrams, local and 4G:
   Mermaid 13 lazy 0.67 and 0.89, Pele 0.43-0.47 and 0.47-0.75, BM 1.61 and 0.68, ZM 1.74
   and 0.84; edit latency Mermaid 0.26, Pele 0.14. Every AM arm drew 64 of 64.
+  Page open rerun on `ca949cefb` (State's early ELK fetch; twinned, 2,048 opens): Main ÷
+  head local 1.23 [1.20, 1.27], 4G 1.04 [1.03, 1.05]; State 4G small 1.17 [1.15, 1.17]
+  (1,362 against Main 1,595 ms), large 1.16 [1.13, 1.20]; Flowchart 4G small 1.19, large
+  0.98 [0.98, 1.03] (no lead over Main there); same requests and bytes as `e0e69a34a`, so
+  the State gain is the earlier ELK fetch. No family clearly slower than `e0e69a34a`.
 - **In progress.**
-  - `basalt/agent-step` `9d6c2b7c9` (decision 92(1), (9)): verify keeps its SVG
-    and layout only inside a keeping scope; `am verify` verifies the source text
-    as MCP verify does; R40-1/R40-2 and R42-1/R42-2 fixed. Library step 0.57 of
-    Main. HELD: CI machine 2 found that a verify lets the next SVG and layout JSON
-    past the Scene byte limits (`scene-work-limits.test.ts` fails 2; the backend
-    refuses). The lane is fixing it; CI machine 2 requalifies the fixed head
-    (decision 93(3)). At its merge, amend decision 21's consequence and fill the
-    four review responses.
+  - Merged 28 December: `basalt/invariant-breaks` `d97383997` (decision 94(5)): the
+    reader-diff invariant breaks fixed at their readers and writers (Treeview writer, Mindmap
+    joiner, AgentFlow metadata and `flow` headers, decoded-only Flowchart/Swimlane typed
+    parse); 0 real diagrams change. The 86 unwarned Mermaid rejections are counted by cause
+    (28 would be warned if Swimlane and AgentFlow ran Flowchart's rules: owner question).
+  - Merged 28 December: `basalt/kit-cutover` `fa8c51ace` (decision 94(2), (4)): Use Case
+    takes `classDef default`; unapplied Requirement, ER, Swimlane and Agentflow style lines
+    are reported; ER subgraph `class`, `style` and `:::` style the frame, one data-id per
+    subgraph. FROZEN is `a9c006d1974af67d` (one real diagram, usecase.md#17). Open: the
+    owner's question on attributes of a declaration naming a subgraph (reported, not drawn).
+  - Merged 28 December: `basalt/agent-step` `56376c43f` (decision 92(1), (9)); see the
+    integration record. Next: decision 94(8), profile the agent step that reads both
+    receipts; R49-3 (six key-term rows that cannot fail) to fix on the backend.
   - Construct lane: `edge-names` (edge ids only) and `layer-reuse`; pushes need
     the owner's yes in that lane's session.
   - Timing machine: browser page open on the current backend (State's early ELK).
-  - `basalt/reader-diff`: the generated-input reader/writer differential lanes run
-    before pushing (decision 93(2)).
+  - Owner question: `eval/basalt/ci/reader-diff.ts` (merged; decision 93(2)) finds,
+    on generated mutations only (0 real diagrams), writer output Mermaid rejects
+    (Treeview, 6), a Mindmap markdown label written back as text our reader refuses,
+    an Agentflow round trip that changes the diagram, a Swimlane `classDef` the
+    renderer draws and the typed parse refuses, 86 Mermaid rejections drawn without
+    a warning across 17 families, and Block reading a trailing `%%` as a comment where
+    Mermaid reads two blocks.
+  - Decision 94 (28 December): obvious answers chosen by the integrator. Merged: 94(6),
+    Basalt's invariant failures throw `BasaltInvariantError`, attributed to the engine
+    (`verify` reports `INTERNAL_ERROR`); 0 real diagrams change. In progress: 94(2) and (4)
+    on `basalt/kit-cutover` (Use Case `classDef default`, silent style-line losses), 94(5)
+    on `basalt/invariant-breaks`; 94(3) withdrawn (premise wrong); 94(7) in the perf check.
   - Owner questions: `classDef default` in State (Mermaid rejects it there) and
     Use Case; whether the today-marker's one checker should refuse `calc(...)`,
     `-5px` and quoted values (against 92(13)); the silent style-line losses below.
@@ -136,6 +156,28 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-28 — An agent's verify, SVG and layout JSON lay the source out once (decisions 92(1), 92(9))
+
+- Merge of `basalt/agent-step` `56376c43f`.
+  - `verify` keeps its SVG and layout JSON in the output cache inside a keeping scope
+    each surface opens for the outputs its later calls read (library: both; MCP: the
+    SVG; Code Mode: what its receipt calls read), so the next SVG or layout JSON of the
+    same request is a hit. It keeps nothing an ordinary request would refuse
+    (`validateOrdinaryPositionedDrawing` before keeping) and nothing for strict layout
+    safety, whose requests ask for a certificate no kept entry holds.
+  - MCP verify, preview's verify and `am verify` verify the source text under the
+    hosted policy (decision 92(9)), so the verify surfaces agree.
+  - C4 and XYChart build one container record per label, so cold and cached layouts
+    have the same structure.
+  - Review: R40-1, R40-2, R42-1, R42-2, R45-2, R45-3, R46-2, R46-3 fixed; R49-3 open.
+  - Correctness (decision 93(3)), CI machine 2 on `84c60bcdc` (the final head with
+    `7a2c5b718`): unit suite 21,270 pass, 0 fail; byte limits answer as the base in
+    every verify-first order; digest `6025a75ffcc61603`; default and strict sets 0
+    differ; MCP, Code Mode and library steps on 656 real diagrams 0 of 32,800 differ;
+    232,224 strict and certify answers in 16 orders, 0 differ; the R46-2 case over
+    3,000 generated and 3,280 damaged sources, 0 cached answers differ. Timings,
+    heap and payload against Main follow; a timing failure reverts this merge.
 
 ### 2026-12-27 — Mindmap and Block readers agree with their writers; download depth is gated; State opens sooner; no false MCP memory refusals (decisions 91, 92(3), 92(5), 92(6), 92(10))
 

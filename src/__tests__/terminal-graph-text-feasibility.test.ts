@@ -257,7 +257,7 @@ for (const direction of ['TD', 'BT', 'LR', 'RL']) for (const useAscii of [false,
     rendered.text.split('\n').forEach((line, y) => {
       for (const cluster of measuredText(line).lines[0]!) glyphs.set(`${cluster.x},${y}`, cluster.glyph)
     })
-    const edge = document.regions().find(region => region.kind === 'edge' && region.id === 'edge#0:A->B')!
+    const edge = document.regions().find(region => region.kind === 'edge' && region.id === 'A->B')!
     const rows = new Map<number, string>()
     for (const cell of edge.authoredTextCells ?? []) {
       expect(glyphs.get(`${cell.column},${cell.row}`)).toBe(cell.glyph)
@@ -306,7 +306,7 @@ test('joint approach admission retains explicit summaries for rejected nested co
   const document = drawGraph(graph)
   const rejected = document.diagnostics.filter(diagnostic => diagnostic.feature.startsWith('edge-approach:'))
   expect(rejected).toHaveLength(2)
-  const summaries: Record<string, string> = { 'edge#0:P->C': 'P --> C : one', 'edge#1:P->C': 'P --> C : two\nx', 'edge#2:C->P': 'C --> P : back' }
+  const summaries: Record<string, string> = { 'P->C': 'P --> C : one', 'P->C#1': 'P --> C : two\nx', 'C->P': 'C --> P : back' }
   for (const diagnostic of rejected) {
     expect(diagnostic.code).toBe('TERMINAL_GEOMETRY_COLLISION')
     const id = diagnostic.feature.slice('edge-approach:'.length)
@@ -431,7 +431,7 @@ test('a blocked allocated group lead retains exterior marker meaning in its fail
   const edge = graph.edges[0]!, group = edge.attachToSubgraph ?? edge.toSubgraph!
   const port = allocatedGraphPort(edge, false, rectangleFromEdges(group.minX, group.minY, group.maxX, group.maxY))!, direction = edge.endDir
   graph.canvas.fill(port.x + direction.x - 1, port.y + direction.y - 1, 1, 1, { owner: { id: 'blocked-group-lead', kind: 'label' } })
-  const document = drawGraph(graph), region = document.regions().find(region => region.id === 'edge#0:A->G')!
+  const document = drawGraph(graph), region = document.regions().find(region => region.id === 'A->G')!
   expect(region.ports!.find(port => port.end === 'end')).toMatchObject({ nodeId: 'G', markerOffset: 1, markerProjection: `graph.${region.id}.route` })
   expect(document.diagnostics).toContainEqual(expect.objectContaining({ code: 'TERMINAL_GEOMETRY_COLLISION', feature: `edge-lane:${region.id}` }))
   expect(certifyTerminalLayout(document, document.serialize(), 'none').status).toBe('failed')
