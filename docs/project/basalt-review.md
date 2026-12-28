@@ -4547,7 +4547,7 @@ Both reviewers found sound: R49-1 draws an edge between a task or nested group a
 - Suggested change: bound `bitWidth` at its config reader (INEFFECTIVE_CONFIG above the bound), and give the terminal adapter a size cap computed before allocating its document, refused with a typed error (as `AsciiWidthError` does).
 - How to confirm: `renderMermaidASCII` of the source above throws a typed refusal or draws within the cap, without aborting; fails (aborts) at 2b7b2add4.
 
-Response:
+Response: fixed on basalt/engine-errors-2 (already present). `bitWidth`, with the other Packet sizes, is read through the Packet rule table (R51-3), bounded at 1,000,000 and reported above it. The terminal adapter measures its canvas (`bitsPerRow` x cells per bit, by at least four lines per row) before allocating the document, and `assertTerminalCanvas` (`src/ascii/terminal-limits.ts`) refuses one whose text could not fit the certified output ceiling (2,000,000 code units) with `TerminalWorkLimitError` (resource `canvas`, origin source); `verify` reports RENDER_FAILED with origin source. `packet-family.test.ts` (`bitWidth: 1000000` throws `TerminalWorkLimitError`) fails at 2b7b2add4 (out of memory under `ulimit -v 3000000`; the standalone probe aborts, exit 134), passes here; the `packet.bitWidth: 2e6` row of R51-3's table fails there and passes here.
 
 ### R51-2. Important. Terminal padding options have no upper bound: `boxBorderPadding: 500` on a two-node flowchart aborts the process
 

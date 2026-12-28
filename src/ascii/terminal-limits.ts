@@ -31,7 +31,7 @@ export const TERMINAL_ROUTE_REFINE_LIMIT = 1_000_000
 /** Extra cells card routing may add to every corridor before it stops widening. */
 export const TERMINAL_ROUTE_CHANNEL_LIMIT = 256
 
-export type TerminalWorkResource = 'stroke-provenance' | 'path-witness' | 'owner-composition' | 'route-search' | 'route-channel'
+export type TerminalWorkResource = 'stroke-provenance' | 'path-witness' | 'owner-composition' | 'route-search' | 'route-channel' | 'canvas'
 
 /** Terminal drawing exhausted one of its work ceilings. The ceilings bound the
  * size of the cell projection a diagram needs, so exhausting one is a property
@@ -46,4 +46,12 @@ export class TerminalWorkLimitError extends RangeError {
     this.limit = limit
     this.name = 'TerminalWorkLimitError'
   }
+}
+
+/** Refuse a terminal canvas of `width` x `height` cells, measured before its
+ * document is allocated, whose text could not fit the certified output
+ * ceiling: drawing it first would exhaust memory before any check runs. */
+export function assertTerminalCanvas(width: number, height: number): void {
+  const limit = TERMINAL_CERTIFICATION_LIMITS.maxOutputCodeUnits
+  if (!((width + 1) * height <= limit)) throw new TerminalWorkLimitError('canvas', limit)
 }

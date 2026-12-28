@@ -86,6 +86,8 @@ route relation by relation within the ceiling, so it draws as a bus at once,
 without that search first. C4 and swimlane diagrams draw no buses: their
 placement wraps or spreads a block's sides so that its relations leave through
 different card faces, which one bus cannot join.
+A Packet diagram's canvas is measured before it is drawn (`canvas`): one whose
+text could not fit the 2,000,000-character output ceiling is refused at once.
 A render that would exceed one throws
 `TerminalWorkLimitError` with code `TERMINAL_WORK_LIMIT`, naming the exhausted
 `resource`, instead of drawing a partial diagram; CLI and MCP report it as
