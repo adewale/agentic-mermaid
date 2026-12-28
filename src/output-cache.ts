@@ -21,7 +21,7 @@ import { graphLayoutDecisionsOf } from './layout/decision-evidence.ts'
 import { layoutOptimization } from './layout/optimization-context.ts'
 import type { LayoutOptimizationEvidence } from './layout/optimization-budget.ts'
 import type { OutputSecurityDiagnostic } from './output-security.ts'
-import { observeCache } from './performance-observations.ts'
+import { observeCache, observeProofBudget } from './performance-observations.ts'
 import { resolvedRequestKey } from './positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from './render-contract.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
@@ -63,7 +63,15 @@ export interface LayoutOutput extends OutputEvidence {
 
 // Eager and lazy are separate opt-in prototypes. Both require the normal
 // output cache and its eligibility decisions.
-const verifyEvidence = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AGENTIC_MERMAID_VERIFY_EVIDENCE
+const environment = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+const verifyEvidence = environment?.AGENTIC_MERMAID_VERIFY_EVIDENCE
+const configuredBytes = environment?.AGENTIC_MERMAID_PENDING_BYTES
+const limitBytes = verifyEvidence === 'lazy' && configuredBytes !== undefined && /^\d+$/.test(configuredBytes) && Number.isSafeInteger(Number(configuredBytes))
+  ? Number(configuredBytes) : undefined
+const certifyOnPressure = environment?.AGENTIC_MERMAID_PENDING_PRESSURE === 'certify'
+export function proofBudgetEnabled(): boolean {
+  return limitBytes !== undefined && verifyEvidenceLazy()
+}
 export function verifyEvidenceEnabled(): boolean {
   return (verifyEvidence === '1' || verifyEvidence === 'lazy') && performanceExperimentEnabled('output-cache')
 }
@@ -98,56 +106,166 @@ export function verifyKeeping(): VerifyKeeping { return keeping ?? KEEP_NOTHING 
 const MAX_ENTRIES = 256
 const MAX_WEIGHT = 32 * 1024 * 1024
 // Graphical and layout keys are disjoint: a layout key names its output.
-const outputs = new WeightedLru<string, GraphicalOutput | LayoutOutput>(MAX_ENTRIES, MAX_WEIGHT)
+type Finished = GraphicalOutput | LayoutOutput
+const outputs = new WeightedLru<string, Finished>(MAX_ENTRIES, MAX_WEIGHT, limitBytes === undefined ? undefined : removedOutput)
 
 type DeferredProof = () => PaintLayoutCertification | undefined
-type Pending = {
-  owner: OutputOwner
-  produce: DeferredProof
+type Pending = { key: string; owner: OutputOwner; produce: DeferredProof; group?: ProofGroup }
+type ProofGroup = { bytes: number; slots: Map<Finished, Pending> }
+
+// Without an explicit budget only the last verify step serves deferred reads.
+// With a budget, the set orders whole verifications from least to most
+// recently used. Slots remain tied to the exact private output objects.
+let pending: WeakMap<Finished, Pending> | undefined
+const groups = new Set<ProofGroup>()
+let collecting: ProofGroup | undefined
+let bytes = 0, peakBytes = 0, peakGroups = 0
+
+function observeProof(outcome: Parameters<typeof observeProofBudget>[0], groupBytes = 0): void {
+  if (limitBytes !== undefined) observeProofBudget(outcome, bytes, groups.size, peakBytes, peakGroups, limitBytes, groupBytes)
 }
 
-// Keep evidence for just the current verify → read step. Only the private
-// LRU entries own geometry. Eviction, replacement and the next verification
-// release the association, even if a caller keeps its receipts indefinitely.
-let pending: WeakMap<GraphicalOutput | LayoutOutput, Pending> | undefined
-export function forgetVerifiedGeometry(): void { pending = undefined }
+export function forgetVerifiedGeometry(): void {
+  if (limitBytes === undefined) pending = undefined
+}
+
+/** Internal heap probe. Release producers without computing receipts or
+ * removing finished answers. Peak observations cover the process lifetime. */
+export function purgePendingProofs(): void {
+  pending = undefined
+  groups.clear()
+  const discarded = bytes
+  bytes = 0
+  observeProof('discard', discarded)
+}
+
+/** Collect both outputs before charging their shared drawing once. An
+ * interrupted verify publishes no pending producers. */
+export function withProofBudget<T>(estimatedBytes: number, run: () => T): T {
+  if (!proofBudgetEnabled()) return run()
+  const estimate = Math.ceil(estimatedBytes)
+  const group: ProofGroup = { bytes: Number.isSafeInteger(estimate) && estimate > 0 ? estimate : 0, slots: new Map() }
+  const prior = collecting
+  collecting = group
+  let result: T
+  try { result = run() } finally { collecting = prior }
+  admitGroup(group)
+  return result
+}
+
+function promote(group: ProofGroup): void {
+  if (groups.delete(group)) groups.add(group)
+}
 
 function offerProof(key: string, owner: OutputOwner, produce?: DeferredProof): void {
   if (!produce) return
   const entry = outputs.get(key)
   if (!entry || entry.layoutCertification) return
+  if (limitBytes !== undefined) {
+    const existing = pending?.get(entry)?.group
+    if (existing) return promote(existing)
+    collecting?.slots.set(entry, { key, owner, produce, group: collecting })
+    return
+  }
   pending ??= new WeakMap()
-  pending.set(entry, { owner, produce })
+  pending.set(entry, { key, owner, produce })
+}
+
+/** An output may disappear while the other one is stored, or while an
+ * older producer under pressure upgrades its answer. Recheck both bindings. */
+function admitGroup(group: ProofGroup): void {
+  if (limitBytes === undefined) return
+  for (;;) {
+    for (const [entry, slot] of group.slots) {
+      if (outputs.peek(slot.key) !== entry || pending?.has(entry)) group.slots.delete(entry)
+    }
+    if (!group.slots.size) return
+    if (!group.bytes || group.bytes > limitBytes) return dropGroup(group, 'oversize')
+    if (bytes <= limitBytes - group.bytes) break
+    dropGroup(groups.values().next().value!, 'evict')
+  }
+  pending ??= new WeakMap()
+  for (const [entry, slot] of group.slots) pending.set(entry, slot)
+  groups.add(group)
+  bytes += group.bytes
+  peakBytes = Math.max(peakBytes, bytes)
+  peakGroups = Math.max(peakGroups, groups.size)
+  observeProof('store', group.bytes)
+}
+
+/** Pressure acts on whole groups. Unlink before calling any producer so
+ * a nested read cannot consume a proof twice. Oversize groups never enter
+ * the pool, including under a zero-byte budget. */
+function dropGroup(group: ProofGroup, reason: 'evict' | 'oversize'): void {
+  if (groups.delete(group)) bytes -= group.bytes
+  for (const [entry, slot] of group.slots) if (pending?.get(entry) === slot) pending.delete(entry)
+  observeProof(reason, group.bytes)
+  if (certifyOnPressure) for (const [entry, slot] of group.slots) {
+    const result = materialize(entry, slot, true)
+    observeProof(result ? 'certify' : 'failed', group.bytes)
+  }
+  group.slots.clear()
+}
+
+function removedOutput(key: string, entry: Finished): void {
+  const slot = pending?.get(entry)
+  if (slot?.key === key) unlink(entry, slot, false)
+}
+
+/** Until the last producer leaves, either one may still need the entire
+ * drawing. A receipt read promotes its remaining sibling, eviction does not. */
+function unlink(entry: Finished, slot: Pending, read: boolean): void {
+  pending?.delete(entry)
+  const group = slot.group
+  if (!group) return
+  group.slots.delete(entry)
+  if (!group.slots.size) {
+    if (groups.delete(group)) bytes -= group.bytes
+    observeProof(read ? 'release' : 'discard', group.bytes)
+  } else if (read) promote(group)
+  else observeProof('discard', group.bytes)
 }
 
 /** A late reader captures only a key, never an entry or a producer. */
 export function lazyEvidenceFor(key: string): DeferredProof | undefined {
-  if (!pending || !verifyEvidenceLazy()) return undefined
+  if ((!pending && limitBytes === undefined) || !verifyEvidenceLazy()) return undefined
   return () => resolveProof(key)
 }
 
 function resolveProof(key: string): PaintLayoutCertification | undefined {
   const stored = outputs.get(key)
-  if (!stored) return undefined
-  if (stored.layoutCertification) return evidenceCopy(stored.layoutCertification) as PaintLayoutCertification
-  const slot = pending?.get(stored)
-  if (!slot) return undefined
-  pending?.delete(stored)
+  if (stored?.layoutCertification) return evidenceCopy(stored.layoutCertification) as PaintLayoutCertification
+  const slot = stored && pending?.get(stored)
+  if (!stored || !slot || slot.key !== key) {
+    observeProof('miss')
+    return undefined
+  }
+  unlink(stored, slot, true)
+  const proof = materialize(stored, slot, false)
+  observeProof(proof ? 'hit' : 'failed', slot.group?.bytes)
+  return proof
+}
+
+/** Both pressure and receipt reads use the same authoritative producer.
+ * A replaced output, failed proof or nested store falls back to the normal
+ * path. An oversized upgrade can still answer a read directly. */
+function materialize(stored: Finished, slot: Pending, pressure: boolean): PaintLayoutCertification | undefined {
+  const { key, owner } = slot
+  if (outputs.peek(key) !== stored || pending?.has(stored)) return undefined
   let proof: PaintLayoutCertification | undefined
   try { proof = slot.produce() } catch { return undefined }
-  if (!proof) return undefined
-  // The output is already private. Upgrade it without copying the layout
-  // again and charge the evidence against the normal weight limit.
-  if (outputs.get(key) === stored) {
-    const upgraded = { ...stored, layoutCertification: evidenceCopy(proof) as PaintLayoutCertification }
-    const bytes = 'svg' in upgraded ? upgraded.svg.length * 2 + residency(proof) : residency(upgraded)
-    const weight = key.length * 2 + 4096 + bytes
-    if (weight <= MAX_WEIGHT) {
-      outputs.set(key, upgraded, weight)
-      observeCache(slot.owner, 'store', 'replace')
-    } else observeCache(slot.owner, 'store-skipped', 'weight-limit')
+  if (!proof || outputs.peek(key) !== stored || pending?.has(stored)) return undefined
+  const upgraded = { ...stored, layoutCertification: evidenceCopy(proof) as PaintLayoutCertification }
+  const size = 'svg' in upgraded ? upgraded.svg.length * 2 + residency(proof) : residency(upgraded)
+  const weight = key.length * 2 + 4096 + size
+  if (weight <= MAX_WEIGHT) {
+    outputs.set(key, upgraded, weight)
+    observeCache(owner, 'store', 'replace')
+  } else {
+    observeCache(owner, 'store-skipped', 'weight-limit')
+    if (pressure) return undefined
   }
-  return evidenceCopy(proof) as PaintLayoutCertification
+  return pressure ? proof : evidenceCopy(proof) as PaintLayoutCertification
 }
 
 // Small numbers for the objects a key must tell apart by identity: the
