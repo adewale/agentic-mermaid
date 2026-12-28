@@ -19,7 +19,8 @@ import { calculatePathMidpoint } from '../../../layout/geometry.ts'
 import { connectorPolylineGeometry } from '../../../scene/connector-path-projection.ts'
 import { buildStyleBlock, svgOpenTag } from '../../../theme.ts'
 import { flowchartMarkerResources, graphEdgePathProjection, markerIdPrefix, markerSuffix } from '../../../graph-connectors.ts'
-import { graphEdgeOccurrences, graphMarkerDefinitions } from '../../../graph-edge-drawing.ts'
+import { graphMarkerDefinitions } from '../../../graph-edge-drawing.ts'
+import { connectorOccurrences } from '../../paint/connectors.ts'
 import { c4LabelBox } from './labels.ts'
 import { c4SourceLine } from '../../../c4/projection.ts'
 import { c4BoundaryTitleAnchor } from './title.ts'
@@ -128,7 +129,7 @@ export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
   ]
   if (positioned.title) parts.push(marks.text(diagramTitleFields(positioned.title, style)))
   parts.push(...positioned.groups.map(frame))
-  for (const { reference: edge, sceneId, publicId } of graphEdgeOccurrences(positioned.edges, edge => edge, edge => edge.points.length, c4BoxIds(positioned))) parts.push(connector(relationshipFields(edge, style, sceneId, publicId, markerResources)))
+  for (const { reference: edge, sceneId, publicId } of connectorOccurrences(positioned.edges, edge => edge, edge => edge.points.length, edge => edge.id!)) parts.push(connector(relationshipFields(edge, style, sceneId, publicId, markerResources)))
   const labels = positioned.edges.flatMap(edge => {
     if (!edge.label || !edge.labelBlock || !edge.labelPosition) return []
     const item = relationshipById.get(edge.id!)!, block = edge.labelBlock, { x, y } = edge.labelPosition, color = item.style.textColor ?? item.style.fontColor ?? style.edgeTextColor ?? 'var(--_text-sec)'
@@ -232,14 +233,6 @@ function c4MarkerResources(edges: readonly PositionedEdge[], style: ResolvedRend
   if (style.edgeStrokeColor) colors.add(style.edgeStrokeColor)
   for (const edge of edges) if (edge.inlineStyle?.stroke) colors.add(edge.inlineStyle.stroke)
   return flowchartMarkerResources(colors, new Set(), false, false)
-}
-
-/** The ids a relationship's public id must not repeat. */
-function c4BoxIds(positioned: PositionedC4Diagram): ReadonlySet<string> {
-  const taken = new Set(positioned.nodes.map(node => node.id))
-  const addGroupIds = (groups: readonly PositionedGroup[]): void => groups.forEach(group => { taken.add(group.id); addGroupIds(group.children) })
-  addGroupIds(positioned.groups)
-  return taken
 }
 
 /** A routed relationship's connector fields as the shared graph lowering
