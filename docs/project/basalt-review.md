@@ -4436,3 +4436,47 @@ Response:
 - How to confirm: rows in the shape-spanning table of `mindmap-gitgraph-grammar.test.ts` for the rect `%% c` case (same label as the round form, comment gone) and the `%% a["`x` case (root with children b, c); both fail at 46a6ca2af.
 
 Response:
+
+## Round 49 — 2026-12-28: 453480f26 (local merge, never pushed, of basalt/agent-step 56376c43f with basalt-backend ace07f7b9), against 3997a8480
+
+Holds agent-step's R46-2 and R46-3 fixes (verify keeps outputs only for strict safety; the per-key-term table), the engine error class (581b1944d) and the reader-diff crash-class change. Both reviewers found sound: the strict-only keep for every option combination that reaches the output cache (verify then SVG and layout, warm and cold, 33 family examples × 4 option sets, 0 mismatches); cold SVG and layout hashes unchanged on all 132 cases; the property nonce replays; the reader-diff change hides no crash. Seven findings proposed, merged into four; all survived cross-examination (one reviewer's claim that a Swimlane edge to a lane cannot be reached was refuted and withdrawn) and the integrator's check.
+
+### R49-1. Important. A Swimlane edge between a task and the lane that holds it is refused with a false message, now blamed on the engine
+
+- Where (3997a8480): `src/basalt/swimlane/lanes.ts:49` and `:62-65` (an edge whose endpoint is the lane's own id counts as inside the lane and enters its local placement input), the throw at `src/basalt/graph/place/topology.ts:80`.
+- Claim: `swimlane-beta LR\n  subgraph c[C]\n    r[R]\n  end\n  r --> c` (also `c --> r`, `inner --> c`, `c --> inner`) is refused with "Referenced shape does not exist: c", which is false; the same nesting under `flowchart LR` draws. 581b1944d makes the throw a `BasaltInvariantError`, so `verify` reports INTERNAL_ERROR (base: RENDER_FAILED, origin source): an author can reach a site the class says is never the source's.
+- Evidence: the source above gives INTERNAL_ERROR and `renderMermaidSVG` throws `BasaltInvariantError` (integrator's run, both reviewers); `r --> t` to another lane and `c --> c` draw. The refusal was already present; the engine attribution is new.
+- Suggested change: at `lanes.ts:64`, keep an edge out of the lane's local input when either endpoint is that lane's id, so the lane router (whose `ports()` resolves lane endpoints) takes it. In a scratch copy this draws `r --> c` with `verify` clean, and changes only sources that threw before.
+- How to confirm: a Swimlane table row: `verify` of the source above reports no RENDER_FAILED or INTERNAL_ERROR and the SVG has an edge between `r` and lane `c`; fails at 453480f26.
+
+Response:
+
+### R49-2. Important. Spacing has no upper bound: author-written spacing exhausts memory on Swimlane, and the overflow error is now blamed on the engine
+
+- Where (3997a8480): admission accepts any non-negative finite spacing (`src/render-contract.ts:287` `nonNegativeNumberSchema` for padding, nodeSpacing, layerSpacing; the class, flowchart and state frontmatter value rules, e.g. `src/class/config-diagnostics.ts:5`); `src/basalt/graph/place/direct.ts:67` (`NonFiniteDirectPlacementError`, now `extends BasaltInvariantError`) and `src/basalt/graph/production.ts:136` (the rewrap into the same class).
+- Claim: (a) `%%{init: {"flowchart": {"nodeSpacing": 1e308}}}%%` on a Swimlane makes the render throw `RangeError: Out of memory` under a 3 GB limit; without a limit the process was killed. It is reachable from diagram text alone, and is the same at base. Spacing up to about 1e15 is refused cleanly by the Scene size cap; from about 1e20 the Swimlane path exhausts memory. (b) A Class diagram with frontmatter `class: rankSpacing: 1e308` (or option `layerSpacing: 1e308`) now reports INTERNAL_ERROR (base: RENDER_FAILED, origin source), because the Class layout calls Basalt placement without the certification wrapper and `NonFiniteDirectPlacementError` now extends the engine class; its own doc calls it the only degradable result, which the retry loop consumes, and the rewrap at `production.ts:136` now creates an identical instance of the same class. Flowchart and State already report INTERNAL_ERROR here through `LayoutCertificationError` (also at 1e20 for class), unchanged.
+- Evidence: integrator's runs at 453480f26: the init-directive Swimlane gives `RangeError: Out of memory` under `ulimit -v 3000000`; the class source gives INTERNAL_ERROR with `NonFiniteDirectPlacementError`. Both reviewers reproduced; reverting the `extends` and the rewrap (scratch copy) restores RENDER_FAILED for class.
+- Suggested change: bound spacing (padding, nodeSpacing, layerSpacing and the family frontmatter spacing values) at admission, near the Scene size cap, and refuse larger values as a config error with origin `config`; this stops the out-of-memory, the class misattribution and the Flowchart/State engine blame together. Keep `NonFiniteDirectPlacementError extends Error` (a retried search outcome, not an invariant) and replace the rewrap with `lastError = error`.
+- How to confirm: rows at the admission boundary: Swimlane with the init directive above, Class with `rankSpacing: 1e308`, and Flowchart with option `nodeSpacing: 1e308` each give a config-origin refusal, with no out-of-memory and no INTERNAL_ERROR; the corpus digest is unchanged. The Swimlane row fails (out of memory) at 453480f26.
+
+Response:
+
+### R49-3. Minor. Six of the new key-term table's rows cannot fail on their examples
+
+- Where (453480f26): `src/__tests__/output-cache.test.ts:159-174` (`keyTerms`, new in 56376c43f).
+- Claim: a row catches a missing key term only if the term changes the cold SVG or layout of its source. On both examples `componentSpacing`, `wrappingWidth`, `graphLayout.quality`, `mergeEdges` (true is the default) and `seed` change neither; `layerSpacing` changes nothing on Event Modeling. `seed` changes output only when both requests are hand-drawn, which the table's fixed `{}` follower cannot express, and no built-in family reads `componentSpacing` (`render-contract.ts:289`). The property's header now leaves listed terms to the table, so these terms are back to sampling luck, the gap R46-3 closed.
+- Evidence: both reviewers ran each term with and without, cold: `svg SAME, layout SAME` for those rows; `wrappingWidth` does change output with a long label, `seed` with hand-drawn on both.
+- Suggested change: give each row a source and per-row follower options that change the cold answer (a long label for `wrappingWidth`, `mergeEdges: false` on a fan-in, `seed` under hand-drawn); drop `componentSpacing`; assert in each row that the cold answer with the term differs from the cold answer without it.
+- How to confirm: delete `wrappingWidth` or `seed` from `renderOptions` in `resolvedRequestKey` (`src/positioning.ts:110`) in a scratch copy: the current table passes, the revised one fails.
+
+Response:
+
+### R49-4. Minor. The engine-error sweep relabelled re-checks plan §4.5 says to delete
+
+- Where (3997a8480): `src/basalt/graph/place/direct.ts:166` repeats `topology.ts:63` on the same compiled topology; `direct.ts:356` re-checks the singleton precondition `place/setup.ts:638` decided, and `:368` the two nodes built three lines above; `src/basalt/families/er/positioned.ts:116` checks `addRelationship`'s entities against the relationship at the implicit index both callers iterate in order.
+- Claim: §4.5: "no re-validation of a field the admitted type already guarantees". The sweep gave each of these a class and an attribution path instead of deleting it; the ER check is forced by the implicit-index API.
+- Evidence: from reading the lines (both reviewers); 0 `BasaltInvariantError` constructed over the 656 real diagrams (Reviewer B). Two further sites (`topology.ts:64` root ports, `direct.ts:239` port labels) are unsure and are not part of this finding.
+- Suggested change: delete the four checks; make `addRelationship` take the relationship index and read the entities from the model, so a mismatch cannot be written.
+- How to confirm: digest and verify payloads on the real diagrams unchanged, typecheck passes, the `BasaltInvariantError` site count drops by four.
+
+Response:
