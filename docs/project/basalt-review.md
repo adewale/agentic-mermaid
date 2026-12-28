@@ -5233,3 +5233,57 @@ Response:
 - How to confirm: `flowchart TD\nA --> éaccDescr{x}`, `flowchart TD\nA --> 1accTitle:::hot` and `classDiagram\nB -- éaccTitle : go` in the "is drawn and reported" table.
 
 Response:
+
+## Round 63 (scheduled; pre-merge for basalt/engine-errors-2, decision 93(1)) — 2026-12-28: candidate ea4ffdb96 = basalt/engine-errors-2 59373d011 (R60-1, R60-2 fixes) merged with basalt-backend a9146058d; also the fixes merged on the integrator's check, R61-1..3 (`git diff 09c5102a9 ada3aa10e`) and R59-1..2 (`git diff 6477a521c 2e7e8ff78`)
+
+Both reviewers found sound: width errors identical to 803e94292 over 656 real diagrams at four width settings (389); text and receipts identical but for R63-3 at seven option sets and over generated flowcharts (all shapes, CJK, emoji, `<br/>`, styles, nested subgraphs, four directions) and State; memory under `ulimit -v 3000000` draws or refuses cleanly for the stress fixture in BT, CJK and wide labels at paddings 60 to 160, Sequence, Class, ER and State at padding 256 and paddingX/Y 256, targetWidth searches and a sparse 40-node chain; the budget is charged once per allocation in `place` and resets on an ordinary throw; `authoredExtent` keeps each refusal's attribution and the drawing for XYChart, Quadrant and ER, with the ER off-canvas widening as declared; `keepVerifiedOutputs`/`drawsCheckedScene`, one `sceneAssertionsSwitch()`, staging reads strict directly, corrected comments, the new `scene-work-limits` cases and the self-identity verify rows (they run on the shipped path and catch verify refusing what render draws); AgentFlow source-map columns after a blanked closer block, Flowchart and Swimlane grouping unchanged by construction, `statementEndsOf` computed in both descriptor builds, required reader parameters; `src/basalt` untouched. Five findings, all survived cross-examination.
+
+### R63-1. Important. After an MCP Code Mode timeout inside a terminal render, every later terminal render in that process is refused
+
+- Where (ea4ffdb96): `src/ascii/terminal-limits.ts:77-84` (`cellWrites` is module state; `if (cellWrites) return run()` treats an existing budget as an enclosing render; reset only in `finally`); opened at `src/ascii/index.ts:205`; `src/mcp/sandbox.ts:292` runs agent code in-process with `runInContext(…, { timeout })`.
+- Claim: when the node:vm watchdog ends an `execute` during a host render, the host's `finally` does not run (checked in Bun 1.4.4), so the partial count survives; every later render charges that stale budget, which is never reset. Once 3,000,000 cells have been placed in total across any number of renders, every ASCII or Unicode render in the process throws `TERMINAL_WORK_LIMIT` (`cells`), even `flowchart LR\n  A --> B`, until restart. In the local MCP server ASCII and Unicode are reached through `execute`, whose `timeoutMs` the client sets (default 5 s). Introduced (803e94292 has no budget). `withRequestLocalCaches` depth (`src/shared/request-local.ts:21-24`) has the same mechanism (present before; effects not tested).
+- Evidence: both reviewers ran `scripts/mcpleak2.ts` (under `/tmp/claude-0/s/930823238241/scratchpad/review/a/r63/`): one `execute` of `cyclic-labelled-9-chains.mmd` at `boxBorderPadding: 70` with `timeoutMs: 1200` returns `EXECUTE_TIMEOUT`; at 803e94292 the next 40 `execute` calls (10 renders of a 41-node chain each) draw; at the candidate call #2 fails, then `A --> B` fails. Direct `renderMermaidASCII` calls in the same process fail at the 214th render.
+- Suggested change: no render's state outlives it: `executeTerminalRender` always opens its own budget and passes it down explicitly (or keeps the enclosing one only for an explicit nested call), and the sandbox resets request-scoped module state (the budget, request-local depth and maps) at the start of each `executeInSandbox` or after `EXECUTE_TIMEOUT`.
+- How to confirm: a sandbox test that times out one `execute` inside a terminal render, then renders about 0.9M-cell diagrams in later calls (a six-box chain at padding 200 to 203, to miss the output cache): all draw. Fails at ea4ffdb96.
+
+Response:
+
+### R63-2. Important. At the 3,000,000-cell ceiling, subgraph diagrams, one real, run out of memory under the limit, where 803e94292 refused them cleanly
+
+- Where (ea4ffdb96): `src/ascii/terminal-limits.ts:75` (`TERMINAL_MAX_CELL_WRITES = 3_000_000`), `:55` (per-canvas area check raised to 2,000,000).
+- Claim: R60-1's Response measured chains, fans and trees ("peak at most 800 MB"). Flowcharts with nested subgraphs reach more than 1.1 GB RSS (885 MB heap; 3.0M objects, 1.2M arrays) before the 3,000,000th placed cell, and abort, segfault or throw `RangeError: Out of memory` under `ulimit -v 3000000`. At 803e94292 the 1M area check refused both inputs in about 55 ms. Regression from 803e94292 (the base a9146058d has no bound and also runs out of memory); real input: `mermaid-8767`.
+- Evidence: both reviewers: `eval/layout-compare/fixtures/mermaid-8767.mmd` at `boxBorderPadding: 160`: 5 of 6 runs RangeError (reviewer B: 2 RangeError and one silent abort of 3); 803e94292 refuses as `canvas` every run. Generated four groups with inner groups, 20 nodes (`r63/fx/subg.mmd`), padding 128: 6 of 6 runs fail (exit 139, 134, RangeError), with and without `useAscii`. With the ceiling at 2.0M or 2.5M, both refuse cleanly in 3 of 3 runs (reviewer A).
+- Suggested change: charge what memory holds, not a count that holds only for some shapes: either measure the ceiling on subgraph-heavy shapes and lower it (2.5M held on both; release tree-300 places 1.87M, check its headroom), or weight each placement by what the cell carries (owner sets, stroke contributions).
+- How to confirm: mermaid-8767 at padding 160 and the nested-subgraph source at 128 in the contract test's memory-limited run, three runs each: text or `TerminalWorkLimitError` every time. Fail at ea4ffdb96.
+
+Response:
+
+### R63-3. Important. Swimlane nodes no longer own their blank interiors: owned-cell spans, action cell spans and certification counts changed on 9 real diagrams
+
+- Where (ea4ffdb96): `src/ascii/draw.ts:189` (`drawBox` fills only the label rows), `:2339-2343` (`paintNodeBox` fills the rest, only in `drawGraphCandidate`); `src/ascii/swimlane.ts:318-325` overlays `drawNode`'s drawing directly.
+- Claim: text is byte-identical, but each Swimlane node's ownership has a hole: `renderMermaidASCIIWithMeta` `ownedCellSpans` ("Exact occupied geometry, including spaces") and `renderMermaidWithActions` `cellSpans` drop every interior cell outside the label rows, so a hit test inside a Swimlane box misses the node, and Flowchart and Swimlane now disagree; receipt `layoutCertification` `cells`, `graphemes`, `ownedCells` (1004 → 872 on swimlanes.md#0) and `operations` (14363 → 13703) drop. R60-1's Response ("cell-identical on 657 diagrams") does not hold for these. Introduced.
+- Evidence: reviewer A's `scripts/cmp.ts`: 106 entries over 656 real diagrams and 6 option sets differ, every one Swimlane with identical text: `official/swimlane:swimlanes.md`, fixtures `erw-one-pmd-demo-review-loop`, `mermaid-6337`, `mermaid-7822`, `mermaid-8568`, `mermaid-v13-843-swimlane-reduced`, `merman-242`, `swimlane-self-loop-8622`, `treklink-docs-rent-lifecycle`. Reviewer B: in a constructed two-lane Swimlane, node `B` owns columns 31-44 on rows 11-18 at 803e94292 and only 31-32 and 43-44 on its blank rows at the candidate.
+- Suggested change: one helper that fills a box's interior and overlays it, called by both the flowchart path and `swimlane.ts`, so no adapter can draw a box without owning its interior.
+- How to confirm: a Swimlane case where a node taller than its label has `ownedCellSpans` covering the full box; receipt certification counts on swimlanes.md#0 equal 803e94292's. Fails at ea4ffdb96.
+
+Response:
+
+### R63-4. Minor. The in-process output-cache soundness property no longer tests what verify keeps, and its header says it does
+
+- Where (ea4ffdb96): `src/__tests__/property-output-cache-soundness.test.ts:7-10, 17-20`; `src/__tests__/helpers/output-cache-soundness.ts:30-38, 71`; `src/agent/verify.ts:451-452`; `src/__tests__/fc-seed.preload.ts:22`.
+- Claim: since the R61-2 fix, verify keeps nothing while the Scene-assertions switch is on, which the unit preload sets; the in-process run's verify-then-follower step compares uncached with uncached, while the header lists "verify, which keeps the SVG and layout JSON" as a sampled axis and says without the switch "verify's Scene drawing answers them" (false since 09c5102a9). The child process (switch `'0'`) still tests keeping, so coverage is not lost. No other in-process test of keeping, caching, receipts, MCP or Code Mode was found to pass only because nothing is kept. Introduced by the R61-2 fix (the comment's second half was already wrong).
+- Evidence: both reviewers; reviewer B's `keep.ts`: verify then SVG on Flowchart, State, Class and Pie gives `miss, store` with the switch at `1`, `hit` at `0`.
+- Suggested change: the header names the split (in-process: render and layout keys on Scene-drawn requests; child process: what verify keeps); optionally drop the trailing verify pair from the in-process run.
+- How to confirm: drop `padding` from the key `retainVerifiedSvg` stores under: the in-process test passes, the child-process test fails; the header says so.
+
+Response:
+
+### R63-5. Minor. A comment alone after an AgentFlow `accDescr {…}` closer is written at the end of the diagram; Flowchart drops it silently
+
+- Where (ea4ffdb96): `src/flowchart-lexer.ts:809-813` (the closer-line comment is recorded through `cut` as a trailing comment of the closer's line); `src/agent/parse.ts:482-489` (counted as `trailing`; the line has no body statement, so the writer puts it last).
+- Claim: `agentflow-beta\n  accDescr { m } %% c\n  %% e\n  a --> b` writes `accDescr: m`, `%% e`, `a --> b`, `%% c`; the same comment on a line of its own is written in place. Nothing is lost and verify is `[]`. Present before the R59-1 fix (identical at 6477a521c) and not covered by its row, which checks only that `c` is kept. Related, present before, and lost content: `flowchart LR\n  accDescr { m } %% c\n  %% e\n  a --> b` drops `%% c` with no warning, plain and after a rename. Real-input count 0 for both.
+- Evidence: reviewer B's fuzz (2,000 suffixes after `accDescr { m } ` against the same text on its own line: every disagreement outside opaque or refused sources is this one, 52 cases); reviewer A's `scripts/b2c.ts` for both families.
+- Suggested change: a comment-only suffix after the closer is a full-line comment at that position (written before the next statement), in AgentFlow and Flowchart alike, so neither family moves or drops it.
+- How to confirm: in `a trailing comment is kept by the writer`, the AgentFlow source above writes `%% c` before `%% e` and `a --> b`; the Flowchart source keeps `%% c` in place. Both fail at ea4ffdb96.
+
+Response:
