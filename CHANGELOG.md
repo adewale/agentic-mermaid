@@ -732,8 +732,8 @@ read **Breaking changes** before upgrading.
     rejects too) is refused with a syntax error at the header. The comment
     no longer hides an `accTitle`/`accDescr` line after it (one after
     `a --> b %% see [notes` was refused), and the writer keeps each such
-    comment, on a line of its own after its statement: it was dropped
-    without a warning.
+    comment, on a line of its own after its statement, also through edits:
+    it was dropped without a warning.
   - Flowchart and Swimlane: source that parses only with its XML references
     decoded, such as `A --&gt; B` or a `classDef` holding `&amp;`, is drawn
     decoded, as before; the typed parse now keeps it as preserved source,

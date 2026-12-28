@@ -309,7 +309,8 @@ test.each([
 
 // The comment cut is AgentFlow's statement reading, so the statement ends
 // (an accessibility line after it) and the written output read it too: the
-// writer keeps each trailing comment, on its own line after its statement.
+// writer keeps each trailing comment, on its own line after its statement,
+// where an edit leaves it.
 test.each([
   ['agentflow-beta\n  a["x"] --> b %% see [notes\n  accTitle: T\n  c --> d', ['see [notes']],
   ['agentflow-beta\n  a["x"] --> b %% see (notes\n  %% keep\n  c --> d', ['see (notes', 'keep']],
@@ -324,6 +325,10 @@ test.each([
   if (!reread.ok || reread.value.body.kind !== 'agentflow') throw new Error(written)
   expect(reread.value.body.graph.edges.map(edge => [edge.source, edge.target])).toEqual([['a', 'b'], ['c', 'd']])
   expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'COMMENT_DROPPED')).toEqual([])
+  const renamed = mutateChecked(parsed.value, { kind: 'rename_node', from: 'a', to: 'z' })
+  if (!renamed.ok) throw new Error(renamed.error.message)
+  const edge = source.includes('a["x"]') ? 'z[x] --> b' : 'z --> b'
+  expect(serializeMermaid(renamed.value)).toContain(`${edge}\n%% ${comments[0]}\n`)
 })
 
 // A `%%` inside a label, or one that continues a node id (`b%%x`), is no comment.

@@ -40,7 +40,7 @@ function stateScopes(body: StateBody): Array<{ parent: string | null; region: nu
 /** Rebase identities before reparsing can mistake a deleted anchor for a new
  * occurrence with the same spelling. A removed anchor becomes unassociated. */
 export function snapshotBodyCommentAnchors(diagram: ParsedDiagram): ParsedDiagram {
-  if (!diagram.meta.bodyComments?.length || diagram.body.kind !== 'flowchart') return diagram
+  if (!diagram.meta.bodyComments?.length || (diagram.body.kind !== 'flowchart' && diagram.body.kind !== 'agentflow')) return diagram
   // An owned batch can edit the same graph again. Rebase needs the preceding
   // edge identities, not a second copy of all node/style/group data.
   return { ...diagram, body: { ...diagram.body, graph: { ...diagram.body.graph, edges: diagram.body.graph.edges.map(edge => ({ ...edge })) } } } as ParsedDiagram
@@ -56,7 +56,7 @@ export function rebaseBodyComments(diagram: ParsedDiagram, next: ParsedDiagram['
     return id
   }
   const edges = new Map<string, string>()
-  if (diagram.body.kind === 'flowchart' && next.kind === 'flowchart') {
+  if ((diagram.body.kind === 'flowchart' || diagram.body.kind === 'agentflow') && next.kind === diagram.body.kind) {
     const removed = op.kind === 'remove_edge' && typeof op.id === 'string' ? findEdgeIndexById(diagram.body.graph, op.id) : -1
     const beforeOccurrences = new Map<string, number>()
     const afterPairs = new Set(next.graph.edges.map(edge => JSON.stringify([edge.source, edge.target])))
@@ -111,7 +111,7 @@ export function rebaseBodyComments(diagram: ParsedDiagram, next: ParsedDiagram['
   const bodyComments = diagram.meta.bodyComments.map(comment => {
     if (!comment.anchor) return comment
     const { collection, id } = comment.anchor
-    const mapped = collection === 'edges' && (next.kind === 'flowchart' || next.kind === 'state') ? edges.get(id) : rename(id)
+    const mapped = collection === 'edges' && (next.kind === 'flowchart' || next.kind === 'agentflow' || next.kind === 'state') ? edges.get(id) : rename(id)
     const exists = mapped !== undefined && (statements
       ? statements.some(statement => statement.collection === collection && statement.id === mapped)
       : map?.[collection].has(mapped))
