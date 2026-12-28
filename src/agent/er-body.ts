@@ -103,12 +103,14 @@ export function erUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarn
           })
         }
       }
-      // At a relation's second end the `:` of its class or label follows the
-      // name, which Mermaid then reads as an accessibility statement.
-      if (syntax.kind === 'relation' && !syntax.relation.entity2.quoted && /^acc(?:Title|Descr)$/i.test(syntax.relation.entity2.id) && /acc(?:Title|Descr)\s*:/i.test(entry.raw)) {
-        const { id } = syntax.relation.entity2
-        warn(header + entry.line + 1, 'er_keyword_name', `ER name ${id} before a \`:\` is read as a name, where Mermaid reads an accessibility statement`, `quote it ("${id}")`)
-      }
+      // A name or class of these words before a `:` (or `accDescr` before a `{`)
+      // starts Mermaid's accessibility statement in mid-line. Mermaid rejects
+      // that in a relation, and elsewhere drops the entity.
+      const accessibility = references.length ? /(?<![^\x00-\x7F]|[\w\-*.])acc(?:Title(?=\s*:)|Descr(?=\s*[:{]))/i.exec(entry.raw.replace(/"[^"]*"/g, '""')) : null
+      if (accessibility) warnings.push({
+        code: 'UNSUPPORTED_SYNTAX', syntax: 'er_keyword_name', line: header + entry.line + 2,
+        message: `ER ${accessibility[0]} is read as a name or class. Pinned Mermaid reads an accessibility statement there, so it rejects the line or drops what follows; quote a name ("${accessibility[0]}"), or rename a class.`,
+      })
       const classNames = syntax.kind === 'class' ? syntax.classNames : references.flatMap(reference => reference.className?.split(' ') ?? [])
       for (const name of classNames) if (!writableErClassName(name)) warn(header + entry.line + 1, 'er_class_name', `ER class name ${JSON.stringify(name)} has no supported lossless spelling`, 'the source and drawing are preserved, but typed editing is unavailable')
       if ((syntax.kind === 'style' || syntax.kind === 'class-def') && writeErStyleText(syntax.props) === undefined) warn(header + entry.line + 1, 'er_style_text', 'ER style text contains a property or value with no supported lossless spelling', 'the source and drawing are preserved, but typed editing is unavailable')

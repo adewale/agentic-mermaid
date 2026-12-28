@@ -1,3 +1,4 @@
+import type { FamilyStatement } from '../shared/statement-reader.ts'
 import { assertErDiagramWork } from '../shared/family-work-limits.ts'
 import { locateSyntaxError, MermaidSyntaxError } from '../shared/syntax-error.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
@@ -840,6 +841,15 @@ export function erStyleStatementLines(lines: readonly string[]): ReadonlySet<num
     }
   }
   return result
+}
+
+/** What the reader makes of each line, in the entity body or outside one
+ * (FamilyOperations.statements). */
+export function erStatements(lines: readonly string[]): FamilyStatement[] {
+  return findErStatements(lines).map(({ syntax, line, start, endLine }) => ({ line, column: start, endLine,
+    // An attribute may run on to the next line, and would take its words;
+    // only one a quoted comment carries there is a statement of this line.
+    own: syntax.kind !== 'unknown' && (syntax.kind !== 'attribute' || endLine === line || erOpenQuoteAt(lines[line]!) >= 0) }))
 }
 
 /** The lossless ER grammar view. Scope and creation are decided here, before

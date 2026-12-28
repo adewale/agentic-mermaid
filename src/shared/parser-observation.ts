@@ -59,6 +59,15 @@ export function withParserObservation<T>(family: string, observer: ParserObserve
   }
 }
 
+/** `read` outside the caller's scope: a look at the source that is not the
+ * parse being observed, such as source normalization asking a family's reader
+ * what a line is. */
+export function withoutParserObservation<T>(read: () => T): T {
+  const scope = active
+  active = undefined
+  try { return read() } finally { active = scope }
+}
+
 /** A dialect can reuse the actual shared grammar's consumption and writes.
  * Forward those events under the dialect's observation scope; the grammar's
  * normalized source coordinates and mutation snapshots remain unchanged. */

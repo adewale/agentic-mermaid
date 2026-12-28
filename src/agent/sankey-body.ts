@@ -20,7 +20,7 @@
 // ============================================================================
 
 import { csvQuotedFieldIsOpen, findSankeyCycle, isSankeyHeader, parseSankeyDiagram } from '../sankey/parser.ts'
-import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
+import { ACCESSIBILITY_LINE, parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { labelOverflowCollector } from './body-utils.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
@@ -41,7 +41,7 @@ function formatNumber(n: number): string {
  * cannot uphold link addressing stay opaque.
  */
 export function parseSankeyBody(lines: string[], _accessibility: Accessibility = {}): SankeyBody | null {
-  if (lines.some(raw => /^\s*acc(?:Title|Descr)\b/i.test(raw))) return null
+  if (lines.some(raw => ACCESSIBILITY_LINE.test(raw))) return null
   const sourceLines = ['sankey-beta', ...lines]
   try {
     const diagram = parseSankeyDiagram(sourceLines)

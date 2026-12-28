@@ -1,3 +1,4 @@
+import { MIDLINE_ACCESSIBILITY_MESSAGE, midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
 import type { LayoutWarning } from './types.ts'
 import type { PrematureStatement } from './family-registry.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
@@ -94,6 +95,7 @@ export function flowchartUpstreamRejectedSyntaxWarnings(source: string): LayoutW
   const openSubgraphs: number[] = []
   // The links read so far, whose edge ids a later link may repeat.
   const graph = emptyFlowchartGraph()
+  warnings.push(...flowchartAccessibilityNameWarnings(statements, 'flowchart_accessibility_name'))
   for (const { text, line } of statements) {
     if (/^subgraph(?![\w-])/.test(text) && /direction\s+(?:TB|BT|RL|LR|TD)/.test(text)) warnings.push({
       code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_subgraph_direction_text',
@@ -294,6 +296,19 @@ export function linkStyleIndexWarnings(statements: readonly FlowchartStatement[]
     }
   }
   return warnings
+}
+
+// A node name takes more only after a letter, `_`, `-` or `.`: Mermaid's lexer
+// reads a leading number or `*`, and each letter beyond ASCII, as a token.
+const FLOWCHART_WORD = /[A-Za-z_\-.][\w!#$%&'*+.`?\\/-]*$/
+
+/** Each statement naming a node or subgraph `accTitle` or `accDescr` where
+ * Mermaid reads an accessibility line; label text is no name. */
+export function flowchartAccessibilityNameWarnings(statements: readonly FlowchartStatement[], syntax: string): LayoutWarning[] {
+  return statements.filter(({ text }) => {
+    const words = midlineAccessibilityWords(text, FLOWCHART_WORD)
+    return words.length > 0 && (({ topLevel }) => words.some(index => topLevel[index]))(scanFlowchart(text))
+  }).map(({ line }) => ({ code: 'UNSUPPORTED_SYNTAX', line, syntax, message: `${MIDLINE_ACCESSIBILITY_MESSAGE}.` }))
 }
 
 /** The rule above for Flowchart text, a Swimlane's included. */

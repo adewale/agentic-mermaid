@@ -406,7 +406,23 @@ read **Breaking changes** before upgrading.
   `"Billing domain"` as two names; `accTitle` and `accDescr` are quoted too.
   `verify` also reports a relationship inside one subgraph that names another
   where Mermaid would nest it and ours does not, or cannot draw it at all, and
-  an unquoted `accTitle` or `accDescr` that Mermaid rejects.
+  an unquoted `accTitle` or `accDescr` that Mermaid reads as an accessibility
+  line.
+
+- **`accTitle` and `accDescr` without their colon keep their content.** A line
+  such as `accTitle --> C` lost its edge in most families: ours read it as the
+  accessible title. It now draws what Mermaid draws. A line that is no statement
+  of the family, such as `accTitle Sales` in a flowchart, is still the accessible
+  title, and `verify` now says that Mermaid needs the colon
+  (`accessibility_missing_colon`). It also warns where Mermaid reads a name
+  `accTitle` or `accDescr` in mid-line as an accessibility line
+  (`A --> accDescr{x}`). A Class member such as `accTitle: String` is a member
+  now; it became the diagram's title and left the class.
+
+- **`verify` reports a Sequence or Journey source it cannot read.** It threw on a
+  code for a control character, such as `#1;`, on a line the drawing refuses or
+  does not use. Describe and the diagram facts threw on such text in Sequence, ER
+  and Block too, and now give it as written.
 
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an

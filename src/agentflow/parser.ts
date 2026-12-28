@@ -2,6 +2,7 @@ import { containsFlowchartOpaqueSyntax } from '../agent/flowchart-unsupported.ts
 import { coalesceAgentflowLines, type FlowchartLineGroup, type FlowchartScan, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartGroupPosition, flowchartNodeIdLength, flowchartStatementSpans, matchFlowchartLink, matchTextArrow, scanFlowchart, scanFlowchartOpenLabelQuoteAsText } from '../flowchart-lexer.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { parseMermaid } from '../parser.ts'
+import { ACCESSIBILITY_LINE } from '../shared/accessibility-directives.ts'
 import { assertMermaidGraphWork } from '../shared/diagram-limits.ts'
 import { consumeClassShorthandPrefix } from '../shared/mermaid-identifiers.ts'
 import { freezeDisplayPlan, prepareDisplayText } from '../shared/display-text.ts'
@@ -272,7 +273,7 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
       if (/^(?:subgraph|global|flow)\b/i.test(text)) throw syntaxError('Unsupported AgentFlow container declaration')
       const connector = text.match(/^connector\s+([\p{L}\p{N}_.:-]+)(.*)$/u)
       if (connector) { connectors.add(connector[1]!); globals.add(connector[1]!); map?.(connector[1]!, 'connector'); text = `${connector[1]}${connector[2]}` }
-      else if (map && !/^(?:direction|classDef|class|style|linkStyle|click|href|accTitle|accDescr)(?:\s|$)/i.test(text)) mapGraphOccurrences(statement.text, scan, map)
+      else if (map && !/^(?:direction|classDef|class|style|linkStyle|click|href)(?:\s|$)/i.test(text) && !ACCESSIBILITY_LINE.test(text)) mapGraphOccurrences(statement.text, scan, map)
       // An attachment does not redeclare its target or move it into a flow.
       if (attachment && /^[\p{L}\p{N}_.:-]+\s*$/u.test(text)) continue
       if (frames.at(-1)?.global && !/^(?:direction|classDef|class|style|linkStyle|click)\b/.test(text)) {

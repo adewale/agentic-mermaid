@@ -1,3 +1,4 @@
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { authoredSyntaxLocation } from '../shared/parser-source.ts'
 // ============================================================================
 // parseRegisteredMermaid: source → ParsedDiagram (multi-error).
@@ -8,6 +9,7 @@ import { authoredSyntaxLocation } from '../shared/parser-source.ts'
 // than silently dropping the unrecognized construct.
 // ============================================================================
 
+import { withAccessibilityColonsIn } from '../shared/accessibility-colon.ts'
 import { MermaidFrontmatterError, normalizeMermaidSource, preservedMermaidFamilySource, stripMermaidInitDirectives } from '../mermaid-source.ts'
 import { INIT_DIRECTIVE_REGEX, MERMAID_DIRECTIVE_REGEX, splitHeaderStatement } from '../mermaid-source-wrapper.ts'
 import { stripStateComment } from '../state/comment.ts'
@@ -208,6 +210,10 @@ function indentedCanonicalText(body: string): string {
 
 /** Descriptor-dispatched parser with a forward-compatible extension envelope. */
 export function parseRegisteredMermaid(source: string): Result<ParsedDiagram, ParseError[]> {
+  return withRequestLocalCaches(() => parseRegistered(source))
+}
+
+function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   const errors: ParseError[] = []
   let capturedDetection: ReturnType<typeof classifyMermaidFamilyDescriptorFromFirstLine> | undefined
   const captureFamily = (firstLine: string): FamilyDescriptor | null => {
@@ -260,7 +266,7 @@ export function parseRegisteredMermaid(source: string): Result<ParsedDiagram, Pa
   // this exact published body.
   // The envelope remains the single owner of init configuration layers.
   const canonicalSource = capturedFamily?.canonicalSource === 'preserved'
-    ? stripMermaidInitDirectives(familyLine.source.slice(familyLineBoundary))
+    ? withAccessibilityColonsIn(stripMermaidInitDirectives(familyLine.source.slice(familyLineBoundary)), capturedFamily)
     : capturedFamily && INDENTED_GRAMMARS.has(capturedFamily.id)
     ? indentedCanonicalText(authoredEnvelope.body)
     : authoredEnvelope.text

@@ -1,3 +1,4 @@
+import { statementsAlone } from '../shared/statement-reader.ts'
 import { diagnoseQuadrantConfig } from '../quadrant/config-diagnostics.ts'
 import { projectQuadrantPositioned } from '../positioned-views/quadrant.ts'
 import { withFrontmatterTitle } from '../mermaid-source.ts'
@@ -28,6 +29,7 @@ function layoutChart(ctx: FamilyLayoutContext, visual: QuadrantVisualConfig) {
 /** The quadrant SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const QUADRANT_SVG_HOOKS = {
+  statements: statementsAlone(text => parseQuadrantChart(['quadrantChart', ...text.split('\n')])),
   configDiagnostics: diagnoseQuadrantConfig,
   statementEnds: quadrantStatementEnds,
   normalizeRequest: ctx => ({

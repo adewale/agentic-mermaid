@@ -6,6 +6,7 @@ import { normalizeBrTags } from '../multiline-utils.ts'
 import type { MindmapDiagram, MindmapNode, MindmapShape } from './types.ts'
 import {
   appendGrammarAccessibilityLines,
+  ACCESSIBILITY_LINE,
   parseAccessibilityDirective,
   scanAccessibilityDirectives,
 } from '../shared/accessibility-directives.ts'
@@ -80,7 +81,7 @@ export function parseMindmap(source: string): MindmapDiagram {
     const startLine = start + 1
     const trimmed = raw.trim()
     if (!trimmed || trimmed.startsWith('%%')) continue
-    if (/^acc(?:Title|Descr)\b/i.test(trimmed)) {
+    if (ACCESSIBILITY_LINE.test(trimmed)) {
       const kind = /^accTitle\b/i.test(trimmed) ? 'accTitle' : 'accDescr'
       throw new MindmapParseError(`Mindmap ${kind} must contain a non-empty value`, index + 1)
     }
@@ -484,7 +485,7 @@ export function mindmapNonportableTextLines(source: string): Array<{ line: numbe
   if (header < 0) return problems
   for (const { raw, start } of mindmapStatements(lines, header + 1)) {
     const text = raw.trim()
-    if (!text || text.startsWith('%%') || /^acc(?:Title|Descr)\b/i.test(text)) continue
+    if (!text || text.startsWith('%%') || ACCESSIBILITY_LINE.test(text)) continue
     const node = readNode(text)?.node
     const payload = readNodeFrame(text)?.label
     // Mermaid's Markdown String holds no quote or backtick; ours reads one to

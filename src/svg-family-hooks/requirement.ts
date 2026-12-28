@@ -1,3 +1,4 @@
+import { statementsAlone } from '../shared/statement-reader.ts'
 import { diagnoseRequirementConfig } from '../requirement/config-diagnostics.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { readRequirementDiagram } from '../requirement/parser.ts'
@@ -6,6 +7,7 @@ import { lowerRequirementScene, projectRequirementPositioned } from '../requirem
 import { frontmatterTitle, preservedMermaidFamilyText } from '../mermaid-source.ts'
 import { requirementStatementEnds } from '../requirement/lexer.ts'
 export const REQUIREMENT_SVG_HOOKS = {
+  statements: statementsAlone(text => readRequirementDiagram(`requirementDiagram\n${text}`)),
   configDiagnostics: diagnoseRequirementConfig,
   statementEnds: requirementStatementEnds,
   layout: ctx => {

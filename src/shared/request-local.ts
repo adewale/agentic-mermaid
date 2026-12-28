@@ -1,6 +1,7 @@
 // Request-local caches answer reads repeated within one request: prepared
-// text blocks, display plans and marker facts. Every request entry (SVG, PNG,
-// the resolved Scene, layout JSON, verify and terminal output) runs inside
+// text blocks, display plans, marker facts and a family's reading of a source
+// that names accTitle or accDescr. Every request entry (SVG, PNG, the resolved
+// Scene, layout JSON, verify, terminal output and a parse) runs inside
 // withRequestLocalCaches. A nested request shares its enclosing request's
 // entries, and all of them are dropped when the outermost request returns,
 // so nothing a request read stays on the heap after it and no request reads

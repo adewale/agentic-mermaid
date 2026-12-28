@@ -1,6 +1,6 @@
 import { diagnoseClassConfig } from '../class/config-diagnostics.ts'
 import { resolveClassRenderOptions } from '../class/config.ts'
-import { classStatementEnds } from '../class/parser.ts'
+import { classStatementEnds, classStatements } from '../class/parser.ts'
 import type { PositionedClassDiagram } from '../class/types.ts'
 import { projectClassPositioned } from '../positioned-views/class.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
@@ -10,6 +10,7 @@ import { sceneLowering } from '../scene/drawing.ts'
 /** The class SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const CLASS_SVG_HOOKS = {
+  statements: classStatements,
   configDiagnostics: diagnoseClassConfig,
   statementEnds: classStatementEnds,
   normalizeRequest: ctx => ({

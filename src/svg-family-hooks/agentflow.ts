@@ -1,3 +1,5 @@
+import { parseAgentflow } from '../agentflow/parser.ts'
+import { statementsAlone } from '../shared/statement-reader.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { projectGraphPositioned } from '../positioned-views/graph.ts'
 import { sceneLowering } from '../scene/drawing.ts'
@@ -9,6 +11,7 @@ import { diagnoseFamilyConfig } from '../shared/family-config-diagnostics.ts'
 import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
 
 export const AGENTFLOW_SVG_HOOKS = {
+  statements: statementsAlone(text => parseAgentflow(`agentflow-beta\n${text}`)),
   configDiagnostics: context => [...diagnoseFamilyConfig('agentflow', context), ...flowchartSectionDiagnostics(context.root)],
   statementGroups: coalesceAgentflowLines,
   normalizeRequest: ctx => ({ renderOptions: resolveFlowchartRenderOptions(ctx.source.frontmatter, ctx.renderOptions) }),

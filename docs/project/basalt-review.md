@@ -5199,7 +5199,7 @@ Both reviewers found sound: writing the colon in never moves warning lines, offs
 - Suggested change: find packed statements with Sequence's own splitter (`scanSequenceStatementLines`), test each statement's raw text, place the colon at its column; delete `PACKED_COLONLESS` (see R62-2 for the general form).
 - How to confirm: rows for `sequenceDiagram\nA->>B: a #59; accTitle x` and `sequenceDiagram\n%% TODO; accTitle later\nA->>B: hi`: no warnings, drawn text without the colon, serializer keeps `#59; accTitle x` and `%% TODO; accTitle later`. They fail at 7312e750b.
 
-Response:
+Response: fixed. The `;`-splitting pattern is gone. Sequence's descriptor supplies its own statement spans (`statementSpans`, from `scanSequenceStatementLines`), each span is tested as written, and the colon goes at that span's column. Its splitter no longer lets a colonless `accTitle ->> B: hi; C->>D: yo` swallow the second message either. Red on 7312e750b, green now: the `#59;` message, the `Sales #59; accDescr Team` alias and the `%% TODO; accTitle later` comment rows in section-a-render-contract.test.ts.
 
 ### R62-2. Important. The per-family statement table is a second copy of twenty grammars, narrower than our readers and Mermaid, so ER relationships and attributes, Sequence messages and Class members Mermaid accepts become the title
 
@@ -5214,7 +5214,7 @@ Response:
 - Suggested change (both reviewers agree on the shape): no second grammar. A family's descriptor answers "is this one of my statements" from its own reader, over its own statement split (which also closes R62-1), beside `statementEnds`; ER uses its reader's attribute word, key list and cardinalities; Class uses the reader's body state; Sequence its actor/arrow rule. Block stays as at the base until its reader reads these shapes (record it, do not widen the table).
 - How to confirm: the lines above in the "draws … and gives it no other meaning" table: each draws its relationship, attribute, message or member, with no warning; Block's rows as a recorded known gap.
 
-Response:
+Response: fixed; the table is deleted. A descriptor hook, `statementReader`, answers from the family's own reader: ER, Sequence, Class and Gantt from their statement readers, the other families by parsing the statement alone. Class also declares `directiveEnds`, its body extents from its statement tree, so a body line is a member with a colon or without, which closes the `accTitle: String` member loss; the writer and member edits follow. Every line in the evidence is now drawn without a warning, except two our readers do not read under any name: an ER attribute whose backticked name holds a space, and Block's `accTitle block:g` composite; both stay the title, as at the base, and are recorded in divergences.md. The other two Block shapes are drawn, because Block's reader does read them. Red on 7312e750b, green now: the ER, Sequence, Class and Block rows.
 
 ### R62-3. Minor. C4: a quoted string continuing onto a line that starts `accDescr `/`accTitle ` is read twice, and the new warning hides `c4_opaque` and says Mermaid rejects it
 
@@ -5223,7 +5223,7 @@ Response:
 - Suggested change: C4 supplies statement ends (its quoted-argument spans) through the existing `statementEnds` mechanism, so continuation lines are never read as directives, with or without the colon.
 - How to confirm: a "nothing to report" row for the source above: no `<desc>`, warnings `[]` (or `c4_opaque` only, if the body stays opaque).
 
-Response:
+Response: fixed. C4 supplies its statements' extents through `directiveEnds` (not `statementEnds`, which would also join its lines), so a continuation line is never a directive, with the colon or without, and `c4_opaque` is reported again. Red on 7312e750b, green now: the three C4 rows.
 
 ### R62-4. Minor. The mid-line warning uses ER's word boundary for Flowchart, Swimlane, AgentFlow, Class and Quadrant
 
@@ -5232,7 +5232,7 @@ Response:
 - Suggested change: each family's word boundary (for Flowchart, Class and Quadrant only an ASCII letter, `_`, `-` or `.` continues the word); ER keeps its own.
 - How to confirm: `flowchart TD\nA --> éaccDescr{x}`, `flowchart TD\nA --> 1accTitle:::hot` and `classDiagram\nB -- éaccTitle : go` in the "is drawn and reported" table.
 
-Response:
+Response: fixed, from the boundary measured on Mermaid 12.2.0 over 28 names, which differs from the suggested one. Flowchart: the word goes on after a letter, `_`, `-` or `.` and any later name character (`x1accTitle:::c` and `x/accTitle:::c` are accepted, `1accTitle:::c` and `*accTitle:::c` are not). Class: after an ASCII letter, digit or `_` (`x-accTitle` and `x.accTitle` are rejected). Quadrant: after an ASCII letter only. ER is unchanged. Our warnings agree with Mermaid on all 28. Red on 7312e750b, green now: six added rows, among them `x/accTitle:::hot`, which we warned about wrongly.
 
 ## Round 63 (scheduled; pre-merge for basalt/engine-errors-2, decision 93(1)) — 2026-12-28: candidate ea4ffdb96 = basalt/engine-errors-2 59373d011 (R60-1, R60-2 fixes) merged with basalt-backend a9146058d; also the fixes merged on the integrator's check, R61-1..3 (`git diff 09c5102a9 ada3aa10e`) and R59-1..2 (`git diff 6477a521c 2e7e8ff78`)
 
@@ -5300,7 +5300,7 @@ Both reviewers found sound: 656 real and 271 docs-corpus SVG and ASCII renders b
 - Suggested change: no read is made for a question the source cannot raise: `classDirectiveEnds` returns `classStatementEnds(lines)` unless some line matches `/acc(?:Title|Descr)/i` (and see R64-3: take body extents from the tree the parser already builds).
 - How to confirm: `readClassStatements` is called 2 times per `parseRegisteredMermaid` and 11 per `verifyMermaid` on the plain class diagram (4 and 19 at 9d272d735).
 
-Response:
+Response: fixed. A source with neither word asks the family nothing, neither its statements nor its statement ends, at the one place every caller goes through (`readFamily` in accessibility-colon.ts). `readClassStatements` is called 2 times per parse and 11 per verify on the plain diagram again (4 and 19 before). The source map's directive search, which ran two scans of every source in any family, also returns early without either word. Class parse time over the 38 real Class diagrams against a0102f5d7, 6 balanced rounds: 0.881 [0.822, 0.945].
 
 ### R64-2. Minor. A caller's parser observation now receives events from the statement-reader probes: statements and nodes the diagram does not contain, at the wrong lines
 
@@ -5310,7 +5310,7 @@ Response:
 - Suggested change: normalization-time reads run with observation suspended (one helper in `parser-observation.ts` that saves and clears `active`); with R64-3 there are no fragment parses left, but the suspension is still needed so a family's own read is not observed twice.
 - How to confirm: a `parser-observation.test.ts` row: under `withParserObservation`, the colonless Flowchart and Kanban sources give the same events as with the colon, and the C4 source gives the same count as at 7312e750b.
 
-Response:
+Response: fixed. The family is asked under `withoutParserObservation` (parser-observation.ts), which saves and clears the caller's scope. Red on 4943c5661, green now, in parser-observation.test.ts: colonless Flowchart, Kanban and Class sources give the events of the colon form (Class differed at 7312e750b too). C4 gives the 7312e750b count, 85 events a parse; its row, each statement reported once by a render, holds on both and guards that.
 
 ### R64-3. Minor (design). Four hooks are views of one reader result; Class answers them with three reads, and Sequence packing is still hard-coded beside its hook
 
@@ -5319,7 +5319,7 @@ Response:
 - Suggested change: one optional hook, `statements(lines) → Array<{ line, column, endLine, own }>`, computed once per source by the family's own read (Class from its statement tree, as ER does), with directive ends, packed spans and the statement test derived in `accessibility-colon.ts`; `normalizeSource` asks the descriptor for spans instead of matching `sequenceDiagram`. Together with R64-2's suspension this closes R64-2 by construction.
 - How to confirm: `src/mermaid-source.ts` has no `sequenceDiagram` match for accessibility; a Class verify with `accTitle: Pets` makes one tree read per normalization.
 
-Response:
+Response: done. `statements(lines, ends?)` replaces `directiveEnds`, `statementSpans` and `statementReader`: `{ line, column, endColumn?, endLine, own }`, with `endColumn` only from a family that takes `;` for a line break (Sequence), so that its statements can be cut out as written. Directive ends, packed lines and the statement test are derived in accessibility-colon.ts, and mermaid-source.ts matches no `sequenceDiagram` for accessibility. Class, ER, C4 and Sequence answer from one read of the source. One reading serves every caller in a request (`RequestLocalMap`; a parse is a request now), so a Class verify with `accTitle: Pets` reads the tree 16 times, 5 above the plain diagram, once for each distinct text asked about, where it was 31. Not closed by construction: the families whose parser refuses a whole source for one line it cannot read (Flowchart, State, Kanban and others, through `statementsAlone`) still read the colonless line by itself, so R64-2 rests on the suspension there. `statementEnds` and `statementGroups` stay: they also join canonical text and comments.
 
 ## Round 65 (pre-merge, decision 93(1)) — 2026-12-28: basalt/family-rejections b5dadb17b (decision 95(4) for AgentFlow with R57-3; R63-5) merged onto basalt-backend 3ff6ff971 (candidate d19da57dc, integrator's local merge); scope `git diff 3ff6ff971 d19da57dc -- src docs CHANGELOG.md`
 
@@ -5387,7 +5387,7 @@ Response: fixed with a registry rather than a separate process. Every module-lev
 - Suggested change: a refusal is not "no statements": `readOr(..., null)` (cached too), and `colonlessAccessibilityLines` returns `found: []` on a refusal, so the family's own parse reports it, as at 4943c5661. Reviewer A applied this (about six lines) in a scratch copy: 10,980 accessibility-mix sources across Sequence, Class, C4, ER, Block, Flowchart, State, Kanban, Mindmap, Journey and Gantt match 4943c5661 apart from the 24 intended Journey verify fixes.
 - How to confirm: a row at the colon-writing boundary beside the `accTitle Sales` ER rows: the source above draws entity B and has no `<title>`. Fails at 5cc77688d.
 
-Response:
+Response: fixed. A refusal is `null`, not an empty list, and is cached as such (`readFamily` in accessibility-colon.ts). `colonlessAccessibilityLines` then finds nothing and `packedStatementLines` cuts nothing, so every line stays the family's and its parse reports the refusal, as at 4943c5661. Red on 822cc52f9, green now: both sources of the evidence, in section-a-render-contract.test.ts, keep their second entity and get no title. The 11,808 insertion sources give the same counts (0 newly refused).
 
 ### R66-3. Minor. Describing a Block diagram as JSON or a tree throws on a label entity, including a source that renders
 
@@ -5397,7 +5397,7 @@ Response:
 - Suggested change: describe never throws on text a reader refuses: use the stored authored label, or read it as `readOr` does for verify, at the Block tree projection.
 - How to confirm: `block\nA["&#1;"]` and `block\nA["#1;"]` in a describe-total check (the validator fuzz examples): they return JSON. Throw at 5cc77688d.
 
-Response:
+Response: fixed with the describe fold-in, by one rule: text a read-back surface cannot read as drawn stands as written. Block ids and labels, ER entity names and Sequence payloads each apply it where describe and the facts read them. The validator fuzz now runs `describeMermaid`, `describeMermaidTree`, `describeMermaidFacts` and `analyzeMermaid` on every source of every family that parses, with this finding's sources among its examples; Block, ER and Sequence fail on 822cc52f9. 20,458 variants of real diagrams and 19,149 generated sources: 0 throws.
 
 ### R66-4. Minor. ER: verify reports RENDER_FAILED for an attribute comment the default render draws
 
@@ -5406,5 +5406,49 @@ Response:
 - Evidence: both reviewers, at three revisions.
 - Suggested change: one judgement for control characters in ER text: the attribute-comment reader refuses the decoded control character as it does `#1;`, so render and verify agree.
 - How to confirm: the source in `VERIFY_EXAMPLES.er` in `src/__tests__/property-validator-surface-fuzz.test.ts`. Fails at 5cc77688d.
+
+Response: fixed, the other way round from the suggestion. ER's relation labels, entity names and aliases already draw a decoded control character as `?` and verify clean, through the display rule all families share (`sanitizeDisplayLines`); only the attribute comment gave the Scene its raw text. It now goes through the same rule, so render, verify and strict layout agree and no source that drew is refused. `#1;` is still refused in every ER text. The source is in `VERIFY_EXAMPLES.er`; the same source with the raw character is clean too.
+
+## Round 67 (pre-merge, decision 93(1)) — 2026-12-28: basalt/request-scope 77124f35a (R66-1) and basalt/family-rejections 74093c622 (R65-1..4) merged onto basalt-backend c34545e63 (candidate 3b8333c3a, integrator's local merge); scope `git diff c34545e63 77124f35a` and `git diff b5dadb17b ae6a4cbe5`
+
+Both reviewers found sound: `execute` is synchronous (no async, `microtaskMode: 'afterEvaluate'`, no `await` in a registered module), so capture and restore cannot interleave with another request and restoring the captured values is exact for every scope in the main bundle; each registration restores the variable its module's `finally` restores (route-scratch zeroes exactly the columns interrupted frames wrote; request-local clears its maps only at depth 0); no duplicate registrations in the built chunks; the `;(` lines survive minification; library and browser users pay one closure per module; unregistered module state found (usecase parser, compaction `nextEdgeId`, pooled router scratch) is reset on entry; the output cache, `WeightedLru` and lazy family completion write whole entries only; SVG and ASCII byte-identical to the base. On R65: 71 AgentFlow probes against the pinned 12.2.0 gave no false warning beyond R67-2 (`---`, `--o`, `---->`, `-.-`, `==>`, `~~~`, `&`, `;`, `:::`, `@{…}`, link ids, subgraphs, style/classDef/linkStyle/click, accTitle, comments holding `--`, shapes inside link text, `direction` lines, multi-line link text); comments after accessibility closers in 19 families × 9 variants are not lost, duplicated or reordered, with correct line numbers; SVG byte-identical to the base except Kanban, which now renders; b5dadb17b's duplicated trailing-space comment in ER and Gantt is fixed; the R65-1 comment-group filter is exact; R65-3's copy-on-first-write is correct. Four findings proposed, all survived cross-examination; four logged.
+
+### R67-1. Minor. In the installed Node package two kernel scopes register inside the call, after the capture, so a timed-out first `execute` leaves them open
+
+- Where (3b8333c3a): `src/shared/request-local.ts:39-41` (the comment: a scope module "never" loads within a synchronous call); `src/layout/optimization-budget.ts:13-14` (`active`) and `src/elk-layered/kernel/options.ts:50-51` (`parsedTexts`), bundled into `dist/layout-optimization.cjs` and `dist/elk-solver.cjs` (`tsup.config.ts:59-62`) and loaded by a synchronous `require` on first use (`src/optional-kernels.node.js:7-9`, `src/layout/optimization-context.node.ts:6`, `src/elk-solver.node.cjs:8`; trigger `src/positioning.ts:190`).
+- Claim: in the shipped Node build (what `agentic-mermaid-mcp` runs), each kernel bundle keeps its own copy of those scopes and loads inside the first request that needs it; if that request is an `execute` that times out inside a layout, neither scope is restored: the kernel's budget stays active outside any request and `parsedTexts` stays set, so later ELK layouts reuse and never drop the interrupted layout's tables (against `options.ts:44-47`). The R66-1 class is closed in source, not in the package. No output difference found. Also, the R66-1 Response lists `scoped` in `src/render-options-snapshot.ts` as registered; it has no registration line (restored only in `finally`, lines 99 and 143-145).
+- Evidence: Reviewer A built the head with tsup and ran `review/a/probes/kernel-late.mjs` (node, `ulimit -v 3000000`, MCP `handleRequest`): 18 scopes before and after a plain render; an `execute` of a balanced-quality render of a 900-edge tree at `timeoutMs: 1500` times out, then 20 scopes and `layoutOptimizationActive()` is `true`; the source build gives `false`. Reviewer B: the same call without the timeout goes 18 → 19 and leaves `active` false; 5 sources × 3 option sets showed no SVG, receipt, layout or verify difference.
+- Suggested change: no scope can stay open whenever it loads: restore also returns any scope registered during the call to its value when it loaded (each registration records its initial restore), or `executeInSandbox` loads the synchronous kernels before the capture; correct the comment, register `scoped`, and fix the Response's inventory.
+- How to confirm: against the built package, a first `execute` that times out in a quality layout leaves `layoutOptimizationActive() === false` and `parsedTexts` clear. Fails at 3b8333c3a.
+
+Response:
+
+### R67-2. Minor. The AgentFlow link-text reading ignores strings: false `agentflow_link` on a quoted edge label holding `--`, and any quoted edge label turns the rule off for the rest of the diagram
+
+- Where (3b8333c3a): `src/agent/agentflow-unsupported.ts:122-133` (`edgeTextRejection`), `:249` (the `/"|%%/` check).
+- Claim: in Mermaid's `edgeText` state `<*>["]` opens a string read as `STR`, so `--` inside quotes is text; `edgeTextRejection` reads through it and reports a link Mermaid accepts. And since the quote check runs after a successful end, the common `a -- "label" --> b` form returns no verdict for the whole diagram, so later rejections b5dadb17b reported are silent. Introduced by ae6a4cbe5 (R65-2); real input 0.
+- Evidence: both reviewers against the pinned reference: accepted by Mermaid, warned by us: `a -- "x -- y" --> c`, `a -- "pre--post" --> c`, `a -- "x -- y" --x c`, a markdown string, `--->`, `e1@--`, a multi-line string; rejected at line 3 by Mermaid, warned at b5dadb17b, silent now: `a -- "x" --> c\n  d[x(y)] --> e`.
+- Suggested change: read a `"` as Mermaid's string token: skip to its closing quote (no verdict if unclosed), and give up only on a string that is not the whole edge text. Reviewer B's scratch patch (about six lines with R67-3) removes all eight false warnings and adds none over 71 probes.
+- How to confirm: rows `a -- "x -- y" --> c` → `[]` and `a -- "x" --> c\n  d[x(y)] --> e` → `agentflow_label@3` in the AgentFlow rejection table. Fail at ae6a4cbe5.
+
+Response:
+
+### R67-3. Minor. The link-text reading is quadratic on whitespace
+
+- Where (3b8333c3a): `src/agent/agentflow-unsupported.ts:123-128` (the sticky `/\s*-{2,}[x>]/y` tried at every cursor rescans each whitespace run); `scan.links.slice(index + 1)` per `---` link.
+- Claim: round 65 recorded the rule as linear (hostile 45-100k-character inputs at most 77 ms); after a `---`, a run of spaces or blank lines now costs quadratic time in verify (render untouched). Introduced by ae6a4cbe5; real input 0.
+- Evidence: both reviewers, `agentflow-beta\n  a --- b` + N spaces + `c --> d`: 20k / 40k / 80k spaces take 105-130 / 437-494 / 1,809-1,961 ms at the candidate against 3-46 ms at the bases; N blank lines 2,073 ms at 80k; a single-line chain `n0 --- m0 --> n1 …` takes 19 / 41 / 137 ms at 38k / 78k / 158k characters from the `slice`.
+- Suggested change: try a link only where `source[cursor] === '-'` with `/-{2,}[x>]/y` (Mermaid's leading `\s*` only decides which token takes the whitespace), drop the pre-skip loop, and find the later link by index. Reviewer B: 14-17 ms at 80k with identical verdicts.
+- How to confirm: the 80k-space source runs the rule in under 50 ms with the verdict table unchanged.
+
+Response:
+
+### R67-4. Minor. R65-4 trims trailing whitespace off a statement after an `accDescr {…}` closer, so Kanban and Venn spans run past the statement
+
+- Where (3b8333c3a): `src/shared/accessibility-directives.ts:82,89` (`content.slice(closing + 1).trim()`, then `indent + suffix`; b5dadb17b kept the end); consumers that right-align the suffix to the physical line: `src/kanban/parser.ts:122`, `src/venn/parser.ts:78`.
+- Claim: when the closer line ends in whitespace, the column moves right by its length: spans, labels and Kanban's error and comment columns point past the statement. Writer and verify output unchanged. Introduced by ae6a4cbe5; real input 0.
+- Evidence: both reviewers: `venn-beta\n  accDescr { m } set A   \n  set B` maps A to 2.21-2.26 on a 24-character line (2.18-2.23 without the spaces and at the base); Reviewer B: `kanban\n  accDescr { m } todo[Todo]   \n    t1[Task]` moves `todo` from 2.18 to 2.21 and its label from 2.23-2.27 to 2.26-2.30; only Kanban and Venn of 24 families change.
+- Suggested change: a statement suffix keeps its position by construction: the directive returns the suffix's own column (from the closer's `}`) and Kanban and Venn use it instead of right-aligning; at least keep `indent + after.trimStart()` untrimmed at the end.
+- How to confirm: span rows for both sources: start column 18, Venn end 23. Fail at ae6a4cbe5.
 
 Response:

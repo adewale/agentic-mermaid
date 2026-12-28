@@ -1946,7 +1946,7 @@ function stateReadOtherwiseWarnings(statements: readonly StateStatement[], heade
     }
     const transition = matchTransitionLine(text)
     if (transition) {
-      if (depth === 0 && transition.label !== undefined && /^acc(?:Title|Descr)$/i.test(transition.to)) {
+      if (depth === 0 && (transition.label !== undefined || text.includes(':::')) && /^acc(?:Title|Descr)$/i.test(transition.to)) {
         warn(statement, 'state_accessibility_endpoint', 'The top-level labeled transition is preserved in source. Pinned Mermaid reads this destination followed by a colon as an accessibility directive; rename the destination or remove the label for typed editing.', statement.toLine)
       }
       for (const endpoint of new Set([transition.from, transition.to])) {
