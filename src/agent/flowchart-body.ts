@@ -156,7 +156,8 @@ function readsOnlyDecoded(source: string): boolean {
 // ---- SourceMap --------------------------------------------------------------
 
 function flowchartSourceSegments(lines: readonly string[], coalesce: (lines: readonly string[]) => FlowchartLineGroup[]): SourceStatementSegment[] {
-  return coalesce(lines).flatMap(group =>
+  // A comment group is no statement: an id in it locates nothing.
+  return coalesce(lines).filter(group => group.directive || !group.text.trimStart().startsWith('%%')).flatMap(group =>
     flowchartStatementSpans(group.text).map(segment => {
       const scan = scanFlowchart(segment.text)
       const regionsByStart = new Map<number, FlowchartRegion>()

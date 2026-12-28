@@ -110,6 +110,26 @@ function labelRejection(source: string, at: number, title: boolean): { reason: s
 }
 
 const KEYWORD_STATEMENT = /^(?:style|linkStyle|classDef|class|click|acc(?:Title|Descr)|direction)\b/i
+// Mermaid's lexer reads the rest of a line holding this, from any token it
+// starts at statement level, as one direction token (labels and comments
+// included).
+const DIRECTION_LINE = /direction\s+(?:TB|BT|RL|LR|TD)/
+
+/** Mermaid's reading of a `--` that is not a link (`--+[x>]`): the start of
+ * link text, read across lines to the next `--+[x>]`. `end` is where that
+ * link ends; a `--` before it that is no link, or the end of the text, is a
+ * rejection. */
+function edgeTextRejection(source: string, at: number): { reason: string; unclosed?: true } | { end: number } {
+  const link = /\s*-{2,}[x>]/y
+  let cursor = at + 2
+  while (/\s/.test(source[cursor] ?? '')) cursor++
+  for (; cursor < source.length; cursor++) {
+    link.lastIndex = cursor
+    if (link.test(source)) return { end: link.lastIndex }
+    if (source[cursor] === '-' && source[cursor + 1] === '-') return { reason: 'a `--` in it is no `-->` or `--x`' }
+  }
+  return { reason: 'no `-->` or `--x` ends it', unclosed: true }
+}
 
 /** A comment ours cuts where Mermaid reads no comment ending a statement:
  * on a header with no direction (its lexer reads a direction or a line end
@@ -184,6 +204,13 @@ function firstRejection(source: string): Rejection | undefined {
   for (const group of groups) {
     if (starts[group.line]! >= cut) return undefined
     if (group.directive || !group.text.trim() || group.text.trimStart().startsWith('%%')) continue
+    const groupLines = [group.line, ...(group.joined ?? []).map(joined => joined.line)]
+    if (groupLines.some(line => DIRECTION_LINE.test(lines[line]!))) {
+      // A line Mermaid reads as a direction is one token it accepts; past one
+      // inside a statement, it reads another text than ours.
+      if (groupLines.length > 1 || header) return undefined
+      continue
+    }
     for (const comment of group.comments ?? []) {
       const text = lines[comment.line]!
       const opens = starts[comment.line]! + text.lastIndexOf('%%', text.lastIndexOf(comment.text) - 2)
@@ -198,9 +225,34 @@ function firstRejection(source: string): Rejection | undefined {
       if (KEYWORD_STATEMENT.test(statement.text)) continue
       let title = /^(?:flow|connector)\s/i.test(statement.text)
       let outside = statement.text
-      for (const region of scanFlowchartOpenLabelQuoteAsText(statement.text).regions) {
+      const scan = scanFlowchartOpenLabelQuoteAsText(statement.text)
+      // A `--` that is no link starts link text, which runs to the next
+      // `-->` or `--x`: where Mermaid's ends elsewhere than ours, its reading
+      // has left ours.
+      // Mermaid's link text ends here; ours reads no label before it.
+      let linkText = -1
+      const edgeTexts = new Map(scan.regions.filter(region => region.kind === 'edge-text').map(region => [region.start, region]))
+      for (const [index, link] of scan.links.entries()) {
+        const text = statement.text.slice(link.start, link.end)
+        if (!text.startsWith('--') || /^-{2,}[x>]$/.test(text)) continue
+        const start = at(group, statement.start + link.start)
+        if (start >= cut) break
+        const edge = edgeTextRejection(read, start)
+        if ('reason' in edge) {
+          if (edge.unclosed && !directive.ends) return undefined
+          return warning('agentflow_link', flowchartGroupPosition(group, statement.start + link.start).line + 1, `Mermaid 12.2.0 rejects this AgentFlow link: it reads \`--\` as the start of link text, and ${edge.reason}. Ours draws it as written; AgentFlow's links are \`-->\`, \`--x\` and \`-.-\`.`)
+        }
+        // Ours reads on from where Mermaid's link ends: the closer of our
+        // link text, or a later link of ours that ends there. A quote in
+        // Mermaid's link text opens a string; a `%%` there is text.
+        const closer = edgeTexts.has(link.start) ? scan.links[index + 1] : scan.links.slice(index + 1).find(later => at(group, statement.start + later.end) === edge.end)
+        if (!closer || at(group, statement.start + closer.end) !== edge.end || /"|%%/.test(read.slice(start, edge.end))) return undefined
+        linkText = edge.end
+      }
+      for (const region of scan.regions) {
         if (region.parent !== -1 || (region.kind !== 'shape' && region.kind !== 'pipe')) continue
         const start = at(group, statement.start + region.start)
+        if (start < linkText) continue
         if (start >= cut) return undefined
         const label = labelRejection(read, start, title)
         title = false

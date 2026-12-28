@@ -5151,7 +5151,7 @@ Both reviewers found sound: the AgentFlow `text` lexer port matches the compiled
 - Suggested change: no comment is read as a statement: `flowchartSourceSegments` skips comment groups (`!group.directive && group.text.trimStart().startsWith('%%')`, the test `markDroppedComments` already applies). Reviewer B verified it in a scratch copy (suffix equals own-line in Flowchart, AgentFlow and Swimlane).
 - How to confirm: a writer-property row whose tail is a node-only statement named in the comment (`%% see a` with `a[A]` / `b --> a`), and `source.spans.nodes.get('a').start.line` is the statement's line. Both fail at d19da57dc.
 
-Response:
+Response: fixed (basalt/family-rejections): `flowchartSourceSegments` skips comment groups (the test `markDroppedComments` applies), so no comment is read as a statement in Flowchart, Swimlane or AgentFlow. Rows: `flowchart LR\n  accDescr { m } %% see a\n  a[A]\n  b --> a` and `agentflow-beta\n  %% see a\n  a[A] %% note\n  b --> c` locate `a` at line 3 and write each comment before or after its statement; the writer property's tail now includes the node-only `a[A]` / `b --> a` (example `%% see a`). Red→green: both rows and the property fail at b5dadb17b.
 
 ### R65-2. Minor. The AgentFlow rule warns on source Mermaid accepts where Mermaid's lexer leaves statement level: Flowchart-only links and the whole-line `direction` rule
 
@@ -5161,7 +5161,7 @@ Response:
 - Suggested change: no verdict where Mermaid's lexer state is not statement level: stop reading (return `undefined`) once a statement holds a top-level `--` not followed by `-*[x>]` and not opening an edge-text region ours reads; and when a group's first line matches `/direction\s+(?:TB|BT|RL|LR|TD)/`, skip that line if the group is one line, otherwise no verdict.
 - How to confirm: the seven sources as no-warning rows in the AgentFlow rejection table; `a --> b[x(y)]`, `a ---- b[x(y)] --> c` and `a[x(y)] --> b` still warn. Fail at d19da57dc.
 
-Response:
+Response: fixed: no verdict where Mermaid's lexer leaves statement level. (a) For a top-level `--` that is not `--+[x>]`, the rule reads Mermaid's link text from it (START_LINK, then text to the next `\s*--+[x>]`, across lines): where that ends where one of our links ends it reads on past it, otherwise it gives no verdict; a `--` in the text that is no link, or no link to end it, is Mermaid's rejection, reported as `agentflow_link` (`a ---- b[x(y)] --> c`, `a --- b`; checked against the reference). A quote or `%%` in that text gives no verdict. (b) A group with a line matching `/direction\s+(?:TB|BT|RL|LR|TD)/` is skipped when it is one line and gives no verdict otherwise. The seven sources are rows (six with no warning; `a["Set direction TB"] --> b(x(y))` is refused by ours, so only `agentflow_opaque`); the three controls still warn. Fuzz: 0 false warnings over 309 accepted drawn sources in a 2,500-source link/label fuzz, 2,678 accepted over reader-diff seeds 1-10, and the earlier probe sets; AgentFlow seed 2 unwarned 26 → 22.
 
 ### R65-3. Minor. `coalesceFlowchartLines` writes into its caller's read-only array
 
@@ -5171,7 +5171,7 @@ Response:
 - Suggested change: the input is never written: copy on the first write (or always), and drop the `as string[]` casts.
 - How to confirm: a `coalesceFlowchartLines` boundary check that its argument is unchanged after coalescing `accDescr { m } %% c`. Fails at d19da57dc.
 
-Response:
+Response: fixed: `coalesceLines` copies its input on the first write (one `write` helper; the `as string[]` casts are gone). Boundary rows in `flowchart-parser-conformance.test.ts` coalesce a frozen input for Flowchart (closer comment) and AgentFlow (statement and trailing comment after the closer) and check it is unchanged; the Flowchart row fails at b5dadb17b.
 
 ### R65-4. Minor. Kanban fails to render a comment after an `accDescr {…}` closer; the comment-suffix test has three owners
 
@@ -5181,4 +5181,4 @@ Response:
 - Suggested change: one owner: `parseAccessibilityDirective` returns a comment suffix separately from a statement suffix, so every family reader treats it as a comment by construction (Kanban then needs no special case).
 - How to confirm: a Kanban row: the source renders, writes as the own-line comment, no `COMMENT_DROPPED`. Fails at d19da57dc.
 
-Response:
+Response: fixed with one owner: `parseAccessibilityDirective` returns a comment alone after the closer as `suffixComment` (from its `%%`), never as `suffixLine`. `scanAccessibilityDirectives` hands it to the family as a comment line at that position (so ER, Gantt and Sequence, which keep comment lines as statements, write it in place as before), `sourceComments` records it, and `coalesceLines` ends the block's group for it; the regex copies in `mermaid-source.ts` and `flowchart-lexer.ts` are gone, and Kanban needs no special case. Kanban row: the source reads columns and tasks, writes as the own-line form with `%% c`, no `COMMENT_DROPPED` or `RENDER_FAILED`; fails at b5dadb17b. Sweep over one real diagram of each of 33 families with the comment after the closer and on its own line: writer, SVG and verify agree in every family but C4 (it reports `c4_statements_on_one_line` for the suffix form, unchanged from the base), and only Kanban changes from the base. Lines touched: `src/mermaid-source.ts` 867-870 (`sourceComments`, the accessibility branch: two lines); `src/shared/accessibility-directives.ts` the `suffixComment` field, the block return, and the suffix push in `scanAccessibilityDirectives`.

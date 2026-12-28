@@ -20,6 +20,9 @@ export interface ParsedAccessibilityDirective {
   endIndex: number
   /** A family statement authored after the closing brace on the same line. */
   suffixLine?: string
+  /** A `%%` comment authored alone after the closing brace (from its `%%`):
+   * a comment line there in every family, never a statement. */
+  suffixComment?: string
 }
 
 export interface AccessibilityScan {
@@ -76,14 +79,14 @@ export function parseAccessibilityDirective(
       }
       const beforeClosing = content.slice(0, closing).trim()
       parts.push(beforeClosing)
-      const suffix = content.slice(closing + 1)
+      const suffix = content.slice(closing + 1).trim()
       const indent = lines[index]!.match(/^\s*/)?.[0] ?? ''
       return {
         title: false,
         form: 'block',
         value: parts.join('\n').trim(),
         endIndex: index,
-        ...(suffix.trim() ? { suffixLine: indent + suffix.trimStart() } : {}),
+        ...(/^%%(?!\{)/.test(suffix) ? { suffixComment: suffix } : suffix ? { suffixLine: indent + suffix } : {}),
       }
     }
     return undefined
@@ -130,8 +133,11 @@ export function scanAccessibilityDirectives(lines: readonly string[], statementE
     const value = readValue ? readValue(directive) : directive.value
     if (directive.title) accessibility.title = value
     else accessibility.descr = value
-    if (directive.suffixLine) {
-      familyLines.push(directive.suffixLine)
+    // The family reads a statement after the closer, or a comment there as
+    // a comment line.
+    const suffix = directive.suffixLine ?? (directive.suffixComment && (lines[directive.endIndex]!.match(/^\s*/)?.[0] ?? '') + directive.suffixComment)
+    if (suffix) {
+      familyLines.push(suffix)
       familyOrigins.push(directive.endIndex)
     }
     index = directive.endIndex

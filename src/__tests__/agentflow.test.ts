@@ -382,17 +382,31 @@ test('a comment alone after an accDescr closer is written as one on its own line
     const parsed = parseRegisteredMermaid(source)
     return parsed.ok ? parsed.value.body.kind === 'opaque' ? 'opaque' : serializeMermaid(parsed.value) : 'refused'
   }
+  // A node-only statement names its node alone, as a comment may.
+  const edgeTail = ['  %% e', '  a --> b'], nodeTail = ['  a[A]', '  b --> a']
   fc.assert(fc.property(
-    fc.constantFrom('agentflow-beta', 'flowchart LR'),
+    fc.constantFrom<string>('agentflow-beta', 'flowchart LR'),
     fc.array(token, { maxLength: 8 }).map(tokens => `%%${tokens.join('')}`),
     fc.boolean(),
-    (header, comment, block) => {
+    fc.constantFrom(edgeTail, nodeTail),
+    (header, comment, block, tail) => {
       const closer = block ? ['  accDescr {', '  m', '  }'] : ['  accDescr { m }']
       const after = [...closer.slice(0, -1), `${closer.at(-1)} ${comment}`]
-      const tail = ['  %% e', '  a --> b']
       expect(write([header, ...after, ...tail].join('\n'))).toBe(write([header, ...closer, `  ${comment}`, ...tail].join('\n')))
     },
-  ), fcParameters({ numRuns: 500, examples: [['agentflow-beta', '%% c', false], ['flowchart LR', '%% c', true]] }))
+  ), fcParameters({ numRuns: 500, examples: [['agentflow-beta', '%% c', false, edgeTail], ['flowchart LR', '%% c', true, edgeTail], ['flowchart LR', '%% see a', false, nodeTail]] }))
+})
+
+// No comment is read as a statement: an id named in one locates nothing, and
+// the comment is written before the statement after it.
+test.each([
+  ['flowchart LR\n  accDescr { m } %% see a\n  a[A]\n  b --> a', 'flowchart LR\n  accDescr: m\n%% see a\n  a\n  b --> a[A]\n'],
+  ['agentflow-beta\n  %% see a\n  a[A] %% note\n  b --> c', 'agentflow-beta TB\n%% see a\n  a\n%% note\n  b --> c\n  a[A]\n'],
+] as const)('a node named in a comment is located at its statement: %s', (source, written) => {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) throw new Error(source)
+  expect(parsed.value.source.spans?.nodes.get('a')?.start.line).toBe(3)
+  expect(serializeMermaid(parsed.value)).toBe(written)
 })
 
 // verify counts the links before a `linkStyle` in the statements AgentFlow
@@ -442,6 +456,21 @@ test.each([
   // Mermaid's preprocessor removes `%%{a b`, here from inside the string.
   ['agentflow-beta\n  a["x %%{y z"] --> c', []],
   ['agentflow-beta\n  a[x(y)]; linkStyle 1 stroke:red', ['agentflow_label@2']],
+  // A `--` that is no link starts link text, to the next `-->` or `--x`
+  // across lines, and a line holding `direction LR` is one token: no verdict
+  // where Mermaid's reading leaves ours.
+  ['agentflow-beta\n  a --- b[x(y)] --> c', []],
+  ['agentflow-beta\n  a --o b[x(y)] --> c', []],
+  ['agentflow-beta\n  a --- b\n  c[x(y)] --> d', []],
+  ['agentflow-beta\n  a --> b\n  c --- d[x(y)] --x e', []],
+  ['agentflow-beta\n  a[Flow direction LR (left to right)] --> b', []],
+  // Ours refuses `b(x(y))`; no rejection is reported beside that.
+  ['agentflow-beta\n  a["Set direction TB"] --> b(x(y))', ['agentflow_opaque@undefined']],
+  ['agentflow-beta\n  a --> %% direction LR\n  b', []],
+  ['agentflow-beta\n  a ---- b[x(y)] --> c', ['agentflow_link@2']],
+  ['agentflow-beta\n  a --- b', ['agentflow_link@2']],
+  ['agentflow-beta\n  a --- b --> c\n  d[x(y)]', ['agentflow_label@3']],
+  ['agentflow-beta\n  a -- t --> b[x(y)]', ['agentflow_label@2']],
 ] as Array<[string, string[]]>)('verify reports AgentFlow source Mermaid rejects: %s', (source, reported) => {
   expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [`${warning.syntax}@${warning.line}`] : [])).toEqual(reported)
 })

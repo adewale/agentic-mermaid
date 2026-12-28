@@ -723,7 +723,15 @@ export function coalesceAgentflowLines(lines: readonly string[]): FlowchartLineG
 }
 
 function coalesceLines(source: readonly string[], trailingComments: boolean): FlowchartLineGroup[] {
-  const lines = trailingComments ? [...source] : source
+  // The caller's lines are never written: the first edit (a cut comment, a
+  // closer's group ending at its `}`) copies them.
+  let lines = source
+  let copy: string[] | undefined
+  const write = (index: number, text: string): void => {
+    copy ??= [...source]
+    copy[index] = text
+    lines = copy
+  }
   const cut = new Map<number, string>()
   const out: FlowchartLineGroup[] = []
   const scanLine = (text: string): FlowchartScan => lex(text, 0, false, true)
@@ -819,10 +827,9 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
       // closer's column; a comment alone there is a comment line, in every
       // reader. The block holds no `}`, so the first one on its last line is
       // its closer.
-      const suffix = found!.suffixLine?.trim()
-      const closer = suffix !== undefined && (trailingComments || /^%%(?!\{)/.test(suffix)) ? lines[directive]!.indexOf('}') + 1 : undefined
+      const closer = found!.suffixComment !== undefined || (trailingComments && found!.suffixLine !== undefined) ? lines[directive]!.indexOf('}') + 1 : undefined
       const last = lines[directive]!
-      if (closer !== undefined) (lines as string[])[directive] = last.slice(0, closer)
+      if (closer !== undefined) write(directive, last.slice(0, closer))
       group = { text: lines[index]!, line: index, directive: true }
       out.push(group)
       for (let at = index + 1; at <= directive; at++) {
@@ -830,7 +837,7 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
         group.text += `\n${lines[at]!}`
       }
       if (closer !== undefined) {
-        ;(lines as string[])[directive] = `${' '.repeat(closer)}${last.slice(closer)}`
+        write(directive, `${' '.repeat(closer)}${last.slice(closer)}`)
         suffixLine = directive
       }
       index = closer === undefined ? directive : directive - 1
@@ -872,7 +879,7 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
       if (comment >= 0) {
         const kept = comment - from + (metadataLine ? 0 : raw.length - raw.trimStart().length)
         cut.set(index, raw.slice(kept + 2).trim())
-        ;(lines as string[])[index] = raw.slice(0, kept).trimEnd()
+        write(index, raw.slice(0, kept).trimEnd())
         index--
         continue
       }
