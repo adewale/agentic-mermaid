@@ -137,12 +137,13 @@ function roundTrip(api: typeof import('../../../src/agent/index.ts'), source: st
   const first = api.parseRegisteredMermaid(source)
   if (!first.ok) return { ok: false, reason: `typed parse refuses (${first.error[0]?.message.slice(0, 100)})` }
   let written: string
-  try { written = api.serializeMermaid(first.value) } catch (error) { return { ok: false, reason: `serialize throws (${errorCode(error).message})` } }
+  // A writer or facts throw is a crash, whether or not the render draws.
+  try { written = api.serializeMermaid(first.value) } catch (error) { return { ok: false, reason: `serialize throws ${errorCode(error).error}: ${errorCode(error).message}`, threw: true } }
   const second = api.parseRegisteredMermaid(written)
   if (!second.ok) return { ok: false, reason: `written text does not parse (${second.error[0]?.message.slice(0, 100)})`, written }
   try {
     if (!sameDiagram(api, first.value, second.value)) return { ok: false, reason: 'written text reads as a different diagram', written }
-  } catch (error) { return { ok: false, reason: `facts throw (${errorCode(error).message})`, written } }
+  } catch (error) { return { ok: false, reason: `facts throw ${errorCode(error).error}: ${errorCode(error).message}`, written, threw: true } }
   return { ok: true, written }
 }
 
@@ -337,14 +338,16 @@ function sideFindings(row: Row, side: Side, parentMeets: boolean): Array<[SideCl
     ...!drew(render) && render.engine ? [`render throws ${render.error}: ${render.message}`] : [],
     ...outcome.verifyThrew === undefined ? [] : [`verify throws ${outcome.verifyThrew}`],
     ...outcome.verify.filter(code => code === 'INTERNAL_ERROR' || (code === 'RENDER_FAILED' && drew(render))).map(code => `verify reports ${code}${drew(render) ? ' while the render draws' : ''}`),
-    ...outcome.roundTrip.threw ? [`round trip ${outcome.roundTrip.reason}`] : [],
+    ...outcome.roundTrip.threw ? [`round trip: ${outcome.roundTrip.reason}`] : [],
   ]
   if (crashes.length) out.push(['crash', crashes.join('; '), crashes.join('; ')])
   if (!drew(render)) return out
   // A verify that threw is a crash above, not a silence.
   if (row.mermaid && !row.mermaid.ok && outcome.verifyThrew === undefined && !outcome.verify.includes('UNSUPPORTED_SYNTAX')) out.push(['unwarned-mermaid-rejection', '', `Mermaid rejects it: ${row.mermaid.error}; ${codes(outcome)}`])
   const labels = row.mermaid?.ok ? row.mermaid.labels : undefined
-  if (labels !== undefined && parentMeets && render.texts < labels) out.push(['fewer-texts-than-mermaid', `${render.texts}`, `${render.texts} texts, Mermaid ${labels} labels; ${codes(outcome)}`])
+  // No reason: with both checkouts short, a further loss is fewer-texts-than-base,
+  // and a candidate that restores some labels must not turn the old finding new.
+  if (labels !== undefined && parentMeets && render.texts < labels) out.push(['fewer-texts-than-mermaid', '', `${render.texts} texts, Mermaid ${labels} labels; ${codes(outcome)}`])
   // Writing must be valid Mermaid; judged only where Mermaid reads the
   // authored source, since a verbatim writer may keep what Mermaid rejects.
   const trip = outcome.roundTrip, written = row.written[side]

@@ -4337,7 +4337,7 @@ New since round 45: its responses: `verify` keeps nothing for a request that ask
 - Suggested change: `threw: true` on the two internal round-trip catches; Basalt's invariant throws use one error class that `ORIGINS` maps to `engine`, which fixes `verify`'s attribution and the crash class together.
 - How to confirm: both fake candidates exit 1 with `crash new` non-empty; base = candidate still exits 0; a row in the error-origin test classifies a Basalt invariant throw as `engine` and `verify` reports `INTERNAL_ERROR` for it.
 
-Response:
+Response: reader-diff's part fixed on basalt/reader-diff: `roundTrip` sets `threw` on its serializer and facts catches, so they count as `crash` on any source the typed parse accepts, the render refused included. The reviewers' fake (`review/a/r46/fake`, base `review/wt`, count 10) exits 1 with `crash new` 206 (exit 0 before the change); base = candidate = 9a59334c5, all families, count 200, with the reference, exits 0 (`crash also on base` 8, unchanged). Basalt's invariant throws as plain `Error`, and their attribution in `error-origin.ts`, are left with the owner.
 
 ### R46-2. Minor. `verify` with `certify: true` no longer keeps entries that a following ordinary request reads
 
@@ -4367,4 +4367,4 @@ Response:
 - Suggested change: give the class an empty reason, or call it new only when the candidate's count is below the base's.
 - How to confirm: a fake candidate that adds one `<text>` to block output exits 1 now and 0 after the change.
 
-Response:
+Response: fixed on basalt/reader-diff: `fewer-texts-than-mermaid` has an empty reason, so a source short on both checkouts is also on base whatever the counts; a further loss there is `fewer-texts-than-base`. A fake adding one `<text>` to every Block render (`--family block --count 200`) exits 1 before the change (`fewer-texts-than-mermaid new` 4) and 0 after (the 4 listed as also on base); base = candidate still exits 0.
