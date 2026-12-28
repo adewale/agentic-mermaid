@@ -1,6 +1,6 @@
 // Private, process-wide switches for the C4 and Architecture experiment.
 // Read once, before any cache keys are issued. Never a render option.
-type Part = 'architecture' | 'c4' | 'writer' | 'request' | 'evidence' | 'rows'
+type Part = 'architecture' | 'c4' | 'writer' | 'mixed' | 'request' | 'evidence' | 'rows'
 type Outcome = 'used' | 'fallback' | 'evicted' | 'replay'
 const host = globalThis as { process?: { env?: Record<string, string | undefined> } }
 const modes = host.process?.env?.AGENTIC_MERMAID_NATIVE ?? 'all'

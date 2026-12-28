@@ -4,6 +4,7 @@ export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 import { DEFAULTS } from './layout/defaults.ts'
 import { parserObservationActive } from './shared/parser-observation.ts'
+import { nativeEnabled, observeNative } from './basalt/native-options.ts'
 import { isOwnedFamily, requestNormalizationReadsDiagram } from './experimental/owned-family.ts'
 import { familyRoutingRevision } from './shared/family-router.ts'
 // ============================================================================
@@ -977,6 +978,7 @@ interface FamilyDataNormalizationBudget {
   nodes: number
   chars: number
   opaque: boolean
+  ownedModel?: object
   admission?: { nodes: number; valid: boolean }
   /** Every visited value, position-independent JSON-admission failures and
    * the deepest object/value, so a captured subtree can record its totals. */
@@ -1017,6 +1019,10 @@ function omitUndefinedObjectFields(
   budget: FamilyDataNormalizationBudget = familyDataBudget(),
 ): unknown {
   if (value === null || typeof value !== 'object') return captureFamilyDataNode(value, path, depth, ancestors, budget)
+  if (value === budget.ownedModel) {
+    const captured = admitOwnedC4Model(value, depth, budget)
+    if (captured) return captured
+  }
   const admitted = ADMITTED_FAMILY_DATA.get(value)
   if (admitted && !ancestors.has(value) && depth + admitted.objectDepth <= FAMILY_DATA_MAX_DEPTH
     && budget.chars + admitted.chars <= FAMILY_DATA_MAX_CHARS && budget.nodes + admitted.nodes <= FAMILY_DATA_MAX_NODES) {
@@ -1157,6 +1163,64 @@ function normalizedFamilyData(
   return immutableSnapshot(compact as Readonly<Record<string, unknown>>)
 }
 
+// The enrolled C4 parser returns a fresh, source-local model. Admit and
+// seal those rows directly. Theme and option data still enter through the
+// ordinary external snapshot. On an unusual shape or a possible limit,
+// hand back the original model so the full walk names the exact error path.
+function admitOwnedC4Model(value: object, offset: number, budget: FamilyDataNormalizationBudget): object | undefined {
+  const totals = { chars: 0, nodes: 0, values: 0, objectDepth: 0, valueDepth: 0 }
+  const decline = {}
+  function seal(row: unknown, depth: number): unknown {
+    if (++totals.values > JSON_CONFIG_ADMISSION_LIMITS.maxNodes || depth > JSON_CONFIG_ADMISSION_LIMITS.maxDepth) throw decline
+    if (depth > totals.valueDepth) totals.valueDepth = depth
+    if (typeof row === 'string') {
+      totals.chars += row.length
+      if (totals.chars > FAMILY_DATA_MAX_CHARS) throw decline
+      return row
+    }
+    if (row === null || typeof row === 'boolean' || typeof row === 'number' && Number.isFinite(row)) return row
+    if (!row || typeof row !== 'object' || depth > FAMILY_DATA_MAX_DEPTH || ++totals.nodes > FAMILY_DATA_MAX_NODES) throw decline
+    if (depth > totals.objectDepth) totals.objectDepth = depth
+    if (Array.isArray(row)) {
+      if (row.length > JSON_CONFIG_ADMISSION_LIMITS.maxItemsPerContainer || row.length > FAMILY_DATA_MAX_NODES) throw decline
+      // Arrays can contain aliases. Keep the parser's original input
+      // intact on a decline, including absent fields in earlier siblings.
+      const items: unknown[] = []
+      for (let i = 0; i < row.length; i++) {
+        if (!Object.hasOwn(row, i)) throw decline
+        Object.defineProperty(items, i, { value: seal(row[i], depth + 1), enumerable: true })
+      }
+      return Object.freeze(items)
+    }
+    if (!isPlainRecord(row)) throw decline
+    const result: Record<string, unknown> = {}
+    let count = 0
+    for (const key of Object.keys(row)) {
+      totals.chars += key.length
+      if (totals.chars > FAMILY_DATA_MAX_CHARS) throw decline
+      const child = row[key]
+      if (child === undefined) continue
+      if (++count > JSON_CONFIG_ADMISSION_LIMITS.maxItemsPerContainer || isForbiddenJsonConfigKey(key) || key in result) throw decline
+      result[key] = seal(child, depth + 1)
+    }
+    return Object.freeze(result)
+  }
+  try {
+    const model = seal(value, 0) as object
+    if (offset + totals.objectDepth > FAMILY_DATA_MAX_DEPTH || budget.nodes + totals.nodes > FAMILY_DATA_MAX_NODES
+      || budget.chars + totals.chars > FAMILY_DATA_MAX_CHARS || offset + totals.valueDepth > JSON_CONFIG_ADMISSION_LIMITS.maxDepth
+      || (budget.admission?.nodes ?? 0) + totals.values > JSON_CONFIG_ADMISSION_LIMITS.maxNodes) throw decline
+    IMMUTABLE_SNAPSHOTS.add(model)
+    ADMITTED_FAMILY_DATA.set(model, totals)
+    observeNative('request', 'used')
+    // Reuse the normal snapshot accounting at the exact original offset.
+    return omitUndefinedObjectFields(model, '$', offset, new Set(), budget) as object
+  } catch (error) {
+    if (error !== decline) throw error
+    observeNative('request', 'fallback')
+  }
+}
+
 function applyFamilyRequestNormalization(
   family: FamilyDescriptor,
   source: NormalizedMermaidSource,
@@ -1180,10 +1244,12 @@ function applyFamilyRequestNormalization(
   })
   const raw = family.normalizeRequest(context)
   if (raw === undefined) return { renderOptions, colors }
+  const model = family.id === 'c4' && nativeEnabled('request') && isOwnedFamily(family)
+    && requestNormalizationReadsDiagram(family) && !parserObservationActive('c4') ? raw.familyConfig?.model : undefined
   let admitted: unknown
   const admission = { nodes: 0, valid: true }
   try {
-    admitted = boundedImmutableJsonSnapshot(raw, `Family "${family.id}" request normalizer result`, admission)
+    admitted = boundedImmutableJsonSnapshot(raw, `Family "${family.id}" request normalizer result`, admission, undefined, model)
   } catch (error) {
     throw new TypeError(
       `Family "${family.id}" request normalizer returned invalid data: ${error instanceof Error ? error.message : String(error)}`,
@@ -1476,9 +1542,10 @@ function immutableSnapshot<T>(value: T, path = '$', ancestors?: Set<object>, cop
  * recursion/aggregate guard used for family data, then freeze only that fresh
  * value. Validation must consume this snapshot: validating a live accessor
  * graph and cloning it later would permit a different value at execution. */
-function boundedImmutableJsonSnapshot<T>(value: T, context: string, admission?: NonNullable<FamilyDataNormalizationBudget['admission']>, seed?: ReceiptTotals): T {
+function boundedImmutableJsonSnapshot<T>(value: T, context: string, admission?: NonNullable<FamilyDataNormalizationBudget['admission']>, seed?: ReceiptTotals, model?: unknown): T {
   try {
     const budget = familyDataBudget(admission)
+    if (model && typeof model === 'object') budget.ownedModel = model
     if (seed) {
       budget.chars = seed.chars
       budget.nodes = seed.nodes
