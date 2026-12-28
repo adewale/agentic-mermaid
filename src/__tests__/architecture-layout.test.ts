@@ -602,6 +602,9 @@ describe('layoutArchitectureOnBasalt', () => {
     const regionA = projected.groups.find(group => group.id === 'a')!, regionB = projected.groups.find(group => group.id === 'b')!
     const groupEdge = projected.edges.find(edge => edge.from === 's1' && edge.to === 's4')!.path
     expect([groupEdge[0]![0], groupEdge.at(-1)![0]].map(Number)).toEqual([regionA.x + regionA.w, regionB.x])
+    // Sliding the two contacts together permits a straight, crossing-free route.
+    expect(groupEdge).toHaveLength(2)
+    expect(measureQuality(projected).edgeCrossings).toBe(0)
   })
 
   // mermaid#5952: a bus of seven junctions feeding six databases. Packing

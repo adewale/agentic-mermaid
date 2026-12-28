@@ -12,8 +12,8 @@ import { preparePixelText } from '../../../shared/prepared-text.ts'
 import type { ArchitectureDiagram, ArchitectureEndpoint, PositionedArchitectureDiagram } from '../../../architecture/types.ts'
 import { applyArchitectureAlignments, applyArchitectureSideConstraints, clearGroupTitlesOverTopContacts, expandGroupBounds, memberExtentX, trimGroupSides } from './arrange.ts'
 import { placeArchitectureGraph, type ArchitecturePlacedGroup, type ArchitecturePlacement } from './place.ts'
-import { ArchitectureEdgeFace, ArchitectureGroupFace, ArchitectureJunctionFace, ArchitectureServiceFace, createArchitectureLayout, edgeOwner, positionedArchitectureView, setCanvas, translateArchitecture, type ArchitectureLayout, type ArchitectureRoute } from './positioned.ts'
-import { ROUTE_EPSILON, SPREAD_CONTACT_MARGIN, SPREAD_CONTACT_PITCH, ancestorFrameLines, architectureHeaderObstacles, architectureRouteObstacles, edgeMidpoint, groupsEdgeEntersOrLeaves, routeArchitectureEdge, routeClearsObstacles, runsAlongFrame, separateEdgeLabels } from './route.ts'
+import { ArchitectureEdgeFace, ArchitectureGroupFace, ArchitectureJunctionFace, ArchitectureServiceFace, createArchitectureLayout, edgeOwner, positionedArchitectureView, setCanvas, translateArchitecture, type ArchitectureLayout } from './positioned.ts'
+import { ROUTE_EPSILON, SPREAD_CONTACT_MARGIN, SPREAD_CONTACT_PITCH, ancestorFrameLines, architectureHeaderObstacles, architectureRouteObstacles, edgeMidpoint, groupsEdgeEntersOrLeaves, routeArchitectureEdge, routeClearsObstacles, runsAlongFrame, separateEdgeLabels, titleStrips, type ArchitectureCandidate, type FrameLine } from './route.ts'
 import { GROUP_EDGE_PAD, JUNCTION_PLACEMENT_PADDING, EMPTY_GROUP_BODY, ARCHITECTURE_TITLE_FONT_SIZE, ARCHITECTURE_TITLE_FONT_WEIGHT, TITLE_Y, EDGE_LABEL_PADDING, LABEL_CANVAS_MARGIN, TITLE_SIDE_PADDING } from './shared.ts'
 /**
  * Lay out an architecture diagram on Basalt: ELK placement on the slab
@@ -343,44 +343,70 @@ function layoutArchitecture(
       for (let rank = at.length - 1; rank >= 0; rank--) at[rank] = Math.min(at[rank]!, rank + 1 < at.length ? at[rank + 1]! - SPREAD_CONTACT_PITCH : max)
       ordered.forEach((member, rank) => { spread[member.index]![member.end] = at[rank] })
     }
-    const spreadSide = (end: ArchitectureEndpoint): boolean => diagram.edges.some((edge, index) => edge.target === end && spread[index]!.target !== undefined)
-    const routeOnce = (drawnFor: (index: number) => readonly Point[][], apartFor: (index: number, routed: readonly ArchitectureRoute[]) => readonly Point[][] = () => []) => diagram.edges.reduce<ArchitectureRoute[]>((routed, edge, index) => (routed.push(
-      routeArchitectureEdge(
-        edge,
-        servicesById,
-        serviceBounds,
-        junctionBounds,
-        flatGroups,
-        services,
-        junctionBounds,
-        { start: edge.hasArrowStart ? architectureMarkerTerminal('architecture-arrow-start', typography.edgeLineWidth, 'start') : 0, end: edge.hasArrowEnd ? architectureMarkerTerminal('architecture-arrow-end', typography.edgeLineWidth, 'end') : 0 },
-        typography.edgeBendRadius,
-        drawnFor(index),
-        labelPadding,
-        apartFor(index, routed),
-        spread[index],
-      )), routed), [])
-    // A detour should not cross the other relations. Route once without them,
-    // then route again knowing every other relation's route: only detours
-    // read them, and direct routes come out the same. A detour priced against
-    // the first pass's routes can take a long way round a crossing that is no
-    // longer there once those routes move (mermaid#6519: a 2,653px loop for
-    // one crossing a 675px route also has), so a third pass prices each
-    // detour against the second pass's routes. The second and third passes also
-    // keeps each route off the ink of the relations authored before it, as
-    // they are finally drawn: the later relation yields, so two relations
-    // never both move to one new line. Relations that share an authored
-    // contact share its lead.
+    const strips = titleStrips(flatGroups, services, junctionBounds)
+    const contact = (end: ArchitectureEndpoint): string => `${end.boundary ?? 'item'}:${end.id}:${end.side}`
+    const contacts = diagram.edges.map(edge => ({ source: contact(edge.source), target: contact(edge.target) }))
+    const terminal = diagram.edges.map(edge => ({
+      start: edge.hasArrowStart ? architectureMarkerTerminal('architecture-arrow-start', typography.edgeLineWidth, 'start') : 0,
+      end: edge.hasArrowEnd ? architectureMarkerTerminal('architecture-arrow-end', typography.edgeLineWidth, 'end') : 0,
+    }))
+    // A detour is priced against all *other* routes from the previous
+    // pass. The second and third passes also keep each edge apart from
+    // earlier edges in this pass, except for a shared contact. The third
+    // pass still matters when an earlier detour moved (mermaid#6519).
+    const sameLine = (a: ArchitectureCandidate, b: ArchitectureCandidate): boolean => {
+      if (a === b) return true
+      const left = a.route.points, right = b.route.points
+      return left.length === right.length && left.every((p, i) => Object.is(p.x, right[i]!.x) && Object.is(p.y, right[i]!.y))
+    }
     const routeEdges = () => {
-      const first = routeOnce(() => [])
-      const others = first.map(edge => edge.points)
-      const contact = (end: ArchitectureEndpoint): string => `${end.boundary ?? 'item'}:${end.id}:${end.side}`
-      const sharesContact = (a: ArchitectureDiagram['edges'][number], b: ArchitectureDiagram['edges'][number]): boolean =>
-        [a.source, a.target].some(end => !spreadSide(end) && [b.source, b.target].some(other => contact(end) === contact(other)))
-      const pass = (others: readonly Point[][]) => routeOnce(index => others.filter((_, other) => other !== index), (index, routed) =>
-        routed.filter((_, other) => !sharesContact(diagram.edges[index]!, diagram.edges[other]!)).map(edge => edge.points))
-      const second = pass(others)
-      return pass(second.map(edge => edge.points))
+      const spreadEnds = new Set<ArchitectureEndpoint>()
+      spread.forEach((at, i) => { if (at.target !== undefined) spreadEnds.add(diagram.edges[i]!.target) })
+      const pass = (previous?: ArchitectureCandidate[], onlyChanged?: number): ArchitectureCandidate[] => {
+        const routed: ArchitectureCandidate[] = []
+        for (const [index, edge] of diagram.edges.entries()) {
+          const prior = previous?.[index]
+          // If just this route moved in pass two, its own crossing prices
+          // are unchanged. Its separation inputs also have to match.
+          if (prior && onlyChanged === index && routed.every((earlier, i) => sameLine(earlier, previous![i]!))) {
+            routed.push(prior)
+            continue
+          }
+          const apart: FrameLine[] = []
+          if (prior) {
+            const own = contacts[index]!
+            for (let i = 0; i < index; i++) {
+              const other = contacts[i]!
+              if ((!spreadEnds.has(edge.source) && (own.source === other.source || own.source === other.target))
+                || (!spreadEnds.has(edge.target) && (own.target === other.source || own.target === other.target))) continue
+              const points = routed[i]!.route.points
+              for (let k = 1; k < points.length; k++) apart.push([points[k - 1]!, points[k]!])
+            }
+            if (prior.directMiddle && !runsAlongFrame(prior.directMiddle, apart)) {
+              routed.push(prior)
+              continue
+            }
+          }
+          const drawn = () => {
+            const points: Point[][] = []
+            if (previous) for (let i = 0; i < previous.length; i++) if (i !== index) points.push(previous[i]!.route.points)
+            return points
+          }
+          routed.push(routeArchitectureEdge(edge, servicesById, serviceBounds, junctionBounds, flatGroups, services, junctionBounds,
+            terminal[index]!, typography.edgeBendRadius, drawn, labelPadding, strips, apart, spread[index]))
+        }
+        return routed
+      }
+      const first = pass(), second = pass(first)
+      // Identical points mean identical crossing prices. By authored order,
+      // the third pass then sees identical earlier routes too.
+      let changed = -1
+      for (let i = 0; i < second.length; i++) {
+        if (sameLine(first[i]!, second[i]!)) continue
+        if (changed >= 0) return pass(second).map(candidate => candidate.route)
+        changed = i
+      }
+      return (changed === -1 ? second : pass(second, changed)).map(candidate => candidate.route)
     }
     // Routing passes produce candidates; the final pass's routes become the
     // relations' rows.

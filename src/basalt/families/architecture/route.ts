@@ -14,6 +14,14 @@ import type { ArchitectureEdgeFace, ArchitectureGroupFace, ArchitectureJunctionF
 import { EDGE_EXIT_GAP, GROUP_EDGE_PAD, type ResolvedEndpoint, unitRectangle } from './shared.ts'
 import { OPPOSITE_SIDE } from './arrange.ts'
 import { BasaltInvariantError } from '../../invariant-error.ts'
+
+/** A direct proposal kept only for this fixed placement. Its middle is
+ * independent of every other route until a previous relation crowds it. */
+export interface ArchitectureCandidate {
+  readonly route: ArchitectureRoute
+  readonly directMiddle?: readonly Point[]
+}
+
 export function routeArchitectureEdge(
   edge: ArchitectureDiagram['edges'][number],
   servicesById: Map<string, ArchitectureService>,
@@ -24,18 +32,16 @@ export function routeArchitectureEdge(
   junctionsById: Map<string, ArchitectureJunctionFace>,
   terminal: { start: number; end: number },
   radius: number,
-  drawn: readonly Point[][],
+  drawn: () => Point[][],
   labelPadding: number,
-  apart: readonly Point[][] = [],
+  strips: readonly (readonly [number, number])[],
+  apartLines: readonly FrameLine[],
   spread: { source?: number; target?: number } = {},
-): ArchitectureRoute {
+): ArchitectureCandidate {
   const obstacles = architectureRouteObstacles(edge, servicesById, groups, services, junctionsById, labelPadding)
-  const strips = titleStrips(groups, services, junctionsById)
+  let direct: Point[] | undefined, crossings: Point[][] | undefined
   const groupFrames = ancestorFrameLines(edge, servicesById, groups, junctionsById)
   const cardFrames = [edge.source.id, edge.target.id].flatMap(id => { const card = serviceBounds.get(id); return card ? boxLines(unitRectangle(card)) : [] })
-  // Other relations' ink this route must not run on or beside: drawn on top
-  // of each other, two relations cannot be told apart (mermaid-v13#1176).
-  const apartLines: FrameLine[] = apart.flatMap(points => points.slice(1).map((point, index) => [points[index]!, point] as const))
   // Only the anchor-to-exit lead may touch its incident card. The middle
   // route must remain outside both endpoints so it cannot reverse through
   // the target and hide an arrowhead under the card's paint.
@@ -82,13 +88,16 @@ export function routeArchitectureEdge(
         ...routeBetween(exits.start, exits.end, edge.source.side, edge.target.side),
         exits.end,
       ])
+      const clear = routeClearsObstacles(directMiddle, obstacles)
+      if (clear && (!frames || !runsAlongFrame(directMiddle, frames)) && (!separate || !runsAlongFrame(directMiddle, apartLines))) {
+        if (frames === groupFrames) direct = directMiddle
+        return simplifyOrthogonalPoints([source.anchor, ...directMiddle, target.anchor])
+      }
       const keepOff = separate ? [...frames ?? [], ...apartLines] : frames
-      const direct = routeClearsObstacles(directMiddle, obstacles)
       const startHeading = headingOf(source.anchor, exits.start), endHeading = headingOf(exits.end, target.anchor)
       const lanes = [...frames ? [...groupFrames, ...cardFrames] : [], ...separate ? apartLines : []]
-      const middle = keepOff
-        ? (direct && !runsAlongFrame(directMiddle, keepOff) ? directMiddle : routeOrthogonalAroundObstacles(exits.start, exits.end, obstacles, startHeading, endHeading, drawn, strips, keepOff, lanes))
-        : (direct ? directMiddle : routeOrthogonalAroundObstacles(exits.start, exits.end, obstacles, startHeading, endHeading, drawn, strips) ?? directMiddle)
+      const middle = routeOrthogonalAroundObstacles(exits.start, exits.end, obstacles, startHeading, endHeading, crossings ??= drawn(), strips, keepOff, lanes)
+        ?? (keepOff ? null : directMiddle)
       return middle && simplifyOrthogonalPoints([source.anchor, ...middle, target.anchor])
     }
     // A route on its own group's frame or header divider reads as part of
@@ -104,7 +113,9 @@ export function routeArchitectureEdge(
       offGroups = route(frames, keepApart)
       separated = keepApart
     }
-    const offAll = runsAlongFrame(offGroups!, cardFrames) ? route([...groupFrames, ...cardFrames], separated) : null
+    const besideCard = runsAlongFrame(offGroups!, cardFrames)
+    const offAll = besideCard ? route([...groupFrames, ...cardFrames], separated) : null
+    if (besideCard) direct = undefined
     let points = offAll && offAll.length <= offGroups!.length ? offAll : offGroups!
     const extended = extendTerminalRuns(points, terminal)
     if (extended && extended !== points && routeClearsObstacles(extended, obstacles)) points = extended
@@ -142,24 +153,48 @@ export function routeArchitectureEdge(
       const anchor = (end === 'source' ? source : target).anchor
       return Math.abs(at - (edge[end].side === 'L' || edge[end].side === 'R' ? anchor.y : anchor.x))
     }
-    const drawnRoutes = drawn.map(route => ({ points: route }))
-    let best: { cost: readonly number[]; result: ReturnType<typeof routeFrom> } | undefined
-    for (const sourceAt of choices('source')) {
-      for (const targetAt of choices('target')) {
-        if (sourceAt === undefined && targetAt === undefined) continue
-        const result = routeFrom({ source: sourceAt, target: targetAt })
-        if (runsAlongFrame(result.points, apartLines) || !routeClearsObstacles(result.points, obstacles)) continue
-        const cost = [countPolylineCrossings([{ points: result.points }, ...drawnRoutes], new Set([0])), result.points.length - 2, displacement('source', sourceAt) + displacement('target', targetAt)]
-        const index = best ? cost.findIndex((value, axis) => Math.abs(value - best!.cost[axis]!) > ROUTE_EPSILON) : 0
-        if (!best || (index >= 0 && cost[index]! < best.cost[index]!)) best = { cost, result }
-      }
+    const drawnRoutes = (crossings ??= drawn()).map(route => ({ points: route }))
+    const sourceChoices = choices('source'), targetChoices = choices('target')
+    const score = (sourceAt: number | undefined, targetAt: number | undefined) => {
+      const result = routeFrom({ source: sourceAt, target: targetAt })
+      if (runsAlongFrame(result.points, apartLines) || !routeClearsObstacles(result.points, obstacles)) return
+      const cost = [countPolylineCrossings([{ points: result.points }, ...drawnRoutes], new Set([0])), result.points.length - 2, displacement('source', sourceAt) + displacement('target', targetAt)]
+      return { cost, result }
+    }
+    // On disjoint parallel faces a straight route can only join contacts
+    // on the same line. If one crosses nothing, a bent route cannot win.
+    // Probe just those pairs first, retaining their scores for the normal
+    // source-major tie order. Two tolerances allow for the default target
+    // already having snapped to the source, then snapping to a new one.
+    const cross = sideAxis(edge.source.side) === 'horizontal' ? 'y' : 'x'
+    const along = cross === 'x' ? 'y' : 'x'
+    const opposite = edge.source.boundary === 'group' && edge.target.boundary === 'group'
+      && OPPOSITE_SIDE[edge.source.side] === edge.target.side && source.anchor[along] !== target.anchor[along]
+    const trials = new Map<number, ReturnType<typeof score>>()
+    let straight = false
+    if (opposite) for (let i = 0; i < sourceChoices.length; i++) for (let j = 0; j < targetChoices.length; j++) {
+      const a = sourceChoices[i], b = targetChoices[j]
+      if ((i === 0 && j === 0) || Math.abs((a ?? source.anchor[cross]) - (b ?? target.anchor[cross])) > 2 * ROUTE_EPSILON) continue
+      const proposal = score(a, b)
+      trials.set(i * targetChoices.length + j, proposal)
+      if (proposal && proposal.cost[0] === 0 && proposal.cost[1] === 0) straight = true
+    }
+    let best: ReturnType<typeof score>
+    for (let i = 0; i < sourceChoices.length; i++) for (let j = 0; j < targetChoices.length; j++) {
+      const key = i * targetChoices.length + j
+      if (key === 0 || (straight && !trials.has(key))) continue
+      const proposal = trials.has(key) ? trials.get(key) : score(sourceChoices[i], targetChoices[j])
+      if (!proposal) continue
+      const { cost } = proposal
+      const index = best ? cost.findIndex((value, axis) => Math.abs(value - best!.cost[axis]!) > ROUTE_EPSILON) : 0
+      if (!best || (index >= 0 && cost[index]! < best.cost[index]!)) best = proposal
     }
     if (best) ({ source, target, points } = best.result)
   }
   const sourceFacesTarget = sideFacesPoint(source.anchor, edge.source.side, target.anchor)
   const targetFacesSource = sideFacesPoint(target.anchor, edge.target.side, source.anchor)
 
-  return {
+  const result: ArchitectureRoute = {
     source: edge.source,
     target: edge.target,
     label: edge.label,
@@ -172,6 +207,9 @@ export function routeArchitectureEdge(
     targetFacesSource,
     obstacleFree: routeClearsObstacles(points, obstacles),
   }
+  // A search or a slide read the previous pass's crossing prices. A group
+  // contact can also slide if other ink touches the leads, outside the middle.
+  return { route: result, directMiddle: !crossings && edge.source.boundary !== 'group' && edge.target.boundary !== 'group' ? direct : undefined }
 }
 
 interface RouteObstacle {
@@ -320,7 +358,7 @@ function endpointAncestorGroups(
   return ancestors
 }
 
-type FrameLine = readonly [Point, Point]
+export type FrameLine = readonly [Point, Point]
 
 /**
  * The drawn frame sides and header divider of every group that contains an
@@ -426,7 +464,7 @@ const TITLE_STRIP_COST = 0.5
 /** The strip of each group between its header band and its first member or
  * child group (`lo`, `hi`): a level run there reads as underlining the title
  * (EDGE_UNDER_GROUP_TITLE). */
-function titleStrips(groups: Map<string, ArchitectureGroupFace>, services: readonly ArchitectureServiceFace[], junctions: Map<string, ArchitectureJunctionFace>): [number, number][] {
+export function titleStrips(groups: Map<string, ArchitectureGroupFace>, services: readonly ArchitectureServiceFace[], junctions: Map<string, ArchitectureJunctionFace>): [number, number][] {
   const members = [...services, ...junctions.values(), ...groups.values()]
   return [...groups.values()].flatMap(group => {
     const tops = members.filter(member => member.parentId === group.id).map(member => member.y)
