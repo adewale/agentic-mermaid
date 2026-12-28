@@ -5,6 +5,7 @@ import type { DiagramBody, LayoutWarning, MutationError, ParseError, Result } fr
 import { err, ok } from './types.ts'
 import { buildFlowchartSourceMap, edgeSourceMapKey, mutateFlowchart } from './flowchart-body.ts'
 import { flowchartStatements, linkStyleIndexWarnings, flowchartAccessibilityNameWarnings } from './flowchart-unsupported.ts'
+import { agentflowRejectedSyntaxWarnings } from './agentflow-unsupported.ts'
 import { parseAgentflow, agentflowMetadata, agentflowRole, agentflowShapeRole } from '../agentflow/parser.ts'
 import { renderAgentflow } from '../agentflow/source.ts'
 import type { AgentflowBody, AgentflowMutationOp } from '../agentflow/types.ts'
@@ -128,13 +129,19 @@ function agentflowShapeWarnings(body: AgentflowBody): LayoutWarning[] {
   return warnings
 }
 
-/** Each `linkStyle` index past the links above its line. A flow or global
- * block still open there has no `end` to read, and no block changes how many
- * links there are, so the count leaves blocks out. */
+/** A colonless `accTitle`/`accDescr` line Mermaid reads as a statement, the
+ * first line Mermaid's AgentFlow grammar rejects (agentflow-unsupported.ts,
+ * which leaves accessibility lines alone), and each `linkStyle` index past the links
+ * above its line, one warning per line. A flow or global block still open
+ * there has no `end` to read, and no block changes how many links there are,
+ * so the count leaves blocks out. */
 export function agentflowUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarning[] {
   const statements = flowchartStatements(canonicalSource.replace(/^\s*agentflow-beta\b/i, 'flowchart'), coalesceAgentflowLines)
-  return [...flowchartAccessibilityNameWarnings(statements, 'agentflow_accessibility_name'), ...linkStyleIndexWarnings(statements, before =>
-    parseAgentflow(['agentflow-beta', ...before.filter(text => !/^(?:(?:flow|global)\b|end\s*$)/i.test(text))].join('\n'), false).graph.edges.length, 'agentflow_link_style_index')]
+  const rejected = agentflowRejectedSyntaxWarnings(canonicalSource)
+  const lines = new Set(rejected.map(found => found.line))
+  return [...flowchartAccessibilityNameWarnings(statements, 'agentflow_accessibility_name'), ...rejected, ...linkStyleIndexWarnings(statements, before =>
+    parseAgentflow(['agentflow-beta', ...before.filter(text => !/^(?:(?:flow|global)\b|end\s*$)/i.test(text))].join('\n'), false).graph.edges.length, 'agentflow_link_style_index')
+    .filter(found => !("line" in found && found.line !== undefined && lines.has(found.line)))]
 }
 
 export const AGENTFLOW_SOURCE_HOOKS = {

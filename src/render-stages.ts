@@ -10,6 +10,7 @@ export interface RenderStageSample {
 let observer: ((sample: RenderStageSample) => void) | undefined
 let activeStage: RenderStage | undefined
 let depth = 0
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = { observer, activeStage, depth }; return () => ({ observer, activeStage, depth } = held) })
 
 export function withRenderStageObserver<T>(observe: (sample: RenderStageSample) => void, run: () => T): T {
   const previous = observer

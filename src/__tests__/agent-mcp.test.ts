@@ -12,6 +12,7 @@ import { BUILTIN_FAMILY_METADATA, getFamily, replaceFamilyForTest } from '../age
 import { runCli, runBatchLine } from '../cli/index.ts'
 import { MCP_CLI_HELP, parseMcpCliOptions, runMcpCli } from '../mcp/mcp-cli.ts'
 import { executeInSandbox } from '../mcp/sandbox.ts'
+import { captureRequestScopes } from '../shared/request-local.ts'
 import { createStdioMessageProcessor, handleRequest, LOCAL_TOOLS, MCP_SLIM_SERVER_NAME, SLIM_LOCAL_TOOLS } from '../mcp/server.ts'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import { LOCAL_MCP_TOOL_NAMES } from '../mcp/tool-names.ts'
@@ -743,6 +744,34 @@ describe('sandbox — isolation + sad paths', () => {
       const later = await executeInSandbox(`mermaid.renderMermaidASCII(${JSON.stringify(chain)}, { boxBorderPadding: ${padding} }).length`, { timeoutMs: 30_000 })
       expect(later).toMatchObject({ ok: true })
     }
+  }, 120_000)
+
+  test('a request scope whose module loads during a call is put back as it loaded', () => {
+    // The installed package loads its kernels by a synchronous require
+    // inside the first request that needs them, so their scopes register
+    // after the call captured the others.
+    const scopes = (globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')]!
+    const restore = captureRequestScopes()
+    let held = 'as loaded'
+    const scope = () => { const value = held; return () => { held = value } }
+    scopes.push(scope)
+    held = 'entered'
+    restore()
+    scopes.splice(scopes.indexOf(scope), 1)
+    expect(held).toBe('as loaded')
+  })
+
+  test('a timeout inside verify leaves no request scope open for later renders', async () => {
+    // Verify asks its renders to refuse an uncertifiable drawing; a render
+    // that asks nothing draws one. After a verify the timeout ended, later
+    // renders, on the host and in a later call, still ask nothing.
+    const undrawable = ['flowchart TD', ...Array.from({ length: 70 }, (_, index) => `A${index}[text ${index}] --> B${index}[t]\nstyle B${index} stroke-width:120px`)].join('\n')
+    const tree = `flowchart TD\n${Array.from({ length: 900 }, (_, index) => `  n${Math.floor(index / 3)}[Node ${Math.floor(index / 3)}] --> n${index + 1}[Node ${index + 1}]`).join('\n')}`
+    const interrupted = await executeInSandbox(`mermaid.verifyMermaid(${JSON.stringify(tree)}).ok`, { timeoutMs: 1200 })
+    expect(interrupted.code).toBe('EXECUTE_TIMEOUT')
+    expect(renderMermaidSVG(`${undrawable}\n%% host`)).toContain('<svg')
+    const later = await executeInSandbox(`mermaid.renderMermaidSVG(${JSON.stringify(`${undrawable}\n%% execute`)}).length`, { timeoutMs: 30_000 })
+    expect(later).toMatchObject({ ok: true })
   }, 120_000)
 })
 

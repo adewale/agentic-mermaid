@@ -8,6 +8,7 @@ import type { RouteStorage } from './model.ts'
  * that errors and certificates carry, not the names of Basalt's functions. */
 export type RouteStageObserver = (pass: string, state: RouteStorage, ran: boolean) => unknown
 let stageObserver: RouteStageObserver | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = stageObserver; return () => { stageObserver = held } })
 function synchronousObservation<T>(run: () => T): T {
   const value = run()
   if (value !== null && typeof value === 'object' && 'then' in value && typeof value.then === 'function') {

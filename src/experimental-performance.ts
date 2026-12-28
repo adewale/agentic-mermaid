@@ -13,6 +13,7 @@ const configured = new Set(
     : PERFORMANCE_EXPERIMENTS,
 )
 let scoped: ReadonlySet<string> | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = scoped; return () => { scoped = held } })
 export function performanceExperimentEnabled(name: PerformanceExperiment): boolean {
   return (scoped ?? configured).has(name)
 }

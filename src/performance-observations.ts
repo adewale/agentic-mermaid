@@ -23,6 +23,13 @@ export type PerformanceWorkOwner = 'terminal-owner-import' | 'class-layout-admis
 type Observer = (event: PerformanceObservation) => void
 const OBSERVER = Symbol.for('agentic-mermaid.performance-observer.v1')
 const host = globalThis as typeof globalThis & { [OBSERVER]?: Observer }
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => {
+  const held = Object.getOwnPropertyDescriptor(host, OBSERVER)
+  return () => {
+    if (held) Object.defineProperty(host, OBSERVER, held)
+    else delete host[OBSERVER]
+  }
+})
 
 function deliver(observer: Observer, event: PerformanceObservation): void {
   // Diagnostic consumers must never change whether a render succeeds.

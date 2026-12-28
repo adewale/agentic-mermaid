@@ -8,6 +8,7 @@ import { isPlainRecord } from './plain-data.ts'
  * protects registration, inline stacks, and disposer callbacks without
  * changing ordinary nested read-only resolution semantics. */
 let styleAdmissionDepth = 0
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = styleAdmissionDepth; return () => { styleAdmissionDepth = held } })
 
 export function assertStyleRegistryMutationAllowed(): void {
   if (styleAdmissionDepth > 0) {

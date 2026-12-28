@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 28 December 2026, about 21:10 UTC, by the integrator (owner's
+Updated 28 December 2026, about 22:00 UTC, by the integrator (owner's
 session). Decisions 1-95 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -97,6 +97,21 @@ session). Decisions 1-95 (plan §10) set the rules; the performance programme
     of its base, level with keeping off (lane, loaded machine); the timing machine's twinned
     confirmation and CI machine 2's call-order sets on `09c5102a9` follow (decision 93: timings
     follow the merge).
+  - Merged 28 December, 22:00: `basalt/request-scope` `82daae2c1` (rounds 66 and 67): request scope
+    owns its reset. Every module-level request scope registers itself on a globalThis list (no
+    import edge; the first browser download stays at 6 requests, about +70 B gzip), and Code
+    Mode's `execute` restores every scope on exit, including scopes whose module loads during the
+    call (the Node package's lazily required kernels). After a timed-out `execute` inside verify,
+    later renders draw as before (integrator reran the reviewers' probe). Full suite on the lane
+    head: 21,561 pass. Digest unchanged.
+  - Merged 28 December, 21:55: `basalt/family-rejections` `4860e2482` (rounds 65 and 67 and their
+    fixes): AgentFlow verify reports source Mermaid 12.2.0 rejects (95(4)) through a port of its
+    jison `text` lexer, with no verdict where Mermaid's lexer leaves statement level (link text,
+    strings, whole-line `direction`); 0 false warnings over the real AgentFlow diagrams, 2,678
+    accepted generated sources and the reviewers' probes; linear (80k characters in 63 ms). A
+    comment alone after an `accDescr {...}` closer is a comment line in every family (Kanban no
+    longer refuses it), and a statement after the closer keeps its own column. Digest unchanged;
+    0 of 656 real diagrams changed; lane check 111 test files pass.
   - Merged 28 December, 21:10: `basalt/kit-cutover` `4a68e0fb9` (rounds 62, 64, 66 and their
     fixes): ER declarations and relationships naming a subgraph are the subgraph (95(3)); verify
     reports unquoted ER `accTitle`/`accDescr` names (95(6)); one `statements` descriptor hook

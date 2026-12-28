@@ -30,6 +30,7 @@ interface Scope {
   mutations?: ReadonlySet<string>
 }
 let active: Scope | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = active; return () => { active = held } })
 
 /** True only within the selected synchronous scope. Guard event construction
  * with this function so ordinary parsing does no snapshot or allocation work.

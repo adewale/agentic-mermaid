@@ -1055,6 +1055,21 @@ test.each([
   expect(serializeMermaid(parsed.value)).toContain('First')
 })
 
+// Whitespace ending the closer's line moves nothing: the statement after
+// `}` keeps its own column.
+test.each([
+  ['venn-beta\n  accDescr { m } set A   \n  set B', 'nodes', 'A', 'set A'],
+  ['venn-beta\n  accDescr {\n m } set A   \n  set B', 'nodes', 'A', 'set A'],
+  ['kanban\n  accDescr { m } todo[Todo]   \n    t1[Task]', 'groups', 'todo', 'todo[Todo]   '],
+  ['kanban\n  accDescr { m }   todo[Todo]\n    t1[Task]', 'groups', 'todo', 'todo[Todo]'],
+] as const)('a statement after an accDescr closer keeps its column: %j', (source, category, id, text) => {
+  const parsed = parseMermaid(source)
+  if (!parsed.ok || parsed.value.body.kind === 'opaque') throw Error('Expected admitted typed source')
+  const span = parsed.value.source.spans![category].get(id)
+  expect(textAt(source, span)).toBe(text)
+  expect(span?.start.offset).toBe(source.indexOf(text.trimEnd()))
+})
+
 test.each([
   ['railroad-beta', 'entry = terminal("a");', 'groups', ['rule#0:entry'], true, false],
   ['railroad-beta', 'entry = terminal("a");', 'groups', ['rule#0:entry'], false, true],

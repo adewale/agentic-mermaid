@@ -97,6 +97,7 @@ export type CapturedGraphicalSelection =
   | { readonly render: undefined; readonly resolveAsync: AsyncStagedGraphicalResolver }
 // A renderer put in force for one synchronous operation.
 let scoped: StagedGraphicalRenderer | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = scoped; return () => { scoped = held } })
 
 // The staged SVG writers, installed by the modules that own them
 // (basalt/flowchart-state.ts and the Agentflow and Swimlane families'

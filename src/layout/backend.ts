@@ -32,6 +32,7 @@ export class GraphLayoutUnsupportedError extends Error {
 }
 
 let observer: ((decision: GraphLayoutDecision) => void) | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = observer; return () => { observer = held } })
 
 export function withGraphLayoutDecisionObserver<T>(observe: (decision: GraphLayoutDecision) => void, run: () => T): T {
   const previous = observer

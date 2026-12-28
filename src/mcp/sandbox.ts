@@ -23,8 +23,7 @@ import {
 } from './execute-limits.ts'
 
 import type { ExecutionTraceCall } from './facade.ts'
-import { resetTerminalCellBudget } from '../ascii/terminal-limits.ts'
-import { resetRequestLocalCaches } from '../shared/request-local.ts'
+import { captureRequestScopes } from '../shared/request-local.ts'
 export type { ExecutionTraceCall } from './facade.ts'
 
 export interface ExecuteOptions {
@@ -65,15 +64,11 @@ const SAFE_GLOBALS = {}
 
 export async function executeInSandbox(code: string, opts: ExecuteOptions = {}): Promise<ExecuteResult> {
   // The timeout ends agent code wherever it is, skipping the `finally` of
-  // any host request it interrupts, so request-scoped state is closed here,
-  // before and after each call, rather than trusted to those blocks.
-  resetRequestScopedState()
-  try { return runInSandbox(code, opts) } finally { resetRequestScopedState() }
-}
-
-function resetRequestScopedState(): void {
-  resetTerminalCellBudget()
-  resetRequestLocalCaches()
+  // any host request it interrupts. The call runs synchronously to its end
+  // (the context's microtasks included), so every request scope is put back
+  // here as the call found it, rather than trusted to those blocks.
+  const restoreRequestScopes = captureRequestScopes()
+  try { return runInSandbox(code, opts) } finally { restoreRequestScopes() }
 }
 
 function runInSandbox(code: string, opts: ExecuteOptions = {}): ExecuteResult {

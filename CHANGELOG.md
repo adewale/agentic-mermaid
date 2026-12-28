@@ -738,6 +738,30 @@ read **Breaking changes** before upgrading.
   `end`, the entity `;`, and the rest); it reported only the bare header and
   `linkStyle` indexes. Flowchart's and Swimlane's `end` rules read `end` as
   Mermaid's lexer does, before any non-word character (`end%%`, `end.x`).
+- **A comment alone after an `accDescr {…}` closer is kept.**
+  `accDescr { m } %% note` lost `%% note` without a warning in Flowchart,
+  Swimlane, State and Mindmap, AgentFlow wrote it at the end of the
+  diagram, and Kanban refused the diagram ("Empty Kanban item"). It is now a
+  comment line at that position in every family, as the same comment on a
+  line of its own is. In Flowchart and AgentFlow a node named in a comment
+  line (`%% see a`) is no longer located there: `source.spans` points at its
+  statement, and comments are written by it.
+- **`verify` reports AgentFlow source Mermaid rejects.** AgentFlow drew
+  these with no warning; it reported only `linkStyle` indexes. Read with
+  AgentFlow's own grammar, not Flowchart's rules, `verify` now reports the
+  first line Mermaid 12.2.0 rejects (`UNSUPPORTED_SYNTAX`): a label that is
+  not one quoted string and any unquoted text after it (`a[x(y)]`,
+  `a[x "y"]`, `a[50% done]`), an empty label, a label closed by another
+  shape's closer, a flow or connector title not in square brackets, a
+  comment on a header with no direction (`agentflow-beta %% note`), one
+  written `%%%{word`, one inside a statement that continues on the next
+  line (`a --> %% note`), and a `--` that is no AgentFlow link where no
+  `-->` or `--x` follows to end the link text Mermaid reads from it
+  (`a --- b`); a `--` inside a quoted link text is text, as in Mermaid
+  (`a -- "x -- y" --> c`). Where Mermaid's reading leaves statement level
+  (link text after `---` or `--o`, a quoted string beside other link text,
+  a line holding `direction LR`) it reports nothing.
+  Drawings and written source do not change.
 - **Writers write what Mermaid and our readers read back, and two
   generated-input failures are refusals instead of crashes.** Found by
   `reader-diff` on mutated diagrams; no real diagram in the quality corpus

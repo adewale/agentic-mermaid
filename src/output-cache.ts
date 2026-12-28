@@ -67,6 +67,7 @@ export interface VerifyKeeping { readonly svg: boolean; readonly layout: boolean
 
 const KEEP_NOTHING: VerifyKeeping = Object.freeze({ svg: false, layout: false })
 let keeping: VerifyKeeping | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = keeping; return () => { keeping = held } })
 
 /** Run `run` with verify keeping the outputs a following call of the
  * surface opening the scope reads. Outside every scope verify keeps nothing:
