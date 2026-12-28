@@ -2680,12 +2680,12 @@ Byte-bounded lazy certification waits for the decision 94(8) profile; no prototy
 (6) `verify` reports an ER name `accTitle` or `accDescr` written unquoted, which Mermaid
 rejects. The today-marker stays as decision 92(12) left it.
 
-96. (28 December 2026, owner: "Correct", to the integrator's answer on R61-2.) With the test-only
-    switch `AGENTIC_MERMAID_SCENE_ASSERTIONS=1`, Flowchart and State keep drawing through Basalt's
-    writer. The switch exists to check scenes on the path that ships; the R61-2 defect (verify
-    kept an SVG the writer refuses) is closed because verify keeps nothing while scenes are
-    checked, and with the switch on every answer matched the base, certificates included
-    (CI machine 2, 28 December).
+**96. The scene-assertion switch keeps Basalt's writer (owner, 28 December, about 22:00 UTC:
+"Correct", to the integrator's answer on R61-2).** With the test-only switch
+`AGENTIC_MERMAID_SCENE_ASSERTIONS=1`, Flowchart and State keep drawing through Basalt's writer.
+The switch exists to check scenes on the path that ships; the R61-2 defect (verify kept an SVG
+the writer refuses) is closed because verify keeps nothing while scenes are checked, and with
+the switch on every answer matched the base, certificates included (CI machine 2, 28 December).
 
 ## 11. Sources
 
