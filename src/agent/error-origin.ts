@@ -29,6 +29,7 @@ import { ErLabelWorkLimitError } from '../er/errors.ts'
 import { MermaidFamilyDetectionError } from '../family-detection.ts'
 import { GanttError } from '../gantt/types.ts'
 import { GitGraphParseError } from '../gitgraph/parser.ts'
+import { AuthoredGeometryError } from '../layout/authored-geometry-error.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { GraphLayoutUnsupportedError } from '../layout/backend.ts'
 import { LayoutPassContractError } from '../layout/pass.ts'
@@ -67,6 +68,7 @@ const ORIGINS: ReadonlyArray<readonly [ErrorClass, WarningOrigin]> = [
   [FamilyConfigColorError, 'config'],
   [JsonConfigAdmissionError, 'config'],
   [RenderConfigError, 'config'],
+  [AuthoredGeometryError, 'config'],
   [GraphLayoutUnsupportedError, 'config'],
   [RenderCapabilityError, 'config'],
   [StyleSpecError, 'config'],

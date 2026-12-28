@@ -61,6 +61,11 @@ export interface FamilyLayoutResult<TPositioned extends PositionedDiagram = Posi
   /** Set by the positioning seam, never by a descriptor: report layout safety
    * drew geometry that failed certification only on drawable checks. */
   uncertifiedLayout?: import('../layout/uncertified-layout.ts').UncertifiedLayoutReceipt
+  /** Authored config fields that fixed this drawing's extent, which does not
+   * grow to fit its content (a chart's canvas size, a mark size the canvas
+   * keeps no room for). Content the final check finds off the canvas is then
+   * refused as theirs. */
+  authoredExtent?: readonly string[]
 }
 
 /** Inputs available to a descriptor's one request-boundary normalizer. Public

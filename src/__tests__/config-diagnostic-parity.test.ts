@@ -122,6 +122,31 @@ describe('family config diagnostics have one schema-owned contract', () => {
     expect(renderMermaidSVG(source)).toBe(renderMermaidSVG(bodies.xyChart!))
   })
 
+  // In-bound values that leave the drawing no room (R56-3): refused as the
+  // field that fixed the room, never as an engine failure.
+  const revenue = 'xychart-beta\n  title "Revenue"\n  x-axis [Q1, Q2, Q3]\n  y-axis "USD" 0 --> 100\n  bar [45, 62, 80]'
+  test.each([
+    ['er.rankSpacing', 20, 'erDiagram\n  A ||--o{ B : has'],
+    ['quadrantChart.pointRadius', 150, bodies.quadrantChart!],
+    ['xyChart.width', 12, revenue],
+    ['xyChart.height', 12, revenue],
+  ] as const)('a value that leaves its content no room is refused as that field: %s %d', (field, value, body) => {
+    const [section, key] = field.split('.') as [string, string]
+    const source = configured(section, key, value, body)
+    const failures = verifyMermaid(source).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR' || warning.code === 'INEFFECTIVE_CONFIG')
+    expect(failures).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'config', reason: expect.stringContaining(field) })])
+    let thrown: unknown
+    try { renderMermaidSVG(source) } catch (error) { thrown = error }
+    expect(renderErrorOrigin(thrown)).toBe('config')
+    expect((thrown as Error).message).toContain(field)
+  })
+
+  test('a State font size that grows the pseudo-states draws (R56-3)', () => {
+    const source = configured('state', 'fontSize', 100, 'stateDiagram-v2\n  [*] --> A\n  A --> B\n  B --> [*]')
+    expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR')).toEqual([])
+    expect(renderMermaidSVG(source)).toContain('<svg')
+  })
+
   test('source wrappers and explicit config use the same fully qualified Journey diagnostic', () => {
     const source = `---\nconfig:\n  journey:\n    boxMargin: 10\n---\njourney\n  Task: 3: Me`
     const sourceDiagnostics = verifyMermaid(source).warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG').map(tuple)

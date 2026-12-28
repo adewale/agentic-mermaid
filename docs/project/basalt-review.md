@@ -4852,7 +4852,24 @@ pass on the head.
 - Suggested change: for ER, treat a corridor blocked by an authored gap as a layout input: widen the gap to the corridor's minimum, or refuse with a typed limit error naming `er.rankSpacing`; at least, have verify attribute these refusals to the config field (origin config) instead of INTERNAL_ERROR.
 - How to confirm: rows for `er.rankSpacing: 20` on the two-entity source (draws, or names the field) and `state.fontSize: 100` (names the field). Both fail at 0098ea7bd.
 
-Response:
+Response: fixed for all four families; no real diagram changes (verify
+payloads and the digest are unchanged, 0 of the 656 newly attributed). State
+was an engine defect: a pseudo-state's empty label kept a line-height box that
+grew past the canvas at `fontSize: 100`. The final check no longer reads a
+zero-width or zero-height label box as off-canvas, since it has no ink; State
+now draws through `fontSize: 5000`. For the other three the authored value fixed
+the room the content lacks, so the render throws `AuthoredGeometryError` (code
+`AUTHORED_GEOMETRY`, origin config) naming the field, and verify reports
+`RENDER_FAILED` with origin config. A family layout names the config fields
+that fixed its extent (`authoredExtent`: XYChart `width`/`height`, Quadrant
+`chartWidth`/`chartHeight`/`pointRadius` when set), and the final check
+attributes an off-canvas-only refusal to them. ER attributes a blocked corridor
+to `er.rankSpacing` (or the `layerSpacing` option) only when the authored gap is
+below ER's own 90. ER's corridor is not widened: that would add a special case
+for input with no real occurrence. Red → green: the rows for `er.rankSpacing:
+20`, `quadrantChart.pointRadius: 150`, `xyChart.width: 12` and
+`xyChart.height: 12` (refused naming the field) and `state.fontSize: 100`
+(draws) fail at 0098ea7bd and pass on the head.
 
 ### R56-4. Minor. XYChart still has two readers, and a top-level `useWidth` changes the drawing silently
 

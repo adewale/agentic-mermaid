@@ -154,7 +154,7 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
       withFinalFamilyCheck(strategy, () => {
         const view = descriptor.projectPositioned!({ positioned: result.positioned, options: projectionOptions })
         const violations = assessRenderedLayoutHardViolations({ ...view, kind: familyId })
-        const uncertified = finalFamilyReceipt(request, strategy, violations, () => retainedProjections.set(result, view), () => graphUncertifiedReceipt(result.positioned))
+        const uncertified = finalFamilyReceipt(request, strategy, violations, () => retainedProjections.set(result, view), () => graphUncertifiedReceipt(result.positioned), result.authoredExtent)
         if (uncertified) result.uncertifiedLayout = uncertified
         else delete result.uncertifiedLayout
       })

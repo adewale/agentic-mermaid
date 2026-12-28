@@ -40,7 +40,9 @@ export const XYCHART_SVG_HOOKS = {
       familyConfig?.config ?? resolveXYChartConfig({}),
       familyAppearance?.theme ?? resolveXYChartTheme({}),
     )
-    return layoutResult(layoutXYChart(chart, ctx.renderOptions, ctx.styleFace), { injectAccessibility: false })
+    // The canvas is the configured width and height; it does not grow.
+    const authoredExtent = (['width', 'height'] as const).filter(key => familyConfig?.config[key] !== undefined).map(key => `xyChart.${key}`)
+    return layoutResult(layoutXYChart(chart, ctx.renderOptions, ctx.styleFace), { injectAccessibility: false, ...(authoredExtent.length ? { authoredExtent } : {}) })
   },
   projectPositioned: positionedView(projectXyChartPositioned),
   lowerScene: scene(lowerXYChartScene),

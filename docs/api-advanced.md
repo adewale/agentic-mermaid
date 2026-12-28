@@ -242,7 +242,12 @@ final viewport still refuses. `layoutSafety: 'strict'`, a candidate
 that would lose or change content, and a broken layout-pass contract still
 throw (`LayoutCertificationError`, code `LAYOUT_CERTIFICATION_FAILED`, with
 per-candidate reasons, or the pass-contract error); verify reports those as
-`INTERNAL_ERROR`.
+`INTERNAL_ERROR`. When authored config fixed the room the content lacks (an
+XYChart `width`/`height` or Quadrant `chartWidth`/`chartHeight`/`pointRadius`
+that pushes content off the canvas, or an ER `er.rankSpacing`/`layerSpacing`
+below ER's own gap that leaves a relationship no corridor), the render throws
+`AuthoredGeometryError` (code `AUTHORED_GEOMETRY`) naming those fields, and
+verify reports `RENDER_FAILED` with origin `config`.
 
 The family registry is the operation authority. Use `am capabilities --json`
 for the current roster and field schemas, or call `describeOps(family)` and
