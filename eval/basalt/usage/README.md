@@ -64,6 +64,10 @@ The runner prepares everything itself, under a cache outside the repository
   `--am-rev LABEL=REV` (repeatable; a bare `REV` is labelled by its commit)
   adds another revision as an arm, built the same way (for example a fix
   branch, or the previous head to see the change since the last run).
+- The preview and Code Mode lanes call MCP surfaces that are not package
+  entries (`executeInSandbox`, `runUserCode`, `runSourceTool`): each AM
+  revision's clone bundles them with its own esbuild (Node, ESM, `node24`),
+  as its MCP server is bundled, into `surface.mjs` beside its tarball.
 - **Mermaid 13.0.0, Pele 1.13.0, BM 1.1.3, ZM 5.17.0** are npm installs, each
   in its own prefix (`--ignore-scripts`). Mermaid's CLI `mmdc`
   (`@mermaid-js/mermaid-cli@12.2.0`) is installed with its scripts so
@@ -79,7 +83,9 @@ The runner prepares everything itself, under a cache outside the repository
   shim. Peers run under Node; AM head also runs under Bun (`--no-bun` skips
   it), as its own twinned boundary.
 
-Other options: `--scenarios agent-edit-loop,mcp,docs-build,one-shot`, `--out
+Other options: `--scenarios agent-edit-loop,library-receipts,preview,code-mode,mcp,docs-build,one-shot`
+(the default, all of them), `--surface-stride N` (default 3: the preview and
+Code Mode lanes time every Nth edit sequence), `--out
 DIR` (default `eval/basalt/usage/out/run-<time>/`), `--sequences FILE` (reuse
 a sequences file instead of writing one), `--seed N`, `--rounds N`,
 `--wait-lock PATH` (repeatable; also `USAGE_WAIT_LOCKS`, colon-separated: each
@@ -103,6 +109,9 @@ reason and are never timed.
 | --- | --- | --- |
 | `agent-edit-loop` | a warm persistent process renders SVG for every step of every sequence (the first included), after warm-up renders of sources outside the timed set; per-step wall and thread CPU inside the process around the public call | all; plus, AM only, the agent's real step (`verifyMermaid` + `renderMermaidSVG` + `layoutMermaidWithReceipt` serialized to JSON) in separate processes |
 | `mcp` | each server over stdio as an agent client calls it: per step the verify tool, then the SVG render tool; latency from request write to response line, transport included. A verify call that returns a verdict is timed whether the verdict passes or fails (AM's `verify` answers an empty diagram with `isError` and its verdict); every step a server's gate does not admit, and every admitted step missing from a round, is counted with its reason in the report's timed-steps table | AM head A/B and Main (`verify`, `render_svg`); ZM (`validate_mermaid`, `render_mermaid_svg`). Mermaid 13, Pele and BM ship no MCP server |
+| `library-receipts` | AM's library step as a program reading receipts makes it, in a warm persistent process per arm and lane (the edit loop's loop): `verifyMermaid` + `renderMermaidSVGWithReceipt` + `layoutMermaidWithReceipt` with the layout serialized, then the same with both receipts serialized too | AM Node arms |
+| `preview` | the `preview` source tool (`runSourceTool`), warm, on every third sequence | AM Node arms |
+| `code-mode` | a Code Mode program (verify, SVG, layout; then with the receipt calls) run by `executeInSandbox` (local: each call includes the sandbox start) and by the hosted entry's runner `runUserCode` (hosted: run in Node, not in a Worker isolate, so no isolate start or transport), warm, on every third sequence | AM Node arms |
 | `docs-build` | a fresh process imports the package and renders every real diagram once, as a static-site build does: spawn-to-exit wall, process CPU, peak RSS; and in-process render time summed over the diagrams every arm renders | all library arms |
 | `one-shot` | spawn to exit: the library's import + first render of one small real flowchart, and each CLI as typed (`am render`, Mermaid 13's `mermaid render`, `zombie-mermaid render`, `mmdc`) | all; Pele and BM ship no CLI |
 
