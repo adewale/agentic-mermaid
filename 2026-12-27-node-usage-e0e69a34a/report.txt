@@ -1,0 +1,28 @@
+NODE REAL-USAGE REPORT. A = basalt-backend e0e69a34a, B = basalt/agent-step 76dc45064, Main = 78dc57487, OLD = 88e1ab80d.
+Result: B fixes the plain library agent step (1.52x faster than Main; A is slower than Main) and speeds up MCP and preview. B is still slower than Main when the program also reads both receipts, and it does not change hosted Code Mode. A shows no speed change since OLD, except a slower one-shot library start.
+
+Each cell is time(first)/time(second), so Main/A above 1 means A is faster than Main. Geomean over edit sequences [95%], then the ratio of summed time. A/A = second copy of A against A.
+SVG only: Main/A 1.43 [1.41,1.45], sum 1.33 | Main/B 1.43 [1.40,1.44], sum 1.32 | A/B 1.00 | A/A 1.00 [0.99,1.01], sum 1.00 [0.97,1.02]
+Agent step, no receipts: Main/A 0.98 [0.97,1.00], sum 0.82 [0.76,0.89] | Main/B 1.52 [1.50,1.54], sum 1.43 [1.40,1.46] | A/B 1.55 [1.52,1.57], sum 1.74 | A/A 1.00 [0.99,1.01], sum 1.00 [0.98,1.02]
+  Geomean ms: A 21.2, B 13.7, Main 20.9. No family has B slower than Main.
+Agent step, both receipts serialized*: Main/A 0.72 [0.71,0.74], sum 0.61 | Main/B 0.91 [0.90,0.93], sum 0.79 [0.74,0.84] | A/B 1.26 [1.24,1.27], sum 1.30 | A/A 0.99 [0.98,1.00], sum 0.99
+  Geomean ms: A 25.6, B 20.4, Main 18.5. B's largest losses to Main: architecture 0.67, state 0.76, c4 0.77, agentflow 0.77, flowchart 0.80.
+MCP render_svg after verify: Main/A 1.21 [1.20,1.23], sum 1.17 | Main/B 2.93 [2.82,3.03], sum 3.01 | A/A 1.00 [0.99,1.01], sum 1.00
+MCP verify+render_svg: Main/A 1.13 [1.11,1.13], sum 1.11 | Main/B 1.38 [1.36,1.39], sum 1.41 | A/B 1.23 [1.21,1.24], sum 1.27 | A/A 1.00 [0.99,1.01], sum 1.00
+  B's verify call alone is slower than A's: 16.4 vs 15.5 ms, A/B 0.95 [0.94,0.95].
+Preview tool*: Main/A 1.13 [1.12,1.14], sum 1.09 | Main/B 1.45 [1.44,1.48], sum 1.50 | A/B 1.29 [1.28,1.31] | A/A 0.99 [0.99,1.01], sum 0.99
+Code Mode local, plain render*: Main/A 0.94 [0.91,0.96], sum 0.85 | Main/B 1.09 [1.05,1.10], sum 1.02 [0.95,1.05] | A/B 1.16 [1.13,1.17] | A/A 1.00 [0.99,1.02], sum 1.02
+Code Mode local, receipt calls*: Main/A 0.90 [0.87,0.92], sum 0.80 | Main/B 0.90 [0.87,0.92], sum 0.80 | A/B 1.00 [0.98,1.02] | A/A 0.99 [0.97,1.00], sum 0.99
+Code Mode hosted, plain render*: Main/A 1.02 [0.99,1.04], sum 0.94 [0.91,0.97] | Main/B 1.01 [0.99,1.03], sum 0.93 [0.90,0.97] | A/A 1.01 [0.99,1.02], sum 1.01
+Code Mode hosted, receipt calls*: Main/A 0.99 [0.97,1.01], sum 0.92 [0.89,0.95] | Main/B 0.99 [0.97,1.01], sum 0.92 [0.90,0.96] | A/A 0.99 [0.98,1.01], sum 0.99
+Docs build wall (median of 5 processes): A 6.04 s, B 6.00, OLD 5.93, Main 7.49. Main/A 1.24 [1.17,1.35], Main/B 1.25 [1.21,1.34], A/A 0.98 [0.92,1.08]. Equal-work Main/A 1.26 [1.23,1.40], A/A 0.98 [0.92,1.10].
+One-shot library: A 328 ms, B 334, OLD 308, Main 386. Main/A 1.18 [1.13,1.22], Main/B 1.16 [1.12,1.22], A/A 1.01 [0.97,1.04]
+CLI: A 289 ms, B 290, OLD 285, Main 357. Main/A 1.24 [1.18,1.27], Main/B 1.23 [1.17,1.27], A/A 1.01 [0.98,1.04]
+
+CHANGE SINCE OLD (OLD timed in this same run): OLD/A is 0.99-1.01 for SVG, agent step, MCP, preview and Code Mode; docs 0.98 [0.92,1.07]; CLI 0.99 [0.93,1.01]. One-shot library is 0.94 [0.90,0.97]: A about 20 ms slower, cause not traced. OLD/B: agent step 1.56 [1.54,1.59], MCP verify+render 1.21 [1.20,1.22]. This machine was slower than in the first OLD run (A's SVG step 6.42 ms; it was 5.15 for OLD then), so compare ratios, not ms, across runs.
+PEERS, SVG edit loop, peer/A on the steps both render: Mermaid 13 0.27 [0.26,0.28], Pele 0.09 [0.09,0.09], BM 0.52 [0.46,0.58], ZM 0.41 [0.38,0.45]. Docs wall, not equal work because peers skip diagrams: 0.35, 0.09, 0.30, 0.40.
+
+CHECKS: gate 5679/5679 sources for every AM arm; peers failed 15 (Mermaid), 155 (Pele), 3147 (BM), 1803 (ZM). Zero drift, no failed AM call in the starred lanes. Under Node, B's and OLD's SVG hashes equal A's everywhere; Main's equal A's on 5633/5679. Under Bun, A differs from Node on 13/5679. The harness prints 5776/5776 MCP steps admitted but silently leaves 18 untimed in every AM arm, so MCP covers 5758 steps.
+SETUP: 644 sequences, 5776 steps, 3 rounds, 30 warmups, 5 docs processes, 30 one-shot runs. Node 24.19.0, Bun 1.4.5 normal mode (BUN_OPTIONS unset), nproc 4, load 0.94-1.00 before each of the four chunks. B and OLD were added as arms by a local, unpushed harness patch.
+* = my own local script, not the repo harness: warm and in-process, so no transport or fresh isolate cost is included. Code Mode lanes use every third sequence (215 sequences, 1924 steps).
+Next: browser run on the same arms.

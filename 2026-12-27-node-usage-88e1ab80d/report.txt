@@ -1,0 +1,43 @@
+NODE USAGE BENCHMARK, full run: exit 0, 01:27:28 to 02:48:25Z (81 min).
+Answer first: YES, the library agent step (verify + SVG + layout JSON) is slower on head than on Main, on large diagrams. Main/head is 0.85 [0.79, 0.89] on summed time (head takes about 1.18x as long) and 0.98 [0.96, 0.99] on the per-sequence geomean; A/A is 1.00 on both. Plain SVG goes the other way: Main 1.37x geomean, 1.29x summed.
+
+Setup: basalt/usage 605ac41f7, head 88e1ab80d, Main 78dc57487, Node 24.19.0, Bun 1.4.5, BUN_OPTIONS unset, 4 cores, Xeon 2.10 GHz. Load 0.93 at start, 1.23 at end. Mermaid 13.0.0, Pele 1.13.0, BM 1.1.3, ZM 5.17.0; mmdc 12.2.0 (mermaid 12.4.1) ran with /usr/bin/google-chrome.
+Ratios are arm / head A; below 1 = faster than head. [95%].
+
+GATE (5679 sources): all AM arms 5679; M13 5664; Pele 5524; BM 2532; ZM 3876. Same output as head A: head B 5679, Main 5633, Bun 5666. Zero drift in every edit-loop arm.
+
+EDIT LOOP, SVG per step, ms geomean / geomean ratio / summed ratio. A/A 0.99 [0.98, 1.00] geomean, 1.00 [0.98, 1.02] summed, unless given.
+Pairwise with head (each arm's own common steps):
+ Main  7.05 / 1.37 [1.36, 1.39] / 1.29 [1.25, 1.33]  (5776 steps; head 5.15 ms)
+ M13   1.35 / 0.26 [0.25, 0.27] / 0.25 [0.20, 0.33]  (5761)
+ Pele  0.47 / 0.09 [0.09, 0.09] / 0.07 [0.06, 0.08]  (5621)
+ BM    3.01 / 0.51 [0.46, 0.56] / 0.59 [0.54, 0.65]  (2599; A/A 0.99 [0.97, 1.00], 0.99 [0.96, 1.01])
+ ZM    2.31 / 0.40 [0.36, 0.43] / 0.48 [0.43, 0.54]  (3961; A/A 0.99 [0.97, 1.00], 1.00 [0.97, 1.02])
+ Head on Bun 5.92 ms; Node/Bun 0.87 [0.86, 0.88], summed 0.95 [0.91, 1.00] (Bun A/A 0.99 [0.98, 1.01])
+
+AGENT STEP: head A 16.4 ms, B 16.4, Main 16.1. A/A 1.00 [0.99, 1.00], summed 1.00 [0.98, 1.01].
+ By Main's step time, summed Main/head: 5-10 ms 1.11; 10-20 ms 1.00; 20-40 ms 0.89; 40-80 ms 0.76; 80-160 ms 0.63; over 160 ms 0.58 (43 steps). No intervals on these bands.
+ Families where Main is faster (geomean): architecture 0.71, state 0.79, c4 0.81, agentflow 0.83, usecase 0.86, flowchart 0.88. Worst sequence: xmiksay-mermaid-396-c4, about 1006 ms head vs 458 ms Main per step.
+ My extra diagnostic, not part of run.ts (same steps, 3 processes per arm, sums of medians, no intervals), Main/head by call: verify 1.14, SVG after verify 0.54, layout after that 0.55. On the 329 steps of 40 ms or more: verify 1.17, SVG 0.21, layout 0.24. Head B/A 1.01-1.02 throughout.
+ So verify is not the loss; the SVG and layout calls that follow it are. That fits Main reusing verify's layout where head redoes work. I inferred that from timings and did not read or change the code to confirm it.
+
+MCP (geomean, summed): A/A 1.00 [0.99, 1.01] on geomean rows
+ render, Main 1.23 [1.21, 1.24], 1.18 [1.16, 1.20] (5758 steps; head 9.02 ms)
+ render, ZM 0.43 [0.40, 0.46], 0.46 [0.43, 0.51] (3945)
+ verify+render, Main 1.13 [1.11, 1.14], 1.11 [1.09, 1.13]; ZM 0.22 [0.20, 0.23] (3945; ZM's validate only parses, unequal work)
+ The regression does not show in the MCP server: head is faster there. MCP never requests layout JSON.
+
+DOCS BUILD (656 diagrams, 5 processes), wall s / wall ratio / equal-work ratio on 294 diagrams. A/A 1.00 [0.94, 1.09] wall, 1.00 [0.90, 1.10] equal-work.
+ head 5.87; Main 7.80 / 1.33 [1.26, 1.40] / 1.36 [1.27, 1.45]; M13 2.20 / 0.37 [0.35, 0.40] / 0.18 [0.17, 0.20]; Pele 0.53 / 0.09 [0.08, 0.10] / 0.08 [0.07, 0.09]
+ BM 1.83 / 0.31 [0.29, 0.33] / 0.67 [0.62, 0.72]; ZM 2.51 / 0.43 [0.41, 0.45] / 0.66 [0.62, 0.68]; head on Bun 5.85 / 1.00 [0.92, 1.03] / 1.07 [1.00, 1.13]. Wall flatters BM (295/656 drawn) and ZM (460/656).
+ Peak RSS MB: head 361, Main 420, M13 297, Pele 112, BM 191, ZM 210, head on Bun 441
+
+ONE-SHOT, 60-byte flowchart, 30 runs, median ms / ratio
+ Library (A/A 0.96 [0.93, 1.00]): head 335; Main 409 / 1.22 [1.17, 1.25]; M13 201 / 0.60 [0.58, 0.63]; Pele 79.5 / 0.24 [0.23, 0.25]; BM 278 / 0.83 [0.79, 0.88]; ZM 307 / 0.92 [0.88, 0.95]; head on Bun 309 / 0.92 [0.88, 0.95]
+ CLI (A/A 1.03 [0.98, 1.07]): head 301; Main 376 / 1.25 [1.21, 1.32]; M13 197 / 0.66 [0.64, 0.69]; ZM 460 / 1.53 [1.46, 1.61]; mmdc 1469 / 4.88 [4.73, 5.12]
+
+CAUTIONS
+ - run.ts silently drops 18 MCP steps from all three AM arms while printing 5776/5776 admitted. I checked 7 of the 18: verify says EMPTY_DIAGRAM on head and Main alike.
+ - Do not quote thread-CPU geomeans: short calls often read 0 CPU, and some estimates fall outside their own interval (M13 0.28 [0.14, 0.24] ms).
+ - er A/A is 0.91 [0.87, 0.99] in the edit loop; library one-shot ZM and Bun (0.92) sit close to that A/A.
+No timed call failed. Files: /tmp/am-timing/usage/full/{report.md,results.json}, on this machine only. Per-family tables on request. Browser job is next.

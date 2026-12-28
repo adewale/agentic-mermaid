@@ -1,0 +1,25 @@
+BROWSER PAGE-OPEN RERUN. C = ca949cefb (twinned), A = e0e69a34a, Main = 78dc57487.
+Result: State on 4G is now 1.17x faster than A and Main. No family is clearly slower than A. flowchart/large on 4G is the one requested 4G row where C has no lead over Main (0.98 [0.98,1.03]).
+
+Each cell is time(first)/time(second), so Main/C above 1 means C is faster than Main. Geomean [95%]. C/C = C's twin against C. Medians in ms are C/A/Main.
+ALL DIAGRAMS
+Local, all 64: 126/123/154: Main/C 1.23 [1.20,1.27], A/C 1.00 [0.98,1.02], C/C 0.99 [0.98,1.02]
+  small, 33: 120/119/149: 1.23 [1.19,1.27], 0.99 [0.97,1.03], 0.99 [0.96,1.03]
+  large, 31: 128/126/160: 1.23 [1.19,1.29], 1.00 [0.97,1.03], 1.00 [0.98,1.03]
+4G, all 64: 1302/1303/1332: Main/C 1.04 [1.03,1.05], A/C 1.01 [1.00,1.01], C/C 1.00 [0.99,1.00]
+  small, 33: 1289/1294/1308: 1.04 [1.02,1.05], 1.01 [1.00,1.02], 1.00 [0.99,1.00]
+  large, 31: 1314/1320/1358: 1.04 [1.02,1.05], 1.00 [0.99,1.02], 1.00 [0.99,1.01]
+STATE AND FLOWCHART, 4G (one diagram per row, 3 rounds)
+  state/small 1362/1622/1595: Main/C 1.17 [1.15,1.17], A/C 1.19 [1.17,1.20], C/C 1.00 [0.98,1.01]
+  state/large 1477/1734/1720: Main/C 1.16 [1.13,1.20], A/C 1.17 [1.16,1.20], C/C 1.01 [1.01,1.04]
+  flowchart/small 1305/1329/1547: Main/C 1.19 [1.15,1.19], A/C 1.02 [0.94,1.03], C/C 0.99 [0.93,1.01]
+  flowchart/large 1896/1855/1866: Main/C 0.98 [0.98,1.03], A/C 0.98 [0.97,1.01], C/C 1.00 [0.99,1.05]
+STATE AND FLOWCHART, LOCAL (one diagram per row, 5 rounds, wide intervals)
+  state/small 195/208/233: Main/C 1.20 [0.97,1.35], A/C 1.07 [0.95,1.10], C/C 1.00 [0.83,1.04]
+  state/large 297/309/356: Main/C 1.20 [1.10,1.32], A/C 1.04 [0.95,1.17], C/C 0.98 [0.96,1.06]
+  flowchart/small 153/141/208: Main/C 1.36 [1.03,1.53], A/C 0.92 [0.65,1.19], C/C 0.99 [0.77,1.15]
+  flowchart/large 481/487/529: Main/C 1.10 [1.03,1.22], A/C 1.01 [0.90,1.12], C/C 1.00 [0.97,1.10]
+REQUEST COUNTS: C equals A on all 64 diagrams, so there is no family to list. Compressed size is also within 0.1 KB of A on every diagram. The State gain therefore does not come from fewer or smaller downloads. That fits the ELK chunk being fetched earlier, but I did not trace the waterfall.
+OTHER FAMILIES, A/C with small and large pooled: outside State, only two 4G intervals miss 1, both by under 1%: block 1.00 and ishikawa 0.99. With 66 family checks I read those as noise.
+Main/A in this run agrees with the last one: local 1.23 [1.20,1.27], 4G 1.03 [1.02,1.04]. State 4G Main/A is 0.98 and 0.99. flowchart/large 4G Main/A is 1.01 [0.98,1.06]; it was 1.04 [1.02,1.07] last time, so I would not claim a lead over Main there for A or C.
+CHECKS: exit 0, 2048 page opens, no failures, page errors, missing files or external requests. Same 64 diagrams (checked against the last run's record), 5 local and 3 4G rounds, seed 651, Chromium 159.0.8154.112, Bun 1.4.5 normal mode (BUN_OPTIONS unset), nproc 4, load 0.60 at the start and 2.48 at the end, 26 min. Nothing pushed. The machine is idle.

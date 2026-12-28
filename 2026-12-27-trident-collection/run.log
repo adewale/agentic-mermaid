@@ -1,0 +1,36 @@
+nproc 4 6.18.44-fc-v5705 node v24.19.0 bun 1.4.5 trident dbf2015f0523686928b0a1823314511774083748 dirty=0
+START nodeM0 23:41:08 load 0.70 0.67 0.30
+END nodeM0 exit 0 23:41:43
+START node0 23:41:43 load 0.91 0.73 0.34
+END node0 exit 0 23:42:54
+START node1 23:43:09 load 1.00 0.83 0.41
+END node1 exit 0 23:43:36
+START nodeM1 23:43:41 load 0.98 0.85 0.43
+END nodeM1 exit 0 23:44:11
+START browserM0 23:44:11 load 0.99 0.86 0.45
+END browserM0 exit 0 23:45:35
+START browser0 23:46:00 load 0.96 0.94 0.53
+END browser0 exit 0 23:54:46
+START browser1 23:54:46 load 0.88 1.06 0.81
+END browser1 exit 0 23:55:58
+START browserM1 23:56:03 load 0.93 1.04 0.83
+END browserM1 exit 0 23:57:22
+START termM0 23:57:37 load 0.97 1.05 0.86
+END termM0 exit 0 23:58:06
+START term0 23:58:21 load 0.93 1.04 0.86
+END term0 exit 0 23:59:14
+START term1 23:59:39 load 0.94 1.05 0.89
+END term1 exit 0 00:00:08
+START termM1 00:00:23 load 0.97 1.06 0.90
+END termM1 exit 0 00:00:54
+aa node 0
+aaM node 0
+aa browser 0
+aaM browser 0
+aa term 0
+aaM term 0
+START draw0 00:01:05 load 0.94 1.05 0.90
+END draw0 exit 0 00:02:33
+START drawM 00:03:18 load 0.97 1.17 0.98
+END drawM exit 0 00:03:36
+ALLDONE 00:03:36 up 28 min, 0 user, load average: 1.52, 1.28, 1.02

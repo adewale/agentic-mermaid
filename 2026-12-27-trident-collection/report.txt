@@ -1,0 +1,85 @@
+REPORT: FULL TRIDENT COLLECTION
+Candidate = basalt-backend 7f4f9afa2 (tarball c5473e58), Main = 78dc57487 (tarball 91dfadec). Both are clean checkouts, `bun run build`, npm pack, version 0.6.0. Peers: Mermaid 12.3.0 (M12), Mermaid 13.0.0 (M13), Pele 1.13.0, BM 1.1.3, ZM 5.18.0. A fresh `versions` lookup gave the same releases. Trident dbf2015f0 (clean), frozen 21 Dec catalog. Node 24.19.0, Bun 1.4.5, 4 cores, BUN_OPTIONS unset. 23:41-00:03Z, 1-minute load 0.70-1.00 at each logged start.
+Order in each lane: Main; candidate + all peers; candidate again; Main again. The two AM builds share one project id, so they are separate collections; the A/A rows cover that gap. No timeouts, no blocked lanes.
+
+HEADLINE (family geomeans)
+- First draw: the candidate beats Main in every SVG family, but is still about 2.5x Mermaid 13 and 7-10x Pele. It is about 8x faster than Mermaid 12 in the browser.
+- PNG first draw: level with Mermaid 13. Repeated diagrams: the candidate is far faster than Mermaid 13 for SVG, because its output cache answers.
+
+1. COMPLETIONS of 1,342 (same in all 3 runs)
+Node SVG, Chromium SVG, PNG: candidate 1334, Main 1334, M13 1338, Pele 1306, ZM 1120, BM 513; M12 1338 in Chromium SVG and PNG, n/a in Node. Terminal: candidate 1334, Main 1334, M13 1338, ZM 1120, BM 509; M12 and Pele declare none.
+
+2. FIRST DRAW v REPEAT, median ms over inputs. My split of Trident's per-input times, not a Trident figure. The 1,342 inputs hold 662 distinct sources. I also count the 30 warm-up sources as repeats, since AM's cache already holds them. My 25 Dec report did not do that, so its "first occurrence" figures flatter AM slightly (on today's data 2.56 becomes 2.59).
+Inputs every project completes (509: 243 first, 266 repeat; terminal 505: 241/264). Order cand/Main/M13/Pele/BM/ZM/M12
+Node SVG first 2.71/4.10/0.90/0.31/1.97/1.97/n.a.; repeat 0.13/0.23/0.53/0.27/2.06/1.84
+Chromium SVG first 1.9/3.1/0.7/0.3/1.2/1.5/18.7; repeat 0.1/0.2/0.4/0.2/1.2/1.5/18.3
+PNG first 6.8/7.9/6.5/4.0/4.6/6.1/30.3; repeat 2.0/2.15/5.7/2.1/2.85/3.8/30.0
+Terminal first 1.74/2.06/0.84/n.a./0.11/0.43; repeat 1.69/1.72/0.78/n.a./0.10/0.41
+
+3. FAMILY GEOMEAN RATIOS
+First draw, 33 families (AM and M13 both complete 1,334; 641 first) | A/A cand, A/A Main:
+Node SVG: cand/Main 0.722 (33 of 33 faster), cand/M13 2.59, Main/M13 3.58 | 1.041, 1.002
+Chromium SVG: 0.703 (33/33), 2.52, 3.58 | 0.992, 0.969
+PNG: 0.871 (32/33), 1.02, 1.17 | 0.991, 0.967
+Terminal: 0.918 (26/33), 1.74, 1.90 | 0.999, 1.083
+Venn is the only family where the candidate's first SVG beats M13 (0.93 Node, 0.97 Chromium), both inside noise. Worst: Architecture, 5.9x Node and 7.6x Chromium.
+First draw against the rest, only the 6 families all projects share, candidate / X: Pele 10.0 Node, 7.5 Chromium, 1.78 PNG. BM 2.44, 2.87, 1.29, terminal 11.3. ZM 2.34, 2.28, 1.18, terminal 4.5. M12 0.126 Chromium, 0.273 PNG. These geomeans hide a split: Flowchart is close to ZM and BM (0.92, 0.93 in Node), Sequence and XY chart are much slower.
+All occurrences (the official equal-work estimator, cache hits included), candidate/M13, then Main/M13: Node 0.58, 1.40; Chromium 0.64, 1.46; PNG 0.67, 0.73; terminal 1.78, 1.91. Do not read the first two as AM drawing faster.
+
+4. FIRST 6-FAMILY TABLE, Node SVG median ms, cand/Main/Pele/M13/BM/ZM. n first: first draw | n all: official
+class 32: 3.16/3.86/0.36/1.09/1.86/2.19 | 66: 0.64/0.46/0.31/0.87/1.94/2.13
+er 19: 5.43/6.36/0.48/1.46/4.24/3.44 | 40: 0.23/0.35/0.46/1.13/4.20/3.58
+flowchart 122: 1.91/2.89/0.27/0.83/2.05/2.07 | 257: 0.17/0.34/0.26/0.67/2.10/2.07
+sequence 43: 2.59/4.10/0.24/0.76/0.15/0.41 | 90: 0.19/1.32/0.22/0.61/0.15/0.40
+state 23: 6.79/9.92/0.48/1.23/7.02/5.13 | 46: 1.02/3.36/0.48/0.81/6.11/4.82
+xychart 4: 4.52/7.19/0.47/1.72/0.71/0.49 | 10: 0.16/0.27/0.29/1.11/0.67/0.55
+Other lanes and all 33 families follow in an appendix message.
+
+5. A/A NOISE
+Official per-family A1/A0, lowest to highest, candidate then Main: Node 0.51-1.61, 0.88-1.35; Chromium SVG 0.50-1.50, 0.70-2.11; PNG 0.80-1.14, 0.93-1.12; terminal 0.88-1.12, 0.89-1.26. Flowchart (observed range): candidate Node 0.99 (0.70-1.53), Chromium 1.00 (0.50-2.00), PNG 1.03 (0.75-1.29), terminal 0.95 (0.85-1.13); Main Node 1.01 (0.46-2.94).
+First draw only: Node 0.81-1.52, 0.83-1.21; Chromium 0.79-1.21, 0.83-1.05.
+Too noisy for a claim: (a) official Node figures for Class and Sequence, where the median falls between cached and uncached inputs (Class looks 1.39x Main, A/A is 0.51); (b) official Chromium SVG for AM, where values near 0.1-0.2 ms meet a 0.1 ms clock; (c) any single-family difference under about 25% in PNG or terminal, or about 50% in first-draw Node SVG, and families with 5 or fewer first draws; (d) terminal cand/Main 0.918, since Main's own A/A is 1.083. The SVG cand/Main and M13 geomeans are well outside their A/A.
+
+6. DRAWING CORRECTNESS of 127
+SVG correct: candidate 125, Main 125, Pele 125, M12 123, ZM 120, BM 92, M13 29 with 98 unknown (the observer cannot read its text; not wrong drawings). Terminal: candidate 126, Main 126, M13 121, ZM 120, BM 83.
+Both AM builds miss the same cases: regression:68230bdf498c2525 (renderer failure, SVG and terminal) and drawing:2295dae5ca33addf (unknown, SVG). No row in either build, or for any peer, differs from the 25 Dec run.
+
+7. FIDELITY: NOT RUN, needs a review step. A 2-file probe (Pie) blocks all 16 scored tests for both builds: "view not reviewed for adewale/agentic-mermaid 0.6.0 at revision ...". I did not work around it. A score needs both archives reviewed in Trident.
+
+LIMITS for "real usage": this is warm, in-process API time on documentation examples. It excludes import, startup and the first page load, so it is not what a CLI user or a first visit feels. Structure, layout and cold start were not in this job and were not run.
+Nothing pushed. Results: /tmp/am-timing/tri/out2 (panels.json sha256 changes with the warm-up fix; appendix.txt sha256 791c2ecb), only on this temporary machine.
+
+APPENDIX to the Trident report: median ms per family. "n first: values | n all: values". First = first draw, warm-up sources excluded; all = official equal-work median, cache hits included.
+
+SIX SHARED FAMILIES
+Chromium SVG, cand/Main/Pele/M13/M12/BM/ZM
+class 32: 2.30/3.20/0.30/0.80/28.35/1.20/1.85 | 66: 0.20/0.25/0.30/0.65/26.50/1.20/1.85
+er 19: 3.60/5.00/0.50/0.90/36.90/2.50/2.50 | 40: 0.20/0.30/0.40/0.80/35.35/2.50/2.65
+flowchart 122: 1.40/2.25/0.20/0.50/16.90/1.20/1.45 | 257: 0.20/0.30/0.20/0.40/17.10/1.30/1.50
+sequence 43: 2.00/3.10/0.30/0.70/12.70/0.10/0.30 | 90: 0.20/0.90/0.20/0.50/12.55/0.10/0.30
+state 23: 5.10/7.10/0.50/1.00/38.60/3.90/3.50 | 46: 0.70/2.50/0.40/0.65/39.40/3.80/3.30
+xychart 4: 3.30/5.50/0.50/1.40/11.50/0.50/0.40 | 10: 0.15/0.25/0.30/0.75/12.30/0.50/0.40
+PNG, same columns
+class 32: 7.10/8.20/3.85/6.25/34.65/5.45/6.90 | 66: 4.75/5.05/3.00/5.80/32.65/4.35/6.00
+er 19: 10.80/13.00/5.60/8.80/49.50/8.10/11.00 | 40: 6.25/6.15/4.05/8.50/48.60/6.30/9.55
+flowchart 122: 5.00/6.10/3.50/5.30/29.60/3.90/5.60 | 257: 3.60/4.00/2.90/5.20/29.60/2.90/5.10
+sequence 43: 7.80/8.90/5.00/9.60/21.00/4.00/5.40 | 90: 4.25/4.70/4.15/9.20/21.00/2.80/4.65
+state 23: 11.50/13.80/4.90/7.20/49.60/9.00/8.80 | 46: 5.50/6.85/3.50/6.95/49.70/7.60/8.25
+xychart 4: 13.55/15.90/7.85/12.50/21.40/16.65/8.55 | 10: 5.60/5.70/4.70/11.25/20.25/9.45/6.05
+Terminal, cand/Main/M13/BM/ZM
+class 32: 1.86/2.16/0.97/0.08/0.33 | 66: 1.61/1.76/0.91/0.08/0.36
+er 19: 5.23/5.60/1.30/0.30/0.62 | 40: 5.18/5.28/1.32/0.30/0.64
+flowchart 120: 1.62/1.92/0.62/0.07/0.40 | 253: 1.61/1.81/0.61/0.07/0.40
+sequence 43: 1.59/1.86/0.98/0.09/0.25 | 90: 1.47/1.61/0.88/0.08/0.25
+state 23: 3.75/3.78/1.79/1.31/1.57 | 46: 3.50/3.68/1.63/1.29/1.44
+xychart 4: 2.29/2.89/2.03/0.54/0.75 | 10: 2.60/2.80/2.13/0.52/0.87
+
+AM v MERMAID 13, 1,334 inputs, 641 first, cand/Main/M13
+Node SVG
+agentflow 12:7.29/10.11/2.52|24:1.63/5.48/1.50; architecture 8:11.48/13.82/1.94|18:0.19/0.94/1.38; block 32:1.63/2.64/0.62|64:0.73/1.18/0.48; c4 8:28.90/35.49/6.91|16:4.06/5.58/3.88; class 41:3.15/3.93/1.13|84:0.65/0.46/0.87; cynefin 5:2.64/4.04/1.70|10:0.80/1.38/1.21; er 29:4.57/5.82/1.31|60:0.26/0.35/0.96; eventmodeling 14:3.41/4.06/1.16|30:0.18/1.61/0.91; flowchart 136:2.19/3.52/0.86|285:0.18/0.34/0.69; gantt 14:2.21/3.43/1.34|30:0.20/0.52/0.98; gitgraph 38:4.57/6.15/1.16|81:0.19/1.03/0.66; ishikawa 3:4.10/6.06/1.17|6:1.45/2.86/1.02; journey 2:11.78/13.62/7.30|8:0.18/0.27/1.08; kanban 5:3.11/3.44/1.63|10:0.77/1.15/0.80; mindmap 19:1.95/2.56/0.69|39:0.18/1.08/0.46; packet 5:2.09/2.76/0.86|11:1.63/2.53/0.57; pie 3:3.34/4.45/1.07|10:0.18/0.27/0.51; quadrant 4:3.92/5.27/2.27|12:0.17/0.52/0.98; radar 5:3.70/5.09/1.38|10:1.52/2.39/0.84; railroad 22:2.50/4.85/0.87|44:0.59/1.57/0.69; requirement 10:3.12/3.73/1.48|22:0.23/0.26/1.05; sankey 11:2.47/3.48/0.86|22:0.80/2.84/0.79; sequence 45:2.74/4.39/0.77|94:0.19/1.32/0.62; state 26:7.10/9.97/1.26|52:1.00/3.15/0.80; swimlane 13:4.84/9.07/3.66|26:1.10/2.57/3.22; timeline 15:3.32/4.26/1.07|32:1.06/1.91/0.66; treemap 10:2.66/3.55/1.08|20:1.15/1.94/0.70; treeview 18:1.80/2.68/0.67|36:0.66/1.65/0.48; usecase 28:5.81/7.42/2.08|56:1.65/2.67/1.17; venn 10:1.76/2.16/1.89|20:0.69/0.99/1.60; wardley 23:2.32/3.73/0.97|46:0.73/2.65/0.65; xychart 11:4.78/6.61/1.93|24:0.17/0.94/1.18; zenuml 16:2.70/4.08/1.45|32:0.90/3.53/1.08
+Chromium SVG
+agentflow 12:5.45/7.50/1.70|24:1.30/3.65/0.95; architecture 8:10.20/10.40/1.35|18:0.15/0.85/1.00; block 32:1.30/2.00/0.50|64:0.55/0.95/0.30; c4 8:22.70/27.95/4.05|16:3.20/4.35/2.85; class 41:2.30/3.10/0.80|84:0.20/0.30/0.65; cynefin 5:1.80/3.10/0.90|10:0.65/0.95/0.75; er 29:3.50/4.10/0.90|60:0.20/0.30/0.75; eventmodeling 14:1.95/3.05/0.70|30:0.20/1.20/0.40; flowchart 136:1.60/2.65/0.55|285:0.20/0.30/0.50; gantt 14:1.70/2.85/1.15|30:0.20/0.40/0.75; gitgraph 38:3.60/4.65/0.80|81:0.20/0.90/0.50; ishikawa 3:2.70/4.60/1.10|6:1.30/2.35/0.85; journey 2:7.85/9.80/3.30|8:0.20/0.25/0.75; kanban 5:1.80/2.70/0.80|10:0.55/0.85/0.70; mindmap 19:1.50/2.10/0.60|39:0.30/1.10/0.40; packet 5:1.60/2.10/0.70|11:1.20/1.70/0.50; pie 3:2.50/3.60/0.80|10:0.10/0.20/0.40; quadrant 4:3.00/3.90/1.70|12:0.15/0.50/0.75; radar 5:2.90/4.00/1.40|10:1.20/1.85/0.65; railroad 22:1.90/3.00/0.70|44:0.55/1.15/0.50; requirement 10:2.40/3.40/1.30|22:0.10/0.20/0.80; sankey 11:2.00/2.60/0.60|22:0.80/2.30/0.60; sequence 45:2.10/3.20/0.70|94:0.20/0.90/0.50; state 26:5.50/7.05/1.00|52:0.65/2.40/0.65; swimlane 13:3.40/6.70/3.40|26:0.80/2.05/2.75; timeline 15:2.60/3.30/1.00|32:0.90/1.45/0.55; treemap 10:1.95/3.20/1.70|20:0.90/1.60/0.60; treeview 18:1.40/2.05/0.60|36:0.50/1.25/0.40; usecase 28:4.35/6.10/1.70|56:1.25/2.00/0.90; venn 10:1.40/1.80/1.45|20:0.65/0.90/1.15; wardley 23:1.90/2.70/0.70|46:0.60/1.95/0.50; xychart 11:3.50/5.00/1.40|24:0.20/0.70/0.85; zenuml 16:2.05/2.95/1.35|32:0.75/2.55/0.85
+PNG
+agentflow 12:10.35/12.35/6.65|24:4.80/7.90/6.20; architecture 8:14.70/17.10/7.80|18:4.25/4.65/6.80; block 32:5.00/5.90/4.45|64:3.95/4.30/4.20; c4 8:47.30/51.60/28.30|16:18.00/20.55/25.30; class 41:7.00/8.90/5.90|84:4.75/5.05/5.50; cynefin 5:10.40/11.80/13.20|10:6.20/6.60/12.50; er 29:9.30/9.70/8.50|60:5.40/5.70/7.65; eventmodeling 14:9.35/13.55/9.40|30:8.05/9.25/8.75; flowchart 136:5.20/6.35/5.40|285:3.70/4.00/5.30; gantt 14:7.75/8.60/8.75|30:4.75/4.80/7.70; gitgraph 38:12.75/14.70/9.00|81:7.80/9.50/8.20; ishikawa 3:11.80/13.70/12.90|6:7.65/8.30/10.20; journey 2:17.85/20.05/11.30|8:5.50/5.95/8.95; kanban 5:6.40/6.90/8.10|10:5.55/5.85/7.30; mindmap 19:5.80/6.40/7.20|39:4.90/5.00/7.10; packet 5:7.10/7.90/7.90|11:6.10/6.90/7.90; pie 3:9.40/9.40/8.00|10:3.40/3.15/7.70; quadrant 4:11.35/11.65/12.45|12:4.05/4.40/8.50; radar 5:10.90/13.00/14.70|10:7.30/8.05/13.10; railroad 22:10.60/12.25/10.60|44:8.10/8.40/10.50; requirement 10:9.60/10.25/10.35|22:7.50/6.90/9.50; sankey 11:20.00/20.30/15.80|22:18.05/18.60/15.70; sequence 45:7.80/9.10/9.60|94:4.25/4.70/9.20; state 26:11.40/13.60/7.25|52:5.50/6.65/6.95; swimlane 13:10.50/16.10/14.30|26:7.00/6.85/12.95; timeline 15:11.40/12.00/13.00|32:6.10/5.10/12.60; treemap 10:9.85/11.35/11.10|20:7.10/7.30/9.15; treeview 18:5.75/6.90/6.45|36:3.65/3.75/5.85; usecase 28:10.90/13.15/9.20|56:6.30/7.30/8.45; venn 10:7.35/7.80/11.55|20:5.00/5.55/11.10; wardley 23:10.80/11.60/11.50|46:9.50/10.00/11.00; xychart 11:13.20/15.20/12.00|24:6.20/6.55/11.20; zenuml 16:7.45/8.95/10.25|32:5.00/7.35/9.85
+Terminal
+agentflow 12:5.62/5.35/2.28|24:5.11/4.73/2.10; architecture 8:13.45/13.42/2.26|18:8.94/8.38/1.98; block 32:1.06/1.23/0.75|64:0.99/1.12/0.67; c4 8:26.97/27.91/9.83|16:26.05/25.52/8.98; class 41:1.68/1.97/0.94|84:1.56/1.75/0.91; cynefin 5:1.01/1.45/1.24|10:0.89/0.99/1.26; er 29:5.01/5.14/1.21|60:4.92/5.01/1.18; eventmodeling 14:4.57/4.89/0.95|30:3.72/3.95/0.89; flowchart 136:1.69/1.98/0.67|285:1.68/1.88/0.64; gantt 14:2.56/2.71/1.34|30:2.28/2.48/1.11; gitgraph 38:2.74/2.84/0.97|81:2.07/2.16/0.82; ishikawa 3:1.40/1.99/1.35|6:1.43/1.71/0.96; journey 2:4.06/3.62/8.19|8:1.40/1.71/1.07; kanban 5:2.02/2.21/1.04|10:1.85/2.14/1.05; mindmap 19:0.76/0.98/0.50|39:0.75/0.81/0.43; packet 5:1.65/1.64/1.07|11:1.80/1.64/1.07; pie 3:1.72/1.86/0.81|10:1.28/1.48/0.69; quadrant 4:3.10/3.36/2.03|12:2.49/2.68/1.35; radar 5:2.92/3.11/1.47|10:2.80/2.90/1.22; railroad 22:1.50/1.62/1.24|44:1.41/1.53/1.15; requirement 10:2.19/2.50/1.46|22:1.95/2.04/1.43; sankey 11:1.70/1.54/0.75|22:1.49/1.48/0.70; sequence 45:1.78/1.93/1.00|94:1.49/1.63/0.92; state 26:3.90/3.79/1.89|52:3.52/3.68/1.63; swimlane 13:4.33/5.12/1.78|26:3.91/4.24/1.87; timeline 15:1.92/1.79/0.60|32:1.36/1.36/0.55; treemap 10:1.16/1.26/1.12|20:1.02/1.11/0.90; treeview 18:0.99/1.04/0.48|36:0.75/0.83/0.44; usecase 28:3.18/3.44/1.75|56:3.01/3.16/1.47; venn 10:0.84/0.91/1.77|20:0.68/0.76/1.57; wardley 23:0.73/1.04/0.91|46:0.72/0.92/0.89; xychart 11:2.72/2.87/2.31|24:2.54/2.59/2.00; zenuml 16:1.51/1.65/1.17|32:1.44/1.45/0.89

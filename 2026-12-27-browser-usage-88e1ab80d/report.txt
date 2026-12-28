@@ -1,0 +1,42 @@
+BROWSER USAGE BENCHMARK, full run: exit 0, timed 03:26 to 04:38Z (72 min; second attempt, after the container restart).
+Answer first: head beats Main on local page open (about 1.2x) and on edit latency (1.42x). The exception is flowchart and state pages under 4g, where head opens SLOWER than Main.
+
+Setup: basalt/usage-browser 5a6c2ec87, --head 88e1ab80d, --main 78dc57487, Chromium 159.0.8154.112 (preinstalled, headless), Bun 1.4.5, BUN_OPTIONS unset, 4 cores, Xeon 2.10 GHz. 1-min load 0.04 at launch, 0.95 when timing began, 2.62 at the end (nothing else of mine was running). 5 rounds local, 3 rounds 4g, 3 rounds preview; 64 page-open diagrams, 644 sequences.
+Ratios are arm / am-head (lazy ESM), [95%]; below 1 = faster than head. "g" = global script.
+
+PAGE OPEN, median ms to first SVG / ratio
+          local small             local large             4g small                 4g large
+ head     129                     141                     1285                     1317
+ A/A      1.02 [0.97, 1.05]       0.99 [0.96, 1.05]       1.00 [0.99, 1.01]        1.00 [0.99, 1.01]
+ Main     160 / 1.24 [1.19, 1.30] 168 / 1.20 [1.17, 1.28] 1302 / 1.02 [1.00, 1.04] 1341 / 1.01 [0.99, 1.04]
+ head g   230 / 1.72 [1.62, 1.85] 245 / 1.60 [1.51, 1.75] 1466 / 1.16 [1.10, 1.22] 1473 / 1.12 [1.06, 1.18]
+ M13      88.5 / 0.66 [0.60, 0.70] 92.5 / 0.60 [0.53, 0.66] 1067 / 0.88 [0.83, 0.93] 1073 / 0.83 [0.78, 0.88]
+ M13 g    161 / 1.18 [1.10, 1.27] 164 / 1.02 [0.91, 1.16] 1098 / 0.86 [0.81, 0.91] 1105 / 0.82 [0.77, 0.88]
+ Pele g   61.8 / 0.45 [0.42, 0.49] 67.6 / 0.41 [0.36, 0.47] 581 / 0.46 [0.43, 0.48] 582 / 0.43 [0.40, 0.46]
+ Pele lazy 56.3 / 0.41 [0.38, 0.44] 59.0 / 0.37 [0.32, 0.41] 939 / 0.74 [0.70, 0.78] 939 / 0.70 [0.66, 0.75]
+ BM       268 / 1.59 [1.33, 1.85] 337 / 1.29 [0.99, 1.61] 909 / 0.61 [0.53, 0.69]  992 / 0.59 [0.51, 0.70]
+ ZM       228 / 1.82 [1.66, 2.02] 250 / 1.58 [1.38, 1.82] 1023 / 0.80 [0.76, 0.85] 1058 / 0.78 [0.73, 0.82]
+ A/A on the Pele, BM and ZM subsets is 0.99-1.03; widest is BM local, 0.99 [0.89, 1.08] small and 1.03 [0.92, 1.10] large.
+
+WHERE HEAD OPENS SLOWER (4g; head ms, Main ms, Main/head, A/A):
+ state/small      1947, 1584, 0.81 [0.81, 0.83], 1.00 [0.98, 1.03]
+ state/large      2055, 1681, 0.82 [0.81, 0.82], 1.01 [0.98, 1.01]
+ flowchart/large  2242, 1896, 0.85 [0.82, 0.85], 0.99 [0.96, 1.00]
+ flowchart/small  1671, 1547, 0.93 [0.90, 0.93], 1.00 [0.98, 1.02]
+ Three rounds, one diagram each. Requests / brotli KB, head vs Main: state 31 / 404 vs 26 / 345; flowchart/large 31 / 403 vs 31 / 347; flowchart/small 30 / 350 vs 31 / 347.
+ 59 KB is only about 54 ms at 9 Mbit/s, against a gap of about 370 ms on state, so I suspect extra dependent round trips (170 ms each) in head's lazy loading. I have not traced the waterfall.
+
+DOWNLOAD, median across diagrams, requests / brotli KB (KB = 1024 bytes), small then large
+ head 14 / 180, 14 / 184; Main 16 / 183, 17 / 190; M13 19 / 135, 19 / 136; Pele lazy 10 / 41, 10 / 41
+ One request: head g 1068, M13 g 724, Pele g 218, BM 374, ZM 568
+ Head sends more bytes than Main on 14 of 64 diagrams. Largest gaps: state +59, flowchart/large +56, agentflow +52, usecase +36, architecture +30 KB.
+
+LIVE PREVIEW, ms per edit / ratio, 644 sequences; A/A 1.02 [0.97, 1.05]
+ head 3.41 (p95 18.5); Main 4.89 / 1.42 [1.35, 1.47] (p95 26.8); head g 3.24 / 0.94 [0.87, 0.99]; M13 0.97 / 0.26 [0.24, 0.29]; M13 g 1.00 / 0.27 [0.23, 0.29]; Pele g 0.55 / 0.15 [0.13, 0.15]; Pele lazy 0.56 / 0.15 [0.14, 0.15]
+ BM 2.95 / 0.70 [0.64, 0.73] (286 sequences; A/A 1.02 [0.96, 1.06]); ZM 2.45 / 0.56 [0.51, 0.61] (421; A/A 1.01 [0.97, 1.05])
+ First render in an open editor: head 3.70; Main 5.50 / 1.46 [1.34, 1.50]; A/A 1.03 [0.98, 1.07]
+
+HEAP, MB after load / after preview: head 1.2 / 48.8; twin 1.2 / 48.5; Main 1.2 / 46.5; head g 3.7 / 51.4; M13 1.7 / 30.5; M13 g 2.7 / 29.7; Pele g 1.6 / 12.4; Pele lazy 1.3 / 12.9; BM 1.5 / 14.3; ZM 1.8 / 18.9. The report gives no intervals here. BM and ZM drew fewer sequences, so theirs is less work.
+
+FAILURES: page-open diagrams drawn: AM and M13 64/64; Pele 61 (zenuml, swimlane); ZM 38; BM 9. Preview sequences failed, of 644: AM 0, M13 3, Pele 20, ZM 223, BM 358. No page hangs or reloads in the preview, and no external requests recorded there.
+Files: /tmp/am-timing/browser/full/{report.md,summary.json,raw.jsonl,meta.json}, on this machine only. Nothing pushed. Ready for the next job.
