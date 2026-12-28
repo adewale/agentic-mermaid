@@ -323,6 +323,11 @@ test.each([
   // leading label quote is text there too, and a comment alone is one.
   ['agentflow-beta\n  accDescr { m } a["x] --> b %% c\n  c --> d', ['c'], 'z["#quot;x"] --> b'],
   ['agentflow-beta\n  accDescr { m } %% c\n  a --> b\n  c --> d', ['c'], undefined],
+  // A comment alone after a closer is a comment line where it stands, in
+  // Flowchart too.
+  ['agentflow-beta\n  accDescr { m } %% c\n  %% e\n  a --> b\n  c --> d', ['c', 'e'], undefined],
+  ['flowchart LR\n  accDescr { m } %% c\n  %% e\n  a --> b\n  c --> d', ['c', 'e'], undefined],
+  ['flowchart LR\n  accDescr {\n  m\n  } %% c\n  %% e\n  a --> b\n  c --> d', ['c', 'e'], undefined],
 ] as Array<[string, string[], string | undefined]>)('a trailing comment is kept by the writer: %s', (source, comments, renamedEdge) => {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error(source)
@@ -330,7 +335,7 @@ test.each([
   const written = serializeMermaid(parsed.value)
   expect(written.split('\n').filter(line => line.trim().startsWith('%%')).map(line => line.trim().slice(2).trim())).toEqual(comments)
   const reread = parseRegisteredMermaid(written)
-  if (!reread.ok || reread.value.body.kind !== 'agentflow') throw new Error(written)
+  if (!reread.ok || (reread.value.body.kind !== 'agentflow' && reread.value.body.kind !== 'flowchart')) throw new Error(written)
   expect(reread.value.body.graph.edges.map(edge => [edge.source, edge.target])).toEqual([['a', 'b'], ['c', 'd']])
   expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'COMMENT_DROPPED')).toEqual([])
   // A comment on a statement's line stays after it through an edit.
@@ -366,6 +371,28 @@ test('a statement after an accDescr closer reads as on a line of its own', () =>
       expect(statements(coalesceAgentflowLines(['agentflow-beta', ...closer, next]), closer.length)).toEqual(statements(own, 1))
     },
   ), fcParameters({ numRuns: 2000, examples: [['a["x] --> b %% c', '  c --> d', false], ['a["x] %% c', '  c --> d', true]] }))
+})
+
+// A comment alone after an `accDescr {…}` closer is a comment line where it
+// stands, in AgentFlow and Flowchart alike: the writer writes the diagram as
+// it writes the same comment on a line of its own.
+test('a comment alone after an accDescr closer is written as one on its own line', () => {
+  const token = fc.constantFrom('a', ' ', '-->', '|', '"', '[', ']', '(', ')', '{', '}', '%%', '%%{', ';', ':', '&quot;', 'end', 'subgraph ')
+  const write = (source: string) => {
+    const parsed = parseRegisteredMermaid(source)
+    return parsed.ok ? parsed.value.body.kind === 'opaque' ? 'opaque' : serializeMermaid(parsed.value) : 'refused'
+  }
+  fc.assert(fc.property(
+    fc.constantFrom('agentflow-beta', 'flowchart LR'),
+    fc.array(token, { maxLength: 8 }).map(tokens => `%%${tokens.join('')}`),
+    fc.boolean(),
+    (header, comment, block) => {
+      const closer = block ? ['  accDescr {', '  m', '  }'] : ['  accDescr { m }']
+      const after = [...closer.slice(0, -1), `${closer.at(-1)} ${comment}`]
+      const tail = ['  %% e', '  a --> b']
+      expect(write([header, ...after, ...tail].join('\n'))).toBe(write([header, ...closer, `  ${comment}`, ...tail].join('\n')))
+    },
+  ), fcParameters({ numRuns: 500, examples: [['agentflow-beta', '%% c', false], ['flowchart LR', '%% c', true]] }))
 })
 
 // verify counts the links before a `linkStyle` in the statements AgentFlow

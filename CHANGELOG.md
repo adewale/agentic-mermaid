@@ -696,6 +696,11 @@ read **Breaking changes** before upgrading.
   `end`, the entity `;`, and the rest); it reported only the bare header and
   `linkStyle` indexes. Flowchart's and Swimlane's `end` rules read `end` as
   Mermaid's lexer does, before any non-word character (`end%%`, `end.x`).
+- **A comment alone after an `accDescr {…}` closer is kept.**
+  `accDescr { m } %% note` lost `%% note` without a warning in Flowchart,
+  Swimlane, State and Mindmap, and AgentFlow wrote it at the end of the
+  diagram. It is now a comment line at that position in every family, as
+  the same comment on a line of its own is.
 - **`verify` reports AgentFlow source Mermaid rejects.** AgentFlow drew
   these with no warning; it reported only `linkStyle` indexes. Read with
   AgentFlow's own grammar, not Flowchart's rules, `verify` now reports the

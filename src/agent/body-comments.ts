@@ -164,6 +164,9 @@ export function retainBodyComments(diagram: ParsedDiagram, authored: string): vo
   // a bare CR. Splitting on fewer would keep a CR inside a retained comment.
   const lines = authored.split(/\r\n?|\n/)
   const stateLines = diagram.kind === 'state' ? scanStateComments(lines) : undefined
+  // An accessibility directive is no statement: a comment after one alone
+  // (after an `accDescr {…}` closer) is a comment line.
+  const statementLines = /acc(?:Title|Descr)/i.test(authored) ? maskAccessibilityDirectivesForSourceMap(authored).split(/\r\n?|\n/) : lines
   const statements = (diagram.kind === 'state' ? stateCommentStatements(authored)
     : diagram.kind !== 'flowchart' && diagram.kind !== 'agentflow' ? [] : (['nodes', 'edges', 'groups'] as const).flatMap(collection =>
       [...(diagram.source.spans?.[collection] ?? [])].map(([id, span]) => ({ collection, id, line: span.start.line, endLine: span.end.line }))))
@@ -177,7 +180,7 @@ export function retainBodyComments(diagram: ParsedDiagram, authored: string): vo
     let marker = stateLines ? stateLines[comment.line - 1]?.commentIndex ?? -1 : line.indexOf('%%')
     while (!stateLines && marker >= 0 && line.slice(marker + 2).trim() !== comment.text.trim()) marker = line.indexOf('%%', marker + 2)
     const raw = marker >= 0 ? line.slice(marker) : `%% ${comment.text}`
-    const inline = marker > 0 && line.slice(0, marker).trim().length > 0
+    const inline = marker > 0 && (statementLines[comment.line - 1] ?? '').slice(0, marker).trim().length > 0
     const afterStatement = inline && comment.line !== diagram.source.spans?.preserved.header.start.line
     const target = afterStatement ? statements.find(statement => statement.line <= comment.line && statement.endLine >= comment.line) : statements.find(statement => statement.line > comment.line)
     return { raw, ...(target ? { anchor: { collection: target.collection, id: target.id } } : {}), placement: afterStatement && target ? 'after' as const : 'before' as const }

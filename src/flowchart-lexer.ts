@@ -807,9 +807,6 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
       // one in is no part of the label.
       && !(open[0] === 'edge-text' && textArrowStrays(`${continuationPrefix(scanned, scan).prefix}${trimmed}`))
     if (!inRegion && (!trimmed || trimmed.startsWith('%%'))) {
-      // Source normalization records a comment line, but not a comment after
-      // an `accDescr {…}` closer, which is cut from the block's line.
-      if (index === suffixLine && /^%%(?!\{)/.test(trimmed)) cut.set(index, trimmed.slice(2).trim())
       out.push({ text: raw, line: index })
       continue
     }
@@ -819,9 +816,11 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
       // Source normalization hands the parser a statement after an
       // `accDescr {…}` closer as a line of its own, so the block's group ends
       // at its closer and the statement is read as any other line, from the
-      // closer's column. The block holds no `}`, so the first one on its last
-      // line is its closer.
-      const closer = trailingComments && found!.suffixLine !== undefined ? lines[directive]!.indexOf('}') + 1 : undefined
+      // closer's column; a comment alone there is a comment line, in every
+      // reader. The block holds no `}`, so the first one on its last line is
+      // its closer.
+      const suffix = found!.suffixLine?.trim()
+      const closer = suffix !== undefined && (trailingComments || /^%%(?!\{)/.test(suffix)) ? lines[directive]!.indexOf('}') + 1 : undefined
       const last = lines[directive]!
       if (closer !== undefined) (lines as string[])[directive] = last.slice(0, closer)
       group = { text: lines[index]!, line: index, directive: true }
