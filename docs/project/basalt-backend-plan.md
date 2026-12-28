@@ -1350,8 +1350,11 @@ held families it is per-render overhead outside layout.
     - The colour caches and the normalized-source cache stay, because they
       measurably pay. Marker facts and the text caches may move to request
       scope if that measures no worse.
-    - A layout or `verify` call followed by an SVG render of the same text
-      no longer shares geometry.
+    - A layout call followed by an SVG render of the same text no longer
+      shares geometry. Amended at the agent-step merge (decision 92(1)): a
+      `verify` keeps its SVG and layout JSON in the output cache for the
+      outputs its surface's later calls read, so an agent's verify, SVG and
+      layout JSON lay the source out once.
     - G7(b) compares two output-cache hits, for every family, including
       those served by staged producers.
 22. Fix a layout crash outside Basalt (owner decision, 23 December 2026).
