@@ -20,6 +20,7 @@ import { createTracingMermaid } from '../mcp/facade.ts'
 import {
   validateStyleSpec, validateSerializableRenderOptions, validateSceneDoc,
   parseSemVer, semVerSatisfies, renderMermaidSVG, verifyMermaid,
+  analyzeMermaid, describeMermaid, describeMermaidFacts, describeMermaidTree, parseRegisteredMermaid,
 } from '../agent/index.ts'
 import { renderMermaidASCII } from '../index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
@@ -190,6 +191,12 @@ const VERIFY_EXAMPLES: Partial<Record<string, string[]>> = {
   // Reduced counterexamples (V3, V4): a lone surrogate verified clean but did
   // not render; a sankey `%%` node and a requirement quote rendered but
   // verified as RENDER_FAILED (verify rendered the serialized form).
+  // A control character the global cleanup decodes is drawn as `?`, and read.
+  er: ['erDiagram\n  "This#1;"', 'erDiagram\n  A {\n    int n "c&#1;d"\n  }'],
+  block: ['block\n  A["x#1;"]', 'block\n  A["&#1;"]'],
+  // Text no reader takes, on a line the drawing does not use: verify threw.
+  sequence: ['sequenceDiagram\n  branch:main#1;->>B: hi', 'sequenceDiagram\n  A->>B: hi\n  title #1;'],
+  journey: ['journey\n  section s\n  t: 5: me\n  accTitle: #1;', 'journey\n  title &#1;', 'journey\n  zz\n  title #1;'],
   packet: ['packet\n0-15: "a\uD800b"'],
   sankey: ['sankey-beta\n  "%%",B,10'],
   requirement: ['requirementDiagram\n  requirement r {\n    id: 1\n    text: a"b\n  }'],
@@ -208,6 +215,9 @@ describe('validator fuzz: verifyMermaid does not lie about renderability', () =>
       const claimsRenderFailure = verified.warnings.some(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR')
       expect({ source, cleanVerifyButRefused: verified.ok && !rendered, renderFailureButDrawn: rendered && claimsRenderFailure })
         .toEqual({ source, cleanVerifyButRefused: false, renderFailureButDrawn: false })
+      // The text surfaces read a diagram the render refuses, and never throw.
+      const parsed = parseRegisteredMermaid(source)
+      if (parsed.ok) for (const read of [describeMermaid, describeMermaidTree, describeMermaidFacts, analyzeMermaid]) read(parsed.value)
     }), fcParameters({
       numRuns: 40,
       // A control-producing entity made verify throw instead of reporting the

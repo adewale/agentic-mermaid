@@ -11,6 +11,29 @@ import { parseCynefin } from '../cynefin/parser.ts'
 import { parseVennDiagram } from '../venn/parser.ts'
 import { parseZenUML } from '../zenuml/parser.ts'
 
+describe('observing a source whose lines are first told from accessibility directives', () => {
+  const observed = (family: string, source: string): ParserObservation[] => {
+    const events: ParserObservation[] = []
+    withParserObservation(family, event => { events.push(event) }, () => renderMermaidSVG(source))
+    return events
+  }
+
+  test.each([
+    ['flowchart', 'flowchart TD\nA --> B\naccTitle Sales'],
+    ['kanban', 'kanban\n  Todo\n    a\n accTitle Sales'],
+    ['class', 'classDiagram\nclass A {\n  +a\n}\naccTitle Sales figures'],
+  ])('%s reports nothing the diagram does not hold', (family, source) => {
+    const events = observed(family, source)
+    expect(events.length).toBeGreaterThan(0)
+    expect(events).toEqual(observed(family, source.replace('accTitle', 'accTitle:')))
+  })
+
+  test('C4 reports each statement once', () => {
+    const statements = ['C4Context', 'accTitle: Sales', 'Person(a, "A")', 'System(b, "B")', 'Rel(a, b, "uses")']
+    expect(observed('c4', statements.join('\n')).filter(event => event.unit === 'statement' && event.kind !== 'trivia').map(event => event.text)).toEqual(statements)
+  })
+})
+
 test('structured statement observations preserve authored controls without giving callbacks parser ownership', () => {
   const events: ParserObservation[] = []
   const diagram = withParserObservation('sequence', event => {

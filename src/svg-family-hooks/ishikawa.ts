@@ -1,3 +1,4 @@
+import { statementsAlone } from '../shared/statement-reader.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { parseIshikawaDiagram } from '../ishikawa/parser.ts'
 import { layoutIshikawaDiagram } from '../ishikawa/layout.ts'
@@ -7,6 +8,7 @@ import { diagnoseIshikawaConfig, ISHIKAWA_VALUE_RULES } from '../ishikawa/config
 import { configValue } from '../shared/config-value-rules.ts'
 
 export const ISHIKAWA_SVG_HOOKS = {
+  statements: statementsAlone(() => true),
   configDiagnostics: diagnoseIshikawaConfig,
   layout: ctx => {
     return layoutResult(

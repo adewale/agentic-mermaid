@@ -35,8 +35,13 @@ export interface AccessibilityScan {
   unclosedIndex?: number
 }
 
-const ACC_TITLE_RE = /^\s*accTitle(?:\s*:\s*|\s+)([^\r\n]+)$/i
-const ACC_DESCR_PREFIX_RE = /^\s*accDescr(?=\s|:|\{|$)/i
+// Every Mermaid 12.2.0 grammar with these lines requires the `:` (or the `{` of
+// an accDescr block). Without it the words are the family's own: a node, a
+// task, an entity.
+/** Whether a line starts as one of these directives, complete or not. */
+export const ACCESSIBILITY_LINE = /^\s*acc(?:Title\s*:|Descr\s*[:{])/i
+const ACC_TITLE_RE = /^\s*accTitle\s*:\s*([^\r\n]+)$/i
+const ACC_DESCR_PREFIX_RE = /^\s*accDescr(?=\s|:|\{)/i
 /**
  * Parse one universal accessibility directive. `null` means the line is not
  * a directive; `undefined` means it opens an unclosed description block and
@@ -64,10 +69,11 @@ export function parseAccessibilityDirective(
     // spans in the former block regex backtracked quadratically when a long
     // whitespace-only line had no opening brace.
     let description = line.slice(descriptionPrefix[0].length).trimStart()
-    if (description.startsWith(':')) description = description.slice(1).trimStart()
+    const colon = description.startsWith(':')
+    if (colon) description = description.slice(1).trimStart()
     if (!description.startsWith('{')) {
       const value = description.trim()
-      return value ? { title: false, form: 'inline', value, endIndex: startIndex } : null
+      return colon && value ? { title: false, form: 'inline', value, endIndex: startIndex } : null
     }
     const parts: string[] = []
     for (let index = startIndex; index < lines.length; index++) {

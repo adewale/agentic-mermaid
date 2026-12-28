@@ -1,5 +1,6 @@
 import { displayText, normalizeBrTags, writeLineBreaks } from '../multiline-utils.ts'
 import { isCharacterReference } from './family-source.ts'
+import { readOr } from '../shared/statement-reader.ts'
 import { encodeMermaidAuthoredEntities, encodeMermaidEntities, ENTITY_MARKER_RE, mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, resolveLabelContent, writeDisplayText, type LabelContent } from '../shared/display-text.ts'
@@ -44,10 +45,13 @@ export function readSequenceLabel(authored: string): { label: string; labelConte
 
 /** What the renderers draw for an authored payload: their reading of it, with
  * label quotes, line breaks and formatting interpreted. Read-back surfaces
- * (facts, describe) use this, never the body's authored string. */
+ * (facts, describe) use this, never the body's authored string, unless the
+ * renderers refuse the payload and draw nothing: it stands as written then. */
 export function sequencePayloadDisplayText(authored: string): string {
-  const read = readSequenceLabel(authored)
-  return displayText(resolveLabelContent(read.label, read.labelContent))
+  return readOr(() => {
+    const read = readSequenceLabel(authored)
+    return displayText(resolveLabelContent(read.label, read.labelContent))
+  }, authored)
 }
 
 /** What the renderers draw for a typed body string: their reading of the

@@ -31,6 +31,7 @@ import { ExtensionCollisionError, createExtensionIdentity, parseExtensionId, req
 import { UPSTREAM_MERMAID_FAMILY_INDEX } from '../upstream-family-index.ts'
 import { boundedUtf8ByteLength } from '../shared/utf8.ts'
 import { statementEndsOf } from '../shared/accessibility-directives.ts'
+import type { FamilyStatement } from '../shared/statement-reader.ts'
 
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { C4_CONFIG_KEYS, C4_NOOP_CONFIG_KEYS } from '../c4/config.ts'
@@ -366,6 +367,11 @@ export interface FamilyOperations {
    * declares here.
    */
   statementEnds?: (lines: readonly string[]) => readonly number[]
+  /** The statements on these lines, by the family's own reader (`ends` is what
+   * its `statementEnds` answers). Read only for a source that holds one of the
+   * words accTitle and accDescr, to tell a directive from the family's text:
+   * see FamilyStatement. Omission: a line without its colon is the directive. */
+  statements?: (lines: readonly string[], ends?: readonly number[]) => readonly FamilyStatement[]
   /**
    * Family-specific structured parser. The context carries one normalized
    * source envelope: `lines` is the family grammar view (header included,
@@ -1638,6 +1644,7 @@ const FAMILY_DESCRIPTOR_FIELDS = Object.freeze([
   'configDiagnostics',
   'extractLabels',
   'statementEnds',
+  'statements',
   'parse',
   'buildSourceMap',
   'statementGroups',
@@ -1909,7 +1916,7 @@ function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId
   if (descriptor.renderSource !== undefined && typeof descriptor.renderSource !== 'function') throw new TypeError(`Family ${descriptor.id} renderSource must be a function`)
   if (descriptor.canonicalSource !== undefined && descriptor.canonicalSource !== 'preserved') throw new TypeError(`Family ${descriptor.id} canonicalSource must name the preserved source policy`)
   if (descriptor.statementGroups !== undefined && typeof descriptor.statementGroups !== 'function') throw new TypeError(`Family ${descriptor.id} statementGroups must be a function`)
-  if (descriptor.statementEnds !== undefined && typeof descriptor.statementEnds !== 'function') throw new TypeError(`Family ${descriptor.id} statementEnds must be a function`)
+  for (const field of ['statementEnds', 'statements'] as const) if (descriptor[field] !== undefined && typeof descriptor[field] !== 'function') throw new TypeError(`Family ${descriptor.id} ${field} must be a function`)
   if (typeof descriptor.detect !== 'function') throw new Error(`Family "${descriptor.id}" must declare a detector`)
   if (!Number.isSafeInteger(descriptor.collisionPriority)) throw new Error(`Family "${descriptor.id}" must declare an integer collisionPriority`)
 

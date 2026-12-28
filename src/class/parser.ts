@@ -1,8 +1,10 @@
+import { familyDirectiveEnds } from '../shared/accessibility-colon.ts'
+import type { FamilyStatement } from '../shared/statement-reader.ts'
 import { decodeXML } from 'entities'
 import { appendClassName } from '../shared/graph-classes.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
 import { isSafeActionHref } from '../output-security.ts'
-import { parseAccessibilityDirective, requireClosedAccessibility, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
+import { parseAccessibilityDirective, requireClosedAccessibility, scanAccessibilityDirectives, statementEndAt } from '../shared/accessibility-directives.ts'
 import { assertClassDiagramWork } from '../shared/family-work-limits.ts'
 import { parseDirectionStatement } from '../shared/direction-statement.ts'
 import { observeParserMutation, observeParserStatement, parserObservationActive } from '../shared/parser-observation.ts'
@@ -122,6 +124,7 @@ function authoredClassStatements(lines: string[]): Array<string | undefined> {
       statements.push(...decodedParts.map(() => undefined))
     }
   }
+  const ends = classDirectiveEnds(semantic)
   for (let index = 0; index < authored.length; index++) {
     const directive = parseAccessibilityDirective(semantic, index)
     if (directive === undefined) {
@@ -129,6 +132,7 @@ function authoredClassStatements(lines: string[]): Array<string | undefined> {
       break
     }
     if (directive === null) {
+      for (const end = statementEndAt(ends, index, authored.length); index < end; index++) add(authored[index], semantic[index]!)
       add(authored[index], semantic[index]!)
       continue
     }
@@ -679,6 +683,46 @@ export function classStatementEnds(lines: readonly string[]): number[] {
   return ends
 }
 
+/** What the class reader makes of each line, from one statement tree
+ * (FamilyOperations.statements). A class body runs to its closing brace: a line
+ * in one is a member, whatever it starts with, and no accTitle or accDescr
+ * directive. */
+export function classStatements(lines: readonly string[]): FamilyStatement[] {
+  // An `accDescr { … }` block cannot be a member, which holds no `{`, so it
+  // stays the directive there too.
+  const members = [...lines]
+  for (let index = 0; index < lines.length; index++) {
+    const directive = /^\s*accDescr\s*:?\s*\{/i.test(lines[index]!) ? parseAccessibilityDirective(lines, index) : null
+    if (directive) { members.fill('', index, directive.endIndex + 1); index = directive.endIndex }
+  }
+  const found: FamilyStatement[] = []
+  const pending = [...readClassStatements(members, undefined, false).statements]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    let line = node.source.line - 1
+    const own = node.value.kind !== 'unknown'
+    if (node.value.kind !== 'class' || !node.value.declaration.opensBody) {
+      found.push({ line, column: 0, endLine: line, own })
+      pending.push(...(node.children ?? []))
+      continue
+    }
+    const last = (node.closing?.source.line ?? lines.length) - 1
+    for (let next = line; next <= last; next++) {
+      if (members[next] === lines[next]) continue
+      if (next > line) found.push({ line, column: 0, endLine: next - 1, own })
+      line = next + 1
+    }
+    if (line <= last) found.push({ line, column: 0, endLine: last, own })
+  }
+  return found
+}
+
+/** For each line, the last line of the text that starts there, for the search
+ * for accTitle and accDescr directives; undefined where that is the line itself. */
+export function classDirectiveEnds(lines: readonly string[]): readonly number[] | undefined {
+  return familyDirectiveEnds({ statementEnds: classStatementEnds, statements: classStatements }, lines)
+}
+
 /** Mermaid's directive (`%%{…}%%`, `diagram-api/regexes.ts`), which its
  * preprocessing removes from the source wherever it stands, before any
  * grammar reads it; its `init` and `wrap` configure the diagram. */
@@ -836,8 +880,11 @@ function scanClassStatements(lines: readonly string[], authoredLines: readonly (
 export function classCommentRejections(bodyLines: readonly string[]): Array<{ index: number; what: string }> {
   // An accTitle/accDescr is a statement whose text keeps `%%` (text '').
   const statements: Array<{ text: string; index: number }> = []
+  const ends = classDirectiveEnds(bodyLines)
+  let text = -1
   for (let index = 0; index < bodyLines.length; index++) {
-    const directive = parseAccessibilityDirective(bodyLines, index)
+    const directive = index > text ? parseAccessibilityDirective(bodyLines, index) : null
+    if (index > text) text = statementEndAt(ends, index, bodyLines.length)
     if (directive === undefined) break
     if (directive !== null) {
       statements.push({ text: '', index })
@@ -1009,7 +1056,7 @@ export function parseAuthoredClassInteraction(line: string): ReturnType<typeof p
  * Expects the first line to be "classDiagram".
  */
 export function parseClassDiagram(lines: string[], authoredLines?: string[]): ClassDiagram {
-  const accessibility = scanAccessibilityDirectives(lines, classStatementEnds(lines))
+  const accessibility = scanAccessibilityDirectives(lines, classDirectiveEnds(lines))
   requireClosedAccessibility(accessibility)
   const familyLines = accessibility.familyLines
   const authoredExpanded = authoredLines ? authoredClassStatements(authoredLines) : undefined

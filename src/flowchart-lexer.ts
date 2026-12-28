@@ -674,7 +674,7 @@ const MAX_CONTINUED_REGIONS = 5
 /** A statement whose text no link or label continues onto another line, and
  * which a link on the line before does not take in (upstream lexes `end`,
  * `subgraph`, … there as keywords, not as a node). */
-const KEYWORD_STATEMENT_RE = /^(?:(?:end|subgraph|classDef|class|style|linkStyle|click|href|accTitle|accDescr)(?![\w-])|direction\s)/
+const KEYWORD_STATEMENT_RE = /^(?:(?:end|subgraph|classDef|class|style|linkStyle|click|href)(?![\w-])|direction\s|acc(?:Title\s*:|Descr\s*[:{]))/
 
 /**
  * Join physical lines into the statements upstream's lexer reads, for which

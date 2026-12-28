@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 28 December 2026, about 19:35 UTC, by the integrator (owner's
+Updated 28 December 2026, about 21:10 UTC, by the integrator (owner's
 session). Decisions 1-95 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -97,6 +97,15 @@ session). Decisions 1-95 (plan §10) set the rules; the performance programme
     of its base, level with keeping off (lane, loaded machine); the timing machine's twinned
     confirmation and CI machine 2's call-order sets on `09c5102a9` follow (decision 93: timings
     follow the merge).
+  - Merged 28 December, 21:10: `basalt/kit-cutover` `4a68e0fb9` (rounds 62, 64, 66 and their
+    fixes): ER declarations and relationships naming a subgraph are the subgraph (95(3)); verify
+    reports unquoted ER `accTitle`/`accDescr` names (95(6)); one `statements` descriptor hook
+    answers where each family's statements are for the colon-writing rule, and a refusing reader
+    leaves the line to the family's parse (R66-2); Class reads once per request (Class parse 0.88
+    of before over 38 real diagrams); verify, describe and the typed body never throw on refused
+    text; ER attribute comments draw a control character as `?`. Timing level (1.0002
+    [0.9970, 1.0034]); gzip about +2.9 KB on index and ascii, +2.5 KB on svg; digest unchanged.
+    Follow-up on the lane: ER attribute names and types under the same `?` rule.
   - Merged 28 December, 19:35: `basalt/layer-reuse` `04e693985` with `basalt/edge-names`
     `aada19786` (round 53 and its fixes; pushed by the construct lane on the owner's yes in its
     session): every surface names a graph edge by one public name computed once per graph, and

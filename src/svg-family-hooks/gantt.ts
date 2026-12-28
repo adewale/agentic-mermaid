@@ -1,3 +1,4 @@
+import { statementsAlone } from '../shared/statement-reader.ts'
 import { withDrawingLayout } from '../experimental/owned-family.ts'
 import type { FamilyLayoutContext } from '../agent/family-registry.ts'
 import { diagnoseGanttConfig } from '../gantt/config-diagnostics.ts'
@@ -5,7 +6,7 @@ import { projectGanttPositioned } from '../positioned-views/gantt.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { layoutGantt } from '../gantt/layout.ts'
 import { prepareGanttSchedule } from '../gantt/pipeline.ts'
-import { resolveGanttFrontmatterConfig } from '../gantt/parser.ts'
+import { readsGanttTask, resolveGanttFrontmatterConfig } from '../gantt/parser.ts'
 import { lowerGanttScene } from '../gantt/renderer.ts'
 
 function layout(ctx: FamilyLayoutContext, drawing: boolean) {
@@ -24,6 +25,7 @@ function layout(ctx: FamilyLayoutContext, drawing: boolean) {
 /** The gantt SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const GANTT_SVG_HOOKS = {
+  statements: statementsAlone(readsGanttTask),
   configDiagnostics: diagnoseGanttConfig,
   normalizeRequest: ctx => ({
     familyConfig: { config: resolveGanttFrontmatterConfig(ctx.source.frontmatter) },
