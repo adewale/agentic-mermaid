@@ -177,6 +177,19 @@ test('nodes outside every lane are drawn in an untitled lane where they are writ
   expect(verifyMermaid('swimlane-beta LR\nA --> B').warnings.filter(warning => warning.code === 'NODE_OUTSIDE_LANE')).toEqual([])
 })
 
+// Mermaid's Swimlane is its Flowchart parser under another header, so verify
+// reports what Flowchart's rules find Mermaid rejecting; quoted text it reads.
+test.each([
+  ['swimlane-beta LR\n  subgraph L\n    a[x (y)]\n  end', ['flowchart_label_delimiter@3']],
+  ['swimlane-beta LR\n  subgraph L (x)\n    a\n  end', ['flowchart_subgraph_title@2']],
+  ['swimlane-beta LR\n  subgraph L\n    a', ['flowchart_unclosed_subgraph@2']],
+  ['swimlane-beta LR\n  subgraph L\n    a\n  end\n  end', ['flowchart_stray_end@5']],
+  ['swimlane-beta LR\n  subgraph L\n    a["x (y)"]\n  end', []],
+] as Array<[string, string[]]>)('verify reports Swimlane source Mermaid rejects: %s', (source, reported) => {
+  expect(renderMermaidSVG(source)).toContain('<svg')
+  expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [`${warning.syntax}@${warning.line}`] : [])).toEqual(reported)
+})
+
 // mermaid#7822 wrote the unreleased preview's bare `swimlane` header for a
 // real ten-lane process. Read generously, warn on the authored line, write the
 // header pinned Mermaid reads.
