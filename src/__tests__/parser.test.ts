@@ -1018,6 +1018,17 @@ describe('parseMermaid – edge cases', () => {
       reported: verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [`${warning.syntax}@${warning.line}`] : []),
     }).toEqual({ typed: 'flowchart', draws: true, reported: expect.arrayContaining([`${syntax}@${line}`]) })
   })
+
+  // Mermaid's lexer reads `end` before any non-word character as `end`
+  // (`end.x` is `end` and a node `.x`): it closes the subgraph open there,
+  // and with none open it is rejected.
+  it.each([
+    ['flowchart LR\n  subgraph S\n    A\n  end%%\n  B', []],
+    ["flowchart LR\n  subgraph S\n    A\n  end'\n  B", []],
+    ['flowchart LR\n  A\n  end.x', ['flowchart_stray_end@3']],
+  ] as Array<[string, string[]]>)('an end before a non-word character is an end: %s', (source, reported) => {
+    expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' && /end|subgraph/.test(warning.syntax) ? [`${warning.syntax}@${warning.line}`] : [])).toEqual(reported)
+  })
 })
 
 // ============================================================================

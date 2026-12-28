@@ -80,7 +80,13 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
  * at where pinned Mermaid's entity prepass reads it otherwise, a `;` between
  * style properties, which Mermaid reads as ending the statement, and a link
  * repeating an earlier link's edge id, which Mermaid accepts and, as ours
- * does, leaves off that link. */
+ * does, leaves off that link.
+ *
+ * Known limit: each statement is read alone. Mermaid pairs `"` one after
+ * another through the whole source (a quote can close on a later line, and
+ * an empty pair `""` gives no token) and starts a directive at any `%%{`, so
+ * on such a source the label-delimiter and subgraph-title warnings can name
+ * a rejection Mermaid does not make (docs/project/divergences.md). */
 export function flowchartUpstreamRejectedSyntaxWarnings(source: string): LayoutWarning[] {
   const statements = flowchartStatements(source)
   const warnings: LayoutWarning[] = []
@@ -93,9 +99,13 @@ export function flowchartUpstreamRejectedSyntaxWarnings(source: string): LayoutW
       code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_subgraph_direction_text',
       message: 'Direction-like text in a subgraph title is read as its label. Pinned Mermaid consumes the whole line as a direction token, even inside quotes; canonical export protects the label with an entity code.',
     })
+    // Mermaid's lexer ends a subgraph at `end` before any non-word character
+    // (`end%%`, `end.x` is `end` and a node `.x`); a link, `:::` or quote
+    // straight after it is rejected whatever the subgraphs.
+    const end = /^end(?![\w:"]|-[-.=])/.test(text)
     if (/^subgraph(?![\w-])/.test(text)) openSubgraphs.push(line)
-    else if (text === 'end' && openSubgraphs.length > 0) openSubgraphs.pop()
-    else if (text === 'end') {
+    else if (end && openSubgraphs.length > 0) openSubgraphs.pop()
+    else if (end) {
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_stray_end', message: 'An `end` with no subgraph open closes nothing and is ignored. Pinned Mermaid rejects this; remove it.' })
     }
     // Mermaid's lexer reads a label after its cleanup gives a tag's
