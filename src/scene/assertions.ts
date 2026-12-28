@@ -4,9 +4,13 @@
 // render costs a measurable share of a render, and only a lowering bug can
 // make them disagree, so these cross-checks run where such bugs are caught or
 // where a caller asked for the strongest evidence: in the unit tests (their
-// preload sets AGENTIC_MERMAID_SCENE_ASSERTIONS=1), for the requests verify
-// lowers, for `layoutSafety: 'strict'`, for the connector Scene ASCII draws
-// from, and on request with that variable. Scenes from `family:` extensions
+// preload sets AGENTIC_MERMAID_SCENE_ASSERTIONS=1), for verify's requests, for
+// `layoutSafety: 'strict'`, for the connector Scene ASCII draws from, and on
+// request with that variable. Verify draws what the same request unmarked
+// draws (plan decision 95): where that is the direct drawing, verify's is
+// validated in full as it is drawn, with the checks a mark carries (a
+// connector's projection among them); only a lowered Scene has the role
+// ledger and the checks that read its nesting. Scenes from `family:` extensions
 // are always checked in full, and the final output-security gate always
 // inspects the bytes a render emits. Marks live on the request rather than in
 // a scope, so a verify cut short (a sandbox timeout skips `finally`) cannot
@@ -36,7 +40,9 @@ export function sceneChecksRequested(request: ResolvedRenderRequest): boolean {
 }
 
 /** Whether a request with `request`'s inputs that verify did not mark has its
- * Scenes cross-checked: the process-wide switch or strict layout safety. */
+ * Scenes cross-checked: the process-wide switch or strict layout safety. Such
+ * a request, verify's included, lowers a Scene in place of the direct
+ * drawing. */
 export function ordinarySceneAssertionsEnabled(request: ResolvedRenderRequest): boolean {
   return enabledByEnvironment || request.renderOptions.layoutSafety === 'strict'
 }

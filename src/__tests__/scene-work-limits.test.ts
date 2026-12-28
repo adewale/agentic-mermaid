@@ -33,13 +33,13 @@ const AT_LIMIT: Record<keyof typeof SCENE_VALIDATION_LIMITS, Sources & { divided
   maxPoints: { under: fan(57), over: fan(58), divided: { under: fan(6), over: fan(7) }, refusal: 'scene points' },
   // A caption counts twice: as its own text and as its connector's label.
   maxTextBytes: { under: captioned(52), over: captioned(58), divided: { under: captioned(1, 6), over: captioned(1, 7) }, refusal: 'scene text bytes',
-    otherwise: { over: { 'strict safety': 'accepted', sketch: 'accepted', verify: 'accepted', both: 'accepted' } } },
+    otherwise: { over: { 'strict safety': 'accepted', sketch: 'accepted' } } },
   // A label is written twice, so its node's group passes the limit on one
   // serialization before any single mark does.
   maxSerializationBytesPerNode: { under: labelled(485_000), over: labelled(500_000), divided: { under: labelled(4850), over: labelled(5000) }, refusal: 'oversized SVG serialization' },
   // At true size the final SVG limit refuses first between these two.
   maxAggregateSerializationBytes: { under: fan(24, 'x'.repeat(2000)), over: fan(24, 'x'.repeat(5000)), divided: { under: fan(4, 'x'.repeat(1000)), over: fan(4, 'x'.repeat(2000)) }, refusal: 'scene serialized bytes',
-    otherwise: { over: { 'strict safety': 'accepted', sketch: 'accepted', verify: 'accepted', both: 'accepted' } } },
+    otherwise: { over: { 'strict safety': 'accepted', sketch: 'accepted' } } },
   maxFinalSvgBytes: { under: linked(390_000), over: linked(400_000), divided: { under: linked(3700), over: linked(3900) }, refusal: 'final SVG limit',
     otherwise: { under: { sketch: 'final SVG limit' } } },
   maxExtent: { under: `flowchart LR\nA["${'M'.repeat(80_000)}"]`, over: `flowchart LR\nA["${'M'.repeat(90_000)}"]`,

@@ -22,7 +22,6 @@ import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
 import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
-import { validateOrdinaryPositionedDrawing } from '../scene/positioned.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import type { OutputSecurityDiagnostic } from '../output-security.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
@@ -378,8 +377,9 @@ function memoizedVerificationArtifact(d: ParsedDiagram, opts: VerifyOptions, aut
       // Resolve the graphical plan up front, then project its exact positioned
       // result for geometric verification. The renderability gate consumes
       // this same request + result and therefore cannot parse or lay out again.
-      // Verify is where a built-in lowering bug should surface, so every Scene
-      // lowered for this artifact is cross-checked. Verify judges what render
+      // Verify is where a built-in lowering bug should surface, so the drawing
+      // made for this artifact, and every Scene lowered for it, is
+      // cross-checked. Verify judges what render
       // draws from the same input: a source string positions from that
       // string, exactly as renderMermaidSVG(string) does, so a serializer
       // defect cannot surface as a false render failure. A parsed diagram
@@ -441,14 +441,13 @@ function withRenderParity(result: VerifyResult, opts: VerifyOptions, positioned:
  * layout safety, which is in the key: every strict request asks for its
  * certificate, which the entries do not hold, so it draws and lays out again
  * and never reads them. (`certify: true` is a control option outside the
- * key: a following request without it reads the entries.) Only when an
- * ordinary request would draw them too: verify's
- * cross-checked Scene is not charged every budget the ordinary drawing is, so
- * that drawing is made, and a refusal keeps nothing. */
+ * key: a following request without it reads the entries.) Verify's drawing
+ * is the one an ordinary request makes, charged every budget it is (plan
+ * decision 95), so a source that request refuses fails verify before this
+ * and nothing is kept. */
 function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: ResolvedGraphicalExecution, diagnostics: OutputSecurityDiagnostic[]): void {
   const keeping = verifyKeeping()
   if ((!keeping.svg && !keeping.layout) || artifact.request.renderOptions.layoutSafety === 'strict') return
-  try { validateOrdinaryPositionedDrawing(artifact.request, artifact.layoutResult) } catch { return }
   retainVerifiedSvg(artifact.request, rendered, diagnostics)
   retainVerifiedLayout(artifact)
 }

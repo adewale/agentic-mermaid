@@ -665,10 +665,11 @@ read **Breaking changes** before upgrading.
   `layoutMermaid` with the same options; Code Mode's verify keeps the SVG, and
   MCP `verify` and `preview` (without options, or with an empty options object)
   keep the SVG their `render_svg` or preview render reads. Edits, `describe`,
-  `mutate` and `build` keep nothing. Verify keeps them only after drawing them
-  as the ordinary render would, so a source the render refuses at a host limit
-  (such as the Scene text and serialization byte budgets, which verify's own
-  drawing is not charged) is still refused after verify. A strict layout
+  `mutate` and `build` keep nothing. Verify's drawing is the one the ordinary
+  render makes, charged every host limit it is, so a source the render refuses
+  at a host limit (such as the Scene text and serialization byte budgets) fails
+  verify with that refusal (`RENDER_FAILED`), keeps nothing and is still
+  refused after verify. A strict layout
   safety request asks for its certificate, which no kept entry holds, so
   verify under strict keeps nothing. Outputs are byte-identical.
 
