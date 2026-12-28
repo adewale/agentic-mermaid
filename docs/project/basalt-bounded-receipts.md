@@ -7,6 +7,64 @@ paid for its layout. Keep only enough private inputs for the actual ordinary
 writers to certify what they produced. A verified Scene receipt is not
 interchangeable with an SVG or layout receipt.
 
+## How much to retain
+
+All elapsed and CPU figures below are for an entire corpus pass. Use the **paired process CPU savings** column to compare policies. Each row measures 5,776 versions with both receipts read, in a separate process per arm pinned to the same core as its control.
+
+| Pending documents | Estimated budget, MiB | Control CPU, s | Prototype CPU, s | Paired process CPU savings | 95% interval |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 1 | 394.42 | 358.31 | 9.2% | 4.2–14.5% |
+| 8 | 2 | 394.42 | 269.18 | 31.8% | 26.3–36.8% |
+| 8 | 4 | 394.42 | 240.04 | 39.1% | 35.5–42.3% |
+| 32 | 4 | 411.98 | 340.88 | 17.3% | 11.6–22.9% |
+| 32 | 6 | 411.98 | 251.07 | 39.1% | 33.1–44.3% |
+| 32 | 8 | 411.98 | 248.77 | 39.6% | 35.1–43.4% |
+| 64 | 8 | 404.28 | 364.66 | 9.8% | 3.2–18.6% |
+| 64 | 12 | 404.28 | 247.34 | 38.8% | 35.2–42.7% |
+| 64 | 16 | 404.28 | 240.93 | 40.4% | 37.7–43.4% |
+
+Ordinary eviction is LRU across pending groups. Within this schedule a
+capacity miss often discards exactly the drawing to be read next. A budget
+near the median working set leaves a large fraction of the CPU cost in place.
+Once everything fits there is no evidence for buying another few percentage
+points with more memory. Apparent small differences between large budgets
+are within the scatter of the benchmark.
+
+| Pending documents | Median charge | 95th | 99th | Peak | First tested LRU budget near 40% |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 0.95 | 1.61 | 2.25 | 2.43 | 4 |
+| 16 | 1.99 | 2.99 | 3.19 | 3.38 | Untimed |
+| 32 | 4.06 | 5.16 | 5.60 | 5.78 | 6 |
+| 64 | 8.15 | 9.83 | 10.31 | 10.39 | 12 |
+| 128 | 16.32 | 19.65 | 20.31 | 20.37 | Untimed |
+
+All sizes in this table are MiB. Charge percentiles replay per-version
+admissions from the 32-document observer run with a generous limit, assuming
+the same charge when the rotation changes. The observed peak there was
+**6,064,946 bytes**. Other widths are modelled, whereas the CPU table above
+is measured. Duplicates and the finished-output LRU can change occupancy.
+At 128 simultaneous pairs the existing 256-entry cap is already relevant.
+
+### Independent heap probe
+
+For each round keep caller handles and finished outputs live, force two
+collections, remove pending producers without certifying them, and collect
+twice more. Repeat the purge to measure drift. Across all 189 rounds of up
+to 32 documents (5,776 inputs), the difference in V8 heap used was **2.63
+MiB median, 3.42 MiB p95 and 3.68 MiB maximum**. Total released heap was
+64% of charged bytes, about 87 KiB per version on average. All measured
+batch deltas were below the batch charges. Absolute control drift was
+0.31 MiB at p95 and 1.22 MiB at worst, so individual small differences
+are noisy. Array-buffer and external changes were below 1 KiB.
+
+Separate probes selected nine full windows per width near the median,
+95th percentile and highest charge. Their largest observed heap deltas
+were 1.96, 3.84, 6.95 and 13.48 MiB at 8, 32, 64 and 128 documents.
+These samples use different groupings from the 189 rounds. They measure
+incremental live heap on this Node build. They do not establish upper
+bounds for other inputs or allocators. Do not discount the estimator to
+the average heap ratio.
+
 ## How to run the prototype
 
 Set these before importing the Node agent library in a fresh process.
@@ -55,8 +113,10 @@ allowance. Neither estimate is an RSS ceiling.
 
 ## Benchmark protocol
 
-Use `eval/basalt/probe/interleaved-receipts.mjs` with independent production
-builds and the saved input and oracle files. An example for a 32-document
+Use `eval/basalt/probe/interleaved-receipts.mjs` as `bench.mjs` with independent
+production builds and the saved input and oracle files. The heap-only probe
+is `eval/basalt/probe/pending-proof-heap.mjs`. It requires a private build
+that re-exports `purgePendingProofs` from the agent entry point. An example for a 32-document
 window follows.
 
 ```sh
