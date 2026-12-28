@@ -4458,7 +4458,7 @@ Holds agent-step's R46-2 and R46-3 fixes (verify keeps outputs only for strict s
 - Suggested change: at `lanes.ts:64`, keep an edge out of the lane's local input when either endpoint is that lane's id, so the lane router (whose `ports()` resolves lane endpoints) takes it. In a scratch copy this draws `r --> c` with `verify` clean, and changes only sources that threw before.
 - How to confirm: a Swimlane table row: `verify` of the source above reports no RENDER_FAILED or INTERNAL_ERROR and the SVG has an edge between `r` and lane `c`; fails at 453480f26.
 
-Response:
+Response: fixed on basalt/engine-errors-2 (the refusal predates 581b1944d; 581b1944d made it an engine error). `layoutSwimlaneGeometry` keeps an edge out of its lane's local placement input when either endpoint is that lane's id, so the lane router, which resolves lane endpoints, draws it. A `swimlane.test.ts` row (`r --> c`, `c --> r`, `inner --> c`, `c --> inner`) checks that `verify` reports no RENDER_FAILED or INTERNAL_ERROR, that the one layout edge runs from the task's (or group's) border to the lane's frame, and that the strict SVG carries the edge: 4 of 4 fail at 77702c72f ("Referenced shape does not exist: c"), pass here. Digest and real-diagram `verify` payloads unchanged.
 
 ### R49-2. Important. Spacing has no upper bound: author-written spacing exhausts memory on Swimlane, and the overflow error is now blamed on the engine
 
@@ -4468,7 +4468,7 @@ Response:
 - Suggested change: bound spacing (padding, nodeSpacing, layerSpacing and the family frontmatter spacing values) at admission, near the Scene size cap, and refuse larger values as a config error with origin `config`; this stops the out-of-memory, the class misattribution and the Flowchart/State engine blame together. Keep `NonFiniteDirectPlacementError extends Error` (a retried search outcome, not an invariant) and replace the rewrap with `lastError = error`.
 - How to confirm: rows at the admission boundary: Swimlane with the init directive above, Class with `rankSpacing: 1e308`, and Flowchart with option `nodeSpacing: 1e308` each give a config-origin refusal, with no out-of-memory and no INTERNAL_ERROR; the corpus digest is unchanged. The Swimlane row fails (out of memory) at 453480f26.
 
-Response:
+Response: fixed on basalt/engine-errors-2 (the out-of-memory predates 581b1944d; the Class engine blame was introduced by it). Padding and spacing are bounded at admission by the Scene's maximum extent, 1,000,000 user units (`SCENE_MAX_EXTENT`, `src/shared/scene-extent.ts`, which `SCENE_VALIDATION_LIMITS.maxExtent` now reads): a larger gap cannot fit any drawing it widens, and the real diagrams' largest spacing value is 70 (200 for Treemap's `diagramPadding`, which is out of scope). The `padding`, `nodeSpacing` and `layerSpacing` options above it are refused with RenderConfigError (origin config). Family values above it are named INEFFECTIVE_CONFIG and ignored, the existing path for an out-of-range family value, in the Class, ER (the shared `configSpacing`), Flowchart, State and Requirement readers and diagnostics. Swimlane, which reads the `flowchart` section, now names the values it ignores there (out-of-range ones were already ignored silently). Architecture clamps its spacing to 512, and its `padding` above the bound is refused as config. `NonFiniteDirectPlacementError` extends `Error` again, and production keeps `lastError = error`. Rows in `config-diagnostic-parity.test.ts` (Swimlane init directive, Class, State and Requirement frontmatter, Flowchart, Class and Swimlane options at 1e308) and the bound in `section-a-render-contract.test.ts`: 8 of 8 fail at 77702c72f (the Swimlane row runs out of memory under `ulimit -v 3000000`), pass here. Digest and real-diagram `verify` payloads unchanged.
 
 ### R49-3. Minor. Six of the new key-term table's rows cannot fail on their examples
 
@@ -4488,7 +4488,7 @@ Response: fixed on basalt/key-terms. Each row of `keyTerms` now names its source
 - Suggested change: delete the four checks; make `addRelationship` take the relationship index and read the entities from the model, so a mismatch cannot be written.
 - How to confirm: digest and verify payloads on the real diagrams unchanged, typecheck passes, the `BasaltInvariantError` site count drops by four.
 
-Response:
+Response: fixed on basalt/engine-errors-2. The four re-checks are deleted (`direct.ts`: the root handle `compilePlacementTopology` checks, the singleton precondition `singleGraphLeafPadding` decides, the two-node reachability). ER `addRelationship` takes the relationship index and builds the face from the model's relationship, so a mismatch cannot be written. `BasaltInvariantError` sites: 26 to 22. Typecheck passes; digest and real-diagram `verify` payloads unchanged.
 
 ## Round 50 (pre-merge, on fix commits, decision 93(1)) — 2026-12-28: basalt/kit-cutover 3bfbbd788 (R47 fixes, against 31777f648) and basalt/invariant-breaks 512e2fea1 (R48 fixes, against 46a6ca2af)
 
@@ -4563,7 +4563,7 @@ Both reviewers found sound: R49-1 draws an edge between a task or nested group a
 - Suggested change: bound `bitWidth` at its config reader (INEFFECTIVE_CONFIG above the bound), and give the terminal adapter a size cap computed before allocating its document, refused with a typed error (as `AsciiWidthError` does).
 - How to confirm: `renderMermaidASCII` of the source above throws a typed refusal or draws within the cap, without aborting; fails (aborts) at 2b7b2add4.
 
-Response:
+Response: fixed on basalt/engine-errors-2 (already present). `bitWidth`, with the other Packet sizes, is read through the Packet rule table (R51-3), bounded at 1,000,000 and reported above it. The terminal adapter measures its canvas (`bitsPerRow` x cells per bit, by at least four lines per row) before allocating the document, and `assertTerminalCanvas` (`src/ascii/terminal-limits.ts`) refuses one whose text could not fit the certified output ceiling (2,000,000 code units) with `TerminalWorkLimitError` (resource `canvas`, origin source); `verify` reports RENDER_FAILED with origin source. `packet-family.test.ts` (`bitWidth: 1000000` throws `TerminalWorkLimitError`) fails at 2b7b2add4 (out of memory under `ulimit -v 3000000`; the standalone probe aborts, exit 134), passes here; the `packet.bitWidth: 2e6` row of R51-3's table fails there and passes here.
 
 ### R51-2. Important. Terminal padding options have no upper bound: `boxBorderPadding: 500` on a two-node flowchart aborts the process
 
@@ -4573,7 +4573,7 @@ Response:
 - Suggested change: bound the three fields at admission in `resolveTerminalOutputPolicy` (a small cap, near the 256 role-style padding and `TERMINAL_ROUTE_CHANNEL_LIMIT` use) and refuse larger values with `TerminalOutputPolicyError('INVALID_FIELD')`.
 - How to confirm: `resolveTerminalOutputPolicy({ boxBorderPadding: 257 })` (and `paddingX`, `paddingY`) throws INVALID_FIELD and 256 is admitted; at 2b7b2add4 they are admitted and the 500 render aborts.
 
-Response:
+Response: fixed on basalt/engine-errors-2 (already present). `resolveTerminalOutputPolicy` admits `paddingX`, `paddingY` and `boxBorderPadding` from 0 through `TERMINAL_MAX_PADDING` = 256 cells and refuses others with `TerminalOutputPolicyError('INVALID_FIELD')`; the option schema states the maximum. 256 is the largest padding a Style role may set (`src/scene/role-style-contract.ts`) and the corridor allowance card routing already has (`TERMINAL_ROUTE_CHANNEL_LIMIT`), and a 256-cell `boxBorderPadding` on a two-node flowchart draws 533,539 characters, inside the 2,000,000 output ceiling. No test or real diagram sets more than 5 (the 60 and 90 in tests are role-style paddings). `terminal-output-contract.test.ts` (256 admitted, 257 refused for each field, the `boxBorderPadding: 500` render refused) fails at 2b7b2add4 (257 admitted; the 500 render runs out of memory under `ulimit -v 3000000`), passes here.
 
 ### R51-3. Important. Family geometry values outside the six named readers are still unbounded: overflow is blamed on the engine, and State draws empty boxes
 
@@ -4583,7 +4583,7 @@ Response:
 - Suggested change: one rule table per family (`Record<string, ConfigValueRule>`, using the shared bounded `spacing`/`positiveSpacing` rules in `src/shared/config-value-rules.ts`), read by both the reader and the diagnostics (for example `configValue(section, key, rules)`); delete the local predicates and copies. Values above the bound are INEFFECTIVE_CONFIG and ignored, as in the six families.
 - How to confirm: rows in the R49-2 table of `config-diagnostic-parity.test.ts` for each reader above at those values: exactly INEFFECTIVE_CONFIG with the field named, no INTERNAL_ERROR, and `renderMermaidSVG` draws; Requirement `rect_padding: 5000` is reported or its clamp stated. All fail at 2b7b2add4.
 
-Response:
+Response: fixed on basalt/engine-errors-2 (already present). Each family now has one exported rule table, read by its reader through `configValue(rules, section, key)` (`src/shared/config-value-rules.ts`) and by its diagnostics: `STATE_VALUE_RULES` (all eight fields, the local predicates and `spacing` copy deleted), `MINDMAP_`, `KANBAN_`, `ISHIKAWA_`, `SEQUENCE_`, `JOURNEY_` (font sizes through a `positiveCssSize` bounded at the extent), `GANTT_`, `QUADRANT_`, `XYCHART_` and `XY_AXIS_`, `EVENTMODELING_`, `REQUIREMENT_`, `PACKET_` and `ARCHITECTURE_VALUE_RULES`. Sizes and gaps use the shared bounded `spacing`/`positiveSpacing`; above the bound a value is ignored and named INEFFECTIVE_CONFIG. Requirement no longer clamps silently: its card metrics (`rect_padding`, `rect_min_width`, `rect_min_height`, `line_height`, `fontSize`) are admitted through 2000, as the clamp allowed, and larger values are ignored and reported, so `rect_padding: 5000` draws the default padding with a warning. Gantt's diagnostics now follow its reader's exact `tickInterval` match, so `1Day`, which never had an effect, is reported. Rows in the `config-diagnostic-parity.test.ts` table (exactly one INEFFECTIVE_CONFIG with the field, and SVG and ASCII draw) for State's six named fields at 1e20 and 1e308, `mindmap.padding`, `kanban.padding`, `ishikawa.diagramPadding`, journey `diagramMarginX/Y` and `taskFontSize`, sequence `diagramMarginX/Y` and `width`, `gantt.barHeight`, quadrant `chartWidth`, `chartHeight`, `quadrantPadding`, `titlePadding` (1e308) and `pointRadius` (1e9), `xyChart.width/height`, `eventmodeling.rowHeight` and `requirement.rect_padding: 5000`: 31 of 31 fail at 2b7b2add4, pass here. Every other family reader was swept at 1e308 and 2e6 for each numeric key, under `ulimit -v 3000000`: none fails. The sweep's silent clamps and ignores now read rule tables too, with today's drawing kept (SVG and ASCII byte-identical to 2b7b2add4 for each case, including `.inf`, `px` strings and the rounding edges): a rule may clamp (`clampedNumber`), and then `configValue` returns the clamped value and the diagnostic says the value is clamped to its range. Block `padding` (`BLOCK_VALUE_RULES`, `src/block/config.ts`) is drawn at most 200; Architecture `iconSize` 12-40, `fontSize` 10-24 and `nodeSeparation` 0-512 are clamped at both ends where they were, and `idealEdgeLengthMultiplier` where its layer gap leaves 8-512; treeView `paddingY` (0-1000) and `rowIndent` (1-1000) are ignored outside their range and treeView gained config diagnostics. Their rows (one INEFFECTIVE_CONFIG with the field; each clamped value draws as the end of its range) fail at 2b7b2add4 (14 of 14), pass here. Left as they are: `flowchart.wrappingWidth` (unbounded positive: a wider wrap only stops wrapping and draws); `gitGraph.mainBranchOrder` (an order, not geometry). Radar, Sankey, C4, Treemap and Pie were already bounded; Railroad, Use Case, Venn, Cynefin and AgentFlow's own section read no numeric key. Digest and real-diagram `verify` payloads unchanged.
 
 ### R51-4. Minor. Architecture and Event Modeling `padding` above the bound now refuses the whole render, ASCII included
 
@@ -4593,7 +4593,7 @@ Response:
 - Suggested change: read `padding` in both through the `spacing` rule; above the bound, ignore it and report `architecture.padding` / `eventmodeling.padding` as INEFFECTIVE_CONFIG.
 - How to confirm: rows giving INEFFECTIVE_CONFIG with the field, and both SVG and ASCII succeed; both fail at 2b7b2add4.
 
-Response:
+Response: fixed on basalt/engine-errors-2 (introduced by 53c99f2de). Architecture and Event Modeling read `padding` through their rule tables (`spacing`), so a value above 1,000,000 is ignored and named `architecture.padding` / `eventmodeling.padding` INEFFECTIVE_CONFIG instead of reaching the RenderOptions check; Event Modeling gained config diagnostics, which it lacked. Rows at `padding: 2e6` (one INEFFECTIVE_CONFIG with the field, SVG and ASCII draw): 2 of 2 fail at 2b7b2add4 (RenderConfigError in both outputs), pass here.
 
 ### R51-5. Minor. AgentFlow drops `flowchart.nodeSpacing` and `rankSpacing` above the bound without a warning
 
@@ -4603,7 +4603,7 @@ Response:
 - Suggested change: one helper for the `flowchart` section's diagnostics, used by every family that reads it through `resolveFlowchartRenderOptions` (Swimlane, AgentFlow), instead of Swimlane's own loop.
 - How to confirm: an AgentFlow row giving exactly one INEFFECTIVE_CONFIG with field `flowchart.rankSpacing`; fails at 2b7b2add4.
 
-Response:
+Response: fixed on basalt/engine-errors-2 (introduced by 53c99f2de). `FLOWCHART_VALUE_RULES` (`src/flowchart-config.ts`) is read by `resolveFlowchartRenderOptions`, by Flowchart's diagnostics, and by `flowchartSectionDiagnostics` (`src/flowchart/config-diagnostics.ts`), which Swimlane and AgentFlow, the families that read the `flowchart` section without owning it, both use; Swimlane's own loop is deleted. The AgentFlow row (`flowchart.rankSpacing: 2e6`, exactly one INEFFECTIVE_CONFIG with that field) fails at 2b7b2add4 (no warning), passes here.
 
 ## Round 52 (scheduled) — 2026-12-28: the four unreviewed fix commits in basalt-backend fd0819852 (6a7195a88, fa8c51ace, 289e406ef, d97383997), against c3eb55fe4
 
@@ -4674,7 +4674,7 @@ Both reviewers found sound: edge names agree across SVG data-id, layout JSON, AS
 - Suggested change: in `edgeSelectorIndices`, set every full occurrence selector `A->B#k` first, then each alias `A->B` only where unset, then authored ids as now. A copy with this order gave 0 duplicates and 0 misresolutions over 20,000 and 50,000 random graphs. It changes which edge `remove_edge "A->B#1"` reaches on this source (edge 2, the one the surfaces name); state that and pin it.
 - How to confirm: the row `{ source: 'flowchart LR\nA --> B\nA --> B\nA --> B#1', names: ['A->B', 'A->B#1', 'A->B#1#0'] }` in the "every surface names an edge alike" table of `src/__tests__/builtin-family-layout-backends.test.ts` (it checks layout JSON and ASCII regions too), and a property of `edgePublicIds` at its owner over node names containing `#k`: names unique and `edgeSelectorIndices(edges).get(name) === index`. Both fail at b8004293c.
 
-Response:
+Response: fixed on basalt/edge-names in f2a39f666 (introduced for SVG and ASCII by 81821e139, as stated; the layout JSON duplicate and the misresolving selector were on the base). `edgeSelectorIndices` sets every occurrence selector first, then each alias only where its spelling is free, then authored ids. On `A -->|first| B`, `A -->|second| B`, `A -->|to B#1| B#1`, `remove_edge "A->B#1"` removed the edge to `B#1` before and removes the second A->B edge now; `A->B#1#0` removes the edge to `B#1` (pinned in `edge-selector-contract.test.ts`). The suggested table row and a property of `edgePublicIds` (names unique, each selecting its own edge, over node names ending in `#k`, with the reduced graph as an example) fail at d03147683 (81821e139 merged with ac5f8a790; b8004293c is not on the remote) and pass after. Real input: 0.
 
 ### R53-2. Minor. One public edge name is recomputed by 14 consumers with six spellings of the held-id set
 
@@ -4684,7 +4684,7 @@ Response:
 - Suggested change: compute once per graph (Basalt: a `publicId` on the edge presentation row read by the three Basalt sites; elsewhere `graphEdgePublicIds(graph)` / `positionedGraphEdgePublicIds(positioned)` deriving the held set); make `held` required or private; correct the comment.
 - How to confirm: no call site builds a held set; the name table passes unchanged.
 
-Response:
+Response: fixed on basalt/edge-names in 4d1e94ddf. `graphEdgePublicIds(graph)` and `positionedGraphEdgePublicIds(positioned)` derive the held ids; `edgePublicIds` takes node and group ids with no default. Basalt computes the names once per graph in the route model and holds each on the edge's presentation row as `publicId`, read by candidate reads, contract lanes and the SVG writer; Swimlane supplies it on its drawing rows. No call site builds a held set; the production.ts comment is corrected. SVG, certificate, layout JSON, ASCII text and regions, and verify are byte-identical to f2a39f666 on the 656 real diagrams.
 
 ### R53-3. Minor. `graphEdgeOccurrences` duplicates `connectorOccurrences`, documents the replaced rule, and its held check is unreachable for C4
 
@@ -4694,7 +4694,7 @@ Response:
 - Suggested change: make `connectorOccurrences` generic over the reference type and call it from C4 with `publicId: edge => edge.id!`; delete `graphEdgeOccurrences` and `c4BoxIds`.
 - How to confirm: `graphEdgeOccurrences` gone; C4 SVG digest unchanged.
 
-Response:
+Response: fixed on basalt/edge-names in 0099e0cd5. `connectorOccurrences` is generic over the reference type; C4 passes each relationship's allocated id; `graphEdgeOccurrences` and `c4BoxIds` are deleted. C4 SVGs are unchanged (the corpus digest is unchanged by R53-2..5, ea5180c20df5db26, and no C4 real diagram is among the changed SVGs).
 
 ### R53-4. Minor. The design doc still describes the deleted LayerReuse tables
 
@@ -4703,7 +4703,7 @@ Response:
 - Suggested change: delete the bullet, or say candidates share no layering or slot work (decision 88).
 - How to confirm: `grep -n "slot plans in equal routing gaps" docs/design` finds nothing.
 
-Response:
+Response: fixed on basalt/layer-reuse. The bullet now says candidates share no layering or slot work, each attempt ordering its own ranks and planning its own slots (decision 88); `grep -n "slot plans in equal routing gaps" docs/design` finds nothing.
 
 ### R53-5. Minor. An unnamed inline label's data-id is spelled by both the writer and the paint recorder
 
@@ -4712,7 +4712,7 @@ Response:
 - Suggested change: one exported helper (for example `inlineLabelDataId(ownerId, index)`) used at both sites.
 - How to confirm: the two literals are gone; the paint-certification row for an unnamed inline label passes.
 
-Response:
+Response: fixed on basalt/edge-names in fe9cffdf5. `inlineLabelDataId(ownerId, index)` in `src/scene/identity.ts` is called by the SVG writer and the paint inspection; the two literals are gone and the unnamed-inline-label paint-certification test passes unchanged.
 
 ## Round 54 (pre-merge, decision 93(1)) — 2026-12-28: basalt/kit-cutover cecadd0a4 (R52-1 and R52-5 fixes), against basalt-backend 012d9dba2
 
@@ -4799,7 +4799,24 @@ Both reviewers found sound: SVG and ASCII byte-identical to the base for every v
 - Suggested change: call the shared `assertTerminalCanvas(sum(columnWidth), sum(rowHeight))` in the graph adapter once column widths and row heights are known, before routing or drawing, and again where `project` resizes; set the padding cap from a measurement (no test or real diagram sets more than 5), or stop allocating a cell for every interior cell of a box.
 - How to confirm: in `terminal-output-contract.test.ts` under the memory limit, `renderMermaidASCII` of a 6-node chain at 256 and a 30-node fan at 100 throw `TerminalWorkLimitError` or draw within the ceiling, without aborting. Both abort at 0098ea7bd.
 
-Response:
+Response: fixed. The graph adapter checks its canvas with the shared
+`assertTerminalCanvas` once column widths and row heights are known (before
+bundling and routing) and again in `project` once protected envelopes are
+reserved, before any box is drawn; Packet keeps the same check. The bound is
+`TERMINAL_MAX_CANVAS_CELLS` = 1,000,000 cells, from a measurement: a painted
+cell costs about 950 bytes (a six-box chain of 2353 × 387 cells peaks at
+815 MB), and under `ulimit -v 3000000` drawing aborted between 1.10 and 1.37
+million cells. `TERMINAL_MAX_PADDING` stays 256: one box at 256 is about 267k
+cells, so the padding cap is not what runs out; the canvas bound covers every
+multi-box grid. Under the limit the six-node chain at 256 and the 30-node fan
+at 100 are refused with `TerminalWorkLimitError` (`canvas`); the chain at 192
+draws (747 MB), a 14-node chain at 128 draws (961k cells, 777 MB) and a 16-node
+one is refused. Every family example at padding 256 draws except Flowchart's,
+which is refused typed. The 656 real diagrams at default options all draw in
+ASCII; the largest canvas is 271,767 cells (`fixture/mermaid-6337.mmd`), so
+the check refuses none. Red → green: the new `terminal-output-contract` test
+aborts the process (exit 134) at 0098ea7bd under the limit, the other 39
+pass; 40 pass on the head.
 
 ### R56-2. Important. Requirement and treeView still read keys around their rule tables: a value reported as having no effect changes the drawing or fails the render
 
@@ -4809,7 +4826,23 @@ Response:
 - Suggested change: read every Requirement key through `configValue` (`insetX = configValue(...) ?? face?.node?.paddingX ?? 16`), with `rect_border_size`'s rule admitting only what `stroke-width` accepts; add `showIcons: boolean` to treeView's table.
 - How to confirm: rows in `config-diagnostic-parity.test.ts`: `rect_padding: 5000` under that Style draws byte-identical to no key; `rect_border_size: -3` draws with one INEFFECTIVE_CONFIG; `showIcons: "yes"` gives one INEFFECTIVE_CONFIG. All fail at 0098ea7bd.
 
-Response:
+Response: fixed. Requirement reads every key through `configValue`: an
+ignored `rect_padding` leaves the Style's node padding (`insetX = configValue(…)
+?? face?.node?.paddingX ?? 16`), and `rect_border_size` admits only a stroke
+width the Scene draws (`drawableStrokeWidth`, the `stroke-width` paint rule and
+the extent bound), so `-3` and `"thick"` are named and ignored instead of
+failing the render. The three colors stay `stringValue`: the #303
+theme-color-admission table owns their paint refusals. treeView's
+`showIcons: boolean` joins `TREEVIEW_VALUE_RULES` (moved to
+`src/treeview/config.ts` so the terminal adapter reads it without the SVG
+layout), and SVG and ASCII both read it through `configValue`. The suggested
+row `rect_padding: 5000` conflicts with R56-5 (5000 now draws the 2000 clamp
+and is reported as clamped, as at c47401cd8), so the row uses the values the
+claim names as ignored: `rect_padding: -1` and `"abc"` under
+`style.roles.node.paddingX: 60` draw byte-identical to no key. Red → green: the
+five rows in `config-diagnostic-parity.test.ts` (`rect_padding` -1 and "abc",
+`rect_border_size` -3 and "thick", `showIcons: "yes"`) fail at 0098ea7bd and
+pass on the head.
 
 ### R56-3. Important. Small authored values inside the bounds still refuse the render as INTERNAL_ERROR
 
@@ -4819,7 +4852,24 @@ Response:
 - Suggested change: for ER, treat a corridor blocked by an authored gap as a layout input: widen the gap to the corridor's minimum, or refuse with a typed limit error naming `er.rankSpacing`; at least, have verify attribute these refusals to the config field (origin config) instead of INTERNAL_ERROR.
 - How to confirm: rows for `er.rankSpacing: 20` on the two-entity source (draws, or names the field) and `state.fontSize: 100` (names the field). Both fail at 0098ea7bd.
 
-Response:
+Response: fixed for all four families; no real diagram changes (verify
+payloads and the digest are unchanged, 0 of the 656 newly attributed). State
+was an engine defect: a pseudo-state's empty label kept a line-height box that
+grew past the canvas at `fontSize: 100`. The final check no longer reads a
+zero-width or zero-height label box as off-canvas, since it has no ink; State
+now draws through `fontSize: 5000`. For the other three the authored value fixed
+the room the content lacks, so the render throws `AuthoredGeometryError` (code
+`AUTHORED_GEOMETRY`, origin config) naming the field, and verify reports
+`RENDER_FAILED` with origin config. A family layout names the config fields
+that fixed its extent (`authoredExtent`: XYChart `width`/`height`, Quadrant
+`chartWidth`/`chartHeight`/`pointRadius` when set), and the final check
+attributes an off-canvas-only refusal to them. ER attributes a blocked corridor
+to `er.rankSpacing` (or the `layerSpacing` option) only when the authored gap is
+below ER's own 90. ER's corridor is not widened: that would add a special case
+for input with no real occurrence. Red → green: the rows for `er.rankSpacing:
+20`, `quadrantChart.pointRadius: 150`, `xyChart.width: 12` and
+`xyChart.height: 12` (refused naming the field) and `state.fontSize: 100`
+(draws) fail at 0098ea7bd and pass on the head.
 
 ### R56-4. Minor. XYChart still has two readers, and a top-level `useWidth` changes the drawing silently
 
@@ -4828,7 +4878,15 @@ Response:
 - Suggested change: the parser reads through the rule tables via `configValue` and deletes its checks; diagnose top-level `useWidth` or stop reading it.
 - How to confirm: top-level `useWidth: 2e6` is reported or used; fails at 0098ea7bd.
 
-Response:
+Response: fixed both ways. `resolveXYChartConfig` and the axis reader read
+every field through `XYCHART_VALUE_RULES` / `XY_AXIS_VALUE_RULES` with
+`configValue`, keeping the top-level fallback for `useMaxWidth` and `useWidth`;
+the parser's own checks are deleted. The diagnostics also read that top-level
+fallback, so a top-level `useWidth: 2000000` the chart cannot use is named as
+`INEFFECTIVE_CONFIG` (field `useWidth`) and the chart keeps its own width; an
+admitted top-level `useWidth: 900` still draws 900 px, and a section value
+overrides it. Red → green: the new row fails at 0098ea7bd (verify `[]`) and
+passes on the head.
 
 ### R56-5. Minor. Values the old readers accepted now draw differently: Requirement metrics above 2000 and Journey font sizes like "30."
 
@@ -4837,7 +4895,15 @@ Response:
 - Suggested change: `clampedNumber` for the five Requirement metrics (draw the clamp, report "clamped"); accept a trailing dot in `positiveCssSize`.
 - How to confirm: `rect_padding: 2500` and `taskFontSize: "30."` render byte-identical to c47401cd8, the first with one INEFFECTIVE_CONFIG saying it is clamped. Both fail at 0098ea7bd.
 
-Response:
+Response: fixed. Requirement's five card metrics use `clampedNumber`
+(minimum through 2000), so a value above 2000 draws the 2000 clamp again and is
+reported as clamped; `positiveCssSize` accepts what `cssFontSizeToPx` did (digits
+and dots with an optional px/em/ex unit, so "30." and "30.px" are 30). Checked
+against c47401cd8 directly: `rect_padding`, `fontSize`, `line_height`,
+`rect_min_width`, `rect_min_height` at 2500 and Journey `taskFontSize` "30." and
+"30.px" and `titleFontSize` "30." render byte-identical. Red → green: the
+`clamped` rows `requirement.rect_padding 2500` and `requirement.fontSize 2500`
+and the two trailing-dot rows fail at 0098ea7bd and pass on the head.
 
 ## Round 57 (scheduled; pre-merge, decision 93(1)) — 2026-12-28: basalt/agentflow-r52 eb057981a (R55-1 to R55-3 fixes) merged onto basalt-backend 836b20134 (candidate f3fc88491, integrator's local merge), against 23fc9c4c2; includes decision 95(6) (836b20134)
 
@@ -4894,7 +4960,27 @@ Both reviewers found sound: SVG and ASCII byte-identical to a812e3cb0 over 1,082
 - Suggested change: attribute only on evidence of cause: on the failure path, lay out once more with the named fields at their defaults and blame config only if that passes, otherwise rethrow the original error; at minimum name only the overflowing axis's field when below its default, drop `chartWidth`/`chartHeight` and per-point radii from Quadrant's attribution, and keep ER as INTERNAL_ERROR unless the default gap draws (see R58-3).
 - How to confirm: rows in `config-diagnostic-parity.test.ts`: the Quadrant source with `chartWidth: 2000` and the XYChart source with `height: 1000` report what they report without the key; the ER source at `rankSpacing: 89` reports no `origin: 'config'`. All fail at a44582a39; the existing `rankSpacing: 20`, `width: 12`, `height: 12` rows keep passing.
 
-Response:
+Response: fixed (introduced by af560c294). A config field is blamed only on
+evidence that it caused the refusal. A family that sizes its drawing from
+config (XYChart `width`/`height`, Quadrant `chartWidth`/`chartHeight`/
+`pointRadius`, when set) returns those fields with a way to lay the same
+diagram out again with some of them at their defaults. On an off-canvas-only
+final refusal, `authoredCause` lays it out with each field at its default, then
+all of them together, and names the fields whose defaults draw. When none does,
+the original refusal (INTERNAL_ERROR) stands. ER does the same for a blocked
+corridor: it names `er.rankSpacing` (or `layerSpacing`) only when ER's default
+gap draws the diagram. The R56-3 condition "below 90" is gone, and R58-3's
+reciprocal pair stays INTERNAL_ERROR at any gap. This is not a retry: the
+extra layouts (at most one per named field, plus one) run only on a render
+that already refuses, they are only evidence, and what is drawn or refused
+never changes. Two fields set when only one caused it name that one (`width:
+12` on the titled chart names only `xyChart.width`). Red → green: the
+`config-diagnostic-parity` rows Quadrant `chartWidth: 2000` and
+`pointRadius: 5` on `P: [1, 1] radius: 30`, XYChart `height: 1000` and
+`width: 700` with a long x-axis title, and ER `rankSpacing: 89` on the R58-3
+source report what they report without the key. All five fail at af560c294.
+The `rankSpacing: 20`, `pointRadius: 150`, `width: 12` and `height: 12` rows
+still pass. `src/svg-family-hooks/er.ts` is the only ER file touched.
 
 ### R58-2. Important. The canvas bound is per canvas, but the flowchart ASCII fallback keeps two canvases alive: an admitted `boxBorderPadding` still aborts
 
@@ -4904,7 +4990,31 @@ Response:
 - Suggested change: release the first canvas before drawing the fallback, keeping only its verdict; or charge every canvas one render draws against the one bound (pass the remaining budget to the fallback, and keep the first drawing if the fallback does not fit).
 - How to confirm: in `terminal-output-contract.test.ts` under the memory limit, the fixture at `boxBorderPadding` 110 to 117 returns text or throws TerminalWorkLimitError, never RangeError or an abort.
 
-Response:
+Response: fixed (present at the base). Both grids of one render share the
+canvas bound. The declaration-order fallback is mapped with
+`canvasCells` = `TERMINAL_MAX_CANVAS_CELLS` minus the first grid's cells. When
+its canvas would not fit in that, it is refused before drawing
+(`TerminalWorkLimitError` `canvas`, caught there) and the first drawing stands,
+with its TERMINAL_GEOMETRY_COLLISION diagnostics, as when neither grid routes.
+Releasing the first canvas was tried and is not enough. Under
+`ulimit -v 3000000` the engine does not collect the released canvas before a
+large allocation fails: 114 still gave RangeError, and eight renders in one
+process fail unless `Bun.gc` runs between them. A shared budget bounds what is
+allocated whatever the collector does. Under the limit, the fixture at
+`boxBorderPadding` 100 through 120 now draws at every value (peak 560 MB to
+1.07 GB). The fallback still draws through padding 90; at 92 and above the
+first grid stands. At af560c294, 100 drew the fallback, 110 to 116 ran out of
+memory, and 117 and above were refused.
+Remaining gap, not fixed here: a single grid's route-closure retries in
+`drawGraph` also leave earlier candidate canvases as garbage. The fallback
+drawn alone at padding 116 (about 990k cells) crashed the engine under the
+limit, so a lone graph within a few percent of the bound can still exhaust
+memory. No real diagram comes near it (largest 271,767 cells at default
+options). Red → green: the new `terminal-output-contract` test (padding 80:
+the fallback routes every link; padding 110: the first grid stands, with
+collisions reported) aborts at af560c294 under the limit (exit 134); 41 pass
+on the head, three runs. The misplaced doc comment in `src/ascii/grid.ts` is
+moved back to `projectNodeEnvelopes`.
 
 ### R58-3. Important. Small ER diagrams with a reciprocal pair and short labels fail at default settings
 
@@ -4923,7 +5033,21 @@ Response:
 - Suggested change: `resolveXYChartRenderConfig` only fills defaults; the diagnostics call the reader's fallback function; derive the axis keys from the table.
 - How to confirm: a parity row where section `useWidth: -5` plus top-level `2e6` also reports `useWidth`; fails at a44582a39.
 
-Response:
+Response: fixed. XYChart config is read once, by the reader through its rule
+tables. `resolveXYChartRenderConfig` and `resolveXYAxisRenderConfig` only fill
+defaults. The top-level fallback is one function in `src/xychart/config.ts`,
+`xyChartFallbackValue`: the section's valid value, otherwise the top level's.
+The reader uses it, and the diagnostics call it to hear of a top-level value
+read and ignored, so section `useWidth: -5` with top-level `2e6` names both
+`xyChart.useWidth` and `useWidth`. The axis keys are the table's keys, less
+`XY_AXIS_IGNORED_KEYS` (`labelRotation`, accepted with no effect, which the
+diagnostics also read from there). The render config's
+`Math.max(10, plotReservedSpacePercent)` is now the rule's clamp
+(`clampedNumber`, 10 through 100): a value in (0, 10) draws as before and is
+reported as clamped. Drawings are byte-identical to af560c294 for these cases.
+Red → green: the parity rows (section `useWidth: -5` plus top-level `2e6`; the
+clamped `plotReservedSpacePercent: 5`) fail at af560c294 and pass on the
+head.
 
 ## Round 59 (pre-merge, decision 93(1)) — 2026-12-28: basalt/agentflow-r52 d6bb01910 (R57 fixes) merged onto basalt-backend 319437204 (candidate 5bf499c98, integrator's local merge); scope `git diff ef2b53ade d6bb01910`
 
@@ -4961,7 +5085,49 @@ Both reviewers found sound: XYChart draws SVG and ASCII byte-identically to the 
 - Suggested change: charge every canvas a render allocates (first graph, each retry candidate, the fallback) against one cumulative budget, which closes the class whatever the collector does or the per-cell cost; and stop storing blank box interiors as cells (border and label cells only; interior ownership is already recorded as one rectangle by `document.frame`), keeping only the box size on the node after the overlay, which cuts memory so fewer drawings near the bound are refused. If only one lands, the budget.
 - How to confirm: under the R58-2 test's memory limit, the fixture at `boxBorderPadding` 125 to 170 in steps of 5, three runs each, returns text or throws TerminalWorkLimitError, never RangeError or exit 134/139; fails today at 135 to 155.
 
-Response:
+Response: fixed, both parts (already present; R58-2's shared canvas
+budget was too narrow, as found). (a) One budget per terminal render:
+`TERMINAL_MAX_CELL_WRITES` = 3,000,000 cells placed, charged where
+`TerminalDocument.place` allocates a cell, for every document the render
+draws (each retry candidate, the fallback grid, width searches, box and
+label documents, copies and layers), scoped once at `executeTerminalRender`;
+it refuses with `TerminalWorkLimitError` (`cells`). It counts placed cells
+rather than canvas area because cells are what is held: a sparse canvas holds
+few (mermaid-6337 at `boxBorderPadding` 12 spans 1.4 million cells, places
+far fewer, and was wrongly refused by the 1,000,000-cell area bound), and
+copies and layers hold cells no canvas area counts. The per-canvas area
+check stays, at the certified output's 2,000,000 code units, so a canvas
+whose text could not be emitted is refused before drawing; R58-2's
+`canvasCells` sharing is removed, since the budget covers the fallback.
+(b) A box's blank interior is placed once, on the canvas (`paintNodeBox`);
+the box document keeps only the label's rows, whose blank cells the label's
+text block binds, and after the overlay the node keeps only the box's size.
+A box-heavy render now places and holds about half as many cells (a six-box
+chain at 192: 1.80 to 0.91 million cells, peak 742 to 420 MB). The bound is
+measured with both parts in: under `ulimit -v 3000000` drawing first failed
+at 3.8 million placed cells (the fixture's retries at 150; 110 and 130
+sometimes draw at 4.0 and 5.5 million), and at 3 million every shape tried
+draws or refuses, peak at most 800 MB. Confirm step: the fixture at 125 to
+170 in steps of 5, three runs each, plus 90, 95 and 100, all exit 0 with
+text (90) or TerminalWorkLimitError (`cells` from 95); 6-, 10-, 16- and
+20-box chains at 128 to 256, a 30- and 40-leaf fan and 420- to 450-node
+trees, three runs each, likewise. Refused now that drew at 803e94292 (given
+unlimited memory): fixture paddings 95 to 156 (62 paddings; 135 to 155
+aborted under the limit). Drawn now that were refused: the six-box chain at
+256 and other canvases between 1 and 2 million cells, and mermaid-6337 at
+padding 12. Every family example at padding 256 (each padding option) draws.
+Real diagrams: final canvases are cell-identical (glyph, kind, role, colour,
+owners, text blocks, strokes, diagnostics) to 803e94292 for 657 diagrams
+(656 plus the fixture) under default, maxWidth 40, targetWidth 80, useAscii,
+each padding at 4, 8 and 12 and all three at 12 (with and without ASCII),
+except mermaid-6337 at `boxBorderPadding` 12, which 803e94292 refused; the
+only errors are the pre-existing width errors (25 at maxWidth 40, 101 at
+targetWidth 80); the release tree-300 places 1.87 million. Red → green: the
+contract test (fixture at 100 refused as `cells`; six-box chain at 256 and
+6337 at 12 draw) fails at 803e94292, fails with (b) reverted (the chain
+places 3.19 million) and fails with the budget's charge removed (the fixture
+draws); the R56-1 refusal test moves to an eight-box chain, still past the
+area check.
 
 ### R60-2. Minor (design). The R58-1 attribution rule is built in two shapes, and `FamilyLayoutResult` carries a re-layout closure
 
@@ -4970,7 +5136,23 @@ Response:
 - Suggested change: one optional descriptor hook (for example `layoutAtDefaults(ctx, fields)`) that `positionFamily` calls on both refusal paths (an error thrown from layout, as ER's, and an off-canvas refusal at the final check), so `FamilyLayoutResult` is plain data and ER's catch becomes a declaration.
 - How to confirm: the R58-1 parity rows pass unchanged; `FamilyLayoutResult` has no function-valued member; `er.ts` no longer calls `authoredCause`.
 
-Response:
+Response: fixed (introduced by the R58-1 fix). One optional descriptor
+hook, `authoredExtent` (`FamilyAuthoredExtent` in
+`src/agent/family-registry.ts`): `fields(ctx)`, the extent fields the request
+sets; `layoutAtDefaults(ctx, fields)`, the layout with those at their
+defaults; and `refusals`, the error classes the family's layout throws to
+refuse geometry those fields can cause. `positionFamily` applies it on both
+refusal paths, through `authoredCause` in each: an error of a listed class
+thrown from layout, and the final check's off-canvas refusal. XYChart,
+Quadrant and ER declare it; ER's catch becomes `refusals:
+[ErRouteGeometryError]`. `FamilyLayoutResult` is plain data again, `er.ts`
+no longer calls `authoredCause`, and registration snapshots the hook as it
+does `existingTargets`. The one widening: a family declaring the hook gets
+both paths, so an ER off-canvas refusal with an authored rank gap is now
+also checked against ER's own gap (no real diagram reaches it). A
+behaviour-preserving refactor, so no failing-base test: the R58-1 parity rows
+pass unchanged, and SVG/ASCII digest a9c006d1974af67d and verify payloads
+b76727f822ae8065 on the 656 real diagrams are unchanged.
 
 ## Round 61 (pre-merge, decision 93(1)) — 2026-12-28: basalt/verify-once 09c5102a9 (decision 95(2), verify draws once) merged onto basalt-backend df207dfbc (candidate 5b8a77232, integrator's local merge); scope `git diff c47401cd8 09c5102a9`
 
@@ -5064,7 +5246,7 @@ Both reviewers found sound: width errors identical to 803e94292 over 656 real di
 - Suggested change: no render's state outlives it: `executeTerminalRender` always opens its own budget and passes it down explicitly (or keeps the enclosing one only for an explicit nested call), and the sandbox resets request-scoped module state (the budget, request-local depth and maps) at the start of each `executeInSandbox` or after `EXECUTE_TIMEOUT`.
 - How to confirm: a sandbox test that times out one `execute` inside a terminal render, then renders about 0.9M-cell diagrams in later calls (a six-box chain at padding 200 to 203, to miss the output cache): all draw. Fails at ea4ffdb96.
 
-Response:
+Response: fixed as suggested. `withTerminalCellBudget` opens a new budget for every render and restores the enclosing one only if its own is still current, so no render charges another's, whether it ran inside it or a timeout ended it first; `executeInSandbox` closes request-scoped module state before and after each call (`resetTerminalCellBudget`, and `resetRequestLocalCaches`, which ends request-local depth and clears its maps), since the vm timeout skips the `finally` of a host request it interrupts. No render in `src` runs inside another. Either half alone mends the reported case. New `agent-mcp` test: one `execute` of a 300-node tree (4 s, within its budget) times out at 1500 ms, then four `execute` calls each render a six-box chain at padding 200 to 203 (about 1M cells each, more than a budget together): all draw. At ea4ffdb96 it fails (`TERMINAL_WORK_LIMIT`, cells, on a later call); with the change it passes (3 of 3 runs).
 
 ### R63-2. Important. At the 3,000,000-cell ceiling, subgraph diagrams, one real, run out of memory under the limit, where 803e94292 refused them cleanly
 
@@ -5074,7 +5256,7 @@ Response:
 - Suggested change: charge what memory holds, not a count that holds only for some shapes: either measure the ceiling on subgraph-heavy shapes and lower it (2.5M held on both; release tree-300 places 1.87M, check its headroom), or weight each placement by what the cell carries (owner sets, stroke contributions).
 - How to confirm: mermaid-8767 at padding 160 and the nested-subgraph source at 128 in the contract test's memory-limited run, three runs each: text or `TerminalWorkLimitError` every time. Fail at ea4ffdb96.
 
-Response:
+Response: fixed by lowering the ceiling to 2,000,000. Measured with the bound lifted, under `ulimit -v 3000000`, three runs each: the cost of a placed cell grows with how much of the render is alive beside it, not with what the cell holds; the failures sit in `drawGraphCandidate`'s retained copy of the canvas, beside earlier candidates not yet collected. mermaid-8767 failed from 2.58M placed cells (paddings 144 to 160), `subg.mmd` from 2.65M (128 to 136, with and without `useAscii`); the stress fixture from 3.8M. Weighting each placement by its contents would not capture this and would need its own calibration per shape, so one count with margin is kept. At 2M: 306 runs over 94 cases under the limit (mermaid-8767 at 86 to 196, `subg.mmd` at 72 to 158 in both glyph sets, generated nested-subgraph flowcharts of 1 to 5 levels and 2 to 8 groups at 48 to 256, the stress fixture at 60 to 160) all drew or were refused cleanly, peak at most 913 MB; drawn cases near the bound peak at 465 to 617 MB. Release tree-300 places 1.87M and still draws (7% headroom); the release benchmark's next largest places 0.22M; the six-box chain at padding 256 (1.61M) and mermaid-6337 at padding 12 (1.02M) still draw. Newly refused against ea4ffdb96: the stress fixture at padding 76 to 94 (74 draws at 1.92M), mermaid-8767 at 88 to 107, `subg.mmd` at 74 to 91; no real diagram at the receipt comparison's nine option sets (below). New contract test: a child under `ulimit -v 3000000` renders mermaid-8767 at padding 160 and the nested-subgraph source, generated inline, at 128; both are refused as `cells`. At ea4ffdb96 it fails 3 of 3 runs (twice `RangeError: Out of memory`, once exit 139); with the change it passes 3 of 3. `docs/ascii.md` and the bound's comment state the new figures.
 
 ### R63-3. Important. Swimlane nodes no longer own their blank interiors: owned-cell spans, action cell spans and certification counts changed on 9 real diagrams
 
@@ -5084,7 +5266,7 @@ Response:
 - Suggested change: one helper that fills a box's interior and overlays it, called by both the flowchart path and `swimlane.ts`, so no adapter can draw a box without owning its interior.
 - How to confirm: a Swimlane case where a node taller than its label has `ownedCellSpans` covering the full box; receipt certification counts on swimlanes.md#0 equal 803e94292's. Fails at ea4ffdb96.
 
-Response:
+Response: fixed as suggested. `paintNodeBox` in `draw.ts` fills a node box's blank interior under the node's owner, then overlays the border and label `drawNode` drew; `drawGraphCandidate` and `swimlane.ts` both paint node boxes through it, and `drawBoxWithGridDimensions` draws under the same `nodeBoxOwner`. The R60-1 comparison is redone on receipts and ownership: 656 real diagrams, the stress fixture and a tall-node Swimlane at nine option sets (default, `maxWidth: 40`, `targetWidth: 80`, `useAscii`, HTML, `boxBorderPadding`, `paddingX`, `paddingY` and all three at 12), comparing text, the receipt JSON (certification counts included) and `renderMermaidASCIIWithMeta` regions (`ownedCellSpans`), action `cellSpans` and warnings: all 5922 equal 803e94292's but mermaid-6337 at `boxBorderPadding: 12` (two sets), refused there as `canvas` and drawn now (R60-1). New `terminal-graph-ownership` test: in Flowchart and Swimlane, every cell of a node box taller than its label is in the node's `ownedCellSpans`. At ea4ffdb96 it fails (84 Swimlane cells unowned); at 803e94292 and with the change it passes.
 
 ### R63-4. Minor. The in-process output-cache soundness property no longer tests what verify keeps, and its header says it does
 
@@ -5094,7 +5276,7 @@ Response:
 - Suggested change: the header names the split (in-process: render and layout keys on Scene-drawn requests; child process: what verify keeps); optionally drop the trailing verify pair from the in-process run.
 - How to confirm: drop `padding` from the key `retainVerifiedSvg` stores under: the in-process test passes, the child-process test fails; the header says so.
 
-Response:
+Response: fixed. The header names the split: in process, under the preload's Scene cross-checks, every request draws through the Scene and verify keeps nothing, so that run checks the render and layout keys of Scene-drawn requests; the child, without them, checks what verify keeps. The in-process verify pair is kept (it still checks verify's own keys). Confirmed: with `padding` dropped from the key `retainVerifiedSvg` stores under, a direct verify-then-SVG differs from the uncached SVG; at `AM_FC_NUM_RUNS=400` the child-process test fails 2 of 2 seeds and the in-process test passes. At the pinned 40 runs neither finds it: what verify keeps reaches the follower only when the first request's padding is set and the follower's is not, about 1.4% of cases.
 
 ### R63-5. Minor. A comment alone after an AgentFlow `accDescr {…}` closer is written at the end of the diagram; Flowchart drops it silently
 

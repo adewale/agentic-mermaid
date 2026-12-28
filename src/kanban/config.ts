@@ -2,14 +2,18 @@ import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
 import { getFrontmatterMap } from '../mermaid-source.ts'
 import { isSafeActionHref } from '../output-security.ts'
 import type { KanbanVisualConfig } from './types.ts'
+import { boolean, configValue, positiveSpacing, spacing, stringValue, type ConfigValueRule } from '../shared/config-value-rules.ts'
 
 export const KANBAN_CONFIG_KEYS = ['padding', 'sectionWidth', 'ticketBaseUrl', 'useMaxWidth'] as const
+/** The values each `kanban` key admits, read by the resolver and the
+ * diagnostics alike. */
+export const KANBAN_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = { padding: spacing, sectionWidth: positiveSpacing, ticketBaseUrl: stringValue, useMaxWidth: boolean }
 export function resolveKanbanConfig(frontmatter: MermaidFrontmatterMap = {}): KanbanVisualConfig {
   const raw = getFrontmatterMap(frontmatter, ['kanban']) ?? {}
   return {
-    padding: typeof raw.padding === 'number' && Number.isFinite(raw.padding) && raw.padding >= 0 ? raw.padding : 8,
-    sectionWidth: typeof raw.sectionWidth === 'number' && Number.isFinite(raw.sectionWidth) && raw.sectionWidth > 0 ? raw.sectionWidth : 240,
-    ticketBaseUrl: typeof raw.ticketBaseUrl === 'string' ? raw.ticketBaseUrl : '',
+    padding: configValue<number>(KANBAN_VALUE_RULES, raw, 'padding') ?? 8,
+    sectionWidth: configValue<number>(KANBAN_VALUE_RULES, raw, 'sectionWidth') ?? 240,
+    ticketBaseUrl: configValue<string>(KANBAN_VALUE_RULES, raw, 'ticketBaseUrl') ?? '',
   }
 }
 export function kanbanTicketUrl(base: string, ticket: string): string | undefined {

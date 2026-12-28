@@ -14,7 +14,7 @@ import { drawsCheckedScene, sceneAssertionsEnabled } from './assertions.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import type { SceneDoc } from './ir.ts'
 import { certifyDirectPaint, MAX_ISSUES, type PaintLayoutCertification } from './paint-certification.ts'
-import { inspectScenePaintGeometry, inspectSketchedScenePaintGeometry, unmeasuredPaintText, type ScenePaintGeometryInspection } from './inspection.ts'
+import { inspectScenePaintGeometry, inspectSketchedScenePaintGeometry, paintFindingNames, unmeasuredPaintText, type ScenePaintGeometryInspection } from './inspection.ts'
 import { sketchEvidenceRendererOf, type SketchRender } from './sketch-evidence.ts'
 import type { StyleBackendContext } from './backend.ts'
 import { observeCache, observeFallback } from '../performance-observations.ts'
@@ -139,11 +139,11 @@ function withGeometryCertification(certification: PaintLayoutCertification, layo
 export function withUnmeasuredText(certification: PaintLayoutCertification, inspection: ScenePaintGeometryInspection): PaintLayoutCertification {
   const texts = unmeasuredPaintText(inspection)
   if (!texts.length || certification.status === 'failed' || certification.issues.length >= MAX_ISSUES) return certification
-  const first = texts[0]!
-  const others = texts.length > 1 ? ` (and ${texts.length - 1} more text${texts.length > 2 ? 's' : ''}: ${texts.slice(1, 4).map(text => text.id).join(', ')}${texts.length > 4 ? ', ...' : ''})` : ''
+  const first = texts[0]!, named = paintFindingNames(inspection)
+  const others = texts.length > 1 ? ` (and ${texts.length - 1} more text${texts.length > 2 ? 's' : ''}: ${texts.slice(1, 4).map(text => named(text.id)).join(', ')}${texts.length > 4 ? ', ...' : ''})` : ''
   const chars = [...first.text], quoted = chars.length > 40 ? `${chars.slice(0, 40).join('')}...` : first.text
   const message = `Text "${quoted}" is drawn without a fitted advance and ${first.reason}${others}; its occupied band is only an estimate`
-  return { ...certification, status: 'unverified', issues: [...certification.issues, { code: 'OUTPUT_SCOPE', id: first.id, message }] }
+  return { ...certification, status: 'unverified', issues: [...certification.issues, { code: 'OUTPUT_SCOPE', id: named(first.id), message }] }
 }
 
 /** Draw the layout once, as its certificate would, so the drawing's

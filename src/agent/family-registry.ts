@@ -64,6 +64,23 @@ export interface FamilyLayoutResult<TPositioned extends PositionedDiagram = Posi
   uncertifiedLayout?: import('../layout/uncertified-layout.ts').UncertifiedLayoutReceipt
 }
 
+/** Authored config fields that fix a family's drawing extent, which does not
+ * grow to fit its content (a chart's canvas size, a mark size the canvas
+ * keeps no room for, a rank gap a corridor must fit). The positioning seam
+ * consults it only on a path that already refuses, never replacing the
+ * drawing: the refusal is the author's (AuthoredGeometryError) when the
+ * layout with some of the fields at their defaults passes (`authoredCause`). */
+export interface FamilyAuthoredExtent {
+  /** The fields `ctx` sets; none when every one is at its default. */
+  readonly fields: (ctx: FamilyLayoutContext) => readonly string[]
+  /** `ctx` laid out again with `fields` at their defaults. */
+  readonly layoutAtDefaults: (ctx: FamilyLayoutContext, fields: readonly string[]) => FamilyLayoutResult | PositionedDiagram
+  /** Errors the layout throws to refuse geometry these fields can cause
+   * (ER's blocked corridor); the final check's off-canvas refusal always
+   * counts. */
+  readonly refusals?: readonly (abstract new (...args: never[]) => Error)[]
+}
+
 /** Inputs available to a descriptor's one request-boundary normalizer. Public
  * source/options/style data remains serializable; the optional internal face is
  * an immutable, already-resolved view and cannot be returned as a new authority. */
@@ -406,6 +423,9 @@ export interface FamilyOperations {
    * family's layout receives `paintBackendId`; every other layout is
    * paint-independent. */
   layoutReadsPaintBackend?: true
+  /** Optional: the authored config fields that fix this family's extent, for
+   * refusals they cause (FamilyAuthoredExtent). */
+  authoredExtent?: FamilyAuthoredExtent
   /**
    * Optional typed projection of that same positioned artifact for layout
    * JSON, verification, route certificates, and quality metrics. This is a
@@ -1527,7 +1547,7 @@ export type BuiltinFamilyId = (typeof BUILTIN_FAMILY_DESCRIPTOR_SEEDS)[number]['
 
 const BUILTIN_COLLISION_PRIORITY = 100
 
-function completeBuiltinDescriptor(seed: BuiltinFamilyDescriptorSeed, hooks: FamilyOperations & Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'projectPositioned' | 'renderAscii' | 'lowerScene'>): FamilyDescriptor {
+function completeBuiltinDescriptor(seed: BuiltinFamilyDescriptorSeed, hooks: FamilyOperations & Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'authoredExtent' | 'projectPositioned' | 'renderAscii' | 'lowerScene'>): FamilyDescriptor {
   const { sceneRoles, narrower: _narrower, editorDiagramType: _editorDiagramType, editorLabel: _editorLabel, editorDescription: _editorDescription, editorExampleId: _editorExampleId, editorGlyph: _editorGlyph, editorExample: _editorExample, ...descriptor } = seed
   const semanticRoles = sceneRoles.map(row => row.role)
   return freezeDescriptor({
@@ -1628,6 +1648,7 @@ const FAMILY_DESCRIPTOR_FIELDS = Object.freeze([
   'verify',
   'layout',
   'layoutReadsPaintBackend',
+  'authoredExtent',
   'projectPositioned',
   'renderSvg',
   'lowerScene',
@@ -1740,6 +1761,21 @@ function snapshotExistingTargets(value: unknown): NonNullable<FamilyOperations['
   return Object.freeze({ targets: captured.targets as NonNullable<FamilyOperations['existingTargets']>['targets'], premature: captured.premature as NonNullable<FamilyOperations['existingTargets']>['premature'] })
 }
 
+function snapshotAuthoredExtent(value: unknown): FamilyAuthoredExtent {
+  const captured = captureFields(value, ['fields', 'layoutAtDefaults', 'refusals'] as const)
+  if (!captured || typeof captured.fields !== 'function' || typeof captured.layoutAtDefaults !== 'function') throw new TypeError('Family authoredExtent must hold fields and layoutAtDefaults functions')
+  if (captured.refusals !== undefined && !Array.isArray(captured.refusals)) throw new TypeError('Family authoredExtent refusals must be an array of error classes')
+  type Refusal = NonNullable<FamilyAuthoredExtent['refusals']>[number]
+  return Object.freeze({
+    fields: captured.fields as FamilyAuthoredExtent['fields'],
+    layoutAtDefaults: captured.layoutAtDefaults as FamilyAuthoredExtent['layoutAtDefaults'],
+    ...(captured.refusals === undefined ? {} : { refusals: snapshotDescriptorArray<unknown, Refusal>(captured.refusals, 'authoredExtent.refusals', item => {
+      if (typeof item !== 'function') throw new TypeError('Family authoredExtent refusals must be error classes')
+      return item as Refusal
+    }) as readonly Refusal[] }),
+  })
+}
+
 function freezeDescriptor(untrusted: FamilyDescriptor): FamilyDescriptor {
   void ALL_FAMILY_DESCRIPTOR_FIELDS_CAPTURED
   const captured = captureFields(untrusted, FAMILY_DESCRIPTOR_FIELDS)
@@ -1762,6 +1798,7 @@ function freezeDescriptor(untrusted: FamilyDescriptor): FamilyDescriptor {
     capabilityEvidence: snapshotDescriptorArray<unknown, FamilyCapabilityEvidence>(captured.capabilityEvidence, 'capabilityEvidence', snapshotCapabilityCell),
     ...(captured.config === undefined ? {} : { config: snapshotFamilyConfig(captured.config) }),
     ...(captured.existingTargets === undefined ? {} : { existingTargets: snapshotExistingTargets(captured.existingTargets) }),
+    ...(captured.authoredExtent === undefined ? {} : { authoredExtent: snapshotAuthoredExtent(captured.authoredExtent) }),
     ...(captured.applicableRenderOptions === undefined
       ? {}
       : {

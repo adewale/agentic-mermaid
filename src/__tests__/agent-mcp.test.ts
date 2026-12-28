@@ -730,6 +730,20 @@ describe('sandbox — isolation + sad paths', () => {
     expect(r.ok).toBe(false)
     expect(r.error).toMatch(/timed out|timeout/i)
   })
+  test('a timeout inside a terminal render leaves no request state open for later calls', async () => {
+    // The timeout skips the interrupted render's own `finally`: a 300-node
+    // tree takes seconds and stays inside its cell budget. Later calls render
+    // about half a render's cell budget each, more than the whole budget
+    // together, and must each be charged only their own cells.
+    const tree = `flowchart TD\n${Array.from({ length: 299 }, (_, index) => `  n${Math.floor(index / 3)}[Node ${Math.floor(index / 3)}] --> n${index + 1}[Node ${index + 1}]`).join('\n')}`
+    const interrupted = await executeInSandbox(`mermaid.renderMermaidASCII(${JSON.stringify(tree)}).length`, { timeoutMs: 1500 })
+    expect(interrupted.code).toBe('EXECUTE_TIMEOUT')
+    const chain = `flowchart LR\n${Array.from({ length: 5 }, (_, index) => `  N${index} --> N${index + 1}`).join('\n')}`
+    for (const padding of [200, 201, 202, 203]) {
+      const later = await executeInSandbox(`mermaid.renderMermaidASCII(${JSON.stringify(chain)}, { boxBorderPadding: ${padding} }).length`, { timeoutMs: 30_000 })
+      expect(later).toMatchObject({ ok: true })
+    }
+  }, 120_000)
 })
 
 describe('sandbox — expression-first wrap handles every common code shape', () => {

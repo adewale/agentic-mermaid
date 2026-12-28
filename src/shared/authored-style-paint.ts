@@ -125,6 +125,11 @@ export function usableFontSize(value: string): boolean {
 
 const strokeWidthPastExtent = (width: string): boolean => Math.abs(Number.parseFloat(width)) > SCENE_VALIDATION_LIMITS.maxExtent
 
+/** Whether an authored stroke width is one the Scene draws. */
+export function drawableStrokeWidth(width: string): boolean {
+  return drawableLineValue('stroke-width', width) && !strokeWidthPastExtent(width)
+}
+
 /** Every node, group and edge outline, hit stroke and viewport reads an
  *  authored width as `parseFloat` reads it, so one past the Scene extent is
  *  refused here, for every pipeline, before any of them derives geometry from

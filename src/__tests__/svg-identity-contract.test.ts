@@ -130,7 +130,9 @@ function expectedRelationTuples(family: DiagramKind, layout: ReturnType<typeof l
         const base = `link:${edge.from}-&gt;${edge.to}`
         return { id: occurrence === 0 ? base : `${base}#${occurrence}`, role: 'edge', from: edge.from, to: edge.to }
       }
-      return { id: `edge:${arrow}#${occurrence}`, role: 'edge', from: edge.from, to: edge.to }
+      if (family === 'architecture') return { id: `edge:${arrow}#${occurrence}`, role: 'edge', from: edge.from, to: edge.to }
+      // An edge without an authored id is named by its endpoints, then its occurrence.
+      return { id: occurrence === 0 ? arrow : `${arrow}#${occurrence}`, role: 'edge', from: edge.from, to: edge.to }
     }),
   )
 }

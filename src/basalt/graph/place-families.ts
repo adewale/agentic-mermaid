@@ -40,7 +40,7 @@ export function withFamilyPlacement<T>(graph: MermaidGraph, options: RouteProduc
       children: at => value.input.groups[at]!.children,
     }) }
     const candidates = policy.recipes.map(recipe => ({ strategy: recipe.strategy,
-      produce: () => producer.produce(recipe.options(), policy.reuse), preferNext, detoured: () => false,
+      produce: () => producer.produce(recipe.options()), preferNext, detoured: () => false,
       ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
     }))
     const selection = selectLayoutCandidateValues(authority, candidates, undefined, 'placement', policy.allowUncertified)
@@ -62,7 +62,7 @@ export function withUnroutedPlacement<T>(graph: MermaidGraph, options: RouteProd
     let first: RouteStorage | undefined, state: RouteStorage | undefined, failure: unknown
     for (const recipe of policy.recipes) {
       let candidate: RouteStorage
-      try { candidate = producer.placed(recipe.options(), policy.reuse) }
+      try { candidate = producer.placed(recipe.options()) }
       catch (error) {
         if (error instanceof LayoutPassContractError || error instanceof DiagramWorkLimitError || error instanceof DeferredDependencyError) throw error
         failure ??= error

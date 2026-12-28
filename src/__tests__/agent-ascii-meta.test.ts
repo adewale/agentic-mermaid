@@ -272,7 +272,7 @@ describe('renderMermaidASCIIWithMeta', () => {
     expect(result.routeParity.routeIntent).toBe('shared-route-classes')
     expect(result.warnings.some(warning => warning.code === 'ASCII_EDGE_REGION_UNMAPPED')).toBe(false)
     const edge = result.regions.find(region => region.kind === 'edge')!
-    expect(edge.id).toBe('edge#0:A->B')
+    expect(edge.id).toBe('A->B')
     const ink = edge.ownedCellSpans!.flatMap(span => [...cellSlice(result.ascii.split('\n')[span.row]!, span.start, span.end)]).join('')
     expect(ink).toContain('─')
     expect(ink).toContain('►')
@@ -338,7 +338,7 @@ test('terminal actions retain distinct authored targets and their actual owned r
 
 test('public metadata preserves authored blank rows in node, edge and timeline text', () => {
   const fixtures = [
-    { source: 'flowchart LR\nA -->|long label<br><br>x| B', kind: 'edge', id: 'edge#0:A->B', text: 'long label\n\nx' },
+    { source: 'flowchart LR\nA -->|long label<br><br>x| B', kind: 'edge', id: 'A->B', text: 'long label\n\nx' },
     { source: 'flowchart TD\nA["first<br><br>last"]', kind: 'node', id: 'A', text: 'first\n\nlast' },
     { source: 'sequenceDiagram\nparticipant A\nparticipant B\nA->>B: first<br><br>last', kind: 'edge', id: 'message:0', text: 'first\n\nlast' },
     { source: 'timeline\nfirst<br><br>last : Event', kind: 'node', id: 'period-0', text: 'first\n\nlast' },

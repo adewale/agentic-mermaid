@@ -11,7 +11,7 @@ import type { PositionedDiagram, RenderContext } from '../types.ts'
 
 export type BrowserSvgFamilyHooks = Pick<
   FamilyDescriptor,
-  'normalizeRequest' | 'configDiagnostics' | 'statementEnds' | 'statementGroups' | 'layout' | 'layoutReadsPaintBackend' | 'lowerScene'
+  'normalizeRequest' | 'configDiagnostics' | 'statementEnds' | 'statementGroups' | 'layout' | 'layoutReadsPaintBackend' | 'authoredExtent' | 'lowerScene'
 > & Required<Pick<FamilyDescriptor, 'projectPositioned'>>
 
 type BrowserFamilyDescriptorData = Omit<

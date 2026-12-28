@@ -6,7 +6,7 @@ import { convexPolygonsOverlap, type Point2D } from '../shared/transformed-bound
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import { createInlineColorAttributeResolver, resolveInlineColorAttribute } from '../theme.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
-import { inspectScenePaintGeometry, paintPrimitiveReadSource, scenePaintSketched, scenePrimitiveMatrix, scenePrimitiveSketchInk, scenePrimitiveTurnedOutline, sceneGroupOpacity, type ScenePaintGeometryInspection, type ConnectorPaintRead, type PaintPathRead, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
+import { inspectScenePaintGeometry, paintFindingNames, paintPrimitiveReadSource, scenePaintSketched, scenePrimitiveMatrix, scenePrimitiveSketchInk, scenePrimitiveTurnedOutline, sceneGroupOpacity, type ScenePaintGeometryInspection, type ConnectorPaintRead, type PaintPathRead, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
 import type { SceneDoc, SceneOwner, ScenePoint, SceneTransform } from './ir.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from './transforms.ts'
 import { type MarkerPaintPiece } from './marker-paint-pieces.ts'
@@ -138,8 +138,10 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   observeWork('paint-certification', 1)
   const issues: PaintCertificationIssue[] = []
   let failed = false, unverified = false
+  // A finding names each primitive as the written SVG does.
+  const named = paintFindingNames(inspection)
   const issue = (value: PaintCertificationIssue, failure = false): void => {
-    if (issues.length < MAX_ISSUES) issues.push(Object.freeze(value))
+    if (issues.length < MAX_ISSUES) issues.push(Object.freeze(value.id === undefined && value.by === undefined ? value : { ...value, ...(value.id === undefined ? {} : { id: named(value.id) }), ...(value.by === undefined ? {} : { by: named(value.by) }) }))
     if (failure) failed = true
     else unverified = true
   }

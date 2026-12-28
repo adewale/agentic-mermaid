@@ -60,7 +60,7 @@ function onlyConnector(doc: SceneDoc): ConnectorMark {
 function flowchartEdge(source: string, options: RenderOptions = {}) {
   const { request, layout } = graphLayout(source, options), edge = layout.positioned.edges[0]!
   const context = resolvedFamilyRenderContextOf(request), style = resolveRenderStyle(context.renderOptions, undefined, context.styleFace)
-  const id = edge.id ?? `edge:${edge.source}->${edge.target}#0`
+  const id = edge.id ?? `${edge.source}->${edge.target}`
   const mark = connectors(graphScene(source, options)).find(connector => connector.identity?.id === id)
   if (!mark) throw new Error(`Expected the connector ${id}`)
   return { edge, style, mark }

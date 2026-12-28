@@ -2,7 +2,7 @@ import type { AsciiContext } from '../agent/families.ts'
 import { checkAllGraphAuthoredStyles } from '../shared/style-props.ts'
 import { parseSwimlaneRenderSource } from '../swimlane/parser.ts'
 import { convertToAsciiGraph } from './converter.ts'
-import { drawNode, joinUnmarkedEnds } from './draw.ts'
+import { drawNode, joinUnmarkedEnds, paintNodeBox } from './draw.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { paintContainerTitle } from './container-title.ts'
 import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
@@ -14,6 +14,7 @@ import { swimlaneGrid, type LaneCell } from '../swimlane/grid.ts'
 import type { MermaidSubgraph } from '../types.ts'
 import { AsciiWidthError } from './width-error.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
+import { graphEdgePublicIds } from '../shared/edge-selectors.ts'
 
 interface Item extends TerminalBox {
   children: Item[]
@@ -277,7 +278,8 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     }
     return boxes
   }
-  const relations = parsed.edges.map((edge, index) => ({ id: edge.id ?? `${edge.source}->${edge.target}#${index}`, from: edge.source, to: edge.target,
+  const publicIds = graphEdgePublicIds(parsed)
+  const relations = parsed.edges.map((edge, index) => ({ id: publicIds[index]!, from: edge.source, to: edge.target,
     ...(edge.label ? { lines: text(edge.label).lines } : {}) }))
   let boxes: Item[] = []
   // A caption is sought first in a lane its hand-off joins: the middle of the
@@ -320,9 +322,8 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     node.gridCoord = { x: 0, y: 0 }
     graph.columnWidth = new Map([[0, 1], [1, box.width - 2]])
     graph.rowHeight = new Map([[0, 1], [1, box.height - 2]])
-    const drawing = drawNode(node, graph)
     document.region({ id: box.id, kind: 'node', parent: { id: box.parent!, kind: 'subgraph' } }, box)
-    document.overlay(drawing, box.x, box.y)
+    paintNodeBox(document, node, graph, drawNode(node, graph), box)
   }
   joinUnmarkedEnds(document, joins, config.useAscii)
   if (maxWidth && document.width > maxWidth) throw new AsciiWidthError(maxWidth, document.width, 'swimlane', 'MINIMUM_GEOMETRY')

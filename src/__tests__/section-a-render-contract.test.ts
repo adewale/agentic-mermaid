@@ -325,6 +325,11 @@ describe('Section A canonical render contracts', () => {
     for (const options of [{ padding: -1 }, { nodeSpacing: -1 }, { layerSpacing: -1 }, { componentSpacing: -1 }, { wrappingWidth: 0 }, { timeline: { maxWidth: 0 } }]) {
       expect(validateSerializableRenderOptions(options).join(' '), JSON.stringify(options)).toMatch(/non-negative|positive|greater than 0/)
     }
+    // Padding and spacing stop at the largest extent a Scene can hold.
+    for (const field of ['padding', 'nodeSpacing', 'layerSpacing']) {
+      expect(validateSerializableRenderOptions({ [field]: 1_000_000 }), field).toEqual([])
+      expect(validateSerializableRenderOptions({ [field]: 1_000_001 }), field).toEqual([`render option "${field}" must be a non-negative finite number no greater than 1000000`])
+    }
 
     expect(
       validateSerializableRenderOptions({

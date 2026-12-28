@@ -22,3 +22,11 @@ export function withRequestLocalCaches<T>(run: () => T): T {
   depth++
   try { return run() } finally { if (--depth === 0) for (const map of maps) map.clear() }
 }
+
+/** End every open request: a host that ends a call by timeout (Code Mode's
+ * `execute`) skips the `finally` of requests it interrupts, which would
+ * otherwise leave later requests nested in it, reading its entries. */
+export function resetRequestLocalCaches(): void {
+  depth = 0
+  for (const map of maps) map.clear()
+}

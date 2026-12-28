@@ -34,7 +34,7 @@ import { isSequenceCommentLine } from '../sequence/statements.ts'
 import { readSequenceText } from '../sequence/text.ts'
 import { wcagCssContrastRatio } from '../shared/color-math.ts'
 import { sameExtensionIdentity } from '../shared/extension-identity.ts'
-import { edgeWarningIds, positionedEdgeWarningIds } from '../shared/edge-selectors.ts'
+import { graphEdgePublicIds, positionedGraphEdgePublicIds } from '../shared/edge-selectors.ts'
 import { explicitFamilyConfigDiagnostics, familyConfigDiagnostics } from '../shared/family-config-diagnostics.ts'
 import type { Direction, PositionedGraph, RenderOptions } from '../types.ts'
 import { formatBarValue } from '../xychart/axis-utils.ts'
@@ -704,7 +704,7 @@ function titledGroups(layout: RenderedLayout, positioned: unknown): CompactnessG
 /** EDGE_RANK_SLACK and EDGE_UNDER_GROUP_TITLE over a positioned graph
  * (flowchart, swimlane, agentflow, state) and its public projection. */
 export function graphCompactnessWarnings(positioned: PositionedGraph, graph: import('../types.ts').MermaidGraph, layout: RenderedLayout): LayoutWarning[] {
-  const edgeIds = positionedEdgeWarningIds(positioned.edges)
+  const edgeIds = positionedGraphEdgePublicIds(positioned)
   return compactnessWarnings({
     nodes: layout.nodes,
     edges: positioned.edges.map(edge => ({
@@ -1187,7 +1187,7 @@ function stateNoteSeatWarnings(positioned: PositionedGraph, family: Readonly<Rec
 /** Tier 1 — structural: misanchored edges, unknown shapes, overlong labels. */
 function graphStructureWarnings(graph: import('../types.ts').MermaidGraph, cap: number): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
-  const edgeIds = edgeWarningIds(graph.edges)
+  const edgeIds = graphEdgePublicIds(graph)
   for (const [index, edge] of graph.edges.entries()) {
     const hasSource = graph.nodes.has(edge.source) || Boolean(findSubgraphById(graph.subgraphs, edge.source))
     const hasTarget = graph.nodes.has(edge.target) || Boolean(findSubgraphById(graph.subgraphs, edge.target))
@@ -1251,7 +1251,7 @@ export function graphGeometryWarnings(positioned: PositionedGraph, graph: import
       if (o > 0) warnings.push({ code: 'NODE_OVERLAP', a: a.id, b: b.id, areaPx: Math.round(o) })
     }
   }
-  const edgeIds = positionedEdgeWarningIds(positioned.edges)
+  const edgeIds = positionedGraphEdgePublicIds(positioned)
   for (const e of positioned.edges) {
     const c = countSelfCrossings(e.points)
     if (c > 0) warnings.push({ code: 'ROUTE_SELF_CROSS', edge: edgeIds.get(e)!, count: c })
@@ -1336,7 +1336,7 @@ function warningKey(w: LayoutWarning): string {
 
 function lintFlowchartGraph(graph: import('../types.ts').MermaidGraph): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
-  const edgeIds = edgeWarningIds(graph.edges)
+  const edgeIds = graphEdgePublicIds(graph)
   const firstBySignature = new Map<string, { edge: string; from: string; to: string; label?: string }>()
   graph.edges.forEach((edge, index) => {
     const signature = JSON.stringify({

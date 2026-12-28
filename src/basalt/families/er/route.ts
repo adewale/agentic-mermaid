@@ -204,11 +204,7 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
     const points = !from || !to ? [] : frames?.corridor(i, from, to)
       ?? (placementRoute?.length ? placementRoute.map(point => ({ x: point.x + dx!, y: point.y + dy! })) : frames?.entry(rel.entity1, rel.entity2) ?? erExteriorRoute(from, to))
     // The relationship takes over the solve's path row.
-    addRelationship(layout, {
-      entity1: rel.entity1, entity2: rel.entity2,
-      cardinality1: rel.cardinality1, cardinality2: rel.cardinality2,
-      label: rel.label, ...(rel.labelContent ? { labelContent: rel.labelContent } : {}), labelBlock: relationshipBlocks[i], identifying: rel.identifying,
-    }, points, solvedPath)
+    addRelationship(layout, i, points, solvedPath, relationshipBlocks[i])
   }
 
   if (!settleErRoutes(layout, relationshipBlocks, work, frames?.framePadding, frames?.bottomPadding)) canonicalErContacts(layout, work)

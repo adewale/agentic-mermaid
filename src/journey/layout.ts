@@ -14,6 +14,7 @@ import type { RenderOptions } from '../types.ts'
 import { STROKE_WIDTHS, resolveRenderStyle } from '../styles.ts'
 import type { RenderStyleDefaults, ResolvedRenderStyle } from '../styles.ts'
 import type { JourneyRuntimeConfig } from '../mermaid-source.ts'
+import { boolean, configValue, nonEmptyString, positiveCssSize, positiveSpacing, safeFontFamily, stringArray, type ConfigValueRule } from '../shared/config-value-rules.ts'
 import { resolveRoleStyle, type InternalStyleFace } from '../scene/style-registry.ts'
 
 // ============================================================================
@@ -109,20 +110,33 @@ export const JOURNEY_STYLE_DEFAULTS: RenderStyleDefaults = {
   groupLineWidth: STROKE_WIDTHS.outerBox,
 }
 
+/** The `journey` keys this renderer reads, and the values it admits; its
+ * diagnostics read the same table. Sizes and gaps stop at the Scene extent. */
+export const JOURNEY_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = Object.fromEntries([
+  ...['diagramMarginX', 'diagramMarginY', 'leftMargin', 'maxLabelWidth', 'width', 'height', 'taskMargin'].map(key => [key, positiveSpacing]),
+  ...['taskFontSize', 'titleFontSize'].map(key => [key, positiveCssSize]),
+  ...['taskFontFamily', 'titleFontFamily'].map(key => [key, safeFontFamily]),
+  ['titleColor', nonEmptyString],
+  ...['actorColours', 'sectionFills', 'sectionColours'].map(key => [key, stringArray]),
+  ['useMaxWidth', boolean],
+])
+
 function resolveJourneyRequestAppearanceRaw(options: RenderOptions): JourneyRequestAppearance {
   const config = options.mermaidConfig?.journey
-  const titleFontSize = cssFontSizeToPx(config?.titleFontSize, JY.titleFontSize)
+  const number = (key: string, fallback: number): number => configValue<number>(JOURNEY_VALUE_RULES, config, key) ?? fallback
+  const authoredTitleFontSize = configValue<string | number>(JOURNEY_VALUE_RULES, config, 'titleFontSize')
+  const titleFontSize = cssFontSizeToPx(authoredTitleFontSize, JY.titleFontSize)
 
   const visual: JourneyVisualConfig = {
-    paddingX: positiveConfigNumber(config?.diagramMarginX, JY.paddingX),
-    paddingY: positiveConfigNumber(config?.diagramMarginY, JY.paddingY),
-    legendMinWidth: positiveConfigNumber(config?.leftMargin, JY.legendMinWidth),
-    maxLabelWidth: positiveConfigNumber(config?.maxLabelWidth, 360),
-    taskGap: positiveConfigNumber(config?.taskMargin, JY.taskGap),
-    taskMinWidth: positiveConfigNumber(config?.width, JY.taskMinWidth),
-    taskMinHeight: positiveConfigNumber(config?.height, JY.taskMinHeight),
+    paddingX: number('diagramMarginX', JY.paddingX),
+    paddingY: number('diagramMarginY', JY.paddingY),
+    legendMinWidth: number('leftMargin', JY.legendMinWidth),
+    maxLabelWidth: number('maxLabelWidth', 360),
+    taskGap: number('taskMargin', JY.taskGap),
+    taskMinWidth: number('width', JY.taskMinWidth),
+    taskMinHeight: number('height', JY.taskMinHeight),
     titleFontSize,
-    titleFontSizeCss: String(config?.titleFontSize ?? titleFontSize),
+    titleFontSizeCss: String(authoredTitleFontSize ?? titleFontSize),
     titleFontFamily: safeCssFontFamily(config?.titleFontFamily),
     titleColor: nonEmptyConfigString(config?.titleColor),
     // Both reach CSS; an unsafe family is ignored, and config diagnostics warn.
@@ -146,7 +160,7 @@ export function resolveJourneyRequestAppearance(options: RenderOptions = {}): Jo
 function journeyStyleDefaults(config: JourneyRuntimeConfig | undefined): RenderStyleDefaults {
   return {
     ...JOURNEY_STYLE_DEFAULTS,
-    nodeLabelFontSize: cssFontSizeToPx(config?.taskFontSize, JOURNEY_STYLE_DEFAULTS.nodeLabelFontSize),
+    nodeLabelFontSize: cssFontSizeToPx(configValue<string | number>(JOURNEY_VALUE_RULES, config, 'taskFontSize'), JOURNEY_STYLE_DEFAULTS.nodeLabelFontSize),
   }
 }
 
@@ -483,10 +497,6 @@ function cssFontSizeToPx(value: string | number | undefined, fallback: number): 
   if (/^[0-9.]+ex$/i.test(trimmed)) return parsed * 8
   if (/^[0-9.]+em$/i.test(trimmed)) return parsed * fallback
   return fallback
-}
-
-function positiveConfigNumber(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback
 }
 
 function nonEmptyConfigString(value: unknown): string | undefined {

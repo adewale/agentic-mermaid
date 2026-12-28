@@ -2,6 +2,7 @@ import { layoutMindmap, withMindmapTitle } from './layout.ts'
 import type { MindmapDiagram, PositionedMindmapDiagram } from './types.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import { PAINT_MARGIN } from '../scene/paint-margin.ts'
+import { configValue, positiveSpacing, spacing, type ConfigValueRule } from '../shared/config-value-rules.ts'
 
 export interface MindmapPositionConfig {
   padding?: number
@@ -9,12 +10,16 @@ export interface MindmapPositionConfig {
   layout: 'radial' | 'tidy-tree'
 }
 
+/** The `mindmap` keys this renderer reads, and the values it admits; its
+ * diagnostics read the same table. */
+export const MINDMAP_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = { padding: spacing, maxNodeWidth: positiveSpacing }
+
 export function resolveMindmapPositionConfig(raw: unknown, authoredLayout: unknown): MindmapPositionConfig {
   const options: MindmapPositionConfig = { layout: authoredLayout === 'tidy-tree' ? 'tidy-tree' : 'radial' }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return options
-  const config = raw as Record<string, unknown>
-  if (typeof config.padding === 'number' && Number.isFinite(config.padding) && config.padding >= 0) options.padding = Math.max(PAINT_MARGIN, config.padding)
-  if (typeof config.maxNodeWidth === 'number' && Number.isFinite(config.maxNodeWidth) && config.maxNodeWidth > 0) options.maxNodeWidth = config.maxNodeWidth
+  const padding = configValue<number>(MINDMAP_VALUE_RULES, raw, 'padding')
+  const maxNodeWidth = configValue<number>(MINDMAP_VALUE_RULES, raw, 'maxNodeWidth')
+  if (padding !== undefined) options.padding = Math.max(PAINT_MARGIN, padding)
+  if (maxNodeWidth !== undefined) options.maxNodeWidth = maxNodeWidth
   return options
 }
 
