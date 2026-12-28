@@ -4165,7 +4165,7 @@ The correctness reviewer found no finding: cached and uncached answers (verify, 
 - Suggested change: either align the MCP surfaces so the stored entries are read, or do not store from verify until a surface that reads them is measured; state the contract as it is; add the Code Mode and MCP call shapes to `src/__tests__/output-cache.test.ts`. Cross-examination: aligning needs MCP `verify` to verify the source text with the hosted options (655 of 656 hits; verifying the parsed diagram keys on the serialized source and hits 29), which leaves its reported payload unchanged on all 656 real diagrams; a step whose render passes its own options would still miss. Routing `preview` through `renderAndVerifyMermaid` is not neutral: it asks certification with `refuse`, so a failing certificate would throw where `preview` returns an SVG today.
 - How to confirm: per-step `request-layout` counts and cache events for the six call shapes above; after a fix, the MCP rows show 1 layout with hits, or the test records why they cannot.
 
-Response:
+Response: Fixed on `basalt/agent-step` in `8771a9049` (MCP verify and the verify inside preview verify the source text under the hosted policy, so a following `render_svg` or preview reads what verify kept: one layout per step), with `5fa4ebfa1` (verify keeps nothing outside a keeping scope; each surface opens one for the outputs its later calls read) and `dceeaf5ec`. Merged with the lane; CI machine 2 qualified the final head (84c60bcdc): MCP, Code Mode and library steps on the 656 real diagrams, 0 of 32,800 answers differ, cached equal to uncached.
 
 ### R40-2. Minor. The cache-entry evidence is assembled in three places, and the layout half of verify's store lives outside the layout module
 
@@ -4174,7 +4174,7 @@ Response:
 - Suggested change: one helper for the evidence record; one layout store in `family-layouts.ts` used by verify and by the miss path; pass the layout pipeline into `layoutOutputKey` as `graphicalOutputKey` takes its pipeline.
 - How to confirm: one construction site for the record; `output-cache.test.ts` and `property-output-cache-soundness.test.ts` pass.
 
-Response:
+Response: Fixed in `8771a9049`: one cache-entry evidence record, assembled once, with the layout half kept by the layout module.
 
 ## Round 41 — 2026-12-27: local merge 5cef814db of `basalt/kit-cutover` 454ebc70b (unintegrated; decision 89 item 5, decision 87 item 3) with basalt-backend 48ce067e1 (cache-design), against 2b38edc13
 
@@ -4221,7 +4221,7 @@ Both reviewers found the keeping scope sound: MCP call sequences (verify then re
 - Suggested change: the CHANGELOG entry and both comments name the second case (a canonical serialization that does not read back: MCP `ok` can be true where `am verify` reports `RENDER_FAILED`), with this source as the example.
 - How to confirm: the entry and comments name it; optionally a recorded row in `src/__tests__/mcp-source-tools.test.ts` (a statement of the difference, not a bug-discriminating test).
 
-Response:
+Response: Fixed in `53d60fff1` and `8a6c98f12` (the CHANGELOG and doc comments name both cases where MCP verify, verifying the text, differs from am verify), then removed at the source by `0d567c125` (decision 92(9)): am verify also verifies the source text, so the surfaces agree.
 
 ### R42-2. Minor. A cached layout answer gives each C4 and XYChart label its own container record where a cold answer shares one
 
@@ -4231,7 +4231,7 @@ Response:
 - Suggested change: build `labelContainerBounds(...)` once per label in `c4.ts` and `xychart.ts`, as the cynefin, wardley, requirement and treeview projections do; do not make the cache copy preserve aliasing.
 - How to confirm: `share.ts` reports 0 shared containers over the 656 real diagrams; a row in `src/__tests__/output-cache.test.ts` (C4 with a legend, an XYChart) asserting no two labels of a cold layout share a `container` object fails at 76dc45064 and passes after.
 
-Response:
+Response: Fixed in `c862c147d`: C4 and XYChart build one container record per label, as Cynefin, Wardley, Requirement and Treeview already did, so a cold and a cached layout answer have the same record structure (19 real cold layouts shared a record before).
 
 ## Round 43 — 2026-12-27: basalt-backend 41d747992, against e0e69a34a
 
@@ -4313,7 +4313,7 @@ Response: fixed on basalt/reader-diff. Without the reference the run exits 2 unl
 - Suggested change: `keepVerifiedOutputs` keeps nothing when the ordinary request would ask for a certificate (strict layout safety or the plan's `certify`).
 - How to confirm: rows in `src/__tests__/output-cache.test.ts`: `verify` with `{ layoutSafety: 'strict' }` and with `{ certify: true }` records no `store` event; both fail at 92e29881c.
 
-Response:
+Response: Fixed for strict in `df5eebd1b`; for certify the premise was wrong and was corrected in `b583546ec` (see R46-2).
 
 ### R45-3. Minor. The cache property test's `verify` axis never keeps anything, and its sequences cannot catch a key term missing from `verify`'s keys
 
@@ -4323,7 +4323,7 @@ Response:
 - Suggested change: add a step "`verify` with X, then SVG or layout with Y, Y differing from X in one option", using the library entry, run in a child process without the assertions switch (or a table row in `output-cache.test.ts` per key term).
 - How to confirm: with `padding` dropped from `retainVerifiedSvg`'s key, the new step fails; it passes with the key intact.
 
-Response:
+Response: Fixed in `12ed1a767`: the property goes through the library `verify`, ends each sequence with verify and a request one option away, and also runs as a child process without the cross-checks; its sampling and replay gaps are R46-3.
 
 ## Round 46 — 2026-12-28: 3997a8480 (unmerged basalt/agent-step 12ed1a767 with basalt-backend 412db1818), against 92e29881c
 
@@ -4347,7 +4347,7 @@ Response: reader-diff's part fixed on basalt/reader-diff: `roundTrip` sets `thre
 - Suggested change: guard on `layoutSafety === 'strict'` only and fix the comment; a certify follower still misses the uncertified entry and replaces it, as before.
 - How to confirm: the `certify` row of `output-cache.test.ts` with SVG and layout steps run without `certify`, expecting hits; it fails at 3997a8480.
 
-Response:
+Response: Fixed in `b583546ec`: the guard is strict layout safety alone (in the key); `requestAsksCertification` is removed. The certify row expects one layout and two entries (fails with `df5eebd1b`'s guard: three layouts); the strict row fails with no guard (two stores). Certify step 0.692 of the CPU (control 0.991). CI machine 2: verify with certify then plain SVG and layout over 3,000 generated and 3,280 damaged sources, 0 cached answers differ from uncached.
 
 ### R46-3. Minor. The cache property catches a missing key term only by sampling luck, and its counterexamples do not replay
 
@@ -4357,7 +4357,7 @@ Response:
 - Suggested change (agreed in cross-examination): a per-case nonce line (`%% case <n>`) in the property's source, so each case is self-contained and replays; and one deterministic table in `output-cache.test.ts` that, for each key term, runs `verify` with it set and then SVG and layout JSON with only that term changed, each against a cold render, on Flowchart and one non-graph family. The property keeps the job of catching terms nobody listed.
 - How to confirm: with each of the four scratch mutations the table fails; with `padding` dropped from the SVG key the property's printed `{seed, path}` fails when replayed in a fresh process.
 
-Response:
+Response: Fixed in `56376c43f`: a per-key-term table (16 terms, Flowchart and Event Modeling) and property cases that append `%% case <n>`, so a replay fails in a fresh process. The table fails for each of four mutations; six of its rows cannot fail on their examples, which is R49-3.
 
 ### R46-4. Minor. `fewer-texts-than-mermaid` uses the candidate's text count as its reason, so an improvement is reported as new
 

@@ -630,6 +630,32 @@ read **Breaking changes** before upgrading.
   (`useAscii`, padding, `colorMode`, `theme`, widths, `onProjectionDiagnostic`)
   are unchanged.
 
+- An agent's verify, SVG render and layout JSON of the same source lay it out
+  once again (#651). The library's `verifyMermaid` keeps the SVG and layout
+  JSON it drew in the output cache for a following `renderMermaidSVG` or
+  `layoutMermaid` with the same options; Code Mode's verify keeps the SVG, and
+  MCP `verify` and `preview` (without options, or with an empty options object)
+  keep the SVG their `render_svg` or preview render reads. Edits, `describe`,
+  `mutate` and `build` keep nothing. Verify keeps them only after drawing them
+  as the ordinary render would, so a source the render refuses at a host limit
+  (such as the Scene text and serialization byte budgets, which verify's own
+  drawing is not charged) is still refused after verify. A strict layout
+  safety request asks for its certificate, which no kept entry holds, so
+  verify under strict keeps nothing. Outputs are byte-identical.
+
+- MCP `verify`, the verify inside `preview`, and `am verify`'s default
+  payload verify the source text, as `render_svg` and `am render` draw it,
+  instead of its parse, so every verify surface verifies the text (`am verify
+  --full` and `--markdown` already did). MCP verify does so under the hosted
+  render policy. The payloads are unchanged on all 656 real diagrams. Where
+  the renderer reads the text differently from its parse, verify now reports
+  what is drawn: its `RENDER_FAILED` reason in place of one quoting lines of
+  the re-serialized source, and its layout counts. Where the parse's
+  canonical source does not read back, a text that renders no longer fails
+  verify. A finding the parse loses is reported: a Requirement `style Z
+  fill:notacolor` naming no element warns `INEFFECTIVE_CONFIG` in `am verify`
+  as in MCP `verify`.
+
 ### Fixed
 
 - **Mindmap reads a backslash in a quoted label as text, as Mermaid does.**

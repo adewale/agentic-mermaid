@@ -1,12 +1,12 @@
 /** Internal, opt-in diagnostics shared by source and installed bundles. The
  * symbol is deliberately not a render option or a package export. Collect on
  * an untimed replay; ordinary renders allocate no observation records. */
-export type PerformanceCacheOwner = 'graphical-output'
+export type PerformanceCacheOwner = 'graphical-output' | 'layout-output'
   | 'positioned-scene' | 'direct-drawing' | 'paint-certification' | 'backend-registry' | 'capability-decision'
 export type PerformanceObservation =
   | { readonly version: 1; readonly kind: 'scope'; readonly owner: 'graphical' }
   | { readonly version: 1; readonly kind: 'cache'; readonly owner: PerformanceCacheOwner
-    readonly outcome: 'hit' | 'miss' | 'bypass' | 'store-skipped'; readonly reason?: string; readonly detail?: string }
+    readonly outcome: 'hit' | 'miss' | 'bypass' | 'store' | 'store-skipped'; readonly reason?: string; readonly detail?: string }
   | { readonly version: 1; readonly kind: 'fallback'; readonly owner: 'direct-drawing' | 'elk-degradation' | 'layout-candidate' | 'layout-pass'
     readonly reason: string; readonly attempt?: number }
   /** Deterministic work units, for scale probes that must not time a
@@ -15,10 +15,11 @@ export type PerformanceObservation =
    * by the terminal A* route search, cells C4 terminal styling visits, and
    * paint and terminal certificates checked (one unit each, whichever
    * drawing path), and renders drawn again because a receipt's certificate
-   * was read after a render that did not ask for it. */
+   * was read after a render that did not ask for it, and requests laid out
+   * (one unit per request, however its producers nest). */
   | { readonly version: 1; readonly kind: 'work'; readonly owner: PerformanceWorkOwner; readonly units: number }
 export type PerformanceWorkOwner = 'terminal-owner-import' | 'class-layout-admission' | 'terminal-route-search' | 'terminal-c4-style' | 'paint-certification'
-  | 'terminal-certification' | 'certificate-rerender'
+  | 'terminal-certification' | 'certificate-rerender' | 'request-layout'
 type Observer = (event: PerformanceObservation) => void
 const OBSERVER = Symbol.for('agentic-mermaid.performance-observer.v1')
 const host = globalThis as typeof globalThis & { [OBSERVER]?: Observer }

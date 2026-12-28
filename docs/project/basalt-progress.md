@@ -72,14 +72,9 @@ session). Decisions 1-93 (plan §10) set the rules; the performance programme
   0.98 [0.98, 1.03] (no lead over Main there); same requests and bytes as `e0e69a34a`, so
   the State gain is the earlier ELK fetch. No family clearly slower than `e0e69a34a`.
 - **In progress.**
-  - `basalt/agent-step` `9d6c2b7c9` (decision 92(1), (9)): verify keeps its SVG
-    and layout only inside a keeping scope; `am verify` verifies the source text
-    as MCP verify does; R40-1/R40-2 and R42-1/R42-2 fixed. Library step 0.57 of
-    Main. HELD: CI machine 2 found that a verify lets the next SVG and layout JSON
-    past the Scene byte limits (`scene-work-limits.test.ts` fails 2; the backend
-    refuses). The lane is fixing it; CI machine 2 requalifies the fixed head
-    (decision 93(3)). At its merge, amend decision 21's consequence and fill the
-    four review responses.
+  - Merged 28 December: `basalt/agent-step` `56376c43f` (decision 92(1), (9)); see the
+    integration record. Next: decision 94(8), profile the agent step that reads both
+    receipts; R49-3 (six key-term rows that cannot fail) to fix on the backend.
   - Construct lane: `edge-names` (edge ids only) and `layer-reuse`; pushes need
     the owner's yes in that lane's session.
   - Timing machine: browser page open on the current backend (State's early ELK).
@@ -151,6 +146,28 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-28 — An agent's verify, SVG and layout JSON lay the source out once (decisions 92(1), 92(9))
+
+- Merge of `basalt/agent-step` `56376c43f`.
+  - `verify` keeps its SVG and layout JSON in the output cache inside a keeping scope
+    each surface opens for the outputs its later calls read (library: both; MCP: the
+    SVG; Code Mode: what its receipt calls read), so the next SVG or layout JSON of the
+    same request is a hit. It keeps nothing an ordinary request would refuse
+    (`validateOrdinaryPositionedDrawing` before keeping) and nothing for strict layout
+    safety, whose requests ask for a certificate no kept entry holds.
+  - MCP verify, preview's verify and `am verify` verify the source text under the
+    hosted policy (decision 92(9)), so the verify surfaces agree.
+  - C4 and XYChart build one container record per label, so cold and cached layouts
+    have the same structure.
+  - Review: R40-1, R40-2, R42-1, R42-2, R45-2, R45-3, R46-2, R46-3 fixed; R49-3 open.
+  - Correctness (decision 93(3)), CI machine 2 on `84c60bcdc` (the final head with
+    `7a2c5b718`): unit suite 21,270 pass, 0 fail; byte limits answer as the base in
+    every verify-first order; digest `6025a75ffcc61603`; default and strict sets 0
+    differ; MCP, Code Mode and library steps on 656 real diagrams 0 of 32,800 differ;
+    232,224 strict and certify answers in 16 orders, 0 differ; the R46-2 case over
+    3,000 generated and 3,280 damaged sources, 0 cached answers differ. Timings,
+    heap and payload against Main follow; a timing failure reverts this merge.
 
 ### 2026-12-27 — Mindmap and Block readers agree with their writers; download depth is gated; State opens sooner; no false MCP memory refusals (decisions 91, 92(3), 92(5), 92(6), 92(10))
 
