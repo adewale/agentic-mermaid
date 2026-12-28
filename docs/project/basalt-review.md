@@ -5138,3 +5138,47 @@ Response:
 - How to confirm: `src/mermaid-source.ts` has no `sequenceDiagram` match for accessibility; a Class verify with `accTitle: Pets` makes one tree read per normalization.
 
 Response:
+
+## Round 65 (pre-merge, decision 93(1)) — 2026-12-28: basalt/family-rejections b5dadb17b (decision 95(4) for AgentFlow with R57-3; R63-5) merged onto basalt-backend 3ff6ff971 (candidate d19da57dc, integrator's local merge); scope `git diff 3ff6ff971 d19da57dc -- src docs CHANGELOG.md`
+
+Both reviewers found sound: the AgentFlow `text` lexer port matches the compiled 12.2.0 lexer (rule list and order, `%` unlexable, `string`/`md_string`/`<*>` and text-state comments, opener/closer pairs, empty string, STR after TEXT); 0 false warnings in 297 upstream, repo and hand probes (quotes, entities, unicode and emoji offsets, `%`, markdown, every shape, flow and connector titles, `@{…}`, style/class/linkStyle/click, directives, CRLF, frontmatter, accessibility lines) and in 3,000 fuzzed labels (1,556 accepted), apart from R65-2; the three comment rules and authored-line mapping; 150k random sources without a throw, hostile 45-100k-character inputs at most 77 ms in the rule (linear, verify only); a comment after an `accDescr {…}` closer writes as the same comment on its own line in 28 other families (State with composites and notes, Mindmap, Class, ER, Gantt, Pie, Sequence, Block, Requirement, Swimlane, Journey, Timeline, Quadrant, XY, Git, Architecture, C4, Sankey, Packet, Radar, Treemap, Ishikawa, Venn, TreeView, ZenUML, Wardley), with no duplicates, ordered line numbers, unchanged warning lines and source-preserving edits as at the base; SVG byte-identical to the base on 297 sources; `src/basalt` untouched. Six findings proposed, two the same (merged), all survived cross-examination; four logged.
+
+### R65-1. Important. The Flowchart and AgentFlow source maps read node ids inside comment lines, so comments are anchored and written by a node's wrong location
+
+- Where (d19da57dc): `src/agent/flowchart-body.ts:158-159` (`flowchartSourceSegments` tokenizes every coalescer group, comment groups included, feeding `buildFlowchartSourceMap`); `src/agent/body-comments.ts:170-186` (`retainBodyComments` anchors comments by `source.spans`).
+- Claim: a node id inside a comment becomes that node's source location and span, and comments are anchored against it. R63-5 makes the comment after an `accDescr {…}` closer its own comment group that stays in Flowchart's canonical text, so its contract (written as the same comment on its own line) fails whenever the comment names a node declared later on a node-only line; public `source.nodes` and `source.spans.nodes` point into the comment. AgentFlow, whose canonical text keeps comment lines, has the same defect for any full-line comment. The source-map defect is present at the base; the Flowchart case is exposed by R63-5 (the base dropped the comment). Real input: 0.
+- Evidence: both reviewers: `flowchart LR\n  accDescr { m } %% see a\n  a[A]\n  b --> a` writes `%% see a` after `a`, the own-line form before it; `spans.nodes.get('a')` starts at line 2, column 18. `agentflow-beta\n  %% see a\n  a[A] %% note\n  b --> c` maps `a` to line 2 and writes `%% note` at the end; with `%% see x` both stay in place. The R63-5 property's tail is an edge, which needs both ids in one segment, so it misses this.
+- Suggested change: no comment is read as a statement: `flowchartSourceSegments` skips comment groups (`!group.directive && group.text.trimStart().startsWith('%%')`, the test `markDroppedComments` already applies). Reviewer B verified it in a scratch copy (suffix equals own-line in Flowchart, AgentFlow and Swimlane).
+- How to confirm: a writer-property row whose tail is a node-only statement named in the comment (`%% see a` with `a[A]` / `b --> a`), and `source.spans.nodes.get('a').start.line` is the statement's line. Both fail at d19da57dc.
+
+Response:
+
+### R65-2. Minor. The AgentFlow rule warns on source Mermaid accepts where Mermaid's lexer leaves statement level: Flowchart-only links and the whole-line `direction` rule
+
+- Where (d19da57dc): `src/agent/agentflow-unsupported.ts:196-214` (`firstRejection` reads every region our Flowchart scanner reports), `:112` (`KEYWORD_STATEMENT` matches `direction` only at a statement's start).
+- Claim: (a) AgentFlow's lexer has only `--+[x>]`, `-.+-` and START_LINK `--`; any other `--` (`---`, `--o`) is START_LINK, after which Mermaid reads up to the next `--+[x>]` as edge text, across lines; our scanner reads a complete link and then a shape, and the rule reports its label. (b) The lexer tries `.*direction\s+(TB|BT|RL|LR|TD)[^\n]*` at every token start in INITIAL, so a line containing that text anywhere, labels and comments included, is one token Mermaid accepts (and drops); the rule still reads the line. Both are the "reading parts from Mermaid's lexer" case where the rule should give no verdict. Introduced by ec3401d19; real input 0 (16 real AgentFlow, 178 upstream sources, 79 repo sources).
+- Evidence: both reviewers against the pinned reference: accepted by Mermaid, warned by us: `a --- b[x(y)] --> c`, `a --o b[x(y)] --> c`, `a --- b\n  c[x(y)] --> d`, `a --> b\n  c --- d[x(y)] --x e` (`agentflow_label`); `a[Flow direction LR (left to right)] --> b`, `a["Set direction TB"] --> b(x(y))` (`agentflow_label`), `a --> %% direction LR\n  b` (`agentflow_comment_in_statement`). Controls without the link or the word are rejected and warned.
+- Suggested change: no verdict where Mermaid's lexer state is not statement level: stop reading (return `undefined`) once a statement holds a top-level `--` not followed by `-*[x>]` and not opening an edge-text region ours reads; and when a group's first line matches `/direction\s+(?:TB|BT|RL|LR|TD)/`, skip that line if the group is one line, otherwise no verdict.
+- How to confirm: the seven sources as no-warning rows in the AgentFlow rejection table; `a --> b[x(y)]`, `a ---- b[x(y)] --> c` and `a[x(y)] --> b` still warn. Fail at d19da57dc.
+
+Response:
+
+### R65-3. Minor. `coalesceFlowchartLines` writes into its caller's read-only array
+
+- Where (d19da57dc): `src/flowchart-lexer.ts:726` (`const lines = trailingComments ? [...source] : source`) with the casts at `:823-833`.
+- Claim: R63-5 widened the closer cut to Flowchart and Swimlane, whose path does not copy, so the `accDescr` part of the closer line is blanked in the caller's `readonly string[]`; `labelReferencesAsEntityCodes('flowchart TD\n  accDescr { my description } %% c\n  a[x &amp; y] --> b')` returns the line without its description. No public output changes found (render and ASCII pass bodies without accessibility lines; SVG identical on 297 sources); callers that reuse the array (`buildFlowchartSourceMap` → `mapSubgraphSource`, `entitySemicolonWarnings`) do not read the blanked part today. Introduced by e0aa7e238.
+- Evidence: both reviewers independently (`coalesceFlowchartLines(['flowchart TD','  accDescr { m } %% c','  a --> b'])` leaves the input `['flowchart TD','                 %% c','  a --> b']`; unchanged at the base).
+- Suggested change: the input is never written: copy on the first write (or always), and drop the `as string[]` casts.
+- How to confirm: a `coalesceFlowchartLines` boundary check that its argument is unchanged after coalescing `accDescr { m } %% c`. Fails at d19da57dc.
+
+Response:
+
+### R65-4. Minor. Kanban fails to render a comment after an `accDescr {…}` closer; the comment-suffix test has three owners
+
+- Where (d19da57dc): `src/kanban/parser.ts:113-123` (the `%%` skip runs before the directive branch substitutes `directive.suffixLine`, so `%% c` is parsed as an item); the `/^%%(?!\{)/` suffix test in `src/mermaid-source.ts:869`, `src/flowchart-lexer.ts:823` and `src/agent/body-comments.ts`.
+- Claim: `kanban\n  accDescr { m } %% c\n  todo[Todo]\n    t1[Task]` throws "Empty Kanban item" (verify RENDER_FAILED, opaque parse), while the own-line comment renders, so R63-5's "every family" does not hold for Kanban (verify already warns `kanban_accessibility`, so this is a refusal where meaning is clear). Present at the base; real input 0.
+- Evidence: both reviewers.
+- Suggested change: one owner: `parseAccessibilityDirective` returns a comment suffix separately from a statement suffix, so every family reader treats it as a comment by construction (Kanban then needs no special case).
+- How to confirm: a Kanban row: the source renders, writes as the own-line comment, no `COMMENT_DROPPED`. Fails at d19da57dc.
+
+Response:
