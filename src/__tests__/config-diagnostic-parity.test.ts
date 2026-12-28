@@ -44,7 +44,15 @@ describe('family config diagnostics have one schema-owned contract', () => {
     eventmodeling: 'eventmodeling\ntf 01 ui CartUI\ntf 02 cmd AddItem',
     architecture: 'architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  a:R --> L:b',
     packet: 'packet-beta\n0-15: "Source"',
+    block: 'block\n  columns 2\n  A["API"] B["Database"]\n  A --> B',
+    treeView: 'treeView-beta\n  "src/"\n    "index.ts"\n    "parser.ts"',
   }
+  // Values a reader clamps, with the in-range value each is drawn as.
+  const clamped: [string, number, number][] = [
+    ['block.padding', 500, 200],
+    ['architecture.iconSize', 100, 40], ['architecture.fontSize', 100, 24], ['architecture.fontSize', 4, 10],
+    ['architecture.nodeSeparation', 1000, 512], ['architecture.idealEdgeLengthMultiplier', 100, 512 * 1.5 / 56],
+  ]
   const rows: [string, number][] = [
     ['class.rankSpacing', huge], ['state.rankSpacing', huge], ['requirement.nodeSpacing', huge],
     ...['padding', 'dividerMargin', 'forkWidth', 'forkHeight', 'compositTitleSize', 'fontSize'].flatMap(key => [[`state.${key}`, 1e20], [`state.${key}`, huge]] as [string, number][]),
@@ -58,6 +66,10 @@ describe('family config diagnostics have one schema-owned contract', () => {
     // Requirement's card metrics stop at 2000, where it used to clamp silently.
     ['requirement.rect_padding', 5000],
     ['packet.bitWidth', 2e6],
+    // Ignored outside the range the reader draws.
+    ['treeView.paddingY', 5000], ['treeView.rowIndent', 5000],
+    // Clamped: reported, and drawn as the nearer end of the range.
+    ...clamped.map(([field, value]) => [field, value] as [string, number]),
   ]
   test.each([
     ['Swimlane init directive', `%%{init: {"flowchart": {"nodeSpacing": ${huge}}}}%%\n${lanes}`, 'flowchart.nodeSpacing'],
@@ -71,6 +83,13 @@ describe('family config diagnostics have one schema-owned contract', () => {
     expect(failures).toEqual([expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field })])
     expect(renderMermaidSVG(source)).toContain('<svg')
     expect(renderMermaidASCII(source).length).toBeGreaterThan(0)
+  })
+
+  test.each(clamped)('a clamped family value is drawn as the end of its range: %s %d', (field, value, drawnAs) => {
+    const [section, key] = field.split('.') as [string, string]
+    const source = configured(section, key, value, bodies[section]!)
+    expect(verifyMermaid(source).warnings.find(warning => warning.code === 'INEFFECTIVE_CONFIG')?.message).toContain('clamped')
+    expect(renderMermaidSVG(source)).toBe(renderMermaidSVG(configured(section, key, drawnAs, bodies[section]!)))
   })
 
   test('source wrappers and explicit config use the same fully qualified Journey diagnostic', () => {

@@ -1,4 +1,5 @@
 import type { InternalStyleFace } from '../scene/style-registry.ts'
+import { configValue, range, type ConfigValueRule } from '../shared/config-value-rules.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { diagramTitleBand, FLOWCHART_STYLE_DEFAULTS, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
 import type { RenderOptions } from '../types.ts'
@@ -7,12 +8,18 @@ import { fallbackIconGlyph } from '../architecture/icon-layout.ts'
 import { treeviewIconLabel, treeviewRows } from './hierarchy.ts'
 import type { PositionedTreeview, TreeviewBody } from './types.ts'
 
+/** The `treeView` keys this renderer reads, and the values it admits; its
+ * diagnostics read the same table. */
+export const TREEVIEW_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = {
+  paddingY: range(0, 1000),
+  rowIndent: range(1, 1000),
+}
+
 export function layoutTreeviewDiagram(body: TreeviewBody, options: RenderOptions = {}, styleFace?: InternalStyleFace, title?: string, config: Record<string, unknown> = {}): PositionedTreeview {
   const style = resolveRenderStyle(options, FLOWCHART_STYLE_DEFAULTS, styleFace)
-  const number = (key: string, fallback: number, min = 0) => (typeof config[key] === 'number' && Number.isFinite(config[key]) && config[key] >= min && config[key] <= 1000 ? (config[key] as number) : fallback)
   const padding = 20,
-    paddingY = number('paddingY', styleFace?.node?.paddingY ?? 3),
-    indent = number('rowIndent', Math.max(24, styleFace?.node?.paddingX ?? 24), 1)
+    paddingY = configValue<number>(TREEVIEW_VALUE_RULES, config, 'paddingY') ?? styleFace?.node?.paddingY ?? 3,
+    indent = configValue<number>(TREEVIEW_VALUE_RULES, config, 'rowIndent') ?? Math.max(24, styleFace?.node?.paddingX ?? 24)
   const band = diagramTitleBand(body.title ?? title, style)
   const measure = (label: string, weight = style.nodeLabelFontWeight) => preparePixelText(label, { fontSize: style.nodeLabelFontSize, fontWeight: weight, letterSpacing: style.nodeLetterSpacing, transform: style.nodeTextTransform, fontFamily: options.font, maxWidth: 360, display: 'literal' })
   const rows: PositionedTreeview['rows'] = [],

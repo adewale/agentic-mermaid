@@ -4,10 +4,12 @@
  * placed cell written to the slab as a node or frame box owned by its
  * identity. */
 import { arrowMask, arrowSize } from '../../../block/arrows.ts'
+import { BLOCK_VALUE_RULES } from '../../../block/config.ts'
 import { type Cell, layout as layoutGrid } from '../../../block/grid.ts'
 import { blockMarkers, blockMarkerTerminal } from '../../../block/markers.ts'
 import { blockTextPlan } from '../../../block/text.ts'
 import type { Block } from '../../../block/types.ts'
+import { configValue } from '../../../shared/config-value-rules.ts'
 import { preparePixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { authoredFontSize, authoredFontWeight } from '../../../shared/style-props.ts'
 import { diagramTitleBand, type DiagramTitleBand } from '../../../styles.ts'
@@ -52,7 +54,7 @@ export function placeBlocks(model: BlockModel): BlockPlacement {
   for (const edge of body.edges) terminalLead = Math.max(terminalLead,
     blockMarkerTerminal(blockMarkers[`${edge.arrowTypeStart}:start`]?.id, style.lineWidth, 'start'),
     blockMarkerTerminal(blockMarkers[`${edge.arrowTypeEnd}:end`]?.id, style.lineWidth, 'end'))
-  const gap = Math.max(terminalLead ? 2 * (terminalLead + style.edgeBendRadius) : 0, typeof config.padding === 'number' && config.padding >= 0 ? Math.min(config.padding, 200) : 20, ...edgeLabels.filter(b => b.text).map(b => b.width + 40))
+  const gap = Math.max(terminalLead ? 2 * (terminalLead + style.edgeBendRadius) : 0, configValue<number>(BLOCK_VALUE_RULES, config, 'padding') ?? 20, ...edgeLabels.filter(b => b.text).map(b => b.width + 40))
   // The grid's root and a space draw no text, so they share one empty block.
   const blank = preparePixelText('', { fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight })
   const make = (block: Block): View => {
