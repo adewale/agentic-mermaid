@@ -13,6 +13,7 @@ import { connector } from '../scene/marks.ts'
 import { prepareDisplayText } from '../shared/display-text.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { resolveTerminalOutputPolicy, TerminalOutputPolicyError } from '../terminal-contract.ts'
+import { TerminalWorkLimitError } from '../ascii/terminal-limits.ts'
 import { secureTerminalHtmlOutput } from '../terminal-security.ts'
 import { projectTerminalStyle } from '../terminal-style.ts'
 import { withoutTerminalColor } from './helpers/terminal-text.ts'
@@ -608,7 +609,14 @@ describe('canonical terminal output policy', () => {
     for (const value of invalid) {
       expect(() => resolveTerminalOutputPolicy(value as never), JSON.stringify(value)).toThrow(TerminalOutputPolicyError)
     }
-    expect(() => renderMermaidASCIIWithReceipt(SOURCE, { paddingX: -1 })).toThrow(/non-negative finite integer/)
+    expect(() => renderMermaidASCIIWithReceipt(SOURCE, { paddingX: -1 })).toThrow(/an integer from 0 through 256/)
+    // Padding sizes grids before any output ceiling applies; past 256 cells it
+    // is refused at admission rather than exhausting memory while drawing.
+    for (const field of ['paddingX', 'paddingY', 'boxBorderPadding'] as const) {
+      expect(resolveTerminalOutputPolicy({ [field]: 256 })[field]).toBe(256)
+      expect(() => resolveTerminalOutputPolicy({ [field]: 257 }), field).toThrow(expect.objectContaining({ code: 'INVALID_FIELD' }))
+    }
+    expect(() => renderMermaidASCIIWithReceipt('flowchart LR\nA-->B', { boxBorderPadding: 500 })).toThrow(TerminalOutputPolicyError)
     expect(() => renderMermaidASCIIWithReceipt(SOURCE, { colorMode: 'ansi1024' as never })).toThrow(/colorMode/)
 
     const symbolInput = { colorMode: 'none' } as Record<PropertyKey, unknown>
@@ -638,3 +646,57 @@ describe('canonical terminal output policy', () => {
     expect(widerPadding.text).not.toBe(implicit.text)
   })
 })
+
+test('an admitted padding whose graph canvas could not be emitted is refused before any box is drawn', () => {
+  // These grids pass option admission but span more cells than certified
+  // output holds, so they are refused as source work before drawing.
+  const chain = `flowchart LR\n${Array.from({ length: 7 }, (_, i) => `  N${i} --> N${i + 1}`).join('\n')}`
+  const fan = `flowchart LR\n${Array.from({ length: 30 }, (_, i) => `  H --> N${i}`).join('\n')}`
+  expect(() => renderMermaidASCIIWithReceipt(chain, { boxBorderPadding: 256 })).toThrow(TerminalWorkLimitError)
+  expect(() => renderMermaidASCIIWithReceipt(fan, { boxBorderPadding: 100 })).toThrow(TerminalWorkLimitError)
+  expect(renderMermaidASCIIWithReceipt('flowchart LR\n  A[Alpha]', { boxBorderPadding: 256 }).text.split('\n').length).toBe(515)
+})
+
+test('a render is bounded by the cells it places, retries and fallback grids included, not by its canvas', async () => {
+  // Every placed cell is held until the engine collects it, which under a
+  // bounded address space it may not do before the next large allocation.
+  // The stress fixture's grid at padding 100 fits the canvas bound, and its
+  // routing retries and fallback grid together place more than the render's
+  // cells. A six-box chain at padding 256 fits because each box's blank
+  // interior is placed once, and a real diagram's sparse 1.4 million-cell
+  // grid at padding 12 places far fewer cells than it spans.
+  const fixture = (name: string) => Bun.file(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url)).text()
+  let refusal: unknown
+  Bun.gc(true)
+  try { renderMermaidASCIIWithReceipt(await fixture('cyclic-labelled-9-chains'), { boxBorderPadding: 100 }) } catch (error) { refusal = error }
+  expect(refusal).toBeInstanceOf(TerminalWorkLimitError)
+  expect((refusal as TerminalWorkLimitError).resource).toBe('cells')
+  Bun.gc(true)
+  const chain = `flowchart LR\n${Array.from({ length: 5 }, (_, index) => `  N${index} --> N${index + 1}`).join('\n')}`
+  expect(renderMermaidASCIIWithReceipt(chain, { boxBorderPadding: 256 }).text.length).toBeGreaterThan(1_500_000)
+  Bun.gc(true)
+  expect(renderMermaidASCIIWithReceipt(await fixture('mermaid-6337'), { boxBorderPadding: 12 }).text.length).toBeGreaterThan(1_000_000)
+})
+
+// Memory is what the cell bound exists for, and only a bounded address space
+// shows whether the bound comes first: with room to spare, a render that
+// would run out under a host's limit is refused at the bound anyway. These
+// flowcharts of nested subgraphs hold the most of a render alive per placed
+// cell of any shape measured.
+test.skipIf(process.platform !== 'linux')('under a 3 GB address space, nested-subgraph flowcharts are refused at the cell bound before memory runs out', async () => {
+  const nested = ['flowchart TD', ...[0, 1, 2, 3].flatMap(group => [
+    `  subgraph G${group}[Group ${group}]`, `    subgraph H${group}[Inner ${group}]`,
+    ...[0, 1, 2, 3].map(item => `      A${group}_${item}[Item ${group}.${item}] --> A${group}_${(item + 1) % 4}`),
+    '    end', `    B${group}[Outer ${group}] <--> A${group}_0`, '  end',
+  ]), ...[0, 1, 2].flatMap(group => [`  G${group} --> G${group + 1}`, `  A${group}_2 -.-> B${group + 1}`])].join('\n')
+  const real = await Bun.file(new URL('../../eval/layout-compare/fixtures/mermaid-8767.mmd', import.meta.url)).text()
+  const script = `
+    const { renderMermaidASCIIWithReceipt } = await import(${JSON.stringify(new URL('../ascii/index.ts', import.meta.url).pathname)})
+    for (const [source, boxBorderPadding] of ${JSON.stringify([[real, 160], [nested, 128]])}) {
+      try { renderMermaidASCIIWithReceipt(source, { boxBorderPadding }); console.log('drew') } catch (error) { console.log(error.resource ?? String(error)) }
+    }`
+  const { BUN_OPTIONS: _, ...env } = process.env
+  const child = Bun.spawn(['sh', '-c', 'ulimit -v 3000000 && exec "$0" "$@"', process.execPath, '-e', script], { env, stdout: 'pipe', stderr: 'pipe' })
+  const [code, stdout] = await Promise.all([child.exited, new Response(child.stdout).text()])
+  expect({ code, outcomes: stdout.trim().split('\n') }).toEqual({ code: 0, outcomes: ['cells', 'cells'] })
+}, 120_000)

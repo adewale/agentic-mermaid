@@ -8,6 +8,7 @@ import { type TerminalArtifact, terminalArtifact } from './terminal-artifact.ts'
 import { TerminalDocument } from './terminal-document.ts'
 import { paintTerminalFrame } from './terminal-geometry.ts'
 import { AsciiWidthError } from './width-error.ts'
+import { assertTerminalCanvas } from './terminal-limits.ts'
 
 export function renderPacketTerminal(context: AsciiContext): TerminalArtifact {
   const body = withFrontmatterTitle(parsePacketDiagram(context.source.familyBody), context.source.frontmatter)
@@ -19,6 +20,8 @@ export function renderPacketTerminal(context: AsciiContext): TerminalArtifact {
   const minimum = visual.bitsPerRow * minimumBitWidth + 1
   if (maxWidth && maxWidth < minimum) throw new AsciiWidthError(maxWidth, minimum, 'packet', 'MINIMUM_GEOMETRY')
   const bitWidth = Math.max(minimumBitWidth, maxWidth ? Math.floor((maxWidth - 1) / visual.bitsPerRow) : Math.ceil(visual.bitWidth / 8))
+  // Every row is at least a three-line frame and its gap, below its bit numbers.
+  assertTerminalCanvas(visual.bitsPerRow * bitWidth + 1, rows * (visual.showBits ? 5 : 4))
   const document = new TerminalDocument()
   if (body.title) {
     for (const line of prepareCellText(body.title, { display: 'formatted', maxWidth }).lines) document.line([{ text: line, role: 'text', owner: { id: 'title', kind: 'label' } }])

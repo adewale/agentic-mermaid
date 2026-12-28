@@ -242,7 +242,16 @@ final viewport still refuses. `layoutSafety: 'strict'`, a candidate
 that would lose or change content, and a broken layout-pass contract still
 throw (`LayoutCertificationError`, code `LAYOUT_CERTIFICATION_FAILED`, with
 per-candidate reasons, or the pass-contract error); verify reports those as
-`INTERNAL_ERROR`.
+`INTERNAL_ERROR`. When an authored value caused the refusal (an XYChart
+`width`/`height` or Quadrant `chartWidth`/`chartHeight`/`pointRadius` that
+pushes content off the canvas, or an ER `er.rankSpacing`/`layerSpacing` that
+leaves a relationship no corridor), the render throws `AuthoredGeometryError`
+(code `AUTHORED_GEOMETRY`) naming those fields, and verify reports
+`RENDER_FAILED` with origin `config`. The cause is shown, not assumed: the
+refusing render lays the diagram out again with each field at its default (then
+all of them), and names the fields whose defaults draw; when none does, the
+original refusal stands. The extra layouts run only on a render that already
+refuses, and never replace what it draws.
 
 The family registry is the operation authority. Use `am capabilities --json`
 for the current roster and field schemas, or call `describeOps(family)` and

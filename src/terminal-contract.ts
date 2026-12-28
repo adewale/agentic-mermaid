@@ -9,6 +9,11 @@ export const TERMINAL_DEFAULT_PADDING_X = 5 as const
 export const TERMINAL_BOUNDED_PADDING_X = 1 as const
 export const TERMINAL_DEFAULT_PADDING_Y = 5 as const
 export const TERMINAL_DEFAULT_BOX_BORDER_PADDING = 1 as const
+/** The largest paddingX, paddingY or boxBorderPadding, in cells: the 256 a
+ * Style role's padding may reach, and the extra cells card routing may add to
+ * a corridor (TERMINAL_ROUTE_CHANNEL_LIMIT). Grids are sized and routed from
+ * these before any output ceiling applies, so larger ones exhaust memory. */
+export const TERMINAL_MAX_PADDING = 256 as const
 
 /** Resolved modes form the executable terminal contract. Registration
  * conformance imports this roster, so adding a ColorMode cannot silently skip
@@ -86,9 +91,9 @@ function terminalOutputFields(): Record<keyof TerminalOutputPolicyInput, Termina
   const themeTypeScript = `{ ${THEME_FIELDS.map(field => `${field}?: string`).join('; ')} }`
   return {
     useAscii: { typeScript: 'boolean', schema: { type: 'boolean' } },
-    paddingX: { typeScript: 'number', schema: { type: 'integer', minimum: 0 } },
-    paddingY: { typeScript: 'number', schema: { type: 'integer', minimum: 0 } },
-    boxBorderPadding: { typeScript: 'number', schema: { type: 'integer', minimum: 0 } },
+    paddingX: { typeScript: 'number', schema: { type: 'integer', minimum: 0, maximum: TERMINAL_MAX_PADDING } },
+    paddingY: { typeScript: 'number', schema: { type: 'integer', minimum: 0, maximum: TERMINAL_MAX_PADDING } },
+    boxBorderPadding: { typeScript: 'number', schema: { type: 'integer', minimum: 0, maximum: TERMINAL_MAX_PADDING } },
     colorMode: {
       typeScript: COLOR_MODES.map(mode => `'${mode}'`).join(' | '),
       resolvedTypeScript: RESOLVED_TERMINAL_COLOR_MODES.map(mode => `'${mode}'`).join(' | '),
@@ -149,10 +154,10 @@ function optionalField(record: Record<string, unknown>, field: string): unknown 
   return value
 }
 
-function nonNegativeInteger(value: unknown, field: string, fallback: number): number {
+function padding(value: unknown, field: string, fallback: number): number {
   if (value === undefined) return fallback
-  if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isInteger(value) || value < 0) {
-    throw new TerminalOutputPolicyError('INVALID_FIELD', `terminal ${field} must be a non-negative finite integer`)
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > TERMINAL_MAX_PADDING) {
+    throw new TerminalOutputPolicyError('INVALID_FIELD', `terminal ${field} must be an integer from 0 through ${TERMINAL_MAX_PADDING}`)
   }
   return value
 }
@@ -220,13 +225,13 @@ export function resolveTerminalOutputPolicy(
   const policy: ResolvedTerminalOutputPolicy = {
     version: TERMINAL_OUTPUT_POLICY_VERSION,
     useAscii,
-    paddingX: nonNegativeInteger(
+    paddingX: padding(
       optionalField(input, 'paddingX'),
       'paddingX',
       targetWidth === undefined ? TERMINAL_DEFAULT_PADDING_X : TERMINAL_BOUNDED_PADDING_X,
     ),
-    paddingY: nonNegativeInteger(optionalField(input, 'paddingY'), 'paddingY', TERMINAL_DEFAULT_PADDING_Y),
-    boxBorderPadding: nonNegativeInteger(
+    paddingY: padding(optionalField(input, 'paddingY'), 'paddingY', TERMINAL_DEFAULT_PADDING_Y),
+    boxBorderPadding: padding(
       optionalField(input, 'boxBorderPadding'),
       'boxBorderPadding',
       TERMINAL_DEFAULT_BOX_BORDER_PADDING,

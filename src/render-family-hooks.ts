@@ -99,7 +99,7 @@ export const ZENUML_RENDER_HOOKS = { ...ZENUML_SVG_HOOKS, renderAscii: directTer
 
 export const EVENTMODELING_RENDER_HOOKS = { ...EVENTMODELING_SVG_HOOKS, renderAscii: directTerminalRenderer(ctx => renderEventModelingTerminal(ctx.source.authoredFamilyBody ?? ctx.source.familyBody, ctx.config, ctx.colorMode, ctx.theme)) }
 
-type BuiltinRenderHooks = Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'projectPositioned' | 'renderAscii' | 'lowerScene'>
+type BuiltinRenderHooks = Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'authoredExtent' | 'projectPositioned' | 'renderAscii' | 'lowerScene'>
 
 function renderFlowchartTerminal(ctx: AsciiContext, model = terminalInputModel(ctx.source.originalText, ctx.source.familyBody)): TerminalArtifact {
   if (flowchartUsesSwimlaneLayout(ctx.source.config)) return renderSwimlaneTerminal(ctx)
@@ -123,6 +123,8 @@ function renderFlowchartTerminal(ctx: AsciiContext, model = terminalInputModel(c
   // route (cyclic-labelled-9-chains lays out as one chain whose many skip
   // links outnumber the lanes beside it), the declaration-order roots of
   // the mermaid-ascii port are tried, and kept if they route every link.
+  // Every cell either grid places, retries included, counts against the
+  // render's TERMINAL_MAX_CELL_WRITES.
   const unrouted = (candidate: typeof graph) => candidate.canvas.diagnostics.some(diagnostic => diagnostic.code === 'TERMINAL_GEOMETRY_COLLISION')
   if (unrouted(graph)) {
     const fallback = convertToAsciiGraph(layoutGraph, config)

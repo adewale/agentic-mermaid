@@ -28,7 +28,8 @@
 // ============================================================================
 
 import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
-import { getFrontmatterScalar } from '../mermaid-source.ts'
+import { getFrontmatterMap, getFrontmatterScalar } from '../mermaid-source.ts'
+import { boolean, configValue, spacing, type ConfigValueRule } from '../shared/config-value-rules.ts'
 
 /** Wired keys, resolved and validated. All optional: absent = default. */
 export interface ResolvedSequenceConfig {
@@ -49,6 +50,14 @@ const WIRED_NUMBER_FIELDS = [
   'messageMargin', 'noteMargin', 'activationWidth',
 ] as const
 
+/** The values each wired key admits, read by the resolver and the
+ * diagnostics alike: sizes and gaps no larger than a Scene can hold. */
+export const SEQUENCE_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = {
+  ...Object.fromEntries(WIRED_NUMBER_FIELDS.map(key => [key, spacing])),
+  showSequenceNumbers: boolean,
+  wrap: boolean,
+}
+
 /**
  * Resolve the wired `sequence` config section from the merged frontmatter map
  * (YAML frontmatter `config.sequence` and `%%{init: {"sequence": …}}%%` both
@@ -58,9 +67,10 @@ const WIRED_NUMBER_FIELDS = [
 export function resolveSequenceConfig(frontmatter: MermaidFrontmatterMap | undefined): ResolvedSequenceConfig {
   if (!frontmatter) return {}
   const out: ResolvedSequenceConfig = {}
+  const section = getFrontmatterMap(frontmatter, ['sequence'])
   for (const field of WIRED_NUMBER_FIELDS) {
-    const value = getFrontmatterScalar<number>(frontmatter, ['sequence', field])
-    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) out[field] = value
+    const value = configValue<number>(SEQUENCE_VALUE_RULES, section, field)
+    if (value !== undefined) out[field] = value
   }
   const numbers = getFrontmatterScalar<boolean>(frontmatter, ['sequence', 'showSequenceNumbers'])
   if (numbers === true) out.showSequenceNumbers = true

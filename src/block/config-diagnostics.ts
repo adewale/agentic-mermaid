@@ -1,5 +1,5 @@
 import type { FamilyOperations } from '../agent/families.ts'
-import { boolean, nonNegative } from '../shared/config-value-rules.ts'
 import { diagnoseFamilyConfig } from '../shared/family-config-diagnostics.ts'
+import { BLOCK_VALUE_RULES } from './config.ts'
 
-export const diagnoseBlockConfig: NonNullable<FamilyOperations['configDiagnostics']> = context => diagnoseFamilyConfig('block', context, { padding: nonNegative, useMaxWidth: boolean })
+export const diagnoseBlockConfig: NonNullable<FamilyOperations['configDiagnostics']> = context => diagnoseFamilyConfig('block', context, BLOCK_VALUE_RULES)

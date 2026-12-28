@@ -4,12 +4,18 @@ import { layoutEventModeling } from '../eventmodeling/layout.ts'
 import { lowerEventModelingScene } from '../eventmodeling/renderer.ts'
 import { f, retainedLabelGeometry } from '../positioned-views/geometry.ts'
 import type { DiagramColors } from '../theme.ts'
+import { configValue, spacing, type ConfigValueRule } from '../shared/config-value-rules.ts'
+import { diagnoseFamilyConfig } from '../shared/family-config-diagnostics.ts'
+
+/** The `eventmodeling` keys this renderer reads, and the values it admits;
+ * its diagnostics read the same table. */
+const EVENTMODELING_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = { padding: spacing, rowHeight: spacing }
 export const EVENTMODELING_SVG_HOOKS = {
+  configDiagnostics: context => diagnoseFamilyConfig('eventmodeling', context, EVENTMODELING_VALUE_RULES),
   normalizeRequest: ctx => {
-    const config = ctx.source.config.eventmodeling as Record<string, unknown> | undefined
-    const padding = config?.padding
-    const rowHeight = config?.rowHeight
-    return { renderOptions: { ...ctx.renderOptions, ...(ctx.renderOptions.padding === undefined && typeof padding === 'number' && Number.isFinite(padding) && padding >= 0 ? { padding } : {}) }, familyConfig: { rowHeight: typeof rowHeight === 'number' && Number.isFinite(rowHeight) && rowHeight >= 0 ? rowHeight : 0 }, appearance: { family: { palette: ctx.colors } } }
+    const config = ctx.source.config.eventmodeling
+    const padding = configValue<number>(EVENTMODELING_VALUE_RULES, config, 'padding')
+    return { renderOptions: { ...ctx.renderOptions, ...(ctx.renderOptions.padding === undefined && padding !== undefined ? { padding } : {}) }, familyConfig: { rowHeight: configValue<number>(EVENTMODELING_VALUE_RULES, config, 'rowHeight') ?? 0 }, appearance: { family: { palette: ctx.colors } } }
   },
   statementEnds: eventModelingStatementEnds,
   layout: ctx => {

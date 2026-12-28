@@ -561,7 +561,7 @@ export function layoutErGroupsOnly(layout: ErLayout, work: ErGeometryWork, settl
     } else if (from && to) {
       points.push(...erExteriorRoute(from, to))
     }
-    addRelationship(layout, { entity1: relation.entity1, entity2: relation.entity2, cardinality1: relation.cardinality1, cardinality2: relation.cardinality2, label: relation.label, ...(relation.labelContent ? { labelContent: relation.labelContent } : {}), identifying: relation.identifying }, points)
+    addRelationship(layout, index, points)
   }
   settle(layout, blocks, work, framePadding, interior.padding)
   const groups = layout.groupBoxes.map(at => boxAt(layout, at))

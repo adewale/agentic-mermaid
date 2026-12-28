@@ -316,6 +316,9 @@ export function assessFamilyLayoutRead<Node, Edge, Group, Label>(read: FamilyHar
   const checkRect = <Item>(kind: 'node' | 'label' | 'group', item: Item, idOf: (item: Item) => string, bounds: { x: number; y: number; w: number; h: number } | undefined): void => {
     if (!bounds) return
     if (!finiteRect(bounds.x, bounds.y, bounds.w, bounds.h)) violations.push({ metric: 'nonFiniteGeometry', detail: `${kind} ${idOf(item)}` })
+    // An empty label (a pseudo-state's) has no width and so no ink: its line
+    // height alone cannot leave the canvas.
+    else if (kind === 'label' && (bounds.w === 0 || bounds.h === 0)) return
     else if (bounds.x < -TOL || bounds.y < -TOL || bounds.x + bounds.w > read.width() + TOL || bounds.y + bounds.h > read.height() + TOL) {
       violations.push({ metric: 'offCanvas', detail: kind === 'node' ? `node ${idOf(item)} at (${bounds.x},${bounds.y}) ${bounds.w}×${bounds.h}` : `${kind} ${idOf(item)}` })
     }
