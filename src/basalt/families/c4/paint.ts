@@ -23,6 +23,7 @@ import { graphEdgeOccurrences, graphMarkerDefinitions } from '../../../graph-edg
 import { c4LabelBox } from './labels.ts'
 import { c4SourceLine } from '../../../c4/projection.ts'
 import { c4BoundaryTitleAnchor } from './title.ts'
+import { BasaltInvariantError } from '../../invariant-error.ts'
 
 /** The C4 paint program on Basalt, for any drawing factory (the direct
  * writer or the Scene). It carries the part of the shared graph lowering C4
@@ -259,7 +260,7 @@ function relationshipFields(edge: PositionedEdge, style: ResolvedRenderStyle, sc
   const resource = (position: 'start' | 'end'): MarkerDescriptor => {
     const id = `${markerIdPrefix((position === 'start' ? edge.startMarker : edge.endMarker) ?? 'arrow')}${position === 'start' ? '-start' : ''}${color ? `-${markerSuffix(color)}` : ''}`
     const marker = markerResources.find(candidate => candidate.id === id)
-    if (!marker) throw new Error(`Missing marker resource "${id}"`)
+    if (!marker) throw new BasaltInvariantError(`Missing marker resource "${id}"`)
     return marker
   }
   const startMarker = edge.hasArrowStart ? resource('start') : undefined, endMarker = edge.hasArrowEnd ? resource('end') : undefined
@@ -281,7 +282,7 @@ function relationshipFields(edge: PositionedEdge, style: ResolvedRenderStyle, sc
   })
   if (style.edgeBendRadius > 0) {
     const projection = graphEdgePathProjection({ points, style: edge.style, inlineStyle: edge.inlineStyle, hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }, style)
-    if (!projection) throw new Error(`Missing path projection for C4 relationship "${sceneId}"`)
+    if (!projection) throw new BasaltInvariantError(`Missing path projection for C4 relationship "${sceneId}"`)
     return fields(projection.geometry, projection.contours)
   }
   return fields(connectorPolylineGeometry(points))
