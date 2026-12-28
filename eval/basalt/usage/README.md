@@ -61,6 +61,9 @@ The runner prepares everything itself, under a cache outside the repository
   (`bun install --frozen-lockfile`, `bun run build`, `npm pack`) and the
   tarball installed with npm into its own prefix. AM head is installed twice,
   **A** and **B**: the same bytes in two directories, the A/A control.
+  `--am-rev LABEL=REV` (repeatable; a bare `REV` is labelled by its commit)
+  adds another revision as an arm, built the same way (for example a fix
+  branch, or the previous head to see the change since the last run).
 - **Mermaid 13.0.0, Pele 1.13.0, BM 1.1.3, ZM 5.17.0** are npm installs, each
   in its own prefix (`--ignore-scripts`). Mermaid's CLI `mmdc`
   (`@mermaid-js/mermaid-cli@12.2.0`) is installed with its scripts so
@@ -99,7 +102,7 @@ reason and are never timed.
 | scenario | what is timed | arms |
 | --- | --- | --- |
 | `agent-edit-loop` | a warm persistent process renders SVG for every step of every sequence (the first included), after warm-up renders of sources outside the timed set; per-step wall and thread CPU inside the process around the public call | all; plus, AM only, the agent's real step (`verifyMermaid` + `renderMermaidSVG` + `layoutMermaidWithReceipt` serialized to JSON) in separate processes |
-| `mcp` | each server over stdio as an agent client calls it: per step the verify tool, then the SVG render tool; latency from request write to response line, transport included | AM head A/B and Main (`verify`, `render_svg`); ZM (`validate_mermaid`, `render_mermaid_svg`). Mermaid 13, Pele and BM ship no MCP server |
+| `mcp` | each server over stdio as an agent client calls it: per step the verify tool, then the SVG render tool; latency from request write to response line, transport included. A verify call that returns a verdict is timed whether the verdict passes or fails (AM's `verify` answers an empty diagram with `isError` and its verdict); every step a server's gate does not admit, and every admitted step missing from a round, is counted with its reason in the report's timed-steps table | AM head A/B and Main (`verify`, `render_svg`); ZM (`validate_mermaid`, `render_mermaid_svg`). Mermaid 13, Pele and BM ship no MCP server |
 | `docs-build` | a fresh process imports the package and renders every real diagram once, as a static-site build does: spawn-to-exit wall, process CPU, peak RSS; and in-process render time summed over the diagrams every arm renders | all library arms |
 | `one-shot` | spawn to exit: the library's import + first render of one small real flowchart, and each CLI as typed (`am render`, Mermaid 13's `mermaid render`, `zombie-mermaid render`, `mmdc`) | all; Pele and BM ship no CLI |
 

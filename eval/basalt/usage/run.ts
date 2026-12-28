@@ -9,7 +9,8 @@
 //   bun eval/basalt/usage/run.ts                  full run (quiet machine only)
 //
 // Options: --scenarios a,b  --out DIR  --cache DIR  --head-rev REV  --main-rev REV
-// --sequences FILE  --seed N  --rounds N  --wait-lock PATH (repeatable)
+// --am-rev LABEL=REV (repeatable)  --sequences FILE  --seed N  --rounds N
+// --wait-lock PATH (repeatable)
 // --no-bun  --no-mmdc  --prepare-only  --gate-only
 //
 // Projects are installed from their released packages (npm) or, for Agentic
@@ -40,6 +41,9 @@ const ONESHOT_RUNS = QUICK ? 3 : 30
 const SCENARIOS = (arg('--scenarios') ?? 'agent-edit-loop,mcp,docs-build,one-shot').split(',')
 const HEAD_REV = arg('--head-rev') ?? 'origin/basalt-backend'
 const MAIN_REV = arg('--main-rev') ?? '78dc57487'
+// More Agentic Mermaid revisions as arms beside head and Main: `LABEL=REV`,
+// or a bare REV labelled by its commit.
+const EXTRA_REVS = args('--am-rev').map(spec => { const cut = spec.indexOf('='); return cut < 0 ? { label: undefined, rev: spec } : { label: spec.slice(0, cut), rev: spec.slice(cut + 1) } })
 const LOCKS = [...args('--wait-lock'), ...(process.env.USAGE_WAIT_LOCKS?.split(':').filter(Boolean) ?? [])]
 const PEERS = { mermaid: '13.0.0', pele: '1.13.0', 'beautiful-mermaid': '1.1.3', 'zombie-mermaid': '5.17.0' } as const
 const MMDC = '@mermaid-js/mermaid-cli@12.2.0'
@@ -135,6 +139,10 @@ function prepare() {
   am('am-head-a', 'AM head A', headSha, headTgz, 'A')
   am('am-head-b', 'AM head B', headSha, headTgz, 'B')
   am('am-main', 'AM Main', mainSha, mainTgz)
+  for (const extra of EXTRA_REVS) {
+    const sha = resolveRev(extra.rev)
+    am(`am-${sha.slice(0, 9)}`, `AM ${extra.label ?? sha.slice(0, 9)}`, sha, amTarball(sha))
+  }
   const peer = (key: string, label: string, name: keyof typeof PEERS, adapter: Arm['adapter'], cli?: (root: string) => string[], mcp?: (root: string) => Arm['mcp']) => {
     const prefix = npmPrefix(`${name}@${PEERS[name]}`, `${name}@${PEERS[name]}`), root = join(prefix, 'node_modules', name)
     arms.push({ key, label, project: name, version: pkgVersion(prefix, name), adapter, module: nodeResolve(prefix, name), root, runtime: 'node', cli: cli?.(root), mcp: mcp?.(root) })
@@ -250,18 +258,29 @@ class McpClient {
     stdin.flush()
     return this
   }
-  /** One tool call; returns its latency and the SVG or verdict it carried. */
-  async tool(which: 'render' | 'verify', source: string): Promise<{ ms: number; ok: boolean; svg?: string; error?: string }> {
+  /** One tool call; returns its latency and the SVG or verdict it carried.
+   * `ok` means the call did its work: a render returned an SVG, a verify
+   * returned a verdict. A failing verdict (`passed: false`) is a completed
+   * verify call: AM's `verify` answers an empty or broken diagram with
+   * `isError` and its verdict, and the agent waits for that answer too. */
+  async tool(which: 'render' | 'verify', source: string): Promise<{ ms: number; ok: boolean; passed?: boolean; svg?: string; error?: string }> {
     const [name, field] = this.arm.mcp![which]
     const { ms, message } = await this.request('tools/call', { name, arguments: { [field]: source } })
     const result = message.result as { content?: { text?: string }[]; isError?: boolean; structuredContent?: Record<string, unknown> } | undefined
     const text = result?.content?.[0]?.text ?? ''
-    if (!result || result.isError) return { ms, ok: false, error: (text || JSON.stringify(message.error)).slice(0, 200) }
+    if (!result) return { ms, ok: false, error: `no tool result: ${JSON.stringify(message.error ?? message).slice(0, 180)}` }
+    if (which === 'verify') {
+      if (this.arm.adapter !== 'agentic') return { ms, ok: true, passed: !result.isError }
+      let verdict: { ok?: unknown } | undefined
+      try { verdict = JSON.parse(text) } catch {}
+      return typeof verdict?.ok === 'boolean' ? { ms, ok: true, passed: verdict.ok && !result.isError } : { ms, ok: false, error: `no verdict: ${text.slice(0, 180)}` }
+    }
+    if (result.isError) return { ms, ok: false, error: text.slice(0, 200) || 'isError with no text' }
     if (this.arm.adapter === 'agentic') {
       const payload = JSON.parse(text) as { ok?: boolean; svg?: string; error?: string }
-      return which === 'render' ? { ms, ok: payload.ok === true && typeof payload.svg === 'string', svg: payload.svg, error: payload.error } : { ms, ok: true }
+      return { ms, ok: payload.ok === true && typeof payload.svg === 'string', svg: payload.svg, error: payload.error }
     }
-    return which === 'render' ? { ms, ok: text.includes('<svg'), svg: text } : { ms, ok: true }
+    return { ms, ok: text.includes('<svg'), svg: text, ...(text.includes('<svg') ? {} : { error: text.slice(0, 200) || 'no SVG' }) }
   }
   close() { try { this.proc.kill() } catch {} }
 }
@@ -487,17 +506,29 @@ if (SCENARIOS.includes('mcp')) {
   const steps = sequences.flatMap((s, qi) => s.steps.map((source, si) => ({ qi, si, source })))
   // Gate: an untimed session per server; a step is admitted when render returns an admitted SVG.
   const mcpGate = new Map<string, Set<number>>()
+  const notAdmitted = new Map<string, Map<string, number>>()
   await Promise.all(arms.map(async arm => {
     let client = await new McpClient(arm).start()
-    const ok = new Set<number>()
+    const ok = new Set<number>(), reasons = new Map<string, number>()
+    const reject = (reason: string) => { const r = reason.replace(/\s+/g, ' ').slice(0, 80); reasons.set(r, (reasons.get(r) ?? 0) + 1) }
     for (const [i, step] of steps.entries()) {
-      try { const r = await client.tool('render', step.source); if (r.ok && !svgRejection(r.svg, step.source)) ok.add(i) } catch { client.close(); client = await new McpClient(arm).start() }
+      try {
+        const r = await client.tool('render', step.source)
+        const why = r.ok ? svgRejection(r.svg, step.source) : `render: ${r.error ?? 'failed'}`
+        if (why) reject(why); else ok.add(i)
+      } catch (error) { reject(`call failed (server restarted): ${String((error as Error).message ?? error)}`); client.close(); client = await new McpClient(arm).start() }
     }
     client.close()
     mcpGate.set(arm.key, ok)
+    notAdmitted.set(arm.key, reasons)
   }))
   const render = new Map(arms.map(a => [a.key, steps.map(() => [] as number[])]))
   const verify = new Map(arms.map(a => [a.key, steps.map(() => [] as number[])]))
+  // Every admitted step is timed in every round or counted here with why not;
+  // failing verdicts are timed and counted beside them.
+  const untimed = new Map(arms.map(a => [a.key, new Map<string, number>()]))
+  const failingVerdicts = new Map(arms.map(a => [a.key, 0]))
+  const miss = (key: string, reason: string) => { const m = untimed.get(key)!, r = reason.replace(/\s+/g, ' ').slice(0, 100); m.set(r, (m.get(r) ?? 0) + 1) }
   const warmSources = families.map((f, i) => `${sequences.find(s => s.family === f)!.steps[0]}\n%% warmup ${i}\n`)
   for (let round = 0; round < ROUNDS; round++) {
     log(`mcp round ${round + 1}/${ROUNDS}`)
@@ -511,8 +542,16 @@ if (SCENARIOS.includes('mcp')) {
         try {
           const v = await clients.get(arm.key)!.tool('verify', step.source)
           const r = await clients.get(arm.key)!.tool('render', step.source)
-          if (v.ok && r.ok) { verify.get(arm.key)![i]!.push(v.ms); render.get(arm.key)![i]!.push(r.ms) }
-        } catch (error) { log(`${arm.key} MCP call failed: ${String(error).slice(0, 120)}; restarting`); clients.get(arm.key)!.close(); clients.set(arm.key, await new McpClient(arm).start()) }
+          if (!v.ok) miss(arm.key, `verify: ${v.error}`)
+          else if (!r.ok) miss(arm.key, `render: ${r.error}`)
+          else {
+            verify.get(arm.key)![i]!.push(v.ms); render.get(arm.key)![i]!.push(r.ms)
+            if (v.passed === false) failingVerdicts.set(arm.key, failingVerdicts.get(arm.key)! + 1)
+          }
+        } catch (error) {
+          miss(arm.key, `call failed (server restarted): ${String((error as Error).message ?? error)}`)
+          log(`${arm.key} MCP call failed: ${String(error).slice(0, 120)}; restarting`); clients.get(arm.key)!.close(); clients.set(arm.key, await new McpClient(arm).start())
+        }
       }
     }
     for (const c of clients.values()) c.close()
@@ -535,7 +574,16 @@ if (SCENARIOS.includes('mcp')) {
   mcpRows(arms, render, 'Render call, all MCP servers', SEED + 60)
   mcpRows(arms, sumSeries, 'Agent step = verify call + render call, all MCP servers', SEED + 61)
   mcpRows(arms.filter(a => a.adapter === 'agentic'), render, 'Render call, AM head vs Main', SEED + 62)
-  results.mcp = { render: Object.fromEntries(render), verify: Object.fromEntries(verify), admitted: Object.fromEntries([...mcpGate].map(([k, v]) => [k, v.size])) }
+  line(`**Timed steps per arm** (admitted steps × ${ROUNDS} rounds; a step missing from a round is listed with why; a failing verdict is a timed verify call):`)
+  line()
+  const listed = (counts: Map<string, number>) => [...counts].sort((a, b) => b[1] - a[1]).map(([r, n]) => `${n} ${r}`).join('; ') || '—'
+  table(['arm', 'steps', 'not admitted (why)', 'admitted', 'timed in every round', 'untimed step-rounds (why)', 'timed failing verdicts (step-rounds)'], arms.map(arm => {
+    const admitted = mcpGate.get(arm.key)!.size, reasons = untimed.get(arm.key)!
+    const full = steps.filter((_, i) => mcpGate.get(arm.key)!.has(i) && render.get(arm.key)![i]!.length === ROUNDS).length
+    return [arm.label, String(steps.length), `${steps.length - admitted} (${listed(notAdmitted.get(arm.key)!)})`, String(admitted), String(full), `${sum([...reasons.values()])} (${listed(reasons)})`, String(failingVerdicts.get(arm.key))]
+  }))
+  line()
+  results.mcp = { render: Object.fromEntries(render), verify: Object.fromEntries(verify), admitted: Object.fromEntries([...mcpGate].map(([k, v]) => [k, v.size])), notAdmitted: Object.fromEntries([...notAdmitted].map(([k, v]) => [k, Object.fromEntries(v)])), untimed: Object.fromEntries([...untimed].map(([k, v]) => [k, Object.fromEntries(v)])), failingVerdicts: Object.fromEntries(failingVerdicts) }
   save()
 }
 
