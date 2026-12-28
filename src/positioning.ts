@@ -13,6 +13,7 @@ import type { FamilyLayoutContext } from './agent/family-registry.ts'
 import type { FamilyId } from './agent/types.ts'
 import { assessRenderedLayoutHardViolations } from './family-rubric.ts'
 import { LayoutCertificationError } from './layout/certification-error.ts'
+import { AuthoredGeometryError } from './layout/authored-geometry-error.ts'
 import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { authoredCause, finalFamilyReceipt, finalFamilyRefuses, withFinalFamilyCheck } from './layout/final-family-policy.ts'
 export { finalFamilyReceipt, withFinalFamilyCheck } from './layout/final-family-policy.ts'
@@ -132,13 +133,21 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     const staged = stagedGraphLayout()?.(request, source)
     // A fresh result is the seam's own wrapper: its uncertified receipt must
     // never be written onto a descriptor-owned object.
+    const authored = descriptor.authoredExtent
+    let context: FamilyLayoutContext | undefined
     const result = staged?.result ?? { ...normalizeFamilyLayoutResult(
       withGraphLayoutDecisionObserver(decision => {
         produced.push(decision)
         retainRequestGraphLayoutDecision(request, decision, role)
       }, () => {
-        const context = effectiveFamilyLayoutContext(request, source)
-        return drawing ? drawing(context) : descriptor.layout!(context)
+        const laid = context = effectiveFamilyLayoutContext(request, source)
+        try { return drawing ? drawing(laid) : descriptor.layout!(laid) } catch (error) {
+          // A refusal the family's layout throws is the author's when the
+          // layout with the authored extent at its defaults draws.
+          if (!authored?.refusals?.some(refusal => error instanceof refusal)) throw error
+          const fields = authoredCause(authored.fields(laid), atDefaults => (authored.layoutAtDefaults(laid, atDefaults), true))
+          throw fields.length ? new AuthoredGeometryError(fields, error as Error) : error
+        }
       }),
     ) }
     for (const decision of produced) retainGraphLayoutDecision(result, decision)
@@ -157,8 +166,8 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
           return { view, violations: assessRenderedLayoutHardViolations({ ...view, kind: familyId }) }
         }
         const { view, violations } = assess(result)
-        const authored = result.authoredExtent
-        const cause = authored && (() => authoredCause(authored.fields, fields => !finalFamilyRefuses(request, assess(authored.atDefaults(fields)).violations)))
+        const laid = context
+        const cause = authored && laid && (() => authoredCause(authored.fields(laid), fields => !finalFamilyRefuses(request, assess(normalizeFamilyLayoutResult(authored.layoutAtDefaults(laid, fields))).violations)))
         const uncertified = finalFamilyReceipt(request, strategy, violations, () => retainedProjections.set(result, view), () => graphUncertifiedReceipt(result.positioned), cause)
         if (uncertified) result.uncertifiedLayout = uncertified
         else delete result.uncertifiedLayout

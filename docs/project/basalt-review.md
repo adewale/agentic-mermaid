@@ -5136,4 +5136,20 @@ area check.
 - Suggested change: one optional descriptor hook (for example `layoutAtDefaults(ctx, fields)`) that `positionFamily` calls on both refusal paths (an error thrown from layout, as ER's, and an off-canvas refusal at the final check), so `FamilyLayoutResult` is plain data and ER's catch becomes a declaration.
 - How to confirm: the R58-1 parity rows pass unchanged; `FamilyLayoutResult` has no function-valued member; `er.ts` no longer calls `authoredCause`.
 
-Response:
+Response: fixed (introduced by the R58-1 fix). One optional descriptor
+hook, `authoredExtent` (`FamilyAuthoredExtent` in
+`src/agent/family-registry.ts`): `fields(ctx)`, the extent fields the request
+sets; `layoutAtDefaults(ctx, fields)`, the layout with those at their
+defaults; and `refusals`, the error classes the family's layout throws to
+refuse geometry those fields can cause. `positionFamily` applies it on both
+refusal paths, through `authoredCause` in each: an error of a listed class
+thrown from layout, and the final check's off-canvas refusal. XYChart,
+Quadrant and ER declare it; ER's catch becomes `refusals:
+[ErRouteGeometryError]`. `FamilyLayoutResult` is plain data again, `er.ts`
+no longer calls `authoredCause`, and registration snapshots the hook as it
+does `existingTargets`. The one widening: a family declaring the hook gets
+both paths, so an ER off-canvas refusal with an authored rank gap is now
+also checked against ER's own gap (no real diagram reaches it). A
+behaviour-preserving refactor, so no failing-base test: the R58-1 parity rows
+pass unchanged, and SVG/ASCII digest a9c006d1974af67d and verify payloads
+b76727f822ae8065 on the 656 real diagrams are unchanged.
