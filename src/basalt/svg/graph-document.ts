@@ -7,7 +7,8 @@
 import { toFinite } from '../../agent/types.ts'
 import { renderMultilineText, type PreparedTextEmission } from '../../multiline-utils.ts'
 import type { OutputSecurityDiagnostic } from '../../output-security.ts'
-import type { ResolvedRenderRequest } from '../../render-contract.ts'
+import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
+import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
 import { connectorMarkerReadRegions, connectorPaintReadBounds, paintedBox, paintedStrokeExtent, ribbonCubicPointBounds } from '../../scene/bounds.ts'
 import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, type ConnectorPathProjectionSegment } from '../../scene/connector-geometry.ts'
@@ -23,6 +24,7 @@ import { PaintLayoutCertificationError, type PaintLabelVisitor, type PaintLayout
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
 import { paintCertificationRefuses, secureFinalGraphicalSvg } from '../../shared/graphical-output.ts'
 import { certificationAsked } from '../../shared/certification-ask.ts'
+import { keepsLateCertificate } from '../../shared/late-certificate.ts'
 import { paintViewportFromExtrema } from '../../scene/paint-viewport.ts'
 import { assertFinalSvgByteBudget, createFinalSvgByteBudget, SCENE_VALIDATION_LIMITS as LIMITS, isLongPathData, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
@@ -47,7 +49,7 @@ import { createReadPaintRecorder } from './paint-recorder.ts'
 import { compoundRead, connectorPathRead, connectorRead, iconPathRead, pathRead, pointsRead, scalarRead } from './read-records.ts'
 import { visitSemanticPathRefs } from './semantic-path.ts'
 import { edgeLabelGroupTag, iconGroupTag, imageGroupTag, nodeGroupTag, stateNoteGroupTag, subgraphGroupTag } from './group-tags.ts'
-import { lowerRouteRectangleDrawing, partNames, prepareRouteDrawing, requestAppearance, routeDrawingReads, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
+import { keptDrawing, lowerRouteRectangleDrawing, partNames, prepareRouteDrawing, requestAppearance, routeDrawingReads, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
 
 type Point = Readonly<{ x: number; y: number }>
 type PieceKind = 'command' | 'number' | 'separator'
@@ -139,6 +141,9 @@ export interface WrittenGraphDocument {
   /** The records the paint checker reads, kept only when the request asked
    * for certification when it was written (plan decision 45). */
   readonly paint?: WrittenGraphPaint
+  /** Without those records: the same drawing written again with them, for
+   * one late certificate read (plan decision 98). */
+  readonly repaint?: () => WrittenGraphPaint
   readonly bound: DrawnGraphBounds
 }
 
@@ -159,7 +164,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const prefix = request.renderOptions.idPrefix ?? '', compact = request.renderOptions.compact ?? false
   const slab = native.source.geometry, boxes = slab.boxes
   // The paint records only the certificate reads are kept for a request that
-  // asks for it; a late read of an unasked render draws again.
+  // asks for it; a late read of an unasked render writes them again, from the
+  // rows kept within the byte bound (plan decision 98), else from a new render.
   const asked = certificationAsked(request)
   // The running totals the Scene validator's limits are judged against.
   let points = 0, textCharacters = 0, longestPath = 0
@@ -569,7 +575,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     maxAggregateSerializationBytes: serializationBytes, maxSerializationBytesPerNode: serializationBytes, maxFinalSvgBytes: serializationBytes,
     maxDepth: deepest, maxTextLength: isLongPathData(longestPath) ? Infinity : longestPath, maxExtent: Math.max(finalHeader.width, finalHeader.height) }
   if (!withinDrawnGraphLimits(bound)) chargeDrawnGraph(parts, { header: shell.source, finalHeader, markers: defs.markers, colors: recipe.colors })
-  return { svg: written.svg, request, compact, admitPrecompact: budget.assert, finalHeader, ...(paint ? { paint } : {}),
+  return { svg: written.svg, request, compact, admitPrecompact: budget.assert, finalHeader,
+    ...(paint ? { paint } : keepsLateCertificate(written.svg.length) ? { repaint: lateRepaint(keptDrawing(data), request) } : {}),
     viewport: { expanded: policy?.expanded ?? false, viewport: { x: policy ? n(policy.viewport.x) : 0, y: policy ? n(policy.viewport.y) : 0, width: n(policy?.viewport.width ?? recipe.width), height: n(policy?.viewport.height ?? recipe.height) } },
     bound }
 
@@ -587,24 +594,41 @@ type GraphLayoutPaint = Readonly<{ uncertifiedLayout?: PaintLayoutCertification[
 
 /** A written drawing's certificate: computed once, on the first ask, from the
  * paint records the writer kept, and the same answer on every later ask. */
-export function writtenGraphCertificate(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined): () => PaintLayoutCertification {
+export function writtenGraphCertificate(output: Pick<WrittenGraphDocument, 'paint' | 'viewport'>, layout: GraphLayoutPaint | undefined): () => PaintLayoutCertification {
   let certificate: PaintLayoutCertification | undefined
   return () => certificate ??= composeGeometryCertification(certifyWrittenGraphPaint(output), layout?.uncertifiedLayout, layout?.layoutCost)
 }
 
 /** The checked paint, for a caller who asked (plan decision 45), then the
- * refusal and security the finished bytes pass before they are returned. */
-export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined,
+ * refusal and security the finished bytes pass before they are returned.
+ * Unasked, the result's `certify` writes the paint again for one late read
+ * (plan decision 98), keeping only the writer's input until then. */
+export function withWrittenGraphSvgPaint<T extends object>(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined,
   use: (paint: PaintLayoutCertification | undefined, secure: () => FinishedGraphSvg) => T): T {
   const request = output.request
   validateDirectSceneHeader(output.finalHeader)
   const paint = certificationAsked(request) ? writtenGraphCertificate(output, layout)() : undefined
-  return use(paint, () => {
+  const result = use(paint, () => {
     if (paint && paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
     output.admitPrecompact()
     if (output.compact) assertFinalSvgByteBudget(output.svg, 'compacted SVG output')
     return secureFinalGraphicalSvg(request, output.svg)
   })
+  return paint || !output.repaint ? result : { ...result, certify: lateWrittenCertificate(output.repaint, output.viewport, layout) }
+}
+
+// Their own functions, so each closure holds only its arguments and not the
+// writer's scope, the drawing and its marks.
+function lateRepaint(data: RouteDrawingData, request: ResolvedRenderRequest): () => WrittenGraphPaint {
+  return () => withTextMeasurementExecution(resolvedRenderExecutionPlanOf(request).textMeasurement, () => writeRouteGraphSvg(data, request).paint!)
+}
+function lateWrittenCertificate(repaint: () => WrittenGraphPaint, viewport: WrittenGraphDocument['viewport'], layout: GraphLayoutPaint | undefined): () => PaintLayoutCertification {
+  let held: (() => WrittenGraphPaint) | undefined = repaint
+  return () => {
+    const paint = held!()
+    held = undefined
+    return writtenGraphCertificate({ paint, viewport }, layout)()
+  }
 }
 
 function lineStyle(style: GraphConnectorRecipe['style']): 'solid' | 'dotted' | 'thick' | 'invisible' { return style === 'dotted' || style === 'thick' || style === 'invisible' ? style : 'solid' }

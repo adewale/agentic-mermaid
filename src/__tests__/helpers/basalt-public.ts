@@ -56,7 +56,7 @@ export function renderOnBasalt(source: string, options: RenderOptions = {}, rend
   try {
     const rendered = onBasalt(() => render(source, options)), call = certify.mock.calls[0], result = certify.mock.results[0]
     if (certify.mock.calls.length !== 1 || !call || result?.type !== 'return') throw new Error('Expected one Basalt drawing with one paint certification')
-    return { ...rendered, output: call[0], paint: result.value }
+    return { ...rendered, output: call[0] as WrittenGraphDocument, paint: result.value }
   } finally { certify.mockRestore() }
 }
 

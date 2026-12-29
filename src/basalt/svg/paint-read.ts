@@ -5,7 +5,7 @@ import type { WrittenGraphDocument } from './graph-document.ts'
 /** The shared checker over the records the writer kept, checking the viewport
  * it emitted; the checker counts its own work from zero (decision 15). A gap in those records
  * keeps its scope: failures and unknowns are never promoted. */
-export function certifyWrittenGraphPaint(output: WrittenGraphDocument): PaintLayoutCertification {
+export function certifyWrittenGraphPaint(output: Pick<WrittenGraphDocument, 'paint' | 'viewport'>): PaintLayoutCertification {
   const paint = output.paint
   if (!paint) throw new TypeError('A drawing written without a certification ask kept no paint records')
   const result = withUnmeasuredText(certifyPaintReads(paint.header, paint.inspection, paint.labels, { outputGaps: paint.gaps, outputSupported: !paint.shadow, emittedViewport: output.viewport }), paint.inspection)

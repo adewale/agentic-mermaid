@@ -378,10 +378,12 @@ describe('QUAL-1: opaque family layout outcomes stay explicit', () => {
 })
 
 // Review R26-3: a layout returned without an ask keeps no drawing for its
-// certificate. Reading the certificate later lays the request out again,
-// asking, as a graphical render's late read draws again, and reports the
-// certificate an up-front ask reports, whatever the caller wrote on the
-// layout meanwhile (review R28-2).
+// certificate. Reading the certificate later draws the kept layout again,
+// asking, where the layout was drawn directly within the byte bound (plan
+// decision 98), and otherwise lays the request out again, as under the Scene
+// assertions the test preload turns on; either reports the certificate an
+// up-front ask reports, whatever the caller wrote on the layout meanwhile
+// (review R28-2).
 describe('a late read of a layout certificate', () => {
   it.each(['flowchart', 'state', 'er', 'block', 'class', 'sequence'])('%s lays out again and equals an up-front ask', id => {
     const source = BUILTIN_FAMILY_METADATA.find(family => family.id === id)!.example!
@@ -416,7 +418,10 @@ describe('a late read of a layout certificate', () => {
       const { layoutMermaidWithReceipt } = await import(root + 'agent/index.ts');
       const { withPerformanceObserver } = await import(root + 'performance-observations.ts');
       const events = [];
-      withPerformanceObserver(event => { if (event.kind === 'cache' && (event.owner === 'direct-drawing' || event.owner === 'positioned-scene')) events.push(event.owner + ' ' + event.outcome) }, () => {
+      withPerformanceObserver(event => {
+        if (event.kind === 'cache' && (event.owner === 'direct-drawing' || event.owner === 'positioned-scene')) events.push(event.owner + ' ' + event.outcome);
+        if (event.kind === 'work' && event.owner === 'request-layout') events.push('layout');
+      }, () => {
         const unread = layoutMermaidWithReceipt('flowchart LR\\n  A --> B');
         events.push('read ' + unread.receipt.layoutCertification.status);
       });
@@ -424,7 +429,8 @@ describe('a late read of a layout certificate', () => {
     `
     const result = Bun.spawnSync([process.execPath, '-e', probe], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
     expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
-    // The one miss is the read's own relayout, which asks.
-    expect(JSON.parse(new TextDecoder().decode(result.stdout))).toEqual(['direct-drawing miss', 'read passed'])
+    // The one layout is the render's; the one miss is the read's own drawing
+    // of the kept layout, which asks.
+    expect(JSON.parse(new TextDecoder().decode(result.stdout))).toEqual(['layout', 'direct-drawing miss', 'read passed'])
   }, 60000)
 })
