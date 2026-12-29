@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 28 December 2026, about 23:55 UTC, by the integrator (owner's
+Updated 29 December 2026, about 00:55 UTC, by the integrator (owner's
 session). Decisions 1-97 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -109,6 +109,13 @@ session). Decisions 1-97 (plan §10) set the rules; the performance programme
     of its base, level with keeping off (lane, loaded machine); the timing machine's twinned
     confirmation and CI machine 2's call-order sets on `09c5102a9` follow (decision 93: timings
     follow the merge).
+  - Merged 29 December, about 00:45: `basalt/terminal-width` `92d9c666a` (CI machine 2, a fix to
+    engine-errors-2): a terminal width search stops at any error but "too narrow" and reports the
+    width it measured, so the shared cell budget running out no longer widens the stated width
+    (mermaid-6337 at boxBorderPadding 12: 918-919 → 855); 3 of 7,872 real answers change.
+    Real-usage run on `ceb80ef4b` (timing machine, `basalt-timing-results` `346a3d2`): head ÷
+    Main 1.40× SVG per edit, 1.58× agent step, 1.39× MCP verify + render, 1.35× docs build,
+    level with `a9146058d`; MCP verify alone 1.02×.
   - Merged 28 December, about 23:50: `basalt/closer-suffix` `cd97cfb14` (R68-2, R68-3): statement
     columns after an `accDescr {…}` closer are read on the text with the directive blanked, in
     every family (one shared helper; TreeView and Requirement one line each); R67-4's column
