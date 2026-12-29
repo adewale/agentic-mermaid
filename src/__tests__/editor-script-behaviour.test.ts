@@ -19,7 +19,7 @@ import { verifyNoExternalRefs } from '../output-security.ts'
 import { WARNING_TIER } from '../agent/types.ts'
 import { evaluateBrowserScript, FakeDocument, manualTimers, type FakeElement } from './browser-script-harness.ts'
 
-const moduleScripts = new Map(await Promise.all(['font-picker.js', 'config-panel.js', 'export.js', 'helpers.js', 'rendering.js', 'sharing.js', 'init.js', 'zoom.js'].map(async name => [name, await editorModuleScript(name)] as const)))
+const moduleScripts = new Map(await Promise.all(['font-picker.js', 'config-panel.js', 'export.js', 'helpers.js', 'motion.js', 'rendering.js', 'sharing.js', 'init.js', 'zoom.js'].map(async name => [name, await editorModuleScript(name)] as const)))
 const editorScript = (name: string) => moduleScripts.get(name)!
 
 describe('editor startup ownership', () => {
@@ -290,7 +290,7 @@ describe('editor advanced options panel', () => {
   })
 })
 
-describe('editor pane fitting lifecycle', () => {
+describe('editor preview scheduling and pane fitting', () => {
   function panePreview(source = 'pie title Delivery\n"Completed across the organisation": 6\n"Remaining": 4', config = {}, prepare?: () => Promise<void>) {
     const document = new FakeDocument()
     const node = (id: string) => document.element('div', { id })
@@ -306,7 +306,9 @@ describe('editor pane fitting lifecycle', () => {
     }, 'globalThis.previewPaneSize')
     const zooms: number[] = [], automaticFits: number[] = []
     const editor = { value: source }
-    const requests: Array<{ options: unknown; resolve(value: unknown): void }> = []
+    const requests: Array<{ options: unknown; resolve(value: unknown): void; reject(error: Error): void }> = []
+    const statusText = node('status-text')
+    let lastDelay = -1
     let requestStarted!: () => void
     const firstRequest = new Promise<void>(resolve => { requestStarted = resolve })
     const api = evaluateBrowserScript<{
@@ -319,23 +321,80 @@ describe('editor pane fitting lifecycle', () => {
       getComputedStyle, previewPaneSize,
       ResizeObserver: class { constructor(callback: () => void) { resized = callback } observe() {} disconnect() {} },
       ...timers,
-      statusText: node('status-text'), statusDot: node('status-dot'), renderTime: node('render-time'), spinner: node('spinner'),
-      EditorMotion: { adaptiveRenderDelay: () => 100 },
+      setTimeout(callback: () => void, delay: number) { lastDelay = delay; return timers.setTimeout(callback) },
+      statusText, statusDot: node('status-dot'), renderTime: node('render-time'), spinner: node('spinner'),
+      EditorMotion: evaluateBrowserScript(editorScript('motion.js'), {}, 'EditorMotion'),
+      emptyPreviewHtml: () => '', formatRenderErrorHtml: String, extractErrorLocation: () => null,
       editorPaletteInput: () => '', cancelPreviewMotion() {}, applyZoom: (zoom: number) => { zooms.push(zoom) }, fitToView: () => { automaticFits.push(1) }, setEditorErrorLine() {},
       updateExportAvailability() {}, refreshC4Navigation() {}, refreshDiagramTools() {}, updateHash() {},
       verifyNoExternalRefs: () => ({ ok: true, refs: [] }),
-      renderMermaidWithReceipt: (_source: string, options: unknown) => new Promise(resolve => { requests.push({ options, resolve }); requestStarted() }),
+      renderMermaidWithReceipt: (_source: string, options: unknown) => new Promise((resolve, reject) => { requests.push({ options, resolve, reject }); requestStarted() }),
       DOMParser: class { parseFromString() { return { documentElement: document.createElementNS('', 'svg'), querySelector: () => null } } },
     }, '({ scheduleRender, doRender, buildOptions, hasCurrentVerifiedSvgArtifact, get renderRequestVersion() { return renderRequestVersion } })')
     const artifact = (digest: string, family = 'pie') => ({ svg: '<svg/>', receipt: { sharedRequestDigest: digest, requestDigest: digest, appearanceDigest: digest, executionDecision: { family: { id: `family:${family}` } } }, verification: { ok: true, warnings: [] } })
     return {
       api, state, editor, previewInner, requests, firstRequest, timers, artifact, zooms, automaticFits,
-      cancelled: () => cancelled,
+      statusText, lastDelay: () => lastDelay, cancelled: () => cancelled,
       resize: (next = width) => { width = next; resized() },
       changeWidth: (next: number) => { width = next },
       changeHeight: (next: number) => { height = next },
     }
   }
+
+  test('the empty shell leaves the first input immediate, then pending and failed edits coalesce', async () => {
+    const pane = panePreview('')
+    await pane.api.doRender()
+    pane.editor.value = 'flo'
+    pane.api.scheduleRender()
+    expect(pane.lastDelay()).toBe(0)
+    expect(pane.requests).toHaveLength(0)
+    pane.timers.flush()
+    pane.editor.value = 'flow'
+    pane.api.scheduleRender()
+    expect(pane.lastDelay()).toBeGreaterThan(0)
+    pane.timers.flush()
+    pane.requests[1]!.reject(new Error('Incomplete diagram type'))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(pane.statusText.textContent).toBe('Error')
+    expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(false)
+
+    pane.editor.value = 'flowchart LR'
+    pane.api.scheduleRender()
+    expect(pane.lastDelay()).toBeGreaterThan(0)
+    pane.editor.value += '\nA --> B'
+    pane.api.scheduleRender(0)
+    expect(pane.lastDelay()).toBe(0)
+    pane.timers.flush()
+    expect(pane.requests).toHaveLength(3)
+    pane.requests[2]!.resolve(pane.artifact('repaired', 'flowchart'))
+    pane.requests[0]!.reject(new Error('Cancelled'))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(pane.statusText.textContent).toBe('OK')
+    expect(pane.previewInner.dataset.sharedRequestDigest).toBe('repaired')
+    expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(true)
+  })
+
+  test.each(['success', 'error'])('undo ignores a late %s from the original generation of the same source', async result => {
+    const source = 'flowchart LR\nA --> B'
+    const pane = panePreview(source)
+    const original = pane.api.doRender()
+    pane.editor.value = 'flowchart LR\nA -->'
+    pane.api.scheduleRender()
+    pane.editor.value = source
+    pane.api.scheduleRender()
+    expect(pane.cancelled()).toBe(2)
+    pane.timers.flush()
+    expect(pane.requests).toHaveLength(2)
+    pane.requests[1]!.resolve(pane.artifact('restored', 'flowchart'))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(pane.previewInner.dataset.sharedRequestDigest).toBe('restored')
+    if (result === 'success') pane.requests[0]!.resolve(pane.artifact('old', 'flowchart'))
+    else pane.requests[0]!.reject(new Error('Cancelled'))
+    await original
+    expect(pane.previewInner.dataset.sharedRequestDigest).toBe('restored')
+    expect(pane.statusText.textContent).toBe('OK')
+    expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(true)
+  })
 
   test('fitting waits for its option loader and drops a source superseded during loading', async () => {
     let ready!: () => void
