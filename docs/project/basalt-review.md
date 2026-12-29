@@ -5530,3 +5530,42 @@ So 43 medium and 10 small diagrams that R68-1 drew are refused again; 15 medium 
 - How to confirm: the R68-3 rows stay green; a profile of `parseRegisteredMermaid` on a directive-bearing source shows one `accessibilityDirectiveSpans` call fewer; the 2,000-line flowchart parse returns to the base time.
 
 Response: fixed. Parse no longer blanks the authored source: `attachSourceMapSpans` takes only the blanked canonical text (`readableCanonical`) and blanks an authored line from `preserved.accessibilityDirectives`, the spans `sourcePreservationSpans` already computed, the first time a location reads that line (directives found by binary search on the line's start, so no line × directive loop and no copy of untouched lines). The `readable.authored` argument and its `maskAccessibilityDirectivesForSourceMap` call are gone. Spans and locations identical to a9899c679: 102,595 over the 656 real diagrams and their closer variants (single-line, multi-line, `} %% c`, inline `accTitle`/`accDescr`), 0 differ; the 33-family closer sweep still 0 differences; R68-3 rows green. 2,000-line Flowchart with `accTitle` and `accDescr {…}`, one process, three trees interleaved, thread CPU, median of 30, two runs: 4f9b563a2 78.2/75.4 ms, a9899c679 84.1/81.6, head 75.0/75.3; without a directive all three level (51.5-56.0). TreeView keeps its own blanking: its observation gives only the line and the parser's normalized text (box prefixes rewritten), and blanking the context text for every reader would change what Kanban and Venn parse (Venn's suffix tokens, Kanban's indentation), so handing it blanked text needs per-family code; on a 2,000-line TreeView it costs 1.5-2 ms (head 35.7/38.1, 4f9b563a2 34.3/36.1, a9899c679 40.2/41.2). Introduced by cd97cfb14.
+
+## Round 70 (29 December 2026, about 04:35-05:20 UTC)
+
+Post-merge review of fixes merged on the integrator's own check: `basalt-backend`
+`911bf6def` against `a9899c679` (R69-1 `111998c96`, R69-2 `d57d29613`). Reviewer B
+found R69-2 sound: spans identical to the base on 2,724 generated sources in 22
+families, a 2,000-line Flowchart with directives parsing in 69 ms against 80 ms.
+
+### R70-1. Minor. The ER gap rule measures a rounded corner by its bounding box, so correct rounded drawings move or are refused
+
+- **Where:** `src/basalt/families/er/route.ts:405` (a corner's shaft is its quadratic's
+  bounding box plus half a stroke), read by `crowdsGlyph` (`:368`), the `pastGlyph`
+  seat intervals (`:532`) and the final proof (`:709`).
+- **Claim:** with `bendRadius > 0` the box spans the corner's two ends, so its corner
+  opposite the bend holds no ink (the curve's nearest point is about 1.06 × radius
+  away). A tick or circle beside that empty corner counts as within `lineWidth + .25`
+  of a foreign line. The box always contains the ink, so nothing is drawn wrong: correct
+  drawings are moved or refused. The box predates R69-1; R69-1's gap checks made it
+  matter. Default style draws no curves and is unaffected.
+- **Evidence:** official ER #18 with `{ style: { roles: { edge: { lineWidth: 2,
+  bendRadius: 8 } } } }`: the smallest foreign ink gap at `a9899c679` is 7.25 px (both
+  reviewers, independent measures); the 1.875 px quoted in R69-1's Response is from the
+  tick to the box of title2-C2's corner `Q1321.23,134.44 1321.23,142.44`. The head moves
+  title2-title3 from y 148.69 to 151.69 for no defect. This source draws at the base with
+  smallest ink gap 3.00 px (1.25 required) and throws `ER_ROUTE_BLOCKED` "A to C" at the
+  head with `bendRadius: 8`: `erDiagram\ndirection RL\nD }|--o{ C : ""\nE }o..|{ B : "of"\nA ||..|{ C : ""\nE |o--o| C : "is"\nE ||--|| C : "has many"\nB }o--|| B : ""\nB }o--|{ C : x`.
+  In 4,000 random diagrams per style, the newly refused drawings whose base was clear
+  all trace to a corner box (2 at `bendRadius: 8`, 1 at `lineWidth: 2, bendRadius: 8`).
+  Patched copies that bound each corner by 8 or 16 small boxes along the curve render #18
+  and that source byte-identical to the base (reviewers A and B), and keep 0 drawings with
+  a foreign line inside the gap.
+- **Suggested change:** for crowding only (`crowdsGlyph`, the `pastGlyph` intervals and the
+  proof's gap test), measure a corner by its curve, one shared rule, e.g. a few sub-curve
+  boxes; leave the overlap checks as they are. Correct the #18 sentence in R69-1's Response.
+- **How to confirm:** #18 at `lineWidth: 2, bendRadius: 8` byte-identical to `a9899c679`;
+  the RL source draws at `bendRadius: 8` with every foreign ink gap at least
+  `lineWidth + .25`; R69-1's row still refuses at the defaults; 0 real diagrams change at
+  the default style.
+- **Response:**
