@@ -222,26 +222,14 @@ function visitSpreadFields(value: object, write: MarkFieldWrite): void {
   // read, without allocating one.
   for (const key of Reflect.ownKeys(value)) if (isEnumerable.call(value, key)) write(key, Reflect.get(value, key))
 }
-/** Canonical array index keys, which an ordinary object lists first. */
-const ARRAY_INDEX = /^(?:0|[1-9][0-9]*)$/
 /** The fields of `{ [excluded]: _, ...rest } = value`, read as that rest
- * copy reads them (each enumerable own key but the excluded one, at once),
- * for writing in the key order a spread of the copy writes them. Without an
- * index or symbol key that order is the one read; otherwise the copy is made
- * and spread as before. */
+ * copy reads them: each enumerable own key but the excluded one, at once. */
 function restFields(value: object, excluded: string): (write: MarkFieldWrite) => void {
   const keys: PropertyKey[] = [], values: unknown[] = []
-  let reordered = false
   for (const key of Reflect.ownKeys(value)) {
     if (key === excluded || !isEnumerable.call(value, key)) continue
     keys.push(key)
     values.push(Reflect.get(value, key))
-    if (typeof key !== 'string' || ARRAY_INDEX.test(key) && Number(key) < 4294967295) reordered = true
-  }
-  if (reordered) {
-    const rest: Record<PropertyKey, unknown> = {}
-    for (let index = 0; index < keys.length; index++) Object.defineProperty(rest, keys[index]!, { value: values[index], enumerable: true, configurable: true, writable: true })
-    return write => visitSpreadFields(rest, write)
   }
   return write => { for (let index = 0; index < keys.length; index++) write(keys[index]!, values[index]) }
 }

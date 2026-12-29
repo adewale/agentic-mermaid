@@ -101,7 +101,7 @@ export function categoricalPalette(count: number, inputs: CategoricalPaletteInpu
   const known = key === undefined ? undefined : palettes.get(key)
   if (known) return known.slice()
   const colors = categoricalPaletteInternal(count, inputs)
-  if (key !== undefined) palettes.set(key, Object.freeze(colors.slice()), key.length + colors.reduce((units, color) => units + color.length + 8, 0))
+  if (key !== undefined) palettes.set(key, colors.slice(), key.length + colors.reduce((units, color) => units + color.length + 8, 0))
   return colors
 }
 
@@ -112,7 +112,7 @@ export function categoricalPalette(count: number, inputs: CategoricalPaletteInpu
  * bounded in entries and weight. Callers get their own copy. */
 const PALETTE_COUNT_MAX = GUARANTEED_DELTA_E_MAX
 const PALETTE_KEY_UNITS = 192
-const palettes = new WeightedLru<string, readonly string[]>(64, 64 * 2 * (PALETTE_KEY_UNITS + PALETTE_COUNT_MAX * 16))
+const palettes = new WeightedLru<string, string[]>(64, 64 * 2 * (PALETTE_KEY_UNITS + PALETTE_COUNT_MAX * 16))
 
 function paletteKey(count: number, inputs: CategoricalPaletteInputs): string | undefined {
   if (!Number.isInteger(count) || count < 0 || count > PALETTE_COUNT_MAX) return undefined
