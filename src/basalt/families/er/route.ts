@@ -328,6 +328,9 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     charge()
     return a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y
   }
+  // Strokes this far apart read as two; exact touching would visually merge them.
+  const gap = style.lineWidth + .25
+  const widened = (box: Rectangle): Rectangle => rectangleFromEdges(box.x - gap, box.y - gap, box.right + gap, box.bottom + gap)
   // Cards and frames stay where they are while finishing; only routes and
   // caption centres move. A frame's id names it before a card's.
   const subjects = new Map<string, ErBox & { headerHeight?: number; borderWidth: number }>([
@@ -359,6 +362,19 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
       return { index, end, rel, id: end ? rel.entity2 : rel.entity1, point, toward, pieces }
     })
   })
+  /** Whether a foreign line's ink comes within the stroke gap of a glyph's. A
+   * zero cardinality's last piece is its circle, measured as one: the corner of
+   * the circle's box is empty. */
+  const crowdsGlyph = (glyph: ReturnType<typeof glyphs>[number], line: Rectangle): boolean => {
+    const cardinality = glyph.end ? glyph.rel.cardinality2 : glyph.rel.cardinality1
+    charge(glyph.pieces.length)
+    return glyph.pieces.some((piece, at) => {
+      const radius = at === glyph.pieces.length - 1 && cardinality.startsWith('zero-') ? (piece.right - piece.x) / 2 : 0
+      const dx = Math.max(line.x - piece.right + radius, piece.x + radius - line.right, 0)
+      const dy = Math.max(line.y - piece.bottom + radius, piece.y + radius - line.bottom, 0)
+      return Math.hypot(dx, dy) - radius < gap
+    })
+  }
   const terminalDepth = (pieces: readonly Rectangle[], point: Point, horizontal: boolean, sign: number): number => Math.max(0, ...pieces.map(piece => {
     charge()
     return sign > 0 ? (horizontal ? piece.right - point.x : piece.bottom - point.y) : (horizontal ? point.x - piece.x : point.y - piece.y)
@@ -496,14 +512,13 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     let windowX0 = Math.min(...reach.map(b => b.x)), windowX1 = Math.max(...reach.map(b => b.right)), windowY0 = Math.min(...reach.map(b => b.y)), windowY1 = Math.max(...reach.map(b => b.bottom))
     if (horizontal) { windowY0 += low - current; windowY1 += high - current }
     else { windowX0 += low - current; windowX1 += high - current }
-    // The forbidden intervals also reserve separation between glyph strokes.
+    // The forbidden intervals also reserve separation between strokes.
     // Include those near misses even when their ink is outside the full face.
-    const gap = style.lineWidth + .25
-    if (horizontal) { windowY0 -= gap; windowY1 += gap }
-    else { windowX0 -= gap; windowX1 += gap }
-    const window = rectangleFromEdges(windowX0, windowY0, windowX1, windowY1)
+    const window = widened(rectangleFromEdges(windowX0, windowY0, windowX1, windowY1))
     const peers: Rectangle[] = [
       ...glyphQuery(window).filter(g => { charge(); return (g.index !== terminal.index || g.end !== terminal.end) && !laterGlyphs.has(g) }).flatMap(g => g.pieces),
+    ]
+    const foreign = [
       // Caption centers are still movable; finalize them after fixed face slots.
       // They are not immutable obstacles for allocating those slots.
       ...shaftQuery(window).filter(shaft => shaft.index !== terminal.index && !laterOnFace.some(g => { charge(); return g.index === shaft.index && (g.end ? shaft.last : shaft.first) })).map(shaft => shaft.box),
@@ -512,9 +527,13 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     const oppositePieces = new Set(currentGlyphs.filter(g => g.index === terminal.index).flatMap(g => g.pieces))
     charge(oppositePieces.size)
     const leadObstacles = [...obstacleQuery(window).filter(o => (o.id !== terminal.id || !!o.group !== groupIds.has(terminal.id)) && !o.border).map(o => o.box), ...peers.filter(piece => !oppositePieces.has(piece))]
-    const reservations = [...thisGlyph.pieces.map(piece => ({ piece, occupied })), { piece: leadBox, occupied: leadObstacles }]
-    charge(occupied.length + leadObstacles.length + reservations.length)
-    if (current >= low && current <= high && !reservations.some(({piece, occupied}) => occupied.some(other => intersects(piece, other)))) continue
+    // A foreign line keeps the stroke gap from a glyph on every side; the
+    // intervals below add it along the face.
+    const pastGlyph = foreign.map(box => horizontal ? rectangleFromEdges(box.x - gap, box.y, box.right + gap, box.bottom) : rectangleFromEdges(box.x, box.y - gap, box.right, box.bottom + gap))
+    const reservations = [...thisGlyph.pieces.map(piece => ({ piece, occupied: [...occupied, ...pastGlyph] })), { piece: leadBox, occupied: [...leadObstacles, ...foreign] }]
+    charge(occupied.length + leadObstacles.length + 2 * foreign.length + reservations.length)
+    if (current >= low && current <= high && !foreign.some(line => intersects(leadBox, line) || crowdsGlyph(thisGlyph, line))
+      && !leadObstacles.some(other => intersects(leadBox, other)) && !thisGlyph.pieces.some(piece => occupied.some(other => intersects(piece, other)))) continue
     const opposite = currentGlyphs[terminal.index * 2 + 1 - terminal.end]!
     const oppositeHorizontal = opposite.point.y === opposite.toward.y
     if (horizontal !== oppositeHorizontal) {
@@ -535,9 +554,6 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
       const mainLo = horizontal ? piece.x : piece.y, mainHi = horizontal ? piece.right : piece.bottom
       const otherLo = horizontal ? other.x : other.y, otherHi = horizontal ? other.right : other.bottom
       if (mainLo >= otherHi || mainHi <= otherLo) continue
-      // Separate distinct glyph strokes by one actual cardinality stroke width;
-      // exact touching would visually merge their bars and depends on ULPs.
-      const gap = style.lineWidth + .25
       forbidden.push([(horizontal ? other.y : other.x) - ((horizontal ? piece.bottom : piece.right) - current) - gap,
         (horizontal ? other.bottom : other.right) - ((horizontal ? piece.y : piece.x) - current) + gap])
     }
@@ -686,8 +702,11 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
       || sign * ((horizontal ? far.x : far.y) - (horizontal ? glyph.point.x : glyph.point.y)) < terminalDepth(glyph.pieces, glyph.point, horizontal, sign)) throw new ErRouteGeometryError(glyph.rel.entity1, glyph.rel.entity2)
     for (const piece of glyph.pieces) {
       for (const obstacle of obstacleQuery(piece)) if ((obstacle.id !== glyph.id || !!obstacle.group !== groupIds.has(glyph.id)) && intersects(piece, obstacle.box)) throw new ErRouteGeometryError(glyph.rel.entity1, glyph.rel.entity2)
-      for (const shaft of shaftQuery(piece)) if ((shaft.index !== glyph.index || !(glyph.end ? shaft.last : shaft.first)) && intersects(piece, shaft.box)) throw new ErRouteGeometryError(glyph.rel.entity1, glyph.rel.entity2)
+      for (const shaft of shaftQuery(piece)) if (shaft.index === glyph.index && !(glyph.end ? shaft.last : shaft.first) && intersects(piece, shaft.box)) throw new ErRouteGeometryError(glyph.rel.entity1, glyph.rel.entity2)
     }
+  }
+  for (const glyph of allGlyphs) for (const shaft of shaftQuery(widened(glyphBounds.get(glyph)!))) {
+    if (shaft.index !== glyph.index && crowdsGlyph(glyph, shaft.box)) throw new ErRouteGeometryError(glyph.rel.entity1, glyph.rel.entity2)
   }
   for (const label of allLabels) {
     const rel = relationships[label.index]!

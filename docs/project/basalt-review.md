@@ -5465,7 +5465,7 @@ Both reviewers found sound: R67-1's restore of a late-loading scope to its load-
 - Suggested change: no fallback or retry for generated input. Make the evidence two-sided (count sources drawn before and refused after, over medium diagrams as well), and state the remaining class as it is; explain the face-crowding refusal if the caption seat drawn differs from the room reserved.
 - How to confirm: the Response states the regressed count and class; an er-integration row for the source above, if it is made to draw, fails at 4f049369d.
 
-Response: fixed, one line, and the evidence is now two-sided. The refusal at `route.ts:554` is not about the caption seat: the port loop leaves captions out. In nearly every case one foreign line, in the first lane beside the card, runs past the whole face. `placeEr` keeps that lane clear of the glyph, its corner and half a stroke (25.1 px at the defaults), but the port loop asked for one and three quarter strokes more, so such a line blocked every seat of the face. The loop now asks for the glyph and its corner, which is what the placement reserves; the final proof is unchanged. A passing line may now touch the outer edge of a circle where the diagram was refused before.
+Response: fixed, one line, and the evidence is now two-sided. The refusal at `route.ts:554` is not about the caption seat: the port loop leaves captions out. In nearly every case one foreign line, in the first lane beside the card, runs past the whole face. `placeEr` keeps that lane clear of the glyph, its corner and half a stroke (25.1 px at the defaults), but the port loop asked for one and three quarter strokes more, so such a line blocked every seat of the face. The loop now asks for the glyph and its corner, which is what the placement reserves; the final proof is unchanged. As first written that let a passing line touch a circle; R69-1 refuses those drawings again, and its Response holds the counts that stand. The last column below is 35ef13a36's, touching drawings included.
 
 Random diagrams, against cf84de294 (before the inline room):
 
@@ -5508,7 +5508,18 @@ Both reviewers found sound: the terminal width search (mermaid-6337 at boxBorder
 - Suggested change: make the seat test at `:517` and the proof at `:689` require the cardinality stroke gap between a piece and a foreign shaft (`lineWidth + .25`, as the glyph-to-glyph intervals do), so these drawings are refused again and no real diagram moves; widening the lane instead moves 10 real diagrams.
 - How to confirm: the new er-integration row asserts that no foreign relationship's ink comes within `lineWidth + .25` of any cardinality piece (Euclidean for circles), or the row expects ER_ROUTE_BLOCKED; it fails at a9899c679.
 
-Response:
+Response: fixed. The seat test and the final proof now ask one question (`crowdsGlyph` in route.ts): does another relationship's line come within `lineWidth + .25` of a cardinality? A circle is measured as a circle, because the corner of its box is empty; measured by the box, the rule refused dozens of diagrams whose lines were clear of it. A relationship's own line keeps the old rule. The lane is not widened. R68-1's shorter lead stays: at the defaults it no longer changes any count, but a rounded corner leaves the lane wide enough to keep the gap.
+
+Random diagrams, the samples of R68-1:
+
+| Sample | Before the inline room (cf84de294) | 4f9b563a2 | 35ef13a36 (R68-1) | Now |
+| --- | --- | --- | --- | --- |
+| 12,000 medium refused | 1,448 | 41 | 9 | 52 |
+| 30,000 small refused | 797 | 5 | 4 | 14 |
+
+So 43 medium and 10 small diagrams that R68-1 drew are refused again; 15 medium and 10 small of those refused now drew at cf84de294. The rule also refuses 11 medium and 9 small that 4f9b563a2 drew: the proof never held a gap, and in 18 of these 20 the drawing had a line 0 to 1.19 px from a tick or a circle. In the other 2 it was clear (1.39 and 2.80 px); a port that moves to keep the gap now crowds another one, and no retry was added. With `lineWidth: 2, bendRadius: 8`, 108 of 4,500 medium ones are refused (116 at 4f9b563a2, 72 at 35ef13a36).
+
+0 of the 656 real diagrams change at the defaults or at `lineWidth: 4`. At `lineWidth: 2, bendRadius: 8` one does, official ER #18: a line 1.875 px from a tick, where 2.25 is asked, moves 3 px. Red to green: the er-integration row "never draws a line against another relationship's cardinality" expects the refusal at the defaults and the drawing with rounded lines; it fails at a9899c679.
 
 ### R69-2. Minor. The span fix blanks the authored source with a second directive scan whose result the same function already receives
 
