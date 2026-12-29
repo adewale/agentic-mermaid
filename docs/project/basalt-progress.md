@@ -7,7 +7,7 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 Updated 29 December 2026, about 21:10 UTC, by the integrator (owner's
-session). Decisions 1-100 (plan §10) set the rules; the performance programme
+session). Decisions 1-101 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 `basalt-backend` has not been merged into the main branch, and no PR is open.
@@ -40,7 +40,7 @@ session). Decisions 1-100 (plan §10) set the rules; the performance programme
   is judged before keeping, from the elements kept (drawn or not; R72-1), every character of
   the request's source and configuration (R73-1, R73-2) and the SVG bytes,
   against 1 MiB, else the read draws again (0 of 656 real diagrams; the weights are fitted jointly to measured
-  kept heap over 1,828 cases, R74-1, so the bound is a fitted estimate, tightest at 0.87-0.90
+  kept heap over 1,828 cases, R74-1, so the bound is a fitted estimate (decision 101), tightest at 0.87-0.90
   of it on generated long-text probes). Certificates equal
   an up-front ask on every real diagram, also when the caller edits the returned
   layout or options first (R72-5: the late read certifies from rows it keeps itself);

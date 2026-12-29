@@ -2764,6 +2764,14 @@ finds why `layoutMermaidWithReceipt` lays a diagram out again after an SVG rende
 and what Main reuses there; it reports before anything is changed, and any new store or change of
 direction comes back to the owner.
 
+**101. The late-certificate keep rule is a fitted estimate (owner, 29 December, about 22:40 UTC:
+"5- yes").** Lazy certification's 1 MiB limit (decision 98(1)) is an estimate fitted to measured
+kept heap, not a guaranteed bound; four fixes in a row (R72-1, R73-1, R73-2, R74-1) each closed one
+generated case and opened another, while no real diagram came near it and every certificate stayed
+correct. It is refitted once more, against CI machine 2's sweep of diagram shapes at the largest size
+the rule keeps; after that it is refitted only when a real diagram (contributing/diagram-quality.md
+§1) keeps more than the limit. Generated inputs that exceed it are recorded, not fixed.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
