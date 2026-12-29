@@ -5597,3 +5597,80 @@ the base; 16 boxes and 256 give identical results; output deterministic; the 26 
 diagrams change only where intended (#18 at lineWidth 2 / bendRadius 8). Noted, not a
 finding: at lineWidth 7 / bendRadius 18, three random diagrams the base refused with
 `ER_ROUTE_BLOCKED` now fail the existing `offCanvas` certification instead (refused either way).
+
+## Round 72 (29 December 2026, about 12:20-13:10 UTC)
+
+Pre-merge review of two unmerged lanes: `basalt/lazy-cert` `1103737bd` against `7b92aab12`
+(decision 98(1); reviewer A) and `basalt/drawing-wins` `fd96ee4c8` against `cf4b25a69`
+(decision 99; reviewer B). Each reviewer cross-examined the other's findings; all four were
+confirmed. Found sound: late certificates byte-identical to the base and to an up-front ask over
+656 real diagrams × 7 option sets and layout JSON × 3, immune to caller and host mutation after
+the call; drawing-wins byte-identical on the 656 real diagrams, no stateful regular expressions,
+cache keys that cannot collide, caches bounded (about 0.5 MB worst case).
+
+### R72-1. Minor. The late-certificate "byte bound" is not a bound: geometry laid out but not drawn is kept unmeasured
+
+- **Where:** `src/shared/late-certificate.ts:16-29` (`KEPT_PER_SVG_BYTE = 8`, `keepsLateCertificate`),
+  callers `src/basalt/svg/graph-document.ts:579`, `src/graphical-render.ts:210`,
+  `src/agent/family-layouts.ts:162` (`basalt/lazy-cert` `1103737bd`).
+- **Claim:** the bound is judged as 8 × the SVG's bytes before keeping. Geometry that costs heap
+  but draws no bytes (invisible `~~~` links; every kept path's point columns and edge rows) is not
+  counted, so one unread artifact keeps more than the 1 MiB that decision 98, the commit title and
+  the constant's doc promise. 0 of 656 real diagrams exceed it (largest 382 KB).
+- **Evidence:** `flowchart LR` with 12 nodes and 1,200 lines `N{i%12} ~~~ N{(i*5+1)%12}`: SVG 8.5 KB,
+  kept 1.2-1.6 MB per unread artifact on the Basalt writer; hand-drawn (Scene path) SVG 23.6-32.2 KB,
+  kept 1.2-2.6 MB (heap with the default bound minus heap with the bound at 0, two reviewers, under
+  `ulimit -v 3000000`). Probe: `review/a/r72/kept2.ts`.
+- **Suggested change:** judge the bound from what each path keeps, which it knows before keeping:
+  the kept drawing's column lengths and row counts on the Basalt writer, the positioned element and
+  point counts on the Scene path; or leave undrawn edges' points out if paint certification never
+  reads them.
+- **How to confirm:** the probe at n = 1,200 keeps at most 1 MiB per unread artifact (or nothing,
+  drawing again on read); a test at the caller that the invisible-link source keeps nothing at a
+  small bound; identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` unchanged.
+- **Response:**
+
+### R72-2. Minor. A resolved-Scene render keeps its layout for a `certify` nothing reads
+
+- **Where:** `src/graphical-render.ts:210` attaches `certify` when `capture` is set;
+  `src/resolved-scene.ts:78` passes its own `{ certificate }` to `graphicalSvgArtifact`
+  (`graphical-render.ts:444-447`), so `rendered.certify` is never called but stays captured.
+- **Claim:** every unread `renderResolvedSceneWithReceipt` artifact holds the positioned layout
+  until its receipt is read, for nothing; the line also adds an `Object.freeze` (plan §4.5,
+  decision 8).
+- **Evidence:** 100 unread artifacts of a 40-node flowchart (42 KB SVG): base 872 KB each, head
+  1,133 KB, head with `capture` excluded 872 KB; after reading, all 909 KB (both reviewers).
+- **Suggested change:** skip `certify` when `capture` is set (`|| capture` in the condition), and
+  drop the freeze if `rendered` needs none.
+- **How to confirm:** the `review/a/r72/rs.ts` probe shows head at the base's per-artifact heap;
+  the resolved-scene tests pass.
+- **Response:**
+
+### R72-3. Minor. Win 1's re-ordering branch in `restFields` is dead code
+
+- **Where:** `src/scene/marks.ts:225-247` (`ARRAY_INDEX`, `reordered`, the copy-and-spread branch;
+  `basalt/drawing-wins` commit `07fb7aa93`).
+- **Claim:** the branch keeps a write order nothing can observe: a rest copy lists keys in
+  `Reflect.ownKeys` order, and the only consumer, `collectMarkFields`, builds an ordinary object
+  that places integer keys and symbols itself. It costs a regular-expression test per key.
+- **Evidence:** 20,000 ordinary objects and 1,200 Proxies with shuffled `ownKeys`, side-effect and
+  throwing getters, keys `'4294967294'`, `'9007199254740993'`, `'01'`, `'-0'`, symbols and
+  `__proto__`: head and a copy without the branch give identical marks, descriptors, getter call
+  order and error points; the commit's own property test passes without it (both reviewers).
+- **Suggested change:** delete `ARRAY_INDEX`, `reordered` and the copy branch; always write the
+  values read.
+- **How to confirm:** `src/__tests__/scene-text-fidelity.test.ts` passes; digest `ea5180c20df5db26`.
+- **Response:**
+
+### R72-4. Minor. The palette cache freezes a private copy that is never handed out
+
+- **Where:** `src/shared/categorical-palette.ts:104` (`palettes.set(key, Object.freeze(colors.slice()), …)`,
+  commit `a608a030e`).
+- **Claim:** the only reader returns `known.slice()`, so the frozen array is never exposed; plan
+  §4.5 and decision 8 rule out defensive freezes (one more `Object.freeze` in `src`).
+- **Evidence:** read and confirmed by both reviewers; `WeightedLru` cannot iterate or export entries.
+- **Suggested change:** store `colors.slice()` unfrozen, typed `WeightedLru<string, string[]>`;
+  keep copy-on-insert and copy-on-hit.
+- **How to confirm:** the palette test "answers a palette asked again … in the caller's own array"
+  passes; the freeze count returns to the base's.
+- **Response:**
