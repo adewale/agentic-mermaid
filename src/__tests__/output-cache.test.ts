@@ -359,8 +359,8 @@ test('what a render keeps for a late read is judged by what it keeps, drawn or n
   const invisible = ['flowchart LR', ...Array.from({ length: 12 }, (_, i) => `  N${i}`), ...Array.from({ length: 100 }, (_, i) => `  N${i % 12} ~~~ N${(i * 5 + 1) % 12}`)].join('\n')
   // Few elements, much text: each kept label keeps its prepared block (review R73-1).
   const long = ['flowchart LR', ...Array.from({ length: 3 }, (_, i) => `  L${i}["${Array.from({ length: 250 }, (_, j) => `w${(i * 7 + j) % 97}x`).join(' ')}"]`), '  L0 --> L1 --> L2'].join('\n')
-  const drawnAgain = (source: string, options: RenderOptions) => {
-    const unread = withLateCertificateBound(256 << 10, () => renderMermaidSVGWithReceipt(source, options))
+  const drawnAgain = (source: string, options: RenderOptions, render: (source: string, options: RenderOptions) => { receipt: { layoutCertification?: unknown } } = renderMermaidSVGWithReceipt) => {
+    const unread = withLateCertificateBound(256 << 10, () => render(source, options))
     let count = 0
     withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'certificate-rerender') count += event.units }, () => unread.receipt.layoutCertification)
     return count
@@ -369,6 +369,24 @@ test('what a render keeps for a late read is judged by what it keeps, drawn or n
     expect({ name, example: drawnAgain(`${example('flowchart')}\n%% kept ${name}`, options), invisible: drawnAgain(`${invisible}\n%% kept ${name}`, options), long: drawnAgain(`${long}\n%% kept ${name}`, options) })
       .toEqual({ name, example: 0, invisible: 1, long: 1 })
   }
+  // Text of every kind is weighed, not only labels the projection lists
+  // (review R73-2): each source keeps nothing on SVG and layout JSON reads,
+  // drawn as the package draws them (a layout JSON read under the unit run's
+  // Scene assertions lays out again whatever it weighs).
+  const text = Array.from({ length: 500 }, (_, j) => `w${j % 97}x`).join(' ')
+  const kinds = {
+    'class note': `classDiagram\nA <|-- B\nnote for A "${text}"`,
+    'pie title': `pie title ${text}\n"a" : 1\n"b" : 2`,
+    'state note': `stateDiagram-v2\n[*] --> s1\nnote right of s1 : ${text}`,
+    'flowchart title': `---\ntitle: ${text}\n---\nflowchart LR\nA --> B`,
+    'sequence title': `sequenceDiagram\ntitle ${text}\nA->>B: hi`,
+    'C4 description': `C4Context\nPerson(a, "A", "${text}")`,
+  }
+  const reads = asPackaged(() => Object.fromEntries(Object.entries(kinds).map(([kind, source]) => [kind, {
+    svg: drawnAgain(`${source}\n%% svg`, {}),
+    layout: drawnAgain(`${source}\n%% layout`, {}, layoutMermaidWithReceipt),
+  }])))
+  expect(reads).toEqual(Object.fromEntries(Object.keys(kinds).map(kind => [kind, { svg: 1, layout: 1 }])))
 }, 60_000)
 
 // Review R26-1: the key does not hold the ask, so a certificate stored by a

@@ -5842,4 +5842,36 @@ Found by CI machine 2 in its follow-up on `f88f4c200`; a gap in the R73-1 fix (`
   per-site list of label kinds; report the real diagrams that then fall back.
 - **How to confirm:** the R72-1 test gains class-note, pie-title, state-note and flowchart-title
   rows that keep nothing at a small bound and draw again on read, failing at `f88f4c200`.
-- **Response:**
+- **Response:** fixed on `basalt/late-cert-all-text`. The bound no longer charges text per
+  label kind. Every text a render keeps (labels, notes, titles, members, annotations, tags,
+  tooltips, descriptions) comes from the source as supplied (`source.originalText`, which holds
+  the front matter) or from its configuration (`source.config`, which a caller's `mermaidConfig`
+  joins: a `mermaidConfig.title` is drawn). `keepsLateCertificate(request, elements, svgBytes)`
+  therefore charges the characters of both, and the two per-site label walks
+  (`projectedCharacters` and the writer's block walk) are gone.
+  - Weight: one long text in each of 50 text slots across the families, plus a
+    `mermaidConfig` title, at the longest length that is still kept. Some texts are kept twice: a
+    pie slice's name (slice and legend) and a quadrant point's label. These keep up to 114 bytes
+    per source character; a text drawn once keeps about 70. A source or configuration character
+    is weighed at 144 bytes.
+  - Probe, all 50 slots plus the configuration title, on SVG and layout JSON reads:
+    - At 60,000 characters every slot draws again.
+    - At the longest length still kept (3,000-7,000 characters), the most any slot keeps is
+      731 KiB in the default look (pie slice) and 815 KiB hand-drawn.
+  - Real diagrams: 5 of 656 now fall back, for each of SVG and layout JSON (before: 2).
+    - Unchanged: `official/sankey:sankey.md#0`, `fixture/mermaid-6337.mmd`.
+    - New: `fixture/frankenmermaid-14.mmd`, `fixture/mermaid-7822.mmd`,
+      `fixture/xmiksay-mermaid-396-c4.mmd`. Their source is long.
+  - Test: the R72-1 test in `output-cache.test.ts` gains six rows at a 256 KiB bound: a class
+    note, a pie title, a state note, a flowchart front-matter title, a sequence title and a C4
+    description, each about 2,400 characters. Each must keep nothing and draw again on its first
+    read, for SVG and layout JSON. They run with Scene assertions off, as the package runs. All 12
+    reads fail at `f88f4c200`, where they were kept.
+  - Hand-drawn layout JSON reads always draw again. This is intended (R72-1).
+    - Cause: for a layout request, `positionedDirectProducer` draws directly only with the default
+      backend (`request.appearance.inferredBackend === 'default'`). A hand-drawn layout is
+      validated by lowering a Scene (fallback `direct-drawing`, reason `unsupported-mode`), which
+      has no SVG bytes to weigh. `validatePositionedDrawing` returns no byte count, so nothing is
+      kept and the read lays the request out again, as before decision 98.
+    - Hand-drawn SVG renders are drawn and are kept.
+  - Identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` are unchanged.
