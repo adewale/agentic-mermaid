@@ -2737,6 +2737,21 @@ lanes. It is built on its own branch and merges only after a review round and th
 (decision 74): a ranked list of where drawing time goes, shared stages separated from
 family-specific ones; no code change.
 
+**99. Shared drawing wins from the decision 98(2) profile (owner, 29 December, about 10:35 UTC:
+"1- yes").** Over the 252 real diagrams of the 23 held families, drawing is 46% of a cold render,
+88% of it in shared code and 6% family-specific. Six behaviour-preserving changes are built on one
+branch, one commit each: (1) mark fields by plain assignment, spread fields without allocated
+descriptors, text marks visited without a rest copy (`src/scene/marks.ts`); (2) a group's opening
+tag parsed once and shared by the inert check and both identity readers, with constant regular
+expressions (`identity.ts`, `group-emission.ts`, `direct-drawing.ts`); (3) the `<svg>` opening tag
+parsed once for canonical order and the paint header; (4) colour: a bounded palette cache keyed by
+count, accent and background, and per-drawing memos for contrast and paint parsing; (5) the font
+stack split memoised; (6) the text writer given its flags instead of re-parsing its own attributes.
+Profile estimate 10-14% of drawing, about 5-6% of a cold render for these families; shared, so the
+Basalt families gain too. Each commit keeps output byte-identical (digest `ea5180c20df5db26`) and
+is kept only if twin timing shows a gain; the exact UTF-8 budget on trusted marks is not changed.
+Merges after a review round.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
