@@ -5968,3 +5968,18 @@ confirmed by the integrator.
     and layout JSON. The first is a regression guard that also passes at `e9e54146a`. The second
     fails there (`svg: 1, layout: 1`).
   - Identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` are unchanged.
+
+## Round 75 (29 December 2026, about 22:40-23:10 UTC)
+
+Scheduled round on the jointly refitted late-certificate keep rule (R74-1, `b91a0a22e`, merged as
+`b6573271f`) at `ff0f38ae5` against `e9e54146a`, read under decision 101. No findings from either
+reviewer. Both found every late certificate on the 656 real diagrams equal to an up-front ask, SVG,
+layout JSON and receipts byte-identical to the base with the output cache off and on, in several
+orders of renders and reads, after caller writes to the returned result, and for PNG; front matter,
+directives and caller configuration are still charged through `source.config`; no real or realistic
+diagram (flowcharts with nested subgraphs and labelled edges, nested states, C4, Class, Sequence,
+ER, Mindmap, gitGraph, Architecture, CJK labels) keeps more than 1 MiB, the most being 426 KB
+(`xmiksay-mermaid-396-c4`). Noted, not a finding: "0 of 656 draw again" holds for the default look;
+with style hand-drawn four real diagrams still draw again on an SVG read (kept 294-652 KiB against
+estimates of 1,060-1,500 KiB, an over-count, the same or worse at the base), and a hand-drawn
+layout read always draws again, as designed.
