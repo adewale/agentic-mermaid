@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
-import { categoricalPalette } from '../shared/categorical-palette.ts'
+import { categoricalPalette, categoricalPaletteWithDiagnostics } from '../shared/categorical-palette.ts'
 import { pieSliceColors } from '../pie/palette.ts'
 import { getSeriesColor } from '../shared/series-colors.ts'
 import { mixHex, toHex, tryParseCssColor, wcagContrastRatio } from '../shared/color-math.ts'
@@ -116,6 +116,21 @@ function colorsFromSvg(family: keyof typeof sources, svg: string): string[] {
 }
 
 describe('controlled {1,2,3} categorical palette rollout', () => {
+  it('answers a palette asked again with its own inputs, in the caller\'s own array', () => {
+    // The derivation is cached for repeated themes; each answer must still be
+    // the one its count and colour spellings derive, whole spellings apart.
+    const asked: Array<[number, Parameters<typeof categoricalPalette>[1]]> = [
+      [3, {}], [3, { accent: '#2563eb', bg: '#ffffff' }], [8, { accent: '#2563eb', bg: '#0f172a' }],
+      [3, { accent: '#a', bg: 'b\u0000c' }], [3, { accent: '#a\u0000b', bg: 'c' }],
+      [4, { accent: '#7c3aed', bg: '#ffffff', labelInk: '#111111' }], [30, { accent: '#2563eb', bg: '#ffffff' }],
+    ]
+    for (let pass = 0; pass < 2; pass++) for (const [count, inputs] of asked) {
+      const palette = categoricalPalette(count, inputs)
+      expect(palette).toEqual(categoricalPaletteWithDiagnostics(count, inputs).colors)
+      palette.reverse()
+    }
+  })
+
   it('keeps the legacy ladder byte-for-byte for at most six categories wherever it meets the palette contract', () => {
     // The unconditional byte pin this replaces also preserved the ladder's
     // collisions (#0969da at five slices held a pair below ΔE_OK 0.10).

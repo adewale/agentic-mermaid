@@ -5684,7 +5684,12 @@ cache keys that cannot collide, caches bounded (about 0.5 MB worst case).
 - **Suggested change:** delete `ARRAY_INDEX`, `reordered` and the copy branch; always write the
   values read.
 - **How to confirm:** `src/__tests__/scene-text-fidelity.test.ts` passes; digest `ea5180c20df5db26`.
-- **Response:**
+- **Response:** Accepted. The finding holds: `visitTextMarkFields` has one consumer,
+  `collectMarkFields`, and an ordinary object places index and symbol keys itself, so the
+  write order among them is unobservable. `ARRAY_INDEX`, `reordered` and the copy branch are
+  deleted; `restFields` always writes the values it read, and its comment is shortened. Digest
+  `ea5180c20df5db26`; receipts, strict certificates, verify output and both looks unchanged on
+  the 656 real diagrams; scene-text-fidelity (including the commit's property test) passes.
 
 ### R72-4. Minor. The palette cache freezes a private copy that is never handed out
 
@@ -5697,7 +5702,10 @@ cache keys that cannot collide, caches bounded (about 0.5 MB worst case).
   keep copy-on-insert and copy-on-hit.
 - **How to confirm:** the palette test "answers a palette asked again … in the caller's own array"
   passes; the freeze count returns to the base's.
-- **Response:**
+- **Response:** Accepted. The cache stores `colors.slice()` unfrozen, typed
+  `WeightedLru<string, string[]>`, and keeps copy-on-insert and copy-on-hit. The palette tests
+  pass, and `Object.freeze` in `src` is back to the base's 674. Output unchanged (digest
+  `ea5180c20df5db26`, receipts identical).
 
 ### R72-5. Important. A caller that edits the returned layout changes or breaks its late certificate
 

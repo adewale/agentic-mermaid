@@ -2752,6 +2752,18 @@ Basalt families gain too. Each commit keeps output byte-identical (digest `ea518
 is kept only if twin timing shows a gain; the exact UTF-8 budget on trusted marks is not changed.
 Merges after a review round.
 
+**100. The contrast cache lives across renders; the second layout is investigated (owner, 29 December,
+about 19:15 UTC: "Yes to 1 and 2").** (1) Decision 99(4)'s per-drawing contrast memo is replaced by
+the bounded cache built on `basalt/drawing-wins`: 512 entries, keys up to 192 characters, pure values,
+shared across renders in one process. Measured on the 23 held families' real diagrams (review round
+73): contrast is asked about once per render and 6% of asks repeat within one render, so a per-drawing
+memo saves almost nothing; across renders the contrast cache saves about 1% of a warm pass and the
+palette cache about 0.7%. CI machine 2 found every answer equal to the base in any theme order, and
+caught planted key faults. `basalt/drawing-wins` merges with this cache. (2) A read-only investigation
+finds why `layoutMermaidWithReceipt` lays a diagram out again after an SVG render of the same source,
+and what Main reuses there; it reports before anything is changed, and any new store or change of
+direction comes back to the owner.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

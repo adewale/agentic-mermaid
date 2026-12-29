@@ -7,7 +7,7 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 Updated 29 December 2026, about 19:10 UTC, by the integrator (owner's
-session). Decisions 1-99 (plan §10) set the rules; the performance programme
+session). Decisions 1-100 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 `basalt-backend` has not been merged into the main branch, and no PR is open.
@@ -43,9 +43,10 @@ session). Decisions 1-99 (plan §10) set the rules; the performance programme
   an up-front ask on every real diagram, also when the caller edits the returned
   layout or options first (R72-5: the late read certifies from rows it keeps itself);
   render plus both receipts 0.744 of the
-  previous head (geomean), plain render level. Still to merge: `basalt/drawing-wins`
-  (decision 99; R72-3, R72-4 fixed), held on the owner's answer about the cross-render
-  contrast cache. CI machine 2: `6db8658ff` against `424f7d0b0` clean, 457,168 answers
+  previous head (geomean), plain render level. Then `basalt/drawing-wins` (decision 99;
+  R72-3, R72-4 fixed; decision 100 keeps its contrast cache across renders): byte-identical;
+  the lane's twin timing put held-family drawing at 0.898 and whole renders at 0.951 of the
+  base (a shared-machine review run could not resolve the whole-render gain). CI machine 2: `6db8658ff` against `424f7d0b0` clean, 457,168 answers
   a side; drawing-wins colour-order check clean. Perf check 14:21 on `def210ae0`: paired
   0.646 [0.635, 0.657], 0 beyond the band, G8 passes, heap after GC 60.7 MB.
 - **Merged 29 December, 01:00-03:50 UTC:** review round 69 fixed. Source-map columns

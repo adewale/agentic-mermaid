@@ -197,17 +197,41 @@ function typedIdentity(fields: { id: string; role: SceneRole; identity?: Omit<Sv
  * The sink sees original values/handles, not a newly constructed Scene node. */
 export type MarkFieldWrite = (key: PropertyKey, value: unknown) => void
 
+const OBJECT_PROTOTYPE = Object.prototype
+const isEnumerable = Object.prototype.propertyIsEnumerable
+
 function collectMarkFields<T extends SceneNode>(program: (write: MarkFieldWrite) => void): T {
   // Only the existing mark constructors call this materializer. Other owned
   // consumers visit the same source program without making a Scene record.
-  const result = {} as T
-  program((key, value) => Object.defineProperty(result, key, { value, enumerable: true, configurable: true, writable: true }))
-  return result
+  const result = {} as Record<PropertyKey, unknown>
+  program((key, value) => {
+    // Assignment makes the same writable, enumerable, configurable own data
+    // property, in the same key position, unless the key is inherited from
+    // Object.prototype: `__proto__` is an accessor there, and a frozen
+    // prototype's data property would refuse the write. Those, and symbols,
+    // are defined.
+    if (typeof key === 'string' && !(key in OBJECT_PROTOTYPE)) result[key] = value
+    else Object.defineProperty(result, key, { value, enumerable: true, configurable: true, writable: true })
+  })
+  return result as T
 }
 function visitSpreadFields(value: object, write: MarkFieldWrite): void {
   // Match object-spread own-key ordering, enumerability, symbol handling and
   // Get semantics. This is not authored-data admission or a getter bypass.
-  for (const key of Reflect.ownKeys(value)) if (Object.getOwnPropertyDescriptor(value, key)?.enumerable) write(key, Reflect.get(value, key))
+  // propertyIsEnumerable reads the same own property record as a descriptor
+  // read, without allocating one.
+  for (const key of Reflect.ownKeys(value)) if (isEnumerable.call(value, key)) write(key, Reflect.get(value, key))
+}
+/** The fields of `{ [excluded]: _, ...rest } = value`, read as that rest
+ * copy reads them: each enumerable own key but the excluded one, at once. */
+function restFields(value: object, excluded: string): (write: MarkFieldWrite) => void {
+  const keys: PropertyKey[] = [], values: unknown[] = []
+  for (const key of Reflect.ownKeys(value)) {
+    if (key === excluded || !isEnumerable.call(value, key)) continue
+    keys.push(key)
+    values.push(Reflect.get(value, key))
+  }
+  return write => { for (let index = 0; index < keys.length; index++) write(keys[index]!, values[index]) }
 }
 export type ShapeFieldGeometry = { readonly kind: Exclude<Geometry['kind'], 'compound'> } | { readonly kind: 'compound'; readonly children: readonly unknown[] }
 export interface ShapeMarkFields<G extends ShapeFieldGeometry = Geometry> {
@@ -683,7 +707,8 @@ export function text(fields: TextMarkFields): TextMark {
   return admitWritableSceneNode(collectMarkFields<TextMark>(write => visitTextMarkFields(fields, write)))
 }
 export function visitTextMarkFields(fields: TextMarkFields, write: MarkFieldWrite): void {
-  const { block, ...semantic } = fields
+  const { block } = fields
+  const semantic = restFields(fields, 'block')
   if (block) {
     for (const field of ['fontSize', 'fontWeight', 'letterSpacing'] as const) {
       if (fields[field] !== undefined && fields[field] !== block[field]) throw new TypeError(`Text "${fields.id}" ${field} differs from its retained prepared block`)
@@ -709,7 +734,7 @@ export function visitTextMarkFields(fields: TextMarkFields, write: MarkFieldWrit
   const accessibility = relationAccessibility(identity, fields.attributes?.data?.label)
   if (accessibility && fields.attributes?.ariaLabel !== undefined) throw new TypeError(`Text "${fields.id}" takes its aria-label from typed relation accessibility`)
   write('kind', 'text')
-  visitSpreadFields(semantic, write)
+  semantic(write)
   write('identity', identity)
   write('accessibility', accessibility)
   write('block', measured)
