@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 29 December 2026, about 21:10 UTC, by the integrator (owner's
+Updated 29 December 2026, about 01:10 UTC (30 December), by the integrator (owner's
 session). Decisions 1-103 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -51,6 +51,13 @@ session). Decisions 1-103 (plan §10) set the rules; the performance programme
   base (a shared-machine review run could not resolve the whole-render gain). CI machine 2: `6db8658ff` against `424f7d0b0` clean, 457,168 answers
   a side; drawing-wins colour-order check clean. Perf check 14:21 on `def210ae0`: paired
   0.646 [0.635, 0.657], 0 beyond the band, G8 passes, heap after GC 60.7 MB.
+- **Class marker-ink certification (TRANS-11, closed):** a Class certificate is unverified, never
+  passed, when the marker-ink check did not finish or did not run (markers not admitted under a
+  sketch backend with notes, or a paint backend it does not read); rounded routes are checked like
+  square ones. The reported false pass (`classDiagram.md#14`, line width 2.6, bend radius 8) and 20
+  generated sketch false passes are unverified; real Class certificates under the default and
+  sketch looks are unchanged; under `accessible-high-contrast` #14 itself is now unverified (5 of
+  39, base 4). Drawings unchanged.
 - **Merged 29 December, 01:00-03:50 UTC:** review round 69 fixed. Source-map columns
   blank an authored line from the directive spans parse already has, so a source with
   an accessibility directive parses in its pre-fix time (R69-2); ER lines keep a
