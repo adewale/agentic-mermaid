@@ -18,6 +18,7 @@ import * as assertions from '../scene/assertions.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
 import { withSceneDrawing } from './helpers/scene-drawing.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { withLateCertificateBound } from '../shared/late-certificate.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
 import type { RenderOptions } from '../types.ts'
@@ -302,28 +303,30 @@ test('requests whose hooks or inputs a key cannot vouch for render uncached', ()
 
 // Certification is computed for a caller who asks (plan decision 45). A
 // render that does not ask computes none and stores none; reading the
-// receipt's certificate later asks, on a cache hit too, and gives the
-// certificate a fresh ask gives, read inside or outside the render's
-// pipeline. The answer is written into the entry, so a later hit pays nothing.
+// receipt's certificate later asks and gives the certificate a fresh ask
+// gives, read inside or outside the render's pipeline. Within the byte bound
+// the read draws the geometry the render kept, laying nothing out (plan
+// decision 98); past it, it renders the request again. The answer is written
+// into the entry, so a later hit pays nothing.
 test('a cache entry holds a certificate only once a caller asks, and an ask on a hit equals a fresh ask', () => {
-  const certificates = (run: () => unknown): [unknown, number, number] => {
-    let checked = 0, drawnAgain = 0
+  const certificates = (run: () => unknown): [unknown, number, number, number] => {
+    let checked = 0, drawnAgain = 0, laidOut = 0
     const value = withPerformanceObserver(event => {
       if (event.kind === 'work' && event.owner === 'paint-certification') checked += event.units
       if (event.kind === 'work' && event.owner === 'certificate-rerender') drawnAgain += event.units
+      if (event.kind === 'work' && event.owner === 'request-layout') laidOut += event.units
     }, run)
-    return [value, checked, drawnAgain]
+    return [value, checked, drawnAgain, laidOut]
   }
-  for (const id of ['flowchart', 'state', 'er', 'block', 'swimlane']) for (const name of Object.keys(pipelines)) {
-    const pipeline = pipelines[name]!, unique = `${example(id)}\n%% ask ${name}`, label = `${id} on ${name}`
+  for (const id of ['flowchart', 'state', 'er', 'block', 'swimlane']) for (const name of Object.keys(pipelines)) for (const bound of [undefined, 0]) {
+    const pipeline = pipelines[name]!, unique = `${example(id)}\n%% ask ${name} ${bound}`, label = `${id} on ${name}, bound ${bound ?? 'default'}`
     const fresh = withCache(false, () => JSON.stringify(withCertificationAsked('report', () => pipeline(() => renderMermaidSVGWithReceipt(unique))).receipt.layoutCertification))
     withCache(true, () => {
-      const [unread, none] = certificates(() => pipeline(() => renderMermaidSVGWithReceipt(unique)))
+      const [unread, none] = certificates(() => bound === undefined ? pipeline(() => renderMermaidSVGWithReceipt(unique)) : withLateCertificateBound(bound, () => pipeline(() => renderMermaidSVGWithReceipt(unique))))
       expect({ label, checked: none }).toEqual({ label, checked: 0 })
-      // Asked on a hit, outside the pipeline's scope: one check, then stored.
-      // The late read draws the render again, and says so.
-      const [asked, once, drawnAgain] = certificates(() => JSON.stringify((unread as ReturnType<typeof renderMermaidSVGWithReceipt>).receipt.layoutCertification))
-      expect({ label, checked: once, drawnAgain, asked }).toEqual({ label, checked: 1, drawnAgain: 1, asked: fresh })
+      // Asked outside the pipeline's scope: one check, then stored.
+      const [asked, once, drawnAgain, laidOut] = certificates(() => JSON.stringify((unread as ReturnType<typeof renderMermaidSVGWithReceipt>).receipt.layoutCertification))
+      expect({ label, checked: once, drawnAgain, laidOut, asked }).toEqual({ label, checked: 1, drawnAgain: bound === 0 ? 1 : 0, laidOut: bound === 0 ? 1 : 0, asked: fresh })
       const [stored, again] = certificates(() => JSON.stringify(pipeline(() => renderMermaidSVGWithReceipt(unique)).receipt.layoutCertification))
       expect({ label, checked: again, stored }).toEqual({ label, checked: 0, stored: fresh })
     })
@@ -346,6 +349,24 @@ test('a cache entry holds a certificate only once a caller asks, and an ask on a
     })
   }
   expect(() => renderMermaidSVGWithReceipt('flowchart LR\n  A --> B', { certify: 'yes' as unknown as boolean })).toThrow('certify must be a boolean')
+}, 60_000)
+
+// Review R72-1: the byte bound is judged from what a render would keep, so a
+// route nothing draws (an invisible link) counts as a drawn one does. At a
+// bound the small example fits, twelve nodes with a hundred `~~~` links, whose
+// SVG is as small as the example's, keep nothing and are drawn again on read.
+test('what a render keeps for a late read is judged by what it keeps, drawn or not', () => {
+  const invisible = ['flowchart LR', ...Array.from({ length: 12 }, (_, i) => `  N${i}`), ...Array.from({ length: 100 }, (_, i) => `  N${i % 12} ~~~ N${(i * 5 + 1) % 12}`)].join('\n')
+  const drawnAgain = (source: string, options: RenderOptions) => {
+    const unread = withLateCertificateBound(256 << 10, () => renderMermaidSVGWithReceipt(source, options))
+    let count = 0
+    withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'certificate-rerender') count += event.units }, () => unread.receipt.layoutCertification)
+    return count
+  }
+  for (const [name, options] of [['staged', {}], ['hand-drawn', { style: 'hand-drawn' }]] as const) {
+    expect({ name, example: drawnAgain(`${example('flowchart')}\n%% kept ${name}`, options), invisible: drawnAgain(`${invisible}\n%% kept ${name}`, options) })
+      .toEqual({ name, example: 0, invisible: 1 })
+  }
 }, 60_000)
 
 // Review R26-1: the key does not hold the ask, so a certificate stored by a

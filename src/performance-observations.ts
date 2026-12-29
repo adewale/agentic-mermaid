@@ -15,7 +15,8 @@ export type PerformanceObservation =
    * by the terminal A* route search, cells C4 terminal styling visits, and
    * paint and terminal certificates checked (one unit each, whichever
    * drawing path), and renders drawn again because a receipt's certificate
-   * was read after a render that did not ask for it, and requests laid out
+   * was read after a render that did not ask for it and kept no geometry for
+   * it (past the byte bound, a cache hit), and requests laid out
    * (one unit per request, however its producers nest). */
   | { readonly version: 1; readonly kind: 'work'; readonly owner: PerformanceWorkOwner; readonly units: number }
 export type PerformanceWorkOwner = 'terminal-owner-import' | 'class-layout-admission' | 'terminal-route-search' | 'terminal-c4-style' | 'paint-certification'

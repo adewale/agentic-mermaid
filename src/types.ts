@@ -567,7 +567,8 @@ export interface RenderOptions {
   /**
    * Compute the paint certificate during this render, so the receipt's
    * `layoutCertification` is ready when read. Default: `false`, which computes
-   * none unless the field is read, and then draws the render again to answer.
+   * none unless the field is read, and then draws the render again to answer,
+   * from the geometry it kept when that fits a byte bound.
    * The certificate is the one a late read returns, and it never refuses a
    * drawing under report safety. Not part of the request: receipts, request
    * digests and SVG bytes are the same with or without it.

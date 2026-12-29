@@ -31,7 +31,8 @@ import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { replaceSvgRootStartTag, svgAttribute, svgRootStartTag } from './svg-structure.ts'
 import { scopeSvgStyles } from './svg-style-scope.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
-import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertification, positionedPaintRepair, retainedSketchRender, sceneBackendContext } from './scene/positioned.ts'
+import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertification, positionedPaintRepair, retainedLayoutCertificate, retainedSketchRender, sceneBackendContext } from './scene/positioned.ts'
+import { lateCertificateRead } from './shared/late-certificate.ts'
 import { certificationAsked, withCertificationAsked } from './shared/certification-ask.ts'
 import { withLazyReceiptCertification } from './shared/receipt-certification.ts'
 import { frozenUncertifiedLayout, type UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
@@ -65,6 +66,10 @@ export interface ResolvedGraphicalExecution {
    * final family check), computed on every render; an asked certificate
    * carries it as `geometry`. */
   readonly uncertifiedLayout?: UncertifiedLayoutReceipt
+  /** The certificate of a render that did not ask, from the geometry it
+   * retained for one late read (plan decision 98); absent where the render
+   * asked, kept nothing, or has no certificate. */
+  readonly certify?: () => PaintLayoutCertification | undefined
 }
 
 /** Private receipt-bearing artifact consumed by public SVG and PNG adapters. */
@@ -201,7 +206,10 @@ function renderPositionedWithTextMeasurement(
     rawSvg = measureRenderStage('backend', () => family.renderSvg!(context))
   }
   assertFinalSvgByteBudget(rawSvg, 'backend/family SVG output')
-  return withDrawnLayout(finishBackendGraphicalDrawing(request, rawSvg, preparedText, layoutCertification, viewport, context.colors, layout.injectAccessibility ?? true, securityDiagnostics, capture, drawing?.written === true).rendered, layout.uncertifiedLayout)
+  const rendered = withDrawnLayout(finishBackendGraphicalDrawing(request, rawSvg, preparedText, layoutCertification, viewport, context.colors, layout.injectAccessibility ?? true, securityDiagnostics, capture, drawing?.written === true).rendered, layout.uncertifiedLayout)
+  // A resolved Scene's receipt reads its own certificate (review R72-2).
+  const certify = layoutCertification || capture || executionPlan.mode !== 'scene' ? undefined : retainedLayoutCertificate(request, layout, rawSvg.length)
+  return certify ? { ...rendered, certify } : rendered
 }
 
 /** `rendered` with the drawn layout's uncertified receipt beside it. */
@@ -344,7 +352,7 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
   const securityDiagnostics: OutputSecurityDiagnostic[] = []
   const rendered = renderResolvedMermaidSVG(request, staged, securityDiagnostics, consumeLayout)
   if (key === undefined) return graphicalSvgArtifact(request, rendered, securityDiagnostics, { staged, consumeLayout })
-  return graphicalOutputArtifact(request, retainRenderedOutput(request, key, rendered, securityDiagnostics), staged, consumeLayout)
+  return graphicalOutputArtifact(request, retainRenderedOutput(request, key, rendered, securityDiagnostics), staged, consumeLayout, rendered.certify)
 }
 
 /** The output cache key: the pipeline is part of it, as its producers'
@@ -411,6 +419,21 @@ function certificateOnRequest(request: ResolvedRenderRequest, svg: string, stage
   })))
 }
 
+/** The certificate of a render that did not ask, for its receipt's first
+ * read: from the geometry the render kept (plan decision 98), else the
+ * request drawn again. A cached answer keeps it for later hits. */
+function lateCertificate(request: ResolvedRenderRequest, output: GraphicalOutput | undefined, svg: string, certify: (() => PaintLayoutCertification | undefined) | undefined, staged: StagedGraphicalRenderer | undefined, consumeLayout: GraphicalLayoutConsumer | undefined): (() => PaintLayoutCertification | undefined) | undefined {
+  if (!certify) return certificateOnRequest(request, svg, staged, consumeLayout)
+  return lateCertificateRead(() => {
+    const key = output && graphicalRequestKey(request, staged, consumeLayout)
+    const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
+    if (cached?.layoutCertification) return cached.layoutCertification
+    const layoutCertification = certify()
+    if (key !== undefined && layoutCertification) retainGraphicalOutput(key, { ...output!, layoutCertification })
+    return layoutCertification
+  })
+}
+
 /** Complete an already-rendered private request without positioning again. */
 export function graphicalSvgArtifact(
   request: ResolvedRenderRequest,
@@ -422,15 +445,15 @@ export function graphicalSvgArtifact(
 ): GraphicalSvgArtifact {
   const layoutCertification = Object.hasOwn(rendered, 'layoutCertification') ? rendered.layoutCertification : undefined
   const certificate = layoutCertification ? () => layoutCertification
-    : 'certificate' in via ? via.certificate : certificateOnRequest(request, rendered.svg, via.staged, via.consumeLayout)
+    : 'certificate' in via ? via.certificate : lateCertificate(request, undefined, rendered.svg, rendered.certify, via.staged, via.consumeLayout)
   return lazyGraphicalArtifact(rendered.svg, () => graphicalReceipt(receiptOf(request, securityDiagnostics), rendered.svg, rendered.executionDecision, certificate, rendered.uncertifiedLayout))
 }
 
 /** A request answered from a finished output: the receipt's request fields
  * are this request's own, its render evidence is the output's. */
-function graphicalOutputArtifact(request: ResolvedRenderRequest, output: GraphicalOutput, staged: StagedGraphicalRenderer | undefined, consumeLayout: GraphicalLayoutConsumer | undefined): GraphicalSvgArtifact {
+function graphicalOutputArtifact(request: ResolvedRenderRequest, output: GraphicalOutput, staged: StagedGraphicalRenderer | undefined, consumeLayout: GraphicalLayoutConsumer | undefined, certify?: () => PaintLayoutCertification | undefined): GraphicalSvgArtifact {
   const layoutCertification = output.layoutCertification
-  const certificate = layoutCertification ? () => layoutCertification : certificateOnRequest(request, output.svg, staged, consumeLayout)
+  const certificate = layoutCertification ? () => layoutCertification : lateCertificate(request, output, output.svg, certify, staged, consumeLayout)
   return lazyGraphicalArtifact(output.svg, () => {
     const receipt = receiptOf(request, output.securityDiagnostics)
     return graphicalReceipt({

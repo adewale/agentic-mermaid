@@ -4,7 +4,8 @@ import { captureRenderScope } from '../shared/render-scope.ts'
 import { observeWork } from '../performance-observations.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { frameContains, RENDERED_ROUNDING } from '../shared/frame-containment.ts'
-import { positionedPaintCertification, validatePositionedDrawing } from '../scene/positioned.ts'
+import { positionedPaintCertification, retainedLayoutCertificate, validatePositionedDrawing } from '../scene/positioned.ts'
+import { lateCertificateRead } from '../shared/late-certificate.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
 import { PaintLayoutCertificationError, retainRenderedPaintCertification, type PaintLayoutCertification } from '../scene/paint-certification.ts'
 // ============================================================================
@@ -153,13 +154,12 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
       retainRenderedPaintCertification(rendered, certification)
       if (options.debug) rendered.paintCertification = certification
     } else {
-      validatePositionedDrawing(request, result)
-      // A read lays the request out again, asking, as a graphical render's
-      // late read draws it again (certificateOnRequest): keeping this
-      // layout's drawing for it would keep the drawing alive as long as the
-      // caller keeps the layout (review R26-3). Layout is deterministic, so
-      // the certificate describes the layout returned.
-      retainRenderedPaintCertification(rendered, lateLayoutCertificate(d.kind, request, options))
+      // A read draws the positioned layout again, asking, without laying it
+      // out, within the byte bound (plan decision 98), else lays the request
+      // out again; the drawing itself is not kept, as the caller may keep the
+      // layout (review R26-3).
+      const certify = retainedLayoutCertificate(request, result, validatePositionedDrawing(request, result))
+      retainRenderedPaintCertification(rendered, certify ? lateCertificateRead(certify) : lateLayoutCertificate(d.kind, request, options))
     }
   }
   return { request, layoutResult: result, positioned: result.positioned, rendered, unusedStyles }

@@ -12,7 +12,8 @@ let asked: CertificationAsk | undefined
 /** Internal and synchronous: renders inside compute their certificates. A
  * library caller asks with the public `certify: true` option (plan decision
  * 52), by calling verify, or by rendering under strict; a late read of a
- * receipt's `layoutCertification` draws the render again to answer it. */
+ * receipt's `layoutCertification` draws the render again to answer it, from
+ * the geometry it kept within a byte bound (plan decision 98). */
 export function withCertificationAsked<T>(ask: CertificationAsk, run: () => T): T {
   const previous = asked
   asked = previous === 'refuse' ? previous : ask

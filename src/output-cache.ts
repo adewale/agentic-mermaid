@@ -57,7 +57,8 @@ export interface GraphicalOutput extends OutputEvidence {
 /** A finished layout JSON answer: the public layout and the evidence its
  * receipt reports. Its certificate is never kept: a layout's certificate is
  * its Scene's, which a kept layout does not hold, so a receipt reads it late,
- * by laying the request out again, as an uncached layout's receipt does. */
+ * by laying the request out again, as an uncached layout's receipt does past
+ * its byte bound (plan decision 98). */
 export interface LayoutOutput extends OutputEvidence {
   readonly layout: RenderedLayout
 }
