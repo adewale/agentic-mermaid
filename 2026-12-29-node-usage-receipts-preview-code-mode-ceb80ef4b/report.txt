@@ -1,0 +1,24 @@
+RECEIPTS, PREVIEW AND CODE MODE REPORT, 29 December 00:24 to 02:12 UTC. Harness basalt-backend 0427c2a98, no local patch.
+Head (A, B) = ceb80ef4b; PREV = a9146058d; Main = 78dc57487. Same edit sequences as the ceb80ef4b run.
+Result: head is faster than Main for the agent step, the preview tool and a plain Code Mode render. It is still slower than Main when the program also reads both receipts: 5% in geomean and 18% in summed time in the library, 6% and 15% in local Code Mode. Head is level with PREV in every lane.
+
+Each cell is time(first)/time(second); Main/A above 1 means head is faster. Geomean [95%], then the ratio of summed time. Library lanes: 644 sequences, 5,775 steps. Preview and Code Mode: every third sequence, 1,910 or 1,924 steps. 3 rounds.
+Library step, receipts not read: Main/A 1.58 [1.56,1.60], sum 1.48 [1.44,1.51] | PREV/A 1.00 [0.99,1.01], sum 1.00 | B/A 1.00 [0.99,1.01], sum 0.99
+  Geomean ms: A 9.90, Main 15.6.
+Library step, both receipts serialized: Main/A 0.95 [0.93,0.96], sum 0.82 [0.77,0.87] | PREV/A 1.00 [1.00,1.01], sum 1.00 | B/A 1.00 [0.99,1.01], sum 1.00
+  Geomean ms: A 16.8, Main 15.9. Reading both receipts takes head's step from 9.9 to 16.8 ms, and Main's from 15.6 to 15.9.
+  9 of 33 families are slower than Main**: architecture 0.69, state 0.78, c4 0.79, agentflow 0.79, usecase 0.83, flowchart 0.84, swimlane 0.94, er 0.97, class 0.98. They include the largest families, so the sum is worse than the geomean.
+Preview tool: Main/A 1.55 [1.52,1.59], sum 1.61 [1.55,1.69] | PREV/A 1.01 [1.00,1.02], sum 1.01 | B/A 1.00 [0.99,1.02], sum 1.01. Geomean ms: A 11.3, Main 17.4.
+Code Mode local, plain render: Main/A 1.12 [1.11,1.15], sum 1.05 [1.02,1.10] | PREV/A 1.00 [0.99,1.01], sum 1.00 | B/A 1.01 [0.99,1.02], sum 1.01. Geomean ms: A 19.8, Main 22.2.
+Code Mode local, receipt calls: Main/A 0.94 [0.92,0.97], sum 0.85 [0.80,0.90] | PREV/A 1.02 [1.00,1.03], sum 1.03 | B/A 1.01 [1.00,1.03], sum 1.02. Geomean ms: A 24.9, Main 23.5.
+  12 of 33 families are slower than Main**, the same nine first (architecture 0.69, state 0.81, c4 0.82).
+Code Mode hosted, plain render: Main/A 1.06 [1.05,1.09], sum 0.98 [0.95,1.02] | PREV/A 1.00 [0.99,1.01], sum 1.00 | B/A 1.00 [0.99,1.01], sum 1.00. Geomean ms: A 19.2, Main 20.4.
+Code Mode hosted, receipt calls: Main/A 1.04 [1.02,1.06], sum 0.97 [0.94,1.00] | PREV/A 1.00 [0.99,1.01], sum 1.00 | B/A 1.00 [0.99,1.01], sum 1.00. Geomean ms: A 19.8, Main 20.6.
+** Family ratios are my own geomeans of summed step times per sequence, from the raw data. Several families have 1 to 3 sequences.
+
+AGAINST 27 DECEMBER (e0e69a34a on my local script, Main/A geomean): receipts 0.72 -> 0.95, preview 1.13 -> 1.55, local plain 0.94 -> 1.12, local receipts 0.90 -> 0.94, hosted plain 1.02 -> 1.06, hosted receipts 0.99 -> 1.04. Different script and slightly different sequences, so treat this as a direction, not a measurement.
+
+COMPLETENESS. Library and local Code Mode timed every admitted step in every round. Preview and hosted Code Mode left out 13 steps for head and PREV and 14 for Main, because their SVG differs from the plain library render the harness compares with. The 13 are two diagrams with links: sequenceDiagram.md#36 (9 steps) and classDiagram.md#31 (4 steps). I compared the first step of each element by element: preview leaves out the link data (data-links, data-href, role="link" and the tooltip title), and nothing else differs. Main's extra one is entityRelationshipDiagram.md#19, step 4: one relationship line takes a different route in preview than in the library, on Main only; cause not traced. Those lanes need their own gate render for these steps to be timed.
+
+LIMITS. "Hosted" is the hosted entry run in Node, not in a Worker, so no isolate start or transport is timed. "Local" includes the sandbox start on every call.
+CONDITIONS. 4 processors, 2.1 GHz, Node 24.19.0, Bun 1.4.5 with BUN_OPTIONS unset. One-minute load 0.36 at the start; nothing else ran.
