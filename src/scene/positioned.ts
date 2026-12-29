@@ -9,6 +9,7 @@ import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from '..
 import { retainedFamilyProjection } from '../positioning.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { certificationAsked } from '../shared/certification-ask.ts'
+import { keepsLateCertificate } from '../shared/late-certificate.ts'
 import { admitFamilyScene } from './admission.ts'
 import { drawsCheckedScene, sceneAssertionsEnabled } from './assertions.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
@@ -151,8 +152,8 @@ export function withUnmeasuredText(certification: PaintLayoutCertification, insp
  * that returns a layout without asking for its certificate (plan decision 45).
  * The drawing is not kept: a layout the caller keeps would keep it alive
  * (review R26-3), and a late read of the certificate draws the layout again
- * (plan decision 98). Returns the bytes of SVG drawn directly, the measure
- * that read's byte bound is judged by; a Scene lowered instead has none. */
+ * (plan decision 98). Returns the bytes of SVG drawn directly, which that
+ * read's byte bound weighs; a Scene lowered instead has none. */
 export function validatePositionedDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult): number | undefined {
   const kept = direct.get(layout)?.get(request)
   if (kept || retained.get(layout)?.get(request)) return kept?.drawing.svg.length
@@ -162,11 +163,14 @@ export function validatePositionedDrawing(request: ResolvedRenderRequest, layout
 }
 
 /** The certificate of a render that did not ask, from the positioned layout
- * it drew (plan decision 98). The drawing kept for that render is released,
- * so until the certificate is read the layout is what stays; the read draws
- * it again with its paint records, without laying out, and lets it go. Call
- * the result inside `lateCertificateRead`. */
-export function retainedLayoutCertificate(request: ResolvedRenderRequest, layout: FamilyLayoutResult): () => PaintLayoutCertification {
+ * that drew `svgBytes` of SVG, when the layout's projection shows it fits the
+ * byte bound (plan decision 98); else undefined. The drawing kept for that
+ * render is released, so until the certificate is read the layout is what
+ * stays; the read draws it again with its paint records, without laying out,
+ * and lets it go. Call the result inside `lateCertificateRead`. */
+export function retainedLayoutCertificate(request: ResolvedRenderRequest, layout: FamilyLayoutResult, svgBytes: number | undefined): (() => PaintLayoutCertification) | undefined {
+  const view = retainedFamilyProjection(layout)
+  if (!view || svgBytes === undefined || !keepsLateCertificate(view.nodes.length + view.edges.length + view.groups.length + (view.labels?.length ?? 0), svgBytes)) return undefined
   direct.get(layout)?.delete(request)
   retained.get(layout)?.delete(request)
   let held: FamilyLayoutResult | undefined = layout

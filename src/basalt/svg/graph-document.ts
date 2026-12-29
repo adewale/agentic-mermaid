@@ -576,7 +576,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     maxDepth: deepest, maxTextLength: isLongPathData(longestPath) ? Infinity : longestPath, maxExtent: Math.max(finalHeader.width, finalHeader.height) }
   if (!withinDrawnGraphLimits(bound)) chargeDrawnGraph(parts, { header: shell.source, finalHeader, markers: defs.markers, colors: recipe.colors })
   return { svg: written.svg, request, compact, admitPrecompact: budget.assert, finalHeader,
-    ...(paint ? { paint } : keepsLateCertificate(written.svg.length) ? { repaint: lateRepaint(keptDrawing(data), request) } : {}),
+    ...(paint ? { paint } : lateRepaint(data, written.svg.length, request)),
     viewport: { expanded: policy?.expanded ?? false, viewport: { x: policy ? n(policy.viewport.x) : 0, y: policy ? n(policy.viewport.y) : 0, width: n(policy?.viewport.width ?? recipe.width), height: n(policy?.viewport.height ?? recipe.height) } },
     bound }
 
@@ -619,8 +619,11 @@ export function withWrittenGraphSvgPaint<T extends object>(output: WrittenGraphD
 
 // Their own functions, so each closure holds only its arguments and not the
 // writer's scope, the drawing and its marks.
-function lateRepaint(data: RouteDrawingData, request: ResolvedRenderRequest): () => WrittenGraphPaint {
-  return () => withTextMeasurementExecution(resolvedRenderExecutionPlanOf(request).textMeasurement, () => writeRouteGraphSvg(data, request).paint!)
+function lateRepaint(data: RouteDrawingData, svgBytes: number, request: ResolvedRenderRequest): { repaint?: () => WrittenGraphPaint } {
+  const { nodes, edges, groups, notes } = data.drawing
+  if (!keepsLateCertificate(nodes.length + edges.length + groups.length + notes.length, svgBytes)) return {}
+  const kept = keptDrawing(data)
+  return { repaint: () => withTextMeasurementExecution(resolvedRenderExecutionPlanOf(request).textMeasurement, () => writeRouteGraphSvg(kept, request).paint!) }
 }
 function lateWrittenCertificate(repaint: () => WrittenGraphPaint, viewport: WrittenGraphDocument['viewport'], layout: GraphLayoutPaint | undefined): () => PaintLayoutCertification {
   let held: (() => WrittenGraphPaint) | undefined = repaint

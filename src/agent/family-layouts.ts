@@ -5,7 +5,7 @@ import { observeWork } from '../performance-observations.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { frameContains, RENDERED_ROUNDING } from '../shared/frame-containment.ts'
 import { positionedPaintCertification, retainedLayoutCertificate, validatePositionedDrawing } from '../scene/positioned.ts'
-import { keepsLateCertificate, lateCertificateRead } from '../shared/late-certificate.ts'
+import { lateCertificateRead } from '../shared/late-certificate.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
 import { PaintLayoutCertificationError, retainRenderedPaintCertification, type PaintLayoutCertification } from '../scene/paint-certification.ts'
 // ============================================================================
@@ -158,9 +158,8 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
       // out, within the byte bound (plan decision 98), else lays the request
       // out again; the drawing itself is not kept, as the caller may keep the
       // layout (review R26-3).
-      const drawn = validatePositionedDrawing(request, result)
-      retainRenderedPaintCertification(rendered, drawn !== undefined && keepsLateCertificate(drawn)
-        ? lateCertificateRead(retainedLayoutCertificate(request, result)) : lateLayoutCertificate(d.kind, request, options))
+      const certify = retainedLayoutCertificate(request, result, validatePositionedDrawing(request, result))
+      retainRenderedPaintCertification(rendered, certify ? lateCertificateRead(certify) : lateLayoutCertificate(d.kind, request, options))
     }
   }
   return { request, layoutResult: result, positioned: result.positioned, rendered, unusedStyles }

@@ -12,21 +12,22 @@ export function lateCertificateRead<C>(certify: () => C): () => C {
 }
 
 /** Bytes a render that did not ask may keep for its certificate's late read
- * (plan decision 98); past it the read draws the request again. On the real
- * diagrams the kept geometry's heap is 20 KB at the median, 190 KB at the
- * 99th percentile and 382 KB at most; this bound holds every one of them. */
+ * (plan decision 98); past it the read draws the request again. */
 export const LATE_CERTIFICATE_BYTES = 1 << 20
-/** The size is judged before anything is kept, from the SVG the geometry
- * drew, which every drawing path has: the kept heap is at most 7.4 times its
- * bytes on the real diagrams (3.1 at the median). */
-const KEPT_PER_SVG_BYTE = 8
 
 let bound = LATE_CERTIFICATE_BYTES
 ;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = bound; return () => { bound = held } })
 
-/** Whether a render that drew `svgBytes` of SVG keeps its geometry for a
- * late certificate read. */
-export function keepsLateCertificate(svgBytes: number): boolean { return svgBytes * KEPT_PER_SVG_BYTE <= bound }
+/** Whether a render keeps its geometry for a late certificate read, judged
+ * before it keeps anything, from what it would keep: its elements (nodes,
+ * edges, groups, labels and notes, each counted whether drawn or not, so an
+ * invisible link counts; review R72-1) and the bytes of SVG drawn from them,
+ * which carry their text.
+ * On the real diagrams the kept heap is at most 16 KiB, plus 5.0 KiB an
+ * element, plus 4 bytes per SVG byte; an element is weighed at 6 KiB. */
+export function keepsLateCertificate(elements: number, svgBytes: number): boolean {
+  return (16 << 10) + elements * (6 << 10) + svgBytes * 4 <= bound
+}
 
 /** Run with another bound: measurement and tests only. */
 export function withLateCertificateBound<T>(bytes: number, run: () => T): T {

@@ -351,6 +351,24 @@ test('a cache entry holds a certificate only once a caller asks, and an ask on a
   expect(() => renderMermaidSVGWithReceipt('flowchart LR\n  A --> B', { certify: 'yes' as unknown as boolean })).toThrow('certify must be a boolean')
 }, 60_000)
 
+// Review R72-1: the byte bound is judged from what a render would keep, so a
+// route nothing draws (an invisible link) counts as a drawn one does. At a
+// bound the small example fits, twelve nodes with a hundred `~~~` links, whose
+// SVG is as small as the example's, keep nothing and are drawn again on read.
+test('what a render keeps for a late read is judged by what it keeps, drawn or not', () => {
+  const invisible = ['flowchart LR', ...Array.from({ length: 12 }, (_, i) => `  N${i}`), ...Array.from({ length: 100 }, (_, i) => `  N${i % 12} ~~~ N${(i * 5 + 1) % 12}`)].join('\n')
+  const drawnAgain = (source: string, options: RenderOptions) => {
+    const unread = withLateCertificateBound(256 << 10, () => renderMermaidSVGWithReceipt(source, options))
+    let count = 0
+    withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'certificate-rerender') count += event.units }, () => unread.receipt.layoutCertification)
+    return count
+  }
+  for (const [name, options] of [['staged', {}], ['hand-drawn', { style: 'hand-drawn' }]] as const) {
+    expect({ name, example: drawnAgain(`${example('flowchart')}\n%% kept ${name}`, options), invisible: drawnAgain(`${invisible}\n%% kept ${name}`, options) })
+      .toEqual({ name, example: 0, invisible: 1 })
+  }
+}, 60_000)
+
 // Review R26-1: the key does not hold the ask, so a certificate stored by a
 // `report` ask must still refuse a later `refuse` ask (the CLI's
 // --certificates, MCP certify), as a cold render refuses it.

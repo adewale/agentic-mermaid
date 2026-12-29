@@ -32,7 +32,7 @@ import { replaceSvgRootStartTag, svgAttribute, svgRootStartTag } from './svg-str
 import { scopeSvgStyles } from './svg-style-scope.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
 import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertification, positionedPaintRepair, retainedLayoutCertificate, retainedSketchRender, sceneBackendContext } from './scene/positioned.ts'
-import { keepsLateCertificate, lateCertificateRead } from './shared/late-certificate.ts'
+import { lateCertificateRead } from './shared/late-certificate.ts'
 import { certificationAsked, withCertificationAsked } from './shared/certification-ask.ts'
 import { withLazyReceiptCertification } from './shared/receipt-certification.ts'
 import { frozenUncertifiedLayout, type UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
@@ -207,7 +207,9 @@ function renderPositionedWithTextMeasurement(
   }
   assertFinalSvgByteBudget(rawSvg, 'backend/family SVG output')
   const rendered = withDrawnLayout(finishBackendGraphicalDrawing(request, rawSvg, preparedText, layoutCertification, viewport, context.colors, layout.injectAccessibility ?? true, securityDiagnostics, capture, drawing?.written === true).rendered, layout.uncertifiedLayout)
-  return layoutCertification || executionPlan.mode !== 'scene' || !keepsLateCertificate(rawSvg.length) ? rendered : Object.freeze({ ...rendered, certify: retainedLayoutCertificate(request, layout) })
+  // A resolved Scene's receipt reads its own certificate (review R72-2).
+  const certify = layoutCertification || capture || executionPlan.mode !== 'scene' ? undefined : retainedLayoutCertificate(request, layout, rawSvg.length)
+  return certify ? { ...rendered, certify } : rendered
 }
 
 /** `rendered` with the drawn layout's uncertified receipt beside it. */

@@ -5628,7 +5628,28 @@ cache keys that cannot collide, caches bounded (about 0.5 MB worst case).
 - **How to confirm:** the probe at n = 1,200 keeps at most 1 MiB per unread artifact (or nothing,
   drawing again on read); a test at the caller that the invisible-link source keeps nothing at a
   small bound; identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` unchanged.
-- **Response:**
+- **Response:** fixed on `basalt/lazy-cert`. The bound is now judged from what each path would
+  keep, before it keeps anything: its element count (the Basalt writer's node, edge, group and note
+  rows; the Scene path's projected nodes, edges, groups and labels), each element counted whether
+  or not it is drawn, so an invisible link counts. The SVG bytes still enter the estimate, because
+  they carry the elements' text. The weights come from the kept heap of the 656 real diagrams: at
+  most 16 KiB, plus 5.0 KiB per element, plus 4 bytes per SVG byte. The estimate weighs an element
+  at 6 KiB. A Scene-path layout with no retained projection, or one drawn through a lowered Scene
+  (no SVG bytes to weigh), keeps nothing. Results:
+  - Probe: from n = 300 up, the `~~~` source keeps nothing on either path; its read draws again
+    (`certificate-rerender` 1 and `request-layout` 1, checked at n = 300 and 1,200, default look and
+    hand-drawn). At n = 1,200 `kept2.ts` shows no kept heap beyond its noise, which is about
+    ±200 KB per artifact.
+  - Real diagrams: 2 of 656 now fall back for each of SVG and layout JSON. The heap kept per unread
+    artifact is 16.7 KB at the median, 138 KB at p99 and 344 KB at most.
+  - A walk of everything reachable from the kept objects would have measured more directly. It
+    cost about 2.4% of a plain render, so it was not kept.
+  - The new test at the caller is in `output-cache.test.ts` ("what a render keeps for a late read
+    is judged by what it keeps, drawn or not"). At a 256 KiB bound the Flowchart example is kept,
+    and 12 nodes with 100 `~~~` links keep nothing, on the staged writer and hand-drawn. It fails
+    on `1103737bd` (the invisible-link source was kept).
+  - Identity hash `f12531a5c4174fea` (default bound and bound 0) and digest `ea5180c20df5db26` are
+    unchanged.
 
 ### R72-2. Minor. A resolved-Scene render keeps its layout for a `certify` nothing reads
 
@@ -5644,7 +5665,10 @@ cache keys that cannot collide, caches bounded (about 0.5 MB worst case).
   drop the freeze if `rendered` needs none.
 - **How to confirm:** the `review/a/r72/rs.ts` probe shows head at the base's per-artifact heap;
   the resolved-scene tests pass.
-- **Response:**
+- **Response:** fixed on `basalt/lazy-cert`: `certify` is not attached when `capture` is set,
+  and the added `Object.freeze` is gone (the result is a plain spread, as `withDrawnLayout`'s input
+  is). `review/a/r72/rs.ts` gives 872.1 KB per unread artifact on the base and on head, and 909.0
+  vs 909.2 KB after reading. The resolved-Scene tests pass.
 
 ### R72-3. Minor. Win 1's re-ordering branch in `restFields` is dead code
 
