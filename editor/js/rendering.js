@@ -12,7 +12,7 @@ import { cancelPreviewMotion } from './pan.js';
 import { applyZoom, fitToView, previewPaneSize } from './zoom.js';
 import { updateHash } from './sharing.js';
 export var renderTimer, renderSpinnerTimer, renderRequestVersion, lastSuccessfulUiMs, autoFitPending, lastRenderedTextArtifacts, textOutputCacheKey, VERIFY_TIER_BY_CODE, VERIFY_SEVERITY_BY_CODE, lastVerifyTierCounts, TEXT_RENDER_MAX_LINES;
-var hasStartedPreview, lastAutomaticRequestAt;
+var hasStartedPreview, lastAutomaticRequestAt, automaticPreviewDueAt;
 var paneSizeObserver, lastPaneSize, lastPaneFitKey, paneFitPresentationPending;
 
 
@@ -78,11 +78,18 @@ export function scheduleRender(delay) {
   if (delay == null) {
     var now = performance.now();
     errorDeadline = now + 150;
-    delay = EditorMotion.adaptiveRenderDelay(lastSuccessfulUiMs, hasStartedPreview, now - lastAutomaticRequestAt);
+    // After half a second of replacing this timer, offer the current input
+    // the isolated delay. The UI cost still wins if rendering is expensive.
+    if (automaticPreviewDueAt == null) automaticPreviewDueAt = now + 500;
+    var gap = now >= automaticPreviewDueAt ? Infinity : now - lastAutomaticRequestAt;
+    delay = EditorMotion.adaptiveRenderDelay(lastSuccessfulUiMs, hasStartedPreview, gap);
     lastAutomaticRequestAt = now;
+  } else {
+    automaticPreviewDueAt = null;
   }
   renderTimer = setTimeout(function() {
     renderTimer = null;
+    automaticPreviewDueAt = null;
     doRender(version, errorDeadline);
   }, delay);
 }
@@ -635,6 +642,7 @@ renderRequestVersion = 0;
 
 hasStartedPreview = false;
 lastAutomaticRequestAt = -Infinity;
+automaticPreviewDueAt = null;
 lastSuccessfulUiMs = null;
 
 autoFitPending = true;

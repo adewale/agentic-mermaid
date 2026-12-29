@@ -380,6 +380,39 @@ describe('editor preview scheduling and pane fitting', () => {
     expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(true)
   })
 
+  test('sustained edits get another preview opportunity and reset the wait on dispatch', async () => {
+    const pane = panePreview()
+    pane.api.scheduleRender()
+    pane.timers.flush()
+    pane.requests[0]!.resolve(pane.artifact('start'))
+    await new Promise<void>(resolve => setImmediate(resolve))
+
+    // At 80 ms intervals each new edit normally replaces a 92 ms timer.
+    for (let i = 0; i < 7; i++) {
+      pane.advance(80)
+      pane.editor.value = 'flowchart LR\nA[Step' + i + ']'
+      pane.api.scheduleRender()
+      expect(pane.lastDelay()).toBeGreaterThan(80)
+      expect(pane.timers.pending()).toBe(1)
+    }
+    pane.advance(80)
+    pane.api.scheduleRender()
+    expect(pane.lastDelay()).toBe(24)
+    pane.advance(24)
+    pane.timers.flush()
+    expect(pane.requests).toHaveLength(2)
+    pane.requests[1]!.resolve(pane.artifact('next'))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(pane.previewInner.dataset.sharedRequestDigest).toBe('next')
+
+    pane.advance(56)
+    pane.api.scheduleRender()
+    expect(pane.lastDelay()).toBeGreaterThan(80)
+    pane.api.scheduleRender(0)
+    expect(pane.lastDelay()).toBe(0)
+    expect(pane.timers.pending()).toBe(1)
+  })
+
   test('a correction replaces a pending diagnostic without restoring stale export authority', async () => {
     const pane = panePreview('flowchart LR\nA[Label]')
     const first = pane.api.doRender()
