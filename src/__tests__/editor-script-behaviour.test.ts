@@ -357,8 +357,8 @@ describe('editor preview scheduling and pane fitting', () => {
     pane.requests[1]!.reject(new Error('Incomplete diagram type'))
     await new Promise<void>(resolve => setImmediate(resolve))
     expect(pane.statusText.textContent).toBe('Ready')
-    expect(pane.lastDelay()).toBe(50) // Time already spent waiting for the worker counts toward the pause.
-    pane.advance(50)
+    expect(pane.lastDelay()).toBe(150) // Time already spent waiting for the worker counts toward the pause.
+    pane.advance(150)
     pane.timers.flush()
     expect(pane.statusText.textContent).toBe('Error')
     expect(pane.timers.pending()).toBe(0)
@@ -413,7 +413,7 @@ describe('editor preview scheduling and pane fitting', () => {
     expect(pane.timers.pending()).toBe(1)
   })
 
-  test('a correction replaces a pending diagnostic without restoring stale export authority', async () => {
+  test('a correction after a 224 ms typing gap cancels the diagnostic and keeps stale exports disabled', async () => {
     const pane = panePreview('flowchart LR\nA[Label]')
     const first = pane.api.doRender()
     pane.requests[0]!.resolve(pane.artifact('original', 'flowchart'))
@@ -421,8 +421,12 @@ describe('editor preview scheduling and pane fitting', () => {
     pane.editor.value = 'flowchart LR\nA[Label'
     pane.api.scheduleRender()
     pane.timers.flush()
+    // A busy page can stretch a short pause well beyond the worker response.
+    pane.advance(170)
     pane.requests[1]!.reject(new Error('Missing bracket'))
     await new Promise<void>(resolve => setImmediate(resolve))
+    expect(pane.lastDelay()).toBe(80)
+    pane.advance(54)
     expect(pane.statusText.textContent).toBe('OK')
     expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(false)
     expect(pane.previewInner.dataset.sharedRequestDigest).toBeUndefined()
@@ -442,7 +446,7 @@ describe('editor preview scheduling and pane fitting', () => {
     const pane = panePreview()
     pane.api.scheduleRender(cause === 'manual' ? 0 : undefined)
     pane.timers.flush()
-    if (cause === 'slow') pane.advance(200)
+    if (cause === 'slow') pane.advance(300)
     if (cause !== 'delayed') pane.changeWidth(424)
     pane.requests[0]!.reject(new Error('Cannot render at this width'))
     await new Promise<void>(resolve => setImmediate(resolve))
@@ -477,7 +481,7 @@ describe('editor preview scheduling and pane fitting', () => {
     const pane = panePreview('flowchart LR\nA[Label')
     pane.api.scheduleRender(cause === 'manual' ? 0 : undefined)
     pane.timers.flush()
-    if (cause === 'slow') pane.advance(200)
+    if (cause === 'slow') pane.advance(300)
     const error = new Error('Preview failed')
     if (cause === 'runtime') error.name = 'PreviewRuntimeLoadError'
     pane.requests[0]!.reject(error)

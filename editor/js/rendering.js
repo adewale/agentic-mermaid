@@ -77,7 +77,7 @@ export function scheduleRender(delay) {
   var errorDeadline = 0;
   if (delay == null) {
     var now = performance.now();
-    errorDeadline = now + 150;
+    errorDeadline = now + 250;
     // After half a second of replacing this timer, offer the current input
     // the isolated delay. The UI cost still wins if rendering is expensive.
     if (automaticPreviewDueAt == null) automaticPreviewDueAt = now + 500;
