@@ -12,6 +12,7 @@ import { connector } from '../../../scene/marks.ts'
 import { MAX_OCCLUSION_PAIRS } from '../../../scene/paint-certification.ts'
 import { type RgbaColor, tryParseCssColor } from '../../../shared/color-math.ts'
 import { rectangleFromEdges, rectangleFromSize, rectanglesOverlap, type Rectangle } from '../../../shared/rectangle.ts'
+import type { UnfinishedLayoutCheck } from '../../../shared/retained-layout.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../../shared/svg-number.ts'
 import { createInlineColorAttributeResolver, type DiagramColors } from '../../../theme.ts'
 import type { Point } from '../../../types.ts'
@@ -120,13 +121,22 @@ function coveredStroke(earlier: MarkerInk, later: MarkerInk, from: number, work:
 /** The marker check's verdict: passed only when it ran to the end. */
 export type MarkerInkVerdict = 'passed' | 'unverified'
 
+/** What the layout certificate reports for an unverified verdict. */
+export const UNFINISHED_MARKER_INK: UnfinishedLayoutCheck = Object.freeze({
+  code: 'POTENTIAL_OCCLUSION',
+  message: 'The Class marker-ink check stopped before checking every pair of endpoint markers (a rounded bend, a caption without a seat, or its pair or work limit); a later marker\'s fill may hide an earlier marker\'s stroke',
+})
+
 /** Reject a placement whose later marker hides an earlier marker's stroke.
- * Passes only after checking every overlapping pair; rounded routes, a
- * caption without a seat, the pair limit and an exhausted ledger leave the
- * check unverified (decision 15: never certified unless completed). */
+ * Passes only after checking every overlapping pair; with two or more
+ * markers, rounded routes, a caption without a seat, the pair limit and an
+ * exhausted ledger leave the check unverified (decision 15: never certified
+ * unless completed). Fewer than two markers form no pair. */
 export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramColors, ledger: ClassWork): MarkerInkVerdict {
   const { model, slab } = placement, style = model.style, diagram = model.diagram
-  if (style.edgeBendRadius > 0 || ledger.exhausted) return 'unverified'
+  if (ledger.exhausted) return 'unverified'
+  const rounded = style.edgeBendRadius > 0
+  let counted = 0
   const work = (): boolean => chargeClassWork(ledger)
   const resolve = createInlineColorAttributeResolver()
   const color = (value: string | undefined): RgbaColor | undefined => {
@@ -143,6 +153,12 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
     const start = rel.markerAt === 'from' || rel.markerAt === 'both' ? resources.find(marker => marker.id === getMarkerDefId(rel.fromType ?? rel.type)) : undefined
     const end = rel.markerAt === 'to' || rel.markerAt === 'both' ? resources.find(marker => marker.id === getMarkerDefId(rel.toType ?? rel.type)) : undefined
     if (!start && !end) continue
+    // A rounded route's markers are counted, not posed: its written ends are
+    // curves this check does not read.
+    if (rounded) {
+      if ((counted += (start ? 1 : 0) + (end ? 1 : 0)) >= 2) return 'unverified'
+      continue
+    }
     // Only the written first and last nonzero legs pose a marker.
     const first = { x: written(points[0]!.x), y: written(points[0]!.y) }, last = { x: written(points.at(-1)!.x), y: written(points.at(-1)!.y) }
     let next = first, previous = last

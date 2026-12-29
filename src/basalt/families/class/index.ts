@@ -6,7 +6,7 @@ import { runElkGraphBackend } from '../../../layout/backend.ts'
 import { observeWork } from '../../../performance-observations.ts'
 import { retainedRows, retainLayout } from '../../../shared/retained-layout.ts'
 import { admitClassModel, type ClassModel } from './model.ts'
-import { assertClassMarkerInk } from './marker-ink.ts'
+import { assertClassMarkerInk, UNFINISHED_MARKER_INK } from './marker-ink.ts'
 import { type ClassPlacement, classMarkersAdmitted, emptyClassPlacement, placeClass, placePass } from './place.ts'
 import { positionedClassView } from './positioned.ts'
 import { HeaderRouteCapacityError } from './checks.ts'
@@ -68,10 +68,11 @@ function finishWithinLoop(model: ClassModel, work: ClassWork): ClassPlacement {
 export function basaltClassLayout(ctx: FamilyLayoutContext): PositionedClassDiagram {
   return retainedClassLayout(admitClassModel(ctx))
 }
-/** The positioned view of a model's placement, retained for the drawing. */
+/** The positioned view of a model's placement, retained for the drawing with
+ * the marker-ink check when it did not finish, which its certificate reads. */
 export function retainedClassLayout(model: ClassModel): PositionedClassDiagram {
   const placement = layoutClassModel(model)
-  return retainLayout(positionedClassView(placement), ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle', 'accessibilityDescription'], placement)
+  return retainLayout(positionedClassView(placement), ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle', 'accessibilityDescription'], placement, placement.markerInk === 'unverified' ? [UNFINISHED_MARKER_INK] : [])
 }
 /** The Basalt placement a positioned class view was made from. A host may
  * return the view with another canvas, which is drawn; the drawing reads

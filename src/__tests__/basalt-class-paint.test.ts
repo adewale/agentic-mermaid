@@ -1,5 +1,6 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
+import { layoutMermaidWithReceipt, renderMermaidSVGWithReceipt } from '../agent/core.ts'
 import { renderResolvedScene } from '../index.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
@@ -7,6 +8,7 @@ import { layoutClassModel } from '../basalt/families/class/index.ts'
 import { assertClassMarkerInk } from '../basalt/families/class/marker-ink.ts'
 import { classModel } from '../basalt/families/class/model.ts'
 import { createClassWork } from '../basalt/families/class/surfaces.ts'
+import * as assertions from '../scene/assertions.ts'
 import { MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
 import type { Point } from '../types.ts'
 
@@ -39,6 +41,37 @@ test.each([
     work.operations = MAX_OCCLUSION_OPERATIONS - remaining
     expect(assertClassMarkerInk(placement, palette, work)).toBe('unverified')
   }
+})
+
+// Decision 15 at the receipt: a marker-ink check that stopped before every
+// pair (here at a rounded bend) never certifies the layout as passed. With a
+// 2.6 line and rounded bends, the two inheritance markers of
+// official/class:classDiagram.md#14 overlap and the later one's fill hides
+// the earlier one's base stroke; the paint proof alone passes it. A check
+// with fewer than two markers, or at square bends, finishes. Every receipt
+// surface, read up front or late, on the direct and the Scene path.
+test.each([
+  ['two markers at rounded bends', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2.6, bendRadius: 8 }, 'unverified'],
+  ['one marker at rounded bends', 'classDiagram\n    Animal <|-- Zebra', { lineWidth: 2.6, bendRadius: 8 }, 'passed'],
+  ['two markers at square bends', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2, bendRadius: 0 }, 'passed'],
+] as const)('class receipts and an unfinished marker-ink check: %s', (_, source, edge, status) => {
+  const options = { style: { roles: { edge } } }
+  // Each read renders its own source, so none is answered from another's output.
+  const read = (path: string, scene: boolean, certificate: (source: string) => { status: string; issues: readonly { code: string; message: string }[] } | undefined) => {
+    const switched = spyOn(assertions, 'sceneAssertionsSwitch').mockImplementation(() => scene)
+    try {
+      const { status, issues } = certificate(`${source}\n%% ${path} ${scene}`)!
+      return [path, scene, status, issues.filter(issue => issue.message.includes('marker-ink')).map(issue => issue.code)]
+    } finally { switched.mockRestore() }
+  }
+  const reads = [true, false].flatMap(scene => [
+    read('svg', scene, text => renderMermaidSVGWithReceipt(text, { ...options, certify: true }).receipt.layoutCertification),
+    read('layout', scene, text => layoutMermaidWithReceipt(text, { ...options, certify: true }).receipt.layoutCertification),
+    read('svg late', scene, text => { const { receipt } = renderMermaidSVGWithReceipt(text, options); return receipt.layoutCertification }),
+    read('layout late', scene, text => { const { receipt } = layoutMermaidWithReceipt(text, options); return receipt.layoutCertification }),
+  ])
+  const reason = status === 'unverified' ? ['POTENTIAL_OCCLUSION'] : []
+  expect(reads).toEqual([true, false].flatMap(scene => ['svg', 'layout', 'svg late', 'layout late'].map(path => [path, scene, status, reason])))
 })
 
 // The resolved Scene is public JSON, so its field order is output that SVG

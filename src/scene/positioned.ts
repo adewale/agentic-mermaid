@@ -11,6 +11,7 @@ import { retainedFamilyProjection } from '../positioning.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { certificationAsked } from '../shared/certification-ask.ts'
 import { keepsLateCertificate } from '../shared/late-certificate.ts'
+import { unfinishedLayoutChecks } from '../shared/retained-layout.ts'
 import { admitFamilyScene } from './admission.ts'
 import { drawsCheckedScene, sceneAssertionsEnabled } from './assertions.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
@@ -128,11 +129,12 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
   return drawing
 }
 
-/** The receipt's layout certificate also records geometry drawn uncertified
- * and a graph laid out under the bounded cost profile. */
+/** The receipt's layout certificate also records geometry drawn uncertified,
+ * a graph laid out under the bounded cost profile, and the layout's own checks
+ * of its rows that did not finish (the Class marker-ink check). */
 function withGeometryCertification(certification: PaintLayoutCertification, layout: FamilyLayoutResult): PaintLayoutCertification {
   const layoutCost = (layout.positioned as { layoutCost?: PaintLayoutCertification['layoutCost'] }).layoutCost
-  return composeGeometryCertification(certification, layout.uncertifiedLayout, layoutCost)
+  return composeGeometryCertification(certification, layout.uncertifiedLayout, layoutCost, unfinishedLayoutChecks(layout.positioned))
 }
 
 /** A proof that read text drawn without a fitted advance outside the measured

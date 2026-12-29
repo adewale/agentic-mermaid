@@ -358,15 +358,6 @@ gone from code and current docs. Dated documents may keep old words.
   `assertMermaidGraphWork` stays in `shared/diagram-limits.ts` (so in the core)
   because `basalt/graph/resolved-produce.ts` imports it there. Point those imports at the new modules, then drop the
   re-export and move the graph check beside the other family checks.
-- [ ] **TRANS-11 — The Class marker-ink verdict nothing reads** (`todo`).
-  `ClassPlacement.markerInk` is `'unverified'` when the marker-ink check stops
-  before every pair (its work ledger, a rounded bend), and no receipt says so;
-  the layout it replaced did not either. An `'unverified'` verdict must make
-  the layout certification unverified, never passed (decision 15).
-  Until something reads it, it is paid for and unused. On the 39 real Class
-  diagrams a render takes 0.978 [0.968, 0.988] of its time without the
-  marker-ink check and 0.986 [0.981, 0.991] without `assertOwnedSurfaces`
-  (controls 0.997 to 1.000; reviewer's figures on 87fb31cef).
 
 - [ ] **TRANS-10 — One implementation behind the generic Swimlane access contract**
   (`todo`). The lane controller (`basalt/swimlane/lanes.ts`) is Basalt's. Its
