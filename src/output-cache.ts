@@ -184,6 +184,12 @@ export function retainLayoutOutput(key: string, output: LayoutOutput): void {
   observeCache('layout-output', 'store')
 }
 
+/** A second public artifact needs its own writable evidence, even when
+ * both artifacts have the same private proof. Preserve the freeze boundary. */
+export function copyOutputEvidence<T extends OutputEvidence | PaintLayoutCertification>(value: T): T {
+  return evidenceCopy(value) as T
+}
+
 /** Receipt evidence and layout JSON are records, arrays and primitives. A
  * copy has the same shape as what a cold render hands its caller, a record or
  * array frozen exactly where the original was, so a cached answer is as

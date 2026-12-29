@@ -118,6 +118,12 @@ export function installStagedGraphicalRenderer(renderer: StagedGraphicalRenderer
   if (!stagedRenderers.includes(renderer)) stagedRenderers.push(renderer)
 }
 
+/** A paired render can only replay the writers whose selection it knows. */
+export function usesOnlyStagedWriters(selected: StagedGraphicalRenderer | undefined, expected: readonly StagedGraphicalRenderer[]): boolean {
+  return !scoped && (!selected || selected === graphKitRenderer) && stagedRenderers.length === expected.length
+    && expected.every(writer => stagedRenderers.includes(writer))
+}
+
 /** The staging scope now in force, to restore around a later render of the
  * same request (a receipt's certificate, plan decision 45). */
 export function captureStagingScope(): <T>(run: () => T) => T {

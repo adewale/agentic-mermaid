@@ -487,3 +487,42 @@ describe('a late read of a layout certificate', () => {
     expect(JSON.parse(new TextDecoder().decode(result.stdout))).toEqual(['layout', 'direct-drawing miss', 'read passed'])
   }, 60000)
 })
+
+it('a requested pair shares placement while each receipt keeps its own evidence', () => {
+  // The unit preloader installs a stand-in staged writer. Exercise the real
+  // package selection in a clean process, including the private Gantt fallback.
+  const probe = `
+    import { renderMermaidSVGAndLayoutWithReceipts, renderMermaidSVGWithReceipt, layoutMermaidWithReceipt } from './src/agent/index.ts'
+    import { withPerformanceObserver } from './src/performance-observations.ts'
+    import { strict as assert } from 'node:assert'
+    import { withPerformanceExperiments } from './src/experimental-performance.ts'
+    const cases = [
+      ['flowchart LR\\nA --> B', 1, 2],
+      ['pie\\n "木星": 5', 1, 1],
+      ['gantt\\ndateFormat YYYY-MM-DD\\nA :a, 2026-01-01, 1d', 2, 2],
+    ]
+    for (const [source, layouts, checks] of cases) {
+      const drawing = renderMermaidSVGWithReceipt(source), positioned = layoutMermaidWithReceipt(source)
+      const expected = [drawing.svg, JSON.stringify(positioned.layout), JSON.stringify(drawing.receipt), JSON.stringify(positioned.receipt)]
+      const work = {}
+      const pair = withPerformanceExperiments(['text-spans'], () => withPerformanceObserver(e => {
+        if (e.kind === 'work') work[e.owner] = (work[e.owner] ?? 0) + e.units
+      }, () => renderMermaidSVGAndLayoutWithReceipts(source)))
+      assert.equal(work['request-layout'], layouts)
+      assert.equal(work['paint-certification'], checks)
+      assert.equal(pair.drawing.svg, expected[0])
+      assert.equal(JSON.stringify(pair.positioned.layout), expected[1])
+      pair.positioned.layout.nodes.length = 0
+      const proof = pair.positioned.receipt.layoutCertification
+      assert.equal(JSON.stringify(pair.positioned.receipt), expected[3])
+      if (source.startsWith('pie')) {
+        assert.equal(proof.status, 'unverified')
+        assert.notEqual(proof.issues, pair.drawing.receipt.layoutCertification.issues)
+        if (!Object.isFrozen(proof.issues)) proof.issues.length = 0
+      }
+      assert.equal(JSON.stringify(pair.drawing.receipt), expected[2])
+    }
+  `
+  const result = Bun.spawnSync([process.execPath, '-e', probe], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
+  expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
+}, 60000)

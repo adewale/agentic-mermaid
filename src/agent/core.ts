@@ -3,7 +3,6 @@ export { renderResolvedScene, renderResolvedSceneWithReceipt, type RenderedResol
 export { RESOLVED_SCENE_VERSION, type ResolvedScene } from '../scene/resolved-types.ts'
 export { PaintLayoutCertificationError, type PaintLayoutCertification } from '../scene/paint-certification.ts'
 import { hasRetainedPaintCertification, retainedPaintCertification, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
-import { withLazyReceiptCertification } from '../shared/receipt-certification.ts'
 // ============================================================================
 // agentic-mermaid — runtime-neutral agent surface (v4).
 // Everything here is pure JS/TS (elkjs bundled build included) and safe to
@@ -434,11 +433,11 @@ export { resolveTerminalOutputPolicy, TERMINAL_BOUNDED_PADDING_X, TERMINAL_DEFAU
 
 import { renderMermaidASCII as _ascii, renderMermaidASCIIWithReceipt as _asciiWithReceipt } from '../ascii/index.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
-import { receiptOf as _receiptOf, resolveRenderRequestForExecution as _resolveRenderRequest } from '../render-contract.ts'
+import { resolveRenderRequestForExecution as _resolveRenderRequest } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
 import { collectActionRecords as collectRenderedActionRecords } from './analyze.ts'
 import { finishedFamilyLayout } from './family-layouts.ts'
-import { frozenUncertifiedLayout } from '../layout/uncertified-layout.ts'
+import { layoutReceipt } from './layout-receipt.ts'
 import { parseRegisteredMermaid as _parse } from './parse.ts'
 import { prepareRenderInput } from './render-input.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
@@ -497,26 +496,9 @@ function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOpti
   const finished = finishedFamilyLayout({ kind: family }, request, { debug })
   if (!finished) throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
   const familyLayout = finished.layout
-  // The layout's evidence, as the request that laid it out recorded it: the
-  // same as this request's own when it laid the layout out.
-  const requestReceipt = _receiptOf(request)
-  const evidence = Object.freeze({
-    ...requestReceipt,
-    ...(finished.layoutOptimization ? { layoutOptimization: finished.layoutOptimization } : {}),
-    ...(finished.layoutDecisions.length ? { layoutDecisions: finished.layoutDecisions } : {}),
-  })
-  // An uncertified drawn layout is recorded as a graphical receipt records it
-  // (owner decision 63), asked or not.
-  const uncertified = finished.uncertifiedLayout
-  const receipt: import('../render-contract.ts').RenderRequestReceipt = uncertified ? Object.freeze({ ...evidence, uncertifiedLayout: frozenUncertifiedLayout(uncertified) }) : evidence
   return {
     layout: enrichRenderedLayout(diagram, familyLayout, layoutOptions),
-    // The certificate is read when the receipt's field is (plan decision 45),
-    // from what Basalt retained, never from the returned layout's writable
-    // `paintCertification` (review R28-2).
-    receipt: hasRetainedPaintCertification(familyLayout)
-      ? withLazyReceiptCertification(receipt, () => retainedPaintCertification(familyLayout))
-      : receipt,
+    receipt: layoutReceipt(request, finished),
   }
 }
 
