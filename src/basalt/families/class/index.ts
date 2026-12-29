@@ -6,8 +6,8 @@ import { runElkGraphBackend } from '../../../layout/backend.ts'
 import { observeWork } from '../../../performance-observations.ts'
 import { retainedRows, retainLayout } from '../../../shared/retained-layout.ts'
 import { admitClassModel, type ClassModel } from './model.ts'
-import { assertClassMarkerInk, UNFINISHED_MARKER_INK } from './marker-ink.ts'
-import { type ClassPlacement, classMarkersAdmitted, emptyClassPlacement, placeClass, placePass } from './place.ts'
+import { assertClassMarkerInk, unfinishedMarkerInk } from './marker-ink.ts'
+import { type ClassPlacement, classMarkersAdmitted, classSketchMarkers, emptyClassPlacement, placeClass, placePass } from './place.ts'
 import { positionedClassView } from './positioned.ts'
 import { HeaderRouteCapacityError } from './checks.ts'
 import { finishClass } from './route.ts'
@@ -44,7 +44,11 @@ function finishWithinLoop(model: ClassModel, work: ClassWork): ClassPlacement {
     for (;;) {
       try {
         finishClass(run.placement, work)
-        if (classMarkersAdmitted(model)) run.placement.markerInk = assertClassMarkerInk(run.placement, resolveDiagramColors(model.options, model.options.mermaidConfig ?? {}), work)
+        const colors = () => resolveDiagramColors(model.options, model.options.mermaidConfig ?? {})
+        if (classMarkersAdmitted(model)) run.placement.markerInk = assertClassMarkerInk(run.placement, colors(), work)
+        // Markers that are not admitted are never passed: a sketch backend's
+        // are checked, another backend's are not read.
+        else if (model.diagram.relationships.some(rel => rel.markerAt !== 'none')) run.placement.markerInk = classSketchMarkers(model) ? assertClassMarkerInk(run.placement, colors(), work, false) : 'unverified'
         return run.placement
       } catch (error) {
         if (!run.converged || work.exhausted || !(error instanceof HeaderRouteCapacityError)) throw error
@@ -72,7 +76,7 @@ export function basaltClassLayout(ctx: FamilyLayoutContext): PositionedClassDiag
  * the marker-ink check when it did not finish, which its certificate reads. */
 export function retainedClassLayout(model: ClassModel): PositionedClassDiagram {
   const placement = layoutClassModel(model)
-  return retainLayout(positionedClassView(placement), ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle', 'accessibilityDescription'], placement, placement.markerInk === 'unverified' ? [UNFINISHED_MARKER_INK] : [])
+  return retainLayout(positionedClassView(placement), ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle', 'accessibilityDescription'], placement, placement.markerInk && placement.markerInk !== 'passed' ? [unfinishedMarkerInk(placement.markerInk)] : [])
 }
 /** The Basalt placement a positioned class view was made from. A host may
  * return the view with another canvas, which is drawn; the drawing reads

@@ -1,4 +1,4 @@
-import { certifyPaintReads, MAX_ISSUES, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
+import { certifyPaintReads, leaveUnverified, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { withUnmeasuredText } from '../../scene/positioned.ts'
 import type { WrittenGraphDocument } from './graph-document.ts'
 
@@ -11,6 +11,5 @@ export function certifyWrittenGraphPaint(output: Pick<WrittenGraphDocument, 'pai
   const result = withUnmeasuredText(certifyPaintReads(paint.header, paint.inspection, paint.labels, { outputGaps: paint.gaps, outputSupported: !paint.shadow, emittedViewport: output.viewport }), paint.inspection)
   if (!paint.gaps.length) return result
   const message = 'Written operation binding and final output-security/digest qualification are incomplete'
-  const issues = result.status !== 'failed' && result.issues.length < MAX_ISSUES ? [...result.issues, { code: 'OUTPUT_SCOPE' as const, id: 'written-graph', message }] : result.issues
-  return { ...result, status: result.status === 'passed' ? 'unverified' : result.status, issues, limitations: [...result.limitations, message] }
+  return { ...leaveUnverified(result, [{ code: 'OUTPUT_SCOPE', id: 'written-graph', message }]), limitations: [...result.limitations, message] }
 }

@@ -118,25 +118,32 @@ function coveredStroke(earlier: MarkerInk, later: MarkerInk, from: number, work:
   return undefined
 }
 
-/** The marker check's verdict: passed only when it ran to the end. */
-export type MarkerInkVerdict = 'passed' | 'unverified'
+/** The marker check's verdict: passed only when it ran to the end; the
+ * cover it found where it does not refuse one. */
+export type MarkerInkVerdict = 'passed' | 'unverified' | { readonly covered: string }
 
-/** What the layout certificate reports for an unverified verdict. */
-export const UNFINISHED_MARKER_INK: UnfinishedLayoutCheck = Object.freeze({
+/** What the layout certificate reports for a verdict that is not passed. */
+export function unfinishedMarkerInk(verdict: Exclude<MarkerInkVerdict, 'passed'>): UnfinishedLayoutCheck {
+  return typeof verdict === 'object' ? { code: 'POTENTIAL_OCCLUSION', message: verdict.covered } : UNFINISHED_MARKER_INK
+}
+const UNFINISHED_MARKER_INK: UnfinishedLayoutCheck = Object.freeze({
   code: 'POTENTIAL_OCCLUSION',
-  message: 'The Class marker-ink check stopped before checking every pair of endpoint markers (a rounded bend, a caption without a seat, or its pair or work limit); a later marker\'s fill may hide an earlier marker\'s stroke',
+  message: 'The Class marker-ink check did not check every pair of endpoint markers (a paint backend whose markers it does not read, a caption without a seat, or its pair or work limit); a later marker\'s fill may hide an earlier marker\'s stroke',
 })
 
 /** Reject a placement whose later marker hides an earlier marker's stroke.
- * Passes only after checking every overlapping pair; with two or more
- * markers, rounded routes, a caption without a seat, the pair limit and an
- * exhausted ledger leave the check unverified (decision 15: never certified
- * unless completed). Fewer than two markers form no pair. */
-export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramColors, ledger: ClassWork): MarkerInkVerdict {
+ * Passes only after checking every overlapping pair; a caption without a
+ * seat, the pair limit and an exhausted ledger leave the check unverified
+ * (decision 15: never certified unless completed). A rounded route starts
+ * and ends on its first and last legs (each corner takes at most half of a
+ * leg), so its markers are posed as on a square one. Markers that are not
+ * admitted (a sketch backend's drawing with notes) are checked with no note
+ * restoring covered ink. A cover found on a rounded route or on markers not
+ * admitted is reported, not refused, so the drawing stays the one drawn
+ * before. */
+export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramColors, ledger: ClassWork, admitted = true): MarkerInkVerdict {
   const { model, slab } = placement, style = model.style, diagram = model.diagram
   if (ledger.exhausted) return 'unverified'
-  const rounded = style.edgeBendRadius > 0
-  let counted = 0
   const work = (): boolean => chargeClassWork(ledger)
   const resolve = createInlineColorAttributeResolver()
   const color = (value: string | undefined): RgbaColor | undefined => {
@@ -153,12 +160,6 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
     const start = rel.markerAt === 'from' || rel.markerAt === 'both' ? resources.find(marker => marker.id === getMarkerDefId(rel.fromType ?? rel.type)) : undefined
     const end = rel.markerAt === 'to' || rel.markerAt === 'both' ? resources.find(marker => marker.id === getMarkerDefId(rel.toType ?? rel.type)) : undefined
     if (!start && !end) continue
-    // A rounded route's markers are counted, not posed: its written ends are
-    // curves this check does not read.
-    if (rounded) {
-      if ((counted += (start ? 1 : 0) + (end ? 1 : 0)) >= 2) return 'unverified'
-      continue
-    }
     // Only the written first and last nonzero legs pose a marker.
     const first = { x: written(points[0]!.x), y: written(points[0]!.y) }, last = { x: written(points.at(-1)!.x), y: written(points.at(-1)!.y) }
     let next = first, previous = last
@@ -202,7 +203,7 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
       if (block.text && p) later.push(rectangleFromSize(p.x - block.width / 2 - halo, p.y - block.height / 2 - halo, block.width + 2 * halo, block.height + 2 * halo))
     }
   })
-  for (const place of placement.notes) {
+  if (admitted) for (const place of placement.notes) {
     if (!work()) return 'unverified'
     const b = boxOf(slab, place.box), target = pointOf(slab, place.target), anchor = pointOf(slab, place.anchor)
     later.push(rectangleFromEdges(b.x - 1, b.y - 1, b.x + b.width + 1, b.y + b.height + 1))
@@ -223,7 +224,10 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
       const point = a.witnesses[witness]!
       from = witness + 1
       if (markers.slice(after + 1).some(m => contains(m.bounds, point)) || later.some(box => contains(box, point))) continue
-      throw new LayoutCertificationError([{ strategy: 'class-marker-meaning', violations: [`Later marker ${b.owner} covers actual stroke ink of ${a.owner}`] }])
+      const covered = `Later marker ${b.owner} covers actual stroke ink of ${a.owner}`
+      if (style.edgeBendRadius > 0) return { covered: `${covered} on a rounded route` }
+      if (!admitted) return { covered: `${covered} in a sketched drawing with notes` }
+      throw new LayoutCertificationError([{ strategy: 'class-marker-meaning', violations: [covered] }])
     }
     if (ledger.exhausted) return 'unverified'
   }

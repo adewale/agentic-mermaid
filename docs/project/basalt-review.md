@@ -6013,7 +6013,15 @@ TRANS-11's failure class. Three findings, each cross-examined by the other revie
 - **How to confirm:** a row in the receipts table of `src/__tests__/basalt-class-paint.test.ts` with
   the source above reads 'unverified' with `POTENTIAL_OCCLUSION` on every surface (passed at
   `34a615261`); the grid's 20 false passes become 0; real Class certificates and SVG unchanged.
-- **Response:**
+- **Response:** Fixed on `basalt/class-marker-verdict`. When markers are not admitted but a relationship has
+  one, the verdict is never passed. On a built-in sketch backend (rough or hybrid, which leaves its
+  markers unadmitted only because of notes), the check runs with no note restoring covered ink, and a
+  cover is recorded as unverified rather than refused. On any other backend the verdict is unverified.
+  The message now names "a paint backend whose markers it does not read". The review's grid of 20 false
+  passes now has 0. The 78 real Class certificates under hand-drawn and freehand are unchanged
+  (passing on everything as unverified turned `classDiagram.md#0` unverified in both looks, so the
+  check runs instead). The table row reads unverified with `POTENTIAL_OCCLUSION` on all 8 surfaces,
+  and fails at `34a615261` and at the base.
 
 ### R76-2. Important. The rounded-bend give-up is unnecessary and leaves a third of real Class diagrams unverified under the rounded presets
 
@@ -6038,7 +6046,19 @@ TRANS-11's failure class. Three findings, each cross-examined by the other revie
 - **How to confirm:** a row with `Animal <|-- Duck`, `Animal <|-- Fish`, `Duck --> Fish` at
   `{ lineWidth: 2.6, bendRadius: 10 }` reads 'passed' (unverified at `34a615261`); the rounded
   presets leave no more real Class diagrams unverified than the base does; SVG digest unchanged.
-- **Response:**
+- **Response:** Fixed on `basalt/class-marker-verdict`. The rounded branch and its counter are deleted, and
+  rounded routes are posed as square ones. A cover found on a rounded route is recorded as unverified,
+  with the cover named in the issue, rather than refused, so drawings and errors stay as at the base
+  (digest `ea5180c20df5db26`). "A rounded bend" is gone from the message. On the 39 real Class
+  diagrams, unverified certificates (base, then head): `accessible-high-contrast` 4 then 5,
+  `status-dashboard` 3 then 3, `publication-figure` 0 then 0. The one more is
+  `official/class:classDiagram.md#14`: its later marker covers 13 of 48 stroke samples of the earlier
+  marker, a false pass at the base. Over the 4,602 grid renders, the only status changes from the base
+  are the 5 false passes on #14 at line width 2.6; every one of the 40 renders with a covered stroke
+  now reads unverified. The row in the review gives `passed` on no path: the paint proof itself leaves it
+  unverified ("Distinct endpoint-marker envelopes overlap") at the base and at head. Its table row
+  therefore expects unverified without the marker-ink issue. A second rounded row with three markers
+  (`Animal <|-- Duck`, `Duck <|-- Fish`, `Animal --> Fish`) reads passed. Both fail at `34a615261`.
 
 ### R76-3. Minor. A fourth hand-written copy of "make a certificate unverified and add an issue"
 
@@ -6050,4 +6070,10 @@ TRANS-11's failure class. Three findings, each cross-examined by the other revie
   passed into unverified with one issue; the differences show only in an already unverified list at
   the cap of 64, an already failed one, or the writer's `limitations` line.
 - **Suggested change:** the new site uses one shared helper rather than adding a fourth copy.
-- **Response:**
+- **Response:** Fixed on `basalt/class-marker-verdict`. The new site uses one helper,
+  `leaveUnverified` (`src/scene/paint-certification.ts`): passed becomes unverified and the issues
+  are added unless the proof failed or is at the cap. `withUnmeasuredText` and
+  `certifyWrittenGraphPaint` use it too, as their behaviour is the same; the certificates of the 656
+  real diagrams (default and hand-drawn) are byte-identical to `34a615261`.
+  `paintCertificationAtDeviceScale` keeps its own copy, because it also adds its issue to a failed or
+  full list.

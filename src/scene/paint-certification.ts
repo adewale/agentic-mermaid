@@ -56,6 +56,14 @@ export interface PaintLayoutCertification {
   readonly layoutCost?: import('../layout/layout-cost.ts').LayoutCostReceipt
 }
 
+/** A certificate whose proof leaves `issues` open: passed becomes
+ * unverified, and the issues are added unless the proof failed or its issues
+ * are at the cap. */
+export function leaveUnverified(certification: PaintLayoutCertification, issues: readonly PaintCertificationIssue[]): PaintLayoutCertification {
+  const room = certification.status === 'failed' ? 0 : Math.max(0, MAX_ISSUES - certification.issues.length)
+  return { ...certification, status: certification.status === 'passed' ? 'unverified' : certification.status, issues: room && issues.length ? [...certification.issues, ...issues.slice(0, room)] : certification.issues }
+}
+
 /** The certificate a raster drawn at `scale` device pixels per user unit
  * carries: below the certificate's minimumDeviceScale its stroke-join proofs
  * do not hold, so a `passed` proof becomes `unverified` (DEVICE_SCALE). */
