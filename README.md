@@ -14,3 +14,4 @@ Results only: no source and no harness changes. One directory per run, named by 
 - [Terminal cell budget, 28 December 16:46 to 17:46 UTC](2026-12-28-terminal-budget-ea4ffdb96/README.md)
 - [Edge names and the LayerReuse deletion, 28 December 19:28 to 20:09 UTC](2026-12-28-edge-names-a41e487ba/README.md)
 - [Trident correctness collection, 28 December 22:11 to 22:48 UTC](2026-12-28-trident-correctness-abcce41a7/README.md)
+- [Node real-usage benchmark, 28 December 22:53 to 29 December 00:22 UTC](2026-12-29-node-usage-ceb80ef4b/README.md)
