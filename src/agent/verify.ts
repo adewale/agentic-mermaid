@@ -21,7 +21,7 @@ import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
-import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
+import { verifyKeeping, withDefaultVerifyKeeping, withVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf, drawsCheckedScene } from '../scene/assertions.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import type { OutputSecurityDiagnostic } from '../output-security.ts'
@@ -182,9 +182,22 @@ export function verifyMermaid(input: ParsedDiagram | string, opts: VerifyOptions
 
 interface SharedVerificationRender {
   source: string
+  emitConfigDiagnostics: boolean
   artifact?: ProjectedFamilyArtifact
   rendered?: ResolvedGraphicalExecution
   diagnostics: OutputSecurityDiagnostic[]
+}
+
+/** The same verification as the library entry. The immediate consumers
+ * receive the private artifact in this call, so no cache entries are needed.
+ * Finish the refusal scope before producing the two public outputs. */
+export function verifyForPairedRender(source: string): { verification: VerifyResult; shared: SharedVerificationRender } {
+  const shared: SharedVerificationRender = { source, diagnostics: [], emitConfigDiagnostics: false }
+  const opts = {}
+  admitVerifyOptions(opts)
+  const verification = withVerifyKeeping({ svg: false, layout: false }, () =>
+    withCertificationAsked('refuse', () => withRequestLocalCaches(() => verifyMermaidInternal(source, opts, shared))))
+  return { verification, shared }
 }
 
 /** Internal editor operation. No caller-owned positioned evidence is accepted. */
@@ -194,7 +207,7 @@ export function renderAndVerifyMermaid(source: string, options: RenderOptions = 
 
 function renderAndVerify(source: string, options: RenderOptions): GraphicalSvgArtifact & { verification: VerifyResult } {
   const captured = captureRenderOptions(options)
-  const shared: SharedVerificationRender = { source, diagnostics: [] }
+  const shared: SharedVerificationRender = { source, diagnostics: [], emitConfigDiagnostics: true }
   const verification = verifyMermaidInternal(source, { renderOptions: captured }, shared)
   const positioned = shared.artifact
   const artifact = positioned
@@ -388,7 +401,7 @@ function memoizedVerificationArtifact(d: ParsedDiagram, opts: VerifyOptions, aut
       // renderMermaidSVG(parsed) does.
       if (shared || authored !== undefined) {
         const request = resolveRenderRequestForExecution(shared?.source ?? authored!, opts.renderOptions ?? {}, 'svg', undefined, { expectedFamilyId: d.kind })
-        if (shared) emitResolvedConfigDiagnostics(request)
+        if (shared?.emitConfigDiagnostics) emitResolvedConfigDiagnostics(request)
         assertScenesOf(request)
         artifact = positionResolvedFamilyArtifact(d, request)
         if (artifact && shared) shared.artifact = artifact

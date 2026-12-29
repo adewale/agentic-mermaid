@@ -6,7 +6,7 @@
 // ============================================================================
 
 export * from './core.ts'
-export { renderMermaidSVGAndLayoutWithReceipts } from './paired-render.ts'
+export { renderMermaidSVGAndLayoutWithReceipts, verifyMermaidWithReceipts } from './paired-render.ts'
 export { createMermaidPNGRenderer, renderMermaidPNG, renderMermaidPNGWithReceipt } from './png.ts'
 export type {
   MermaidPNGRenderer, MermaidPNGRendererHostOptions, PngFontWarning,

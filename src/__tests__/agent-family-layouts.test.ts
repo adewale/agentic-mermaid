@@ -492,7 +492,9 @@ it('a requested pair shares placement while each receipt keeps its own evidence'
   // The unit preloader installs a stand-in staged writer. Exercise the real
   // package selection in a clean process, including the private Gantt fallback.
   const probe = `
-    import { renderMermaidSVGAndLayoutWithReceipts, renderMermaidSVGWithReceipt, layoutMermaidWithReceipt } from './src/agent/index.ts'
+    import { renderMermaidSVGAndLayoutWithReceipts, renderMermaidSVGWithReceipt, layoutMermaidWithReceipt, verifyMermaid, verifyMermaidWithReceipts } from './src/agent/index.ts'
+    import { withCandidateDefect } from './src/__tests__/helpers/basalt-public.ts'
+    import { rectangleFromSize } from './src/shared/rectangle.ts'
     import { withPerformanceObserver } from './src/performance-observations.ts'
     import { strict as assert } from 'node:assert'
     import { withPerformanceExperiments } from './src/experimental-performance.ts'
@@ -521,6 +523,47 @@ it('a requested pair shares placement while each receipt keeps its own evidence'
         if (!Object.isFrozen(proof.issues)) proof.issues.length = 0
       }
       assert.equal(JSON.stringify(pair.drawing.receipt), expected[2])
+    }
+    // A verification has its own writable layout and, for unmeasured text,
+    // writable findings. Editing either must leave both public outputs intact.
+    for (const source of ['flowchart LR\\nA --> B\\nclick A call cb', 'pie\\n "木星": 5', 'stateDiagram-v2']) {
+      const verdict = verifyMermaid(source)
+      const svg = renderMermaidSVGWithReceipt(source), layout = layoutMermaidWithReceipt(source)
+      const expected = [JSON.stringify(verdict), svg.svg, JSON.stringify(layout.layout), JSON.stringify(layout.receipt), JSON.stringify(svg.receipt)]
+      const work = {}
+      const { verification, drawing, positioned } = withPerformanceExperiments(['text-spans'], () => withPerformanceObserver(e => {
+        if (e.kind === 'work') work[e.owner] = (work[e.owner] ?? 0) + e.units
+      }, () => verifyMermaidWithReceipts(source)))
+      assert.equal(JSON.stringify(verification), expected[0])
+      if (source.startsWith('flowchart')) {
+        assert.equal(work['request-layout'], 1)
+        assert.equal(verification.warnings[0].line, 3)
+      } else if (source.startsWith('pie')) {
+        assert.equal(verification.layoutCertification.status, 'unverified')
+        verification.layoutCertification.issues.length = 0
+      } else {
+        assert.equal(verification.ok, false)
+        assert.equal(verification.warnings[0].code, 'EMPTY_DIAGRAM')
+      }
+      verification.layout.nodes.length = 0
+      assert.equal(drawing.svg, expected[1])
+      assert.equal(JSON.stringify(positioned.layout), expected[2])
+      assert.equal(JSON.stringify(positioned.receipt), expected[3])
+      assert.equal(JSON.stringify(drawing.receipt), expected[4])
+    }
+    // A staged SVG has its own paint proof, but its proof and lazy receipt
+    // both start with the same geometry that verify exposes to a caller.
+    const overlap = withCandidateDefect(state => {
+      const [a, b] = state.nodes, box = state.box(a.box)
+      state.geometry.setBox(b.box, { owner: b.owner, role: 'node', ...rectangleFromSize(box.x + 4, box.y + 4, box.width, box.height) })
+    }, () => verifyMermaidWithReceipts('flowchart LR\\nA[Overlap A]\\nB[Overlap B]'))
+    const geometry = overlap.verification.layoutCertification.geometry
+    assert.deepEqual(geometry.violations[0].targets, ['A', 'B'])
+    const expectedGeometry = structuredClone(geometry)
+    geometry.violations[0].targets[0] = 'changed'
+    for (const receipt of [overlap.drawing.receipt, overlap.positioned.receipt]) {
+      assert.deepEqual(receipt.uncertifiedLayout, expectedGeometry)
+      assert.deepEqual(receipt.layoutCertification.geometry, expectedGeometry)
     }
   `
   const result = Bun.spawnSync([process.execPath, '-e', probe], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
