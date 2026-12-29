@@ -2772,6 +2772,15 @@ correct. It is refitted once more, against CI machine 2's sweep of diagram shape
 the rule keeps; after that it is refitted only when a real diagram (contributing/diagram-quality.md
 §1) keeps more than the limit. Generated inputs that exceed it are recorded, not fixed.
 
+**102. Two follow-ups from an outside review (owner, 29 December, about 23:15 UTC: "2= yes",
+"3= yes").** (1) A read-only measurement of the verify-first workflow (verify, then SVG and
+layout receipts) on the real diagrams: layouts solved, time and kept memory per step, against
+Main. (2) A prototype of staged-writer replay for Flowchart, State, Agentflow and Swimlane:
+certify or answer a repeated layout from the writer's retained route rows instead of solving it
+again, with the certificate still computed from the replayed rows. It stays on its own branch,
+unmerged, until it shows a CPU gain with bounded kept memory; a store that lives across requests
+goes to the owner first (decision 21).
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

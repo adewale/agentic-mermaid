@@ -7,7 +7,7 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 Updated 29 December 2026, about 21:10 UTC, by the integrator (owner's
-session). Decisions 1-101 (plan §10) set the rules; the performance programme
+session). Decisions 1-102 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 `basalt-backend` has not been merged into the main branch, and no PR is open.
