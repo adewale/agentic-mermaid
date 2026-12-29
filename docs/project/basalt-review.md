@@ -5465,7 +5465,7 @@ Both reviewers found sound: R67-1's restore of a late-loading scope to its load-
 - Suggested change: no fallback or retry for generated input. Make the evidence two-sided (count sources drawn before and refused after, over medium diagrams as well), and state the remaining class as it is; explain the face-crowding refusal if the caption seat drawn differs from the room reserved.
 - How to confirm: the Response states the regressed count and class; an er-integration row for the source above, if it is made to draw, fails at 4f049369d.
 
-Response: fixed, one line, and the evidence is now two-sided. The refusal at `route.ts:554` is not about the caption seat: the port loop leaves captions out. In nearly every case one foreign line, in the first lane beside the card, runs past the whole face. `placeEr` keeps that lane clear of the glyph, its corner and half a stroke (25.1 px at the defaults), but the port loop asked for one and three quarter strokes more, so such a line blocked every seat of the face. The loop now asks for the glyph and its corner, which is what the placement reserves; the final proof is unchanged. A passing line may now touch the outer edge of a circle where the diagram was refused before.
+Response: fixed, one line, and the evidence is now two-sided. The refusal at `route.ts:554` is not about the caption seat: the port loop leaves captions out. In nearly every case one foreign line, in the first lane beside the card, runs past the whole face. `placeEr` keeps that lane clear of the glyph, its corner and half a stroke (25.1 px at the defaults), but the port loop asked for one and three quarter strokes more, so such a line blocked every seat of the face. The loop now asks for the glyph and its corner, which is what the placement reserves; the final proof is unchanged. As first written that let a passing line touch a circle; R69-1 refuses those drawings again, and its Response holds the counts that stand. The last column below is 35ef13a36's, touching drawings included.
 
 Random diagrams, against cf84de294 (before the inline room):
 
@@ -5495,3 +5495,105 @@ Response: fixed with R68-3, which gives the closer suffix one owner. `suffixColu
 - How to confirm: rows in the R67-4 table: `classDiagram\n  accDescr {\n  long text } class A\n  A <|-- B` (node A = `class A`), `treeView-beta\n  accDescr { m } root\n    child` (treeview-0 = `root`), and one Gantt section; all fail at 4f049369d.
 
 Response: fixed at the owners of the column. Parse already hands every builder the family text with the directives blanked through their `}` (`maskAccessibilityDirectivesForSourceMap`), but `attachSourceMapSpans` turned builder locations into spans on the unblanked authored and canonical lines, so a suffix's indentation was the closer line's. It now matches lines on the authored text, as before (verify's line provenance is unchanged), and reads columns on the same text blanked; parse skips the blanking when the canonical text holds no directive. That fixes Class, Gantt, Requirement nodes, Block, Packet, Treemap, C4, Ishikawa, Usecase and ZenUML block statements at one site. Two readers computed the column themselves from the unblanked row: TreeView's slices the physical line (now read from the blanked text), and Requirement's token locations took the indent from the unblanked row though the blanked one was beside it (its label span after a closer was empty, also at the base; `payloadRows` is gone). Kanban and Venn need no special case (R68-2). Sweep over the first five statements of one real diagram of each of 33 families, three closer forms: 48 span differences from the plain source in 9 families at 4f9b563a2, 0 on the head (Cynefin and Wardley stay opaque with a closer there, as at the base). Over the 656 real diagrams and their closer variants, 343 spans or locations change, all in closer variants, none in the diagrams themselves or with `accTitle:`/inline `accDescr:`, and none where `} %% c` holds a comment. Rows in the R67-4 table: the Class multi-line, TreeView single-line and Gantt section rows above and a Requirement label row (`accDescr { m } requirement req_x {` label `req_x`); all four fail at 4f9b563a2, and reverting each part fails its own rows (the shared site: Class and Gantt; TreeView; Requirement). Corpus digest ea5180c20df5db26 unchanged; render, verify, serializer and ASCII identical (R68-2). Already present at a2dab7d5b, not introduced by a fix. Source lines (tests aside): 19 added, 25 removed.
+
+## Round 69 (post-merge, fixes merged on the integrator's own check) — 2026-12-29: basalt-backend a9899c679 against 4f9b563a2; scope 35ef13a36 (R68-1), 92d9c666a (terminal width search) and cd97cfb14 (R68-2, R68-3)
+
+Both reviewers found sound: the terminal width search (mermaid-6337 at boxBorderPadding 12 reports 855 at targetWidth 40 and 200 and a fresh request at 855 draws; a non-width error now gives the last measured width, never a wrongly widened one; the cell budget is per request); the ER change at default style moves no drawn diagram over 1,500 random and the 26 real ER diagrams; spans after closers across 33 families × 2 official diagrams × closer forms (single-line, multi-line, tab and wide or astral characters before `}`, consecutive directives) in LF and CRLF, 76 differences from the plain source at the base and 0 at the head beyond Kanban's own indentation; directive-like text inside labels, messages and sections is not blanked; `mutatePreservingSource` output identical to the base; R67-4's channel really deleted (net −6 source lines). Dropped after cross-examination: the change of official ER #18 under `lineWidth: 2, bendRadius: 8` (one crossing at the base and at the head; the head removes a 24 px near-parallel run at 2.25 px; not shown worse). Three findings proposed, two survived; two logged.
+
+### R69-1. Important. The R68-1 clearance lets another relationship's line touch a cardinality circle, and the final proof passes it
+
+- Where (a9899c679): `src/basalt/families/er/route.ts:487` (`protectedLength = glyphDepth + bendRadius`; the removed `half + style.lineWidth + .25`), the seat test at `:517`, the final proof at `:689` testing cardinality pieces against foreign shafts with the strict `intersects` at `:327`; the lane is `place.ts:111` (`markerClearance`, glyph + bend + half a stroke).
+- Claim: at the default bend radius 0 the lane the placement keeps puts a passing line's ink exactly at a glyph's tip. The port loop used to refuse that seat; it now accepts it, and the proof does not object because touching is not overlap under strict `intersects`. Every diagram the fix newly draws in the reviewers' sample draws a foreign line tangent to a zero-many circle, which then reads as attached to the wrong line; the port loop's own glyph-to-glyph rule says exact touching "would visually merge their bars". A certificate passes a wrong drawing (an invariant break from any input). Introduced by 35ef13a36; real input 0.
+- Evidence: Reviewer A, 1,500 medium random ER diagrams (seed 11): the base draws 1,493 with no circle closer than 1.25 px to a foreign line; the head draws 1,497 and the 4 newly drawn all have a Euclidean ink gap of exactly 0.000, no other diagram does. Reviewer B, measured independently on the rendered SVG: the committed er-integration row "draws a relationship whose card another line runs past" (D–E's circle at (210.09, 454.73), r 4, stroke 1.25, ink to y 450.109; F–G's line at y 449.609, stroke 1, ink to y 450.109) and R68-1's own source (A–G's circle at (553.75, 183.31) against B–F's line at x 558.875) both touch with gap 0.000; the row throws ER_ROUTE_BLOCKED at 4f9b563a2. Integrator checked the crop (`review/a/r69/crop2.png`).
+- Suggested change: make the seat test at `:517` and the proof at `:689` require the cardinality stroke gap between a piece and a foreign shaft (`lineWidth + .25`, as the glyph-to-glyph intervals do), so these drawings are refused again and no real diagram moves; widening the lane instead moves 10 real diagrams.
+- How to confirm: the new er-integration row asserts that no foreign relationship's ink comes within `lineWidth + .25` of any cardinality piece (Euclidean for circles), or the row expects ER_ROUTE_BLOCKED; it fails at a9899c679.
+
+Response: fixed. The seat test and the final proof now ask one question (`crowdsGlyph` in route.ts): does another relationship's line come within `lineWidth + .25` of a cardinality? A circle is measured as a circle, because the corner of its box is empty; measured by the box, the rule refused dozens of diagrams whose lines were clear of it. A relationship's own line keeps the old rule. The lane is not widened. R68-1's shorter lead stays: at the defaults it no longer changes any count, but a rounded corner leaves the lane wide enough to keep the gap.
+
+Random diagrams, the samples of R68-1:
+
+| Sample | Before the inline room (cf84de294) | 4f9b563a2 | 35ef13a36 (R68-1) | Now |
+| --- | --- | --- | --- | --- |
+| 12,000 medium refused | 1,448 | 41 | 9 | 52 |
+| 30,000 small refused | 797 | 5 | 4 | 14 |
+
+So 43 medium and 10 small diagrams that R68-1 drew are refused again; 15 medium and 10 small of those refused now drew at cf84de294. The rule also refuses 11 medium and 9 small that 4f9b563a2 drew: the proof never held a gap, and in 18 of these 20 the drawing had a line 0 to 1.19 px from a tick or a circle. In the other 2 it was clear (1.39 and 2.80 px); a port that moves to keep the gap now crowds another one, and no retry was added. With `lineWidth: 2, bendRadius: 8`, 108 of 4,500 medium ones were refused as first written, by a corner's box; R70-1 makes that 83 (116 at 4f9b563a2, 72 at 35ef13a36).
+
+0 of the 656 real diagrams change at the defaults or at `lineWidth: 4`. At `lineWidth: 2, bendRadius: 8` this moved one, official ER #18, for no defect: the 1.875 px first given here was to the empty corner of a bend's box, and the line itself was 7.25 px away. R70-1 puts it back. Red to green: the er-integration row "never draws a line against another relationship's cardinality" expects the refusal at the defaults and the drawing with rounded lines; it fails at a9899c679.
+
+### R69-2. Minor. The span fix blanks the authored source with a second directive scan whose result the same function already receives
+
+- Where (a9899c679): `src/agent/parse.ts:282` (`maskAccessibilityDirectivesForSourceMap(source, capturedFamily)` inside `tracedSourceMap`); `src/agent/source-map-spans.ts:494`, `:502` (the `readable.authored` argument and the per-line `columns` copy); `src/agent/treeview-body.ts:172`.
+- Claim: the directive spans are already computed by `sourcePreservationSpans` and passed to `attachSourceMapSpans` as `preserved.accessibilityDirectives`, yet a second full `accessibilityDirectiveSpans` pass runs, splits and joins the source by character and copies every line; TreeView adds its own scan. One owner blanks the text three times. Every parse of a source holding an accessibility directive pays one extra pass; output unchanged. Introduced by cd97cfb14.
+- Evidence: Reviewer B: blanking `preserved.accessibilityDirectives` equals the new mask on 1,610 official diagrams × 3 directive forms (0 differ); 2,000-line sources with `accTitle` and `accDescr {…}`: Flowchart 66-67 → 77-82 ms, TreeView 19.5 → 23-27, Sequence 18-19 → 22-23; real corpus with a directive added 4-8% slower; a prototype that blanks only the lines the existing spans touch (`review/b/fix.diff`) returns to base time with identical spans and 853 related tests passing. Reviewer A, cross-examining: exactly one changed line in parse.ts, the extra 8-9 ms equals one mask pass, sources without a directive unaffected (about 4 µs per line).
+- Suggested change: pass only the blanked canonical text to `attachSourceMapSpans` and blank there from `preserved.accessibilityDirectives`, overriding only the lines a span touches; drop the `readable.authored` argument and its mask; optionally hand TreeView already-blanked text so its own mask goes.
+- How to confirm: the R68-3 rows stay green; a profile of `parseRegisteredMermaid` on a directive-bearing source shows one `accessibilityDirectiveSpans` call fewer; the 2,000-line flowchart parse returns to the base time.
+
+Response: fixed. Parse no longer blanks the authored source: `attachSourceMapSpans` takes only the blanked canonical text (`readableCanonical`) and blanks an authored line from `preserved.accessibilityDirectives`, the spans `sourcePreservationSpans` already computed, the first time a location reads that line (directives found by binary search on the line's start, so no line × directive loop and no copy of untouched lines). The `readable.authored` argument and its `maskAccessibilityDirectivesForSourceMap` call are gone. Spans and locations identical to a9899c679: 102,595 over the 656 real diagrams and their closer variants (single-line, multi-line, `} %% c`, inline `accTitle`/`accDescr`), 0 differ; the 33-family closer sweep still 0 differences; R68-3 rows green. 2,000-line Flowchart with `accTitle` and `accDescr {…}`, one process, three trees interleaved, thread CPU, median of 30, two runs: 4f9b563a2 78.2/75.4 ms, a9899c679 84.1/81.6, head 75.0/75.3; without a directive all three level (51.5-56.0). TreeView keeps its own blanking: its observation gives only the line and the parser's normalized text (box prefixes rewritten), and blanking the context text for every reader would change what Kanban and Venn parse (Venn's suffix tokens, Kanban's indentation), so handing it blanked text needs per-family code; on a 2,000-line TreeView it costs 1.5-2 ms (head 35.7/38.1, 4f9b563a2 34.3/36.1, a9899c679 40.2/41.2). Introduced by cd97cfb14.
+
+## Round 70 (29 December 2026, about 04:35-05:20 UTC)
+
+Post-merge review of fixes merged on the integrator's own check: `basalt-backend`
+`911bf6def` against `a9899c679` (R69-1 `111998c96`, R69-2 `d57d29613`). Reviewer B
+found R69-2 sound: spans identical to the base on 2,724 generated sources in 22
+families, a 2,000-line Flowchart with directives parsing in 69 ms against 80 ms.
+
+### R70-1. Minor. The ER gap rule measures a rounded corner by its bounding box, so correct rounded drawings move or are refused
+
+- **Where:** `src/basalt/families/er/route.ts:405` (a corner's shaft is its quadratic's
+  bounding box plus half a stroke), read by `crowdsGlyph` (`:368`), the `pastGlyph`
+  seat intervals (`:532`) and the final proof (`:709`).
+- **Claim:** with `bendRadius > 0` the box spans the corner's two ends, so its corner
+  opposite the bend holds no ink (the curve's nearest point is about 1.06 × radius
+  away). A tick or circle beside that empty corner counts as within `lineWidth + .25`
+  of a foreign line. The box always contains the ink, so nothing is drawn wrong: correct
+  drawings are moved or refused. The box predates R69-1; R69-1's gap checks made it
+  matter. Default style draws no curves and is unaffected.
+- **Evidence:** official ER #18 with `{ style: { roles: { edge: { lineWidth: 2,
+  bendRadius: 8 } } } }`: the smallest foreign ink gap at `a9899c679` is 7.25 px (both
+  reviewers, independent measures); the 1.875 px quoted in R69-1's Response is from the
+  tick to the box of title2-C2's corner `Q1321.23,134.44 1321.23,142.44`. The head moves
+  title2-title3 from y 148.69 to 151.69 for no defect. This source draws at the base with
+  smallest ink gap 3.00 px (1.25 required) and throws `ER_ROUTE_BLOCKED` "A to C" at the
+  head with `bendRadius: 8`: `erDiagram\ndirection RL\nD }|--o{ C : ""\nE }o..|{ B : "of"\nA ||..|{ C : ""\nE |o--o| C : "is"\nE ||--|| C : "has many"\nB }o--|| B : ""\nB }o--|{ C : x`.
+  In 4,000 random diagrams per style, the newly refused drawings whose base was clear
+  all trace to a corner box (2 at `bendRadius: 8`, 1 at `lineWidth: 2, bendRadius: 8`).
+  Patched copies that bound each corner by 8 or 16 small boxes along the curve render #18
+  and that source byte-identical to the base (reviewers A and B), and keep 0 drawings with
+  a foreign line inside the gap.
+- **Suggested change:** for crowding only (`crowdsGlyph`, the `pastGlyph` intervals and the
+  proof's gap test), measure a corner by its curve, one shared rule, e.g. a few sub-curve
+  boxes; leave the overlap checks as they are. Correct the #18 sentence in R69-1's Response.
+- **How to confirm:** #18 at `lineWidth: 2, bendRadius: 8` byte-identical to `a9899c679`;
+  the RL source draws at `bendRadius: 8` with every foreign ink gap at least
+  `lineWidth + .25`; R69-1's row still refuses at the defaults; 0 real diagrams change at
+  the default style.
+- **Response:** fixed. The gap tests read a rounded corner along its curve (`inkOf` in
+  route.ts): sixteen boxes, each a sixteenth of the curve grown by half a stroke, built
+  only for a corner whose own box is within the gap or when a seat has to move. The
+  overlap checks still use the corner's box. Eight boxes were too coarse for one of
+  4,500 random diagrams, and building them for every corner ran another over the work
+  limit. #18 at `lineWidth: 2, bendRadius: 8` and the RL source at `bendRadius: 8` are
+  byte-identical to `a9899c679`, with smallest foreign ink gaps of 7.25 and 3.00 px. 0 of
+  the 656 real diagrams differ from `a9899c679` at the defaults, `lineWidth: 4`,
+  `bendRadius: 8`, `lineWidth: 2, bendRadius: 8` or `lineWidth: 7, bendRadius: 18`.
+  Random refusals, `a9899c679` then now: 9 and 52 of 12,000 medium, 4 and 14 of 30,000
+  small (both as in R69-1); at `lineWidth: 2, bendRadius: 8` 72 and 83 of 4,500 medium,
+  at `bendRadius: 8` 60 and 59. Every rounded drawing refused again had a line inside the
+  gap, and no drawing in the four samples has one now, measured from the SVG. Red to
+  green: the er-integration row of R69-1 also draws the RL source; it throws at
+  424f7d0b0.
+
+## Round 71 (29 December 2026, about 07:35-08:00 UTC)
+
+Post-merge review of R70-1's fix (`48dc84537`): `basalt-backend` `c3dd7863e` against
+`911bf6def`. No findings. Reviewer A (safety): 0 drawings with a foreign line inside the
+gap over 3,000 random ER diagrams in each of 9 styles (bendRadius 1 to 30, lineWidth up to
+4, relationship-role styles), measured from the SVG; 0 newly refused; the sixteen boxes
+contain each piece's ink because every emitted corner turns once per axis; the seat test and
+the proof read the same rule. Reviewer B (cost and stability): nothing that drew at the base
+is refused, up to 80 entities; first renders 0.95-1.00 of the base; ER work within 1.002 of
+the base; 16 boxes and 256 give identical results; output deterministic; the 26 real ER
+diagrams change only where intended (#18 at lineWidth 2 / bendRadius 8). Noted, not a
+finding: at lineWidth 7 / bendRadius 18, three random diagrams the base refused with
+`ER_ROUTE_BLOCKED` now fail the existing `offCanvas` certification instead (refused either way).

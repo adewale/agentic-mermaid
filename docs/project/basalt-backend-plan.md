@@ -2711,6 +2711,31 @@ boundary 17%); a port that keeps today's geometry still runs the kernel, measure
 draws the same thing, so it could remove at most the JSON boundary, about 4% of a render, below
 the twin harness's resolution, and ER's identical-output port measured 1.03 at cutover. So
 none of the 23 held families would be faster on Basalt (programme log row 23).
+Correction, 29 December about 02:30 UTC: the answer in (2) on byte-bounded lazy certification
+is withdrawn. Its premise missed that reading a receipt's certificate draws the diagram again
+(`certificateOnRequest` in `src/graphical-render.ts`, decision 45): in the timing machine's
+real-usage run (`basalt-timing-results` `44324fb`, `ceb80ef4b` against Main `78dc57487`) the
+library step with both receipts serialized is 0.95 [0.93, 0.96] of Main in geomean and 0.82 in
+summed time (Architecture 0.69, State 0.78, C4 0.79, Flowchart 0.84), local Code Mode with
+receipts 0.94 and 0.85, while every lane that does not read receipts is faster than Main; the
+integrator's profile shows layout and drawing running again inside the serialization, with
+certification itself 0.2-1.3 ms. Decision 95(5) stands as the owner left it, now with its
+profile; whether to build it goes back to the owner (decisions 45-47).
+
+**98. Lazy certification from retained geometry, and the drawing-stage profile (owner, 29
+December, about 09:55 UTC: "Yes to 1 and 2").** (1) Byte-bounded lazy certification (95(5)) is
+prototyped. Today reading a receipt's certificate draws the diagram again (`certificateOnRequest`
+in `src/graphical-render.ts`), so code that reads both receipts is 0.95 [0.93, 0.96] of Main in
+geomean and 0.82 in summed time (`basalt-timing-results` `44324fb`). The first render keeps the
+geometry certification reads, up to a byte bound, and the certificate is computed from it on first
+read; past the bound it draws again, as today. Decision 45 stands: a render that does not ask
+computes no certificate. Contract: every certificate and receipt is byte-identical to today's, on
+the real diagrams and the CI machine's sets; a plain render is no slower and keeps no more memory
+after it returns than the bound allows; receipt reading is timed against Main on the real-usage
+lanes. It is built on its own branch and merges only after a review round and those measurements.
+(2) A read-only CPU profile of the drawing stage over the real diagrams of the 23 held families
+(decision 74): a ranked list of where drawing time goes, shared stages separated from
+family-specific ones; no code change.
 
 ## 11. Sources
 

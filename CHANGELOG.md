@@ -729,8 +729,10 @@ read **Breaking changes** before upgrading.
   though the caption is drawn on it, so short labels could leave no room and the
   render threw `ER_ROUTE_BLOCKED`; and a line running past a card could leave
   that card's own relationships no place to attach. Of 12,000 random medium ER
-  diagrams 1,448 were refused before and 9 are now. ER diagrams whose relationships form a loop can
-  move by some pixels; no real diagram changes.
+  diagrams 1,448 were refused before and 52 are now. A line is also kept clear
+  of another relationship's cardinality, which it could touch. ER diagrams whose
+  relationships form a loop can move by some pixels; no real diagram changes at
+  the default style.
 
 - **`verify` reports Swimlane source Mermaid rejects, as for Flowchart.**
   Mermaid's Swimlane is its Flowchart parser under another header, so

@@ -489,9 +489,11 @@ function mapStatementSpans(locations: Map<string, SourceLocation>, lineStarts: r
 }
 
 /** Add exact authored spans without changing the legacy canonical locations.
- * Lines are matched on the authored text and columns read on `readable`, the
- * same text with accessibility directives blanked as the builders read it. */
-export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, statementGroups?: StatementGroups, readable?: { canonical: string; authored: string }): SourceMap {
+ * Lines are matched on the authored text; columns are read on
+ * `readableCanonical`, the canonical text with accessibility directives
+ * blanked as the builders read it, and on authored lines with
+ * `preserved.accessibilityDirectives` blanked the same way. */
+export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, statementGroups?: StatementGroups, readableCanonical?: string): SourceMap {
   authoredSourceBySourceMap.set(sourceMap, authoredSource)
   const authored = authoredSourceMapSpans.get(sourceMap)
   const lineStarts = sourceLineStarts(authoredSource)
@@ -499,10 +501,25 @@ export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: stri
   const canonicalLines = physicalLines(canonicalSource)
   // A flowchart statement read across lines is analysed across them.
   const statementLines = statementGroups ? flowchartStatementLines(canonicalLines, lines, authoredSource, statementGroups) : new Map<number, PhysicalLine>()
-  const columns = readable ? new Map([...lines].map(([at, line]) => [at, { start: line.start, text: readable.authored.slice(line.start, line.start + line.text.length) }])) : lines
-  const canonicalColumns = readable ? physicalLines(readable.canonical) : canonicalLines
+  const canonicalColumns = readableCanonical ? physicalLines(readableCanonical) : canonicalLines
+  const directives = readableCanonical ? preserved.accessibilityDirectives ?? [] : []
+  const blanked = new Map<PhysicalLine, PhysicalLine>()
+  // A line a directive touches is blanked where it is first read.
+  const columnsOf = (line: PhysicalLine): PhysicalLine => {
+    let read = blanked.get(line)
+    if (read) return read
+    const end = line.start + line.text.length
+    let low = 0, high = directives.length, text = line.text
+    while (low < high) { const middle = (low + high) >> 1; if (directives[middle]!.end.offset <= line.start) low = middle + 1; else high = middle }
+    for (let at = low; at < directives.length && directives[at]!.start.offset < end; at++) {
+      const from = Math.max(directives[at]!.start.offset, line.start) - line.start, to = Math.min(directives[at]!.end.offset, end) - line.start
+      text = text.slice(0, from) + ' '.repeat(to - from) + text.slice(to)
+    }
+    blanked.set(line, read = text === line.text ? line : { start: line.start, text })
+    return read
+  }
   const positionOf = (location: SourceLocation): AuthoredPosition | undefined => {
-    const authoredLine = columns.get(location.line)
+    const matched = lines.get(location.line), authoredLine = matched && (directives.length ? columnsOf(matched) : matched)
     const canonicalLine = canonicalColumns[location.line - 1]
     if (!authoredLine || !canonicalLine) return undefined
     const relative = Math.max(0, location.col - 1 - indentationWidth(canonicalLine.text))
