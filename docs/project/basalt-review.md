@@ -5818,3 +5818,28 @@ other colours (contrast and palette caches churned, font memo evicted) equal an 
     of 250 words each, at a 256 KiB bound. It keeps nothing and draws again on read, on the
     staged writer and when hand-drawn. Both fail at `ec948ef1a` (`long: 0`).
   - Identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` are unchanged.
+
+### R73-2. Minor. R73-1's text charge misses notes and titles outside the projection
+
+Found by CI machine 2 in its follow-up on `f88f4c200`; a gap in the R73-1 fix (`81e0d85f3`).
+
+- **Where:** the Scene path's character count (`projectedCharacters` in `src/scene/positioned.ts`)
+  counts node, edge, group and view labels only. Class notes and pie titles (SVG and layout reads),
+  and state notes and flowchart titles (layout reads; the SVG path charges them) are kept but not
+  in the projection.
+- **Claim:** the R73-1 Response says the kept text is charged; these texts are not, so one unread
+  render still keeps several MiB past the 1 MiB bound. Certificates stay correct. No known real
+  diagram has text near this size.
+- **Evidence:** 60,000-character text, heap held per unread render (already-certified render in
+  brackets): class note SVG 4,538 KiB [984], layout 4,425 [735]; pie title SVG 4,188 [517], layout
+  4,102 [313]; state note layout 4,490 [780]; flowchart title layout 4,241 [638]; a charged
+  60,000-character node label 1,015 [920]. Of 80 single-label sources of 13,000+ characters, kept:
+  SVG 75 → 8, layout 75 → 16 after R73-1, and the remainder are exactly these kinds. Repro:
+  `layoutMermaidWithReceipt('classDiagram\nA <|-- B\nnote for A "<60,000 characters>"')`, receipt
+  unread; its first read draws nothing again.
+- **Suggested change:** charge text where all of it passes once, so no kind can be missed (for
+  example the request's prepared text, or an upper bound from the source length), instead of a
+  per-site list of label kinds; report the real diagrams that then fall back.
+- **How to confirm:** the R72-1 test gains class-note, pie-title, state-note and flowchart-title
+  rows that keep nothing at a small bound and draw again on read, failing at `f88f4c200`.
+- **Response:**
