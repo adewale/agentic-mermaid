@@ -577,17 +577,23 @@ export async function doRender(version, errorDeadline) {
     // The worker reports parse and render failures as plain errors. Give
     // unfinished source a chance to change, but never delay a successful
     // preview, an explicit request or a runtime-loading failure.
+    var requestFailed = renderOptions && !rendered && err?.name !== 'PreviewRuntimeLoadError';
+    function reportFailure() {
+      if (!isCurrentRender(version, source)) return;
+      // A resize can precede observer delivery even for an immediate error.
+      // Option construction failures have no request to retry.
+      if (requestFailed && JSON.stringify(renderOptions) !== paneFitKey()) return scheduleRender();
+      publishRenderError(err, ms);
+    }
     var remaining = errorDeadline - performance.now();
-    if (remaining > 0 && renderOptions && !rendered && err?.name !== 'PreviewRuntimeLoadError') {
+    if (remaining > 0 && requestFailed) {
       // Reuse the render timer so the next request cancels this diagnostic.
       renderTimer = setTimeout(function() {
         renderTimer = null;
-        if (!isCurrentRender(version, source)) return;
-        if (JSON.stringify(renderOptions) !== paneFitKey()) return scheduleRender();
-        publishRenderError(err, ms);
+        reportFailure();
       }, remaining);
     } else {
-      publishRenderError(err, ms);
+      reportFailure();
     }
   } finally {
     if (version === renderRequestVersion) clearRenderSpinner();

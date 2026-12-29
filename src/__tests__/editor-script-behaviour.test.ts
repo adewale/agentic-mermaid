@@ -405,14 +405,18 @@ describe('editor preview scheduling and pane fitting', () => {
     expect(pane.timers.pending()).toBe(0)
   })
 
-  test('a pending diagnostic cannot outlive a pane change before resize observer delivery', async () => {
+  test.each(['delayed', 'slow', 'manual'])('a %s diagnostic cannot outlive a pane change before resize observer delivery', async cause => {
     const pane = panePreview()
-    pane.api.scheduleRender()
+    pane.api.scheduleRender(cause === 'manual' ? 0 : undefined)
     pane.timers.flush()
+    if (cause === 'slow') pane.advance(200)
+    if (cause !== 'delayed') pane.changeWidth(424)
     pane.requests[0]!.reject(new Error('Cannot render at this width'))
     await new Promise<void>(resolve => setImmediate(resolve))
-    pane.changeWidth(424)
-    pane.timers.flush()
+    if (cause === 'delayed') {
+      pane.changeWidth(424)
+      pane.timers.flush()
+    }
     expect(pane.statusText.textContent).not.toBe('Error')
     expect(pane.timers.pending()).toBe(1)
     pane.timers.flush()
@@ -420,6 +424,20 @@ describe('editor preview scheduling and pane fitting', () => {
     pane.requests[1]!.resolve(pane.artifact('refit'))
     await new Promise<void>(resolve => setImmediate(resolve))
     expect(pane.previewInner.dataset.sharedRequestDigest).toBe('refit')
+  })
+
+  test('invalid options supersede a pending worker error without a retry loop', async () => {
+    const pane = panePreview()
+    pane.api.scheduleRender()
+    pane.timers.flush()
+    pane.requests[0]!.reject(new Error('Old geometry'))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    pane.state.config = { padding: -1 }
+    pane.timers.flush()
+    pane.timers.flush()
+    expect(pane.previewInner).toHaveProperty('innerHTML', expect.stringContaining('Invalid render options'))
+    expect(pane.requests).toHaveLength(1)
+    expect(pane.timers.pending()).toBe(0)
   })
 
   test.each(['manual', 'runtime', 'slow'])('%s failure needs no extra wait for typing', async cause => {
