@@ -20,22 +20,24 @@ let bound = LATE_CERTIFICATE_BYTES
 ;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = bound; return () => { bound = held } })
 
 /** Whether a render keeps its geometry for a late certificate read, judged
- * before it keeps anything, from what it would keep: its elements (nodes,
- * edges, groups, labels and notes, each counted whether drawn or not, so an
- * invisible link counts; review R72-1), its text, and the bytes of SVG drawn
- * from them. Kept text is a prepared block of about one record per grapheme
- * (review R73-1). Every text a render keeps (labels, notes, titles, members,
- * tooltips) is read from the source as supplied or from its configuration,
- * which a caller's `mermaidConfig` joins, so their characters bound it
- * whatever kind it is (review R73-2).
- * On the real diagrams and on long text in each family's text slots the kept
- * heap is at most 16 KiB, plus 5.0 KiB an element, plus 114 bytes a source
- * character (a text drawn twice, as a pie slice's name in its legend; about
- * 70 drawn once), plus 4 bytes per SVG byte; an element is weighed at 6 KiB
- * and a source or configuration character at 144 bytes. */
+ * before it keeps anything, from what it would keep:
+ * - its elements (nodes, edges, groups, labels and notes, each counted
+ *   whether drawn or not, so an invisible link counts; review R72-1);
+ * - its text, each kept as a prepared block of about one record per grapheme
+ *   (review R73-1). Every text a render keeps is read from the source's body
+ *   or from its configuration (which holds the front matter and any caller
+ *   `mermaidConfig`), so their characters bound it whatever kind it is
+ *   (review R73-2); each is counted once (review R74-1);
+ * - the bytes of SVG drawn, which also stand for drawn rows that are not
+ *   elements, such as class members and entity attributes (review R74-1).
+ * The weights are fitted jointly (review R74-1): the smallest that cover the
+ * kept heap of the 656 real diagrams (SVG and layout JSON) and of the long
+ * text, member, row and invisible-link probes (default look and hand-drawn)
+ * are 1.25 KiB an element, 146 bytes a character and 3 bytes an SVG byte,
+ * over 16 KiB; each is taken 10-20% higher. */
 export function keepsLateCertificate(request: ResolvedRenderRequest, elements: number, svgBytes: number): boolean {
-  const characters = request.source.originalText.length + JSON.stringify(request.source.config).length
-  return (16 << 10) + elements * (6 << 10) + characters * 144 + svgBytes * 4 <= bound
+  const characters = request.source.text.length + JSON.stringify(request.source.config).length
+  return (16 << 10) + elements * 1536 + characters * 160 + svgBytes * 3.5 <= bound
 }
 
 /** Run with another bound: measurement and tests only. */
