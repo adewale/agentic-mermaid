@@ -2711,6 +2711,16 @@ boundary 17%); a port that keeps today's geometry still runs the kernel, measure
 draws the same thing, so it could remove at most the JSON boundary, about 4% of a render, below
 the twin harness's resolution, and ER's identical-output port measured 1.03 at cutover. So
 none of the 23 held families would be faster on Basalt (programme log row 23).
+Correction, 29 December about 02:30 UTC: the answer in (2) on byte-bounded lazy certification
+is withdrawn. Its premise missed that reading a receipt's certificate draws the diagram again
+(`certificateOnRequest` in `src/graphical-render.ts`, decision 45): in the timing machine's
+real-usage run (`basalt-timing-results` `44324fb`, `ceb80ef4b` against Main `78dc57487`) the
+library step with both receipts serialized is 0.95 [0.93, 0.96] of Main in geomean and 0.82 in
+summed time (Architecture 0.69, State 0.78, C4 0.79, Flowchart 0.84), local Code Mode with
+receipts 0.94 and 0.85, while every lane that does not read receipts is faster than Main; the
+integrator's profile shows layout and drawing running again inside the serialization, with
+certification itself 0.2-1.3 ms. Decision 95(5) stands as the owner left it, now with its
+profile; whether to build it goes back to the owner (decisions 45-47).
 
 ## 11. Sources
 
