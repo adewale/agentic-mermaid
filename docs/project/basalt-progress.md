@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 29 December 2026, about 15:00 UTC, by the integrator (owner's
+Updated 29 December 2026, about 16:10 UTC, by the integrator (owner's
 session). Decisions 1-99 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -39,7 +39,9 @@ session). Decisions 1-99 (plan §10) set the rules; the performance programme
   receipt's certificate later certifies it instead of drawing again; what may be kept
   is judged before keeping, from the elements kept (drawn or not) and the SVG bytes,
   against 1 MiB, else the read draws again (2 of 656 real diagrams). Certificates equal
-  an up-front ask on every real diagram; render plus both receipts 0.744 of the
+  an up-front ask on every real diagram, also when the caller edits the returned
+  layout or options first (R72-5: the late read certifies from rows it keeps itself);
+  render plus both receipts 0.744 of the
   previous head (geomean), plain render level. Still to merge: `basalt/drawing-wins`
   (decision 99; R72-3, R72-4 fixed), held on the owner's answer about the cross-render
   contrast cache. CI machine 2: `6db8658ff` against `424f7d0b0` clean, 457,168 answers
