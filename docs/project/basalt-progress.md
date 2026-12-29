@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 29 December 2026, about 03:55 UTC, by the integrator (owner's
+Updated 29 December 2026, about 15:00 UTC, by the integrator (owner's
 session). Decisions 1-99 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -32,6 +32,19 @@ session). Decisions 1-99 (plan §10) set the rules; the performance programme
     ER ink ordering charges only comparisons, derived colours on the palette record,
     `classDef default` styles every node in Flowchart, Swimlane, Agentflow and State,
     one checker for today-marker values.
+- **Merged 29 December, 04:00-15:00 UTC:** R70-1 (an ER line's gap is measured along its
+  rounded corner, not the corner's box; official ER #18 at lineWidth 2 / bendRadius 8 is
+  restored). Lazy certification (decision 98(1), `basalt/lazy-cert`, review round 72):
+  a render that did not ask for certification keeps its geometry, so reading the
+  receipt's certificate later certifies it instead of drawing again; what may be kept
+  is judged before keeping, from the elements kept (drawn or not) and the SVG bytes,
+  against 1 MiB, else the read draws again (2 of 656 real diagrams). Certificates equal
+  an up-front ask on every real diagram; render plus both receipts 0.744 of the
+  previous head (geomean), plain render level. Still to merge: `basalt/drawing-wins`
+  (decision 99; R72-3, R72-4 fixed), held on the owner's answer about the cross-render
+  contrast cache. CI machine 2: `6db8658ff` against `424f7d0b0` clean, 457,168 answers
+  a side; drawing-wins colour-order check clean. Perf check 14:21 on `def210ae0`: paired
+  0.646 [0.635, 0.657], 0 beyond the band, G8 passes, heap after GC 60.7 MB.
 - **Merged 29 December, 01:00-03:50 UTC:** review round 69 fixed. Source-map columns
   blank an authored line from the directive spans parse already has, so a source with
   an accessibility directive parses in its pre-fix time (R69-2); ER lines keep a
