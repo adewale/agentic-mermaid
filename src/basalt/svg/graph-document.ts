@@ -619,9 +619,16 @@ export function withWrittenGraphSvgPaint<T extends object>(output: WrittenGraphD
 
 // Their own functions, so each closure holds only its arguments and not the
 // writer's scope, the drawing and its marks.
+// The bound weighs the rows the drawing keeps and the characters of their
+// prepared text blocks (reviews R72-1, R73-1).
 function lateRepaint(data: RouteDrawingData, svgBytes: number, request: ResolvedRenderRequest): { repaint?: () => WrittenGraphPaint } {
   const { nodes, edges, groups, notes } = data.drawing
-  if (!keepsLateCertificate(nodes.length + edges.length + groups.length + notes.length, svgBytes)) return {}
+  let characters = data.title?.block.text.length ?? 0
+  for (const node of nodes) characters += node.labelBlock.text.length + (node.iconFallbackBlock?.text.length ?? 0)
+  for (const edge of edges) characters += edge.labelBlock?.text.length ?? 0
+  for (const group of groups) characters += group.labelBlock.text.length
+  for (const note of notes) characters += note.textBlock.text.length
+  if (!keepsLateCertificate(nodes.length + edges.length + groups.length + notes.length, characters, svgBytes)) return {}
   const kept = keptDrawing(data)
   return { repaint: () => withTextMeasurementExecution(resolvedRenderExecutionPlanOf(request).textMeasurement, () => writeRouteGraphSvg(kept, request).paint!) }
 }

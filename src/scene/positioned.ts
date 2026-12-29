@@ -176,7 +176,7 @@ export function validatePositionedDrawing(request: ResolvedRenderRequest, layout
  * bound counts. Call the result inside `lateCertificateRead`. */
 export function retainedLayoutCertificate(request: ResolvedRenderRequest, layout: FamilyLayoutResult, svgBytes: number | undefined): (() => PaintLayoutCertification) | undefined {
   const view = retainedFamilyProjection(layout)
-  if (!view || svgBytes === undefined || !keepsLateCertificate(view.nodes.length + view.edges.length + view.groups.length + (view.labels?.length ?? 0), svgBytes)) return undefined
+  if (!view || svgBytes === undefined || !keepsLateCertificate(view.nodes.length + view.edges.length + view.groups.length + (view.labels?.length ?? 0), projectedCharacters(view), svgBytes)) return undefined
   direct.get(layout)?.delete(request)
   retained.get(layout)?.delete(request)
   let held: FamilyLayoutResult | undefined = layout, labels = paintLabelRows(view)
@@ -189,6 +189,17 @@ export function retainedLayoutCertificate(request: ResolvedRenderRequest, layout
 
 /** `kept` are the rows of the layout's labels the check reads, taken when the
  * layout was kept for a late read; else the projection's, read now. */
+/** The characters of the projection's text: its nodes', edges' and groups'
+ * labels and its own labels. */
+function projectedCharacters(view: NonNullable<ReturnType<typeof retainedFamilyProjection>>): number {
+  let characters = 0
+  for (const node of view.nodes) characters += node.label?.length ?? 0
+  for (const edge of view.edges) characters += edge.label?.text.length ?? 0
+  for (const group of view.groups) characters += group.label?.length ?? 0
+  for (const label of view.labels ?? []) characters += label.text.length
+  return characters
+}
+
 export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult, kept?: readonly PaintLabelRow[]): PaintLayoutCertification {
   const labels = (): readonly PaintLabelRow[] | undefined => kept ?? paintLabelRows(retainedFamilyProjection(layout))
   const existing = direct.get(layout)?.get(request)

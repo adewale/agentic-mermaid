@@ -357,6 +357,8 @@ test('a cache entry holds a certificate only once a caller asks, and an ask on a
 // SVG is as small as the example's, keep nothing and are drawn again on read.
 test('what a render keeps for a late read is judged by what it keeps, drawn or not', () => {
   const invisible = ['flowchart LR', ...Array.from({ length: 12 }, (_, i) => `  N${i}`), ...Array.from({ length: 100 }, (_, i) => `  N${i % 12} ~~~ N${(i * 5 + 1) % 12}`)].join('\n')
+  // Few elements, much text: each kept label keeps its prepared block (review R73-1).
+  const long = ['flowchart LR', ...Array.from({ length: 3 }, (_, i) => `  L${i}["${Array.from({ length: 250 }, (_, j) => `w${(i * 7 + j) % 97}x`).join(' ')}"]`), '  L0 --> L1 --> L2'].join('\n')
   const drawnAgain = (source: string, options: RenderOptions) => {
     const unread = withLateCertificateBound(256 << 10, () => renderMermaidSVGWithReceipt(source, options))
     let count = 0
@@ -364,8 +366,8 @@ test('what a render keeps for a late read is judged by what it keeps, drawn or n
     return count
   }
   for (const [name, options] of [['staged', {}], ['hand-drawn', { style: 'hand-drawn' }]] as const) {
-    expect({ name, example: drawnAgain(`${example('flowchart')}\n%% kept ${name}`, options), invisible: drawnAgain(`${invisible}\n%% kept ${name}`, options) })
-      .toEqual({ name, example: 0, invisible: 1 })
+    expect({ name, example: drawnAgain(`${example('flowchart')}\n%% kept ${name}`, options), invisible: drawnAgain(`${invisible}\n%% kept ${name}`, options), long: drawnAgain(`${long}\n%% kept ${name}`, options) })
+      .toEqual({ name, example: 0, invisible: 1, long: 1 })
   }
 }, 60_000)
 

@@ -5795,4 +5795,26 @@ other colours (contrast and palette caches churned, font memo evicted) equal an 
 - **How to confirm:** the R72-1 test in `output-cache.test.ts` gains a long-label row at a 256 KiB
   bound that keeps nothing and draws again on read, failing at `ec948ef1a`; the two probes keep at
   most 1 MiB; identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` unchanged.
-- **Response:**
+- **Response:** fixed on `basalt/late-cert-text`. The estimate now counts characters as well as
+  elements and SVG bytes. Both keep sites count the characters of the text they would keep: on
+  the Basalt writer, the `labelBlock.text` of node, edge and group rows, node icon fallbacks, note
+  `textBlock.text` and the title; on the Scene path, the projection's node, edge and group labels
+  and its `labels[].text`. `keepsLateCertificate(elements, characters, svgBytes)` charges 80 bytes
+  a character on top of the existing terms: 16 KiB, plus 6 KiB an element, plus 4 bytes an SVG
+  byte.
+  - Fit: what a render actually keeps, on the 656 real diagrams (both receipts) and on the
+    long-label sources, is at most 16 KiB, plus 5.0 KiB an element, plus 70 bytes a character
+    (hand-drawn `para20`; 52 in the default look), plus 4 bytes an SVG byte. The new estimate is
+    at least that in every case, for example 3,294 KB estimated against 2,936 KB kept for
+    hand-drawn `para20`. On the real diagrams no keep decision changes: the same 2 diagrams fall
+    back for each receipt as before (`official/sankey:sankey.md#0`, `fixture/mermaid-6337.mmd`).
+    The largest estimate that is still kept is 0.89 MiB.
+  - Probes, at the default bound: `para20` (SVG, hand-drawn SVG, layout JSON), `longlabel` (SVG,
+    layout JSON) and `keptlab.ts` (20 invisible links of 4,000 characters, default look and
+    hand-drawn) now keep nothing. Each first read draws again (`certificate-rerender` 1 and
+    `request-layout` 1). Their heap is within the probe's noise of zero. `para5` (8,208
+    characters) is still kept: 388 KB, estimated 797 KB.
+  - Test: the R72-1 test in `output-cache.test.ts` gains a long-label source: 3 nodes with labels
+    of 250 words each, at a 256 KiB bound. It keeps nothing and draws again on read, on the
+    staged writer and when hand-drawn. Both fail at `ec948ef1a` (`long: 0`).
+  - Identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` are unchanged.
