@@ -656,6 +656,16 @@ const TEXT_INK_OVERHANG: Readonly<Record<string, TextInkOverhang>> = {
  * are installed: its first bundled family, else the default family, Inter.
  * Other installed faces draw ink this table does not describe. */
 function bundledTextFace(stack: string | undefined): TextInkOverhang {
+  // Every text mark of a drawing asks for the same stack: the last answer is
+  // kept, for one stack of bounded length.
+  if (lastTextFace && stack === lastTextFace.stack) return lastTextFace.face
+  const face = stackTextFace(stack)
+  if (stack === undefined || stack.length <= MAX_REMEMBERED_STACK) lastTextFace = { stack, face }
+  return face
+}
+const MAX_REMEMBERED_STACK = 256
+let lastTextFace: { readonly stack: string | undefined; readonly face: TextInkOverhang } | undefined
+function stackTextFace(stack: string | undefined): TextInkOverhang {
   for (const family of (stack ?? '').split(',')) {
     const face = TEXT_INK_OVERHANG[family.trim().replace(/^(["'])(.*)\1$/, '$2').replace(/\s+/g, ' ').toLowerCase()]
     if (face) return face
