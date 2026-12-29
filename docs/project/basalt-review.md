@@ -5883,3 +5883,38 @@ Found by CI machine 2 in its follow-up on `f88f4c200`; a gap in the R73-1 fix (`
       kept and the read lays the request out again, as before decision 98.
     - Hand-drawn SVG renders are drawn and are kept.
   - Identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` are unchanged.
+
+## Round 74 (29 December 2026, about 19:40-20:30 UTC)
+
+Scheduled round on the late-certificate keep rule merged on the integrator's own check (R73-1
+`81e0d85f3`, R73-2 `67ce38545`) at `e9e54146a` against `ec948ef1a`. Reviewer A: no findings (466
+rows byte-identical to the base with every late certificate equal to an up-front ask; no kept text
+from outside the source and configuration escapes the bound; admitted configuration cannot make
+`JSON.stringify` throw or loop). Reviewer B: one finding, narrowed in cross-examination by A and
+confirmed by the integrator.
+
+### R74-1. Minor. The keep rule charges drawn text twice, so three real diagrams draw again for nothing
+
+- **Where:** `src/shared/late-certificate.ts:36-38` (`keepsLateCertificate`), called from
+  `src/basalt/svg/graph-document.ts:626` and `src/scene/positioned.ts:179`.
+- **Claim:** the estimate adds 144 B per source and configuration character, 4 B per SVG byte and
+  6 KiB per element, each fitted to its own worst case with the others fixed. Drawn text is charged
+  both as source characters and as SVG bytes (front-matter configuration is also counted twice, a
+  small part). Three real diagrams that keep far under 1 MiB are now judged over it and draw again
+  on every receipt read.
+- **Evidence:** `fixture/frankenmermaid-14.mmd`, `fixture/mermaid-7822.mmd`,
+  `fixture/xmiksay-mermaid-396-c4.mmd`: kept at `ec948ef1a`, drawn again at `e9e54146a` on SVG and
+  layout reads; estimates 1,158 / 1,240 / 1,317 KiB against 662 / 795 / 697 at the base; actual
+  kept heap when forced 229-334, 105-118 and 372-404 KB. SVG render + both receipts on them 1.83 /
+  1.65 / 1.81 × the kept cost (about +770 ms a pass, about 8% of the summed time over the 656
+  diagrams; head ÷ base geomean 0.942, summed 1.055). **Narrowed:** dropping the SVG-byte term is
+  not safe: class members are not counted as elements, and a class of 1,100 members (SVG 374 KiB)
+  keeps 1,614 KB while its estimate without the SVG term is 954 KiB.
+- **Suggested change:** keep a charge for drawn rows that are not elements (members, attributes),
+  either the SVG term at a lower weight or rows counted directly, refit the weights jointly over the
+  real diagrams and the R73 probes, and count front-matter configuration once.
+- **How to confirm:** only `official/sankey:sankey.md#0` and `fixture/mermaid-6337.mmd` draw again
+  among the real diagrams; the 1,100-member class still draws again; the R73-2 slots at 60,000
+  characters draw again and the longest kept slot keeps at most 1 MiB; the R72-1 test rows pass;
+  digest `ea5180c20df5db26` unchanged.
+- **Response:**
