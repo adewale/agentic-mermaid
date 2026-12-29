@@ -51,6 +51,17 @@ session). Decisions 1-103 (plan §10) set the rules; the performance programme
   base (a shared-machine review run could not resolve the whole-render gain). CI machine 2: `6db8658ff` against `424f7d0b0` clean, 457,168 answers
   a side; drawing-wins colour-order check clean. Perf check 14:21 on `def210ae0`: paired
   0.646 [0.635, 0.657], 0 beyond the band, G8 passes, heap after GC 60.7 MB.
+- **Measured, not built (decisions 102 and 103, 656 real diagrams, shared 4-vCPU container):**
+  - Verify first: 3 layouts per diagram on head against 1 on Main (1,966 against 656); lazy
+    certification removes none of them, because the two receipt reads after verify's cache hits
+    lay out again; verify's certificate equals the read one on 1,056 of the 1,310 repeats.
+  - Staged-writer replay: no layout is solved twice within one request or one verify on
+    Flowchart, State, Swimlane or Agentflow; every repeat is between public calls. Not built.
+  - Option A: SVG-only renders of the five families pay 1.034 [1.025, 1.043] (storing the entry,
+    not projecting it); SVG then layout with both receipts read saves 10%, the layout being
+    solved again on the receipt read. Not built.
+  - Option B: the layout call 0.82-0.88 of head's time, but 1,241 broken sources change their
+    error; parsing only after a failure leaves 6 differences. Not built.
 - **Class marker-ink certification (TRANS-11, closed):** a Class certificate is unverified, never
   passed, when the marker-ink check did not finish or did not run (markers not admitted under a
   sketch backend with notes, or a paint backend it does not read); rounded routes are checked like
