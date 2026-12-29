@@ -6,7 +6,7 @@ const source = await editorModuleScript('motion.js')
 
 type Frame = (time: number) => void
 type Motion = {
-  adaptiveRenderDelay(value: number | null, hasStartedPreview: boolean): number
+  adaptiveRenderDelay(value: number | null, hasStartedPreview: boolean, gapMs: number): number
   makeVelocityTracker(): { push(time: number, x: number, y: number): void; get(): { vx: number; vy: number }; reset(): void }
   springTo(options: { from: number; to: number; velocity?: number; response?: number; onFrame?(value: number, velocity: number): void; onDone?(): void }): { cancel(): void; getState(): { value: number; velocity: number } }
   decay2d(options: { vx: number; vy: number; rate?: number; onFrame(dx: number, dy: number, vx: number, vy: number): boolean | void; onDone?(): void }): { cancel(): void }
@@ -37,11 +37,22 @@ function loadMotion() {
 describe('editor motion primitives', () => {
   test('starts the first preview immediately, then bounds delays even before a successful result', () => {
     const { motion } = loadMotion()
-    expect(motion.adaptiveRenderDelay(null, false)).toBe(0)
-    expect(motion.adaptiveRenderDelay(null, true)).toBe(24)
-    expect(motion.adaptiveRenderDelay(10, true)).toBe(24)
-    expect(motion.adaptiveRenderDelay(80, true)).toBe(120)
-    expect(motion.adaptiveRenderDelay(400, true)).toBe(300)
+    expect(motion.adaptiveRenderDelay(null, false, Infinity)).toBe(0)
+    expect(motion.adaptiveRenderDelay(null, true, Infinity)).toBe(24)
+    expect(motion.adaptiveRenderDelay(10, true, Infinity)).toBe(24)
+    expect(motion.adaptiveRenderDelay(80, true, Infinity)).toBe(120)
+    expect(motion.adaptiveRenderDelay(400, true, Infinity)).toBe(300)
+  })
+
+  test('coalesces rapid edits without delaying isolated input or overriding expensive work', () => {
+    const { motion } = loadMotion()
+    for (const gap of [0, 30, 40, 55, 59.9]) {
+      expect(motion.adaptiveRenderDelay(null, true, gap)).toBe(60)
+      expect(motion.adaptiveRenderDelay(10, true, gap)).toBe(60)
+    }
+    expect(motion.adaptiveRenderDelay(10, true, 60)).toBe(24)
+    expect(motion.adaptiveRenderDelay(80, true, 30)).toBe(120)
+    expect(motion.adaptiveRenderDelay(400, true, 30)).toBe(300)
   })
 
   test('tracks signed pointer velocity over the recent sample window', () => {

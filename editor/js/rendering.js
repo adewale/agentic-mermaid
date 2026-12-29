@@ -12,7 +12,7 @@ import { cancelPreviewMotion } from './pan.js';
 import { applyZoom, fitToView, previewPaneSize } from './zoom.js';
 import { updateHash } from './sharing.js';
 export var renderTimer, renderSpinnerTimer, renderRequestVersion, lastSuccessfulUiMs, autoFitPending, lastRenderedTextArtifacts, textOutputCacheKey, VERIFY_TIER_BY_CODE, VERIFY_SEVERITY_BY_CODE, lastVerifyTierCounts, TEXT_RENDER_MAX_LINES;
-var hasStartedPreview;
+var hasStartedPreview, lastAutomaticRequestAt;
 var paneSizeObserver, lastPaneSize, lastPaneFitKey, paneFitPresentationPending;
 
 
@@ -74,11 +74,15 @@ export function scheduleRender(delay) {
   // never leave stale export buttons or receipts live during the debounce.
   invalidateRenderedArtifacts();
   clearRenderSpinner();
-  var nextDelay = delay == null ? EditorMotion.adaptiveRenderDelay(lastSuccessfulUiMs, hasStartedPreview) : delay;
+  if (delay == null) {
+    var now = performance.now();
+    delay = EditorMotion.adaptiveRenderDelay(lastSuccessfulUiMs, hasStartedPreview, now - lastAutomaticRequestAt);
+    lastAutomaticRequestAt = now;
+  }
   renderTimer = setTimeout(function() {
     renderTimer = null;
     doRender(version);
-  }, nextDelay);
+  }, delay);
 }
 
 
@@ -604,6 +608,7 @@ renderSpinnerTimer = null;
 renderRequestVersion = 0;
 
 hasStartedPreview = false;
+lastAutomaticRequestAt = -Infinity;
 lastSuccessfulUiMs = null;
 
 autoFitPending = true;

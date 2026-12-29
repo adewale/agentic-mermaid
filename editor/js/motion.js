@@ -8,10 +8,10 @@ EditorMotion = (function() {
     return Math.min(max, Math.max(min, value));
   }
 
-  function adaptiveRenderDelay(lastSuccessfulMs, hasStartedPreview) {
-    // A pending or failed first preview has no measurement yet. Subsequent
-    // edits still need a debounce so they can replace one another.
-    var minimumDelay = 24;
+  function adaptiveRenderDelay(lastSuccessfulMs, hasStartedPreview, gapMs) {
+    // Keep rapid changes on a trailing timer, even when the first preview
+    // is pending or failed and there is no successful measurement yet.
+    var minimumDelay = gapMs < 60 ? 60 : 24;
     if (!Number.isFinite(lastSuccessfulMs)) return hasStartedPreview ? minimumDelay : 0;
     return clamp(lastSuccessfulMs * 1.5, minimumDelay, 300);
   }
