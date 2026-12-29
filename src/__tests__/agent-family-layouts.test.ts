@@ -10,12 +10,14 @@
 //   - opaque layout failures are explicit; renderable opaque bodies stay usable
 // ============================================================================
 
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, spyOn } from 'bun:test'
 import type { RenderedLayout } from '../agent/index.ts'
 import { layoutCertificateProof, layoutMermaid, layoutMermaidWithReceipt, measureQuality, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithReceipt, renderMermaidSVGWithReceipt, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
+import * as assertions from '../scene/assertions.ts'
+import type { RenderOptions } from '../types.ts'
 
 const EPS = 1
 
@@ -408,6 +410,57 @@ describe('a late read of a layout certificate', () => {
       return { before, certificate: JSON.stringify(unread.receipt.layoutCertification) }
     })
     expect({ before: read.before, ...work, caches, certificate: read.certificate }).toEqual({ before: { checked: 0, drawnAgain: 0 }, checked: 1, drawnAgain: 1, caches: [], certificate: asked })
+  })
+
+  // A render that did not ask keeps what its late read certifies from; the
+  // layout JSON and options are the caller's, who may edit them before the
+  // read (review R72-5). Scene assertions off, as the package runs: under
+  // them the read lays the source out again.
+  // A label box past its frame fails a check that reads it.
+  const over = { x: -1e3, y: -1e3, w: 2e3, h: 2e3 }, far = { x: 1e6, y: 1e6, w: 0, h: 0 }
+  const edits: Record<string, (layout: RenderedLayout, options: Record<string, any>) => void> = {
+    'nodes spliced': layout => { layout.nodes.splice(0) },
+    'a node popped': layout => { layout.nodes.pop() },
+    'null pushed on nodes': layout => { layout.nodes.push(null as never) },
+    'nodes grown': layout => { layout.nodes.length = 300 },
+    'node fields': layout => { for (const node of layout.nodes) Object.assign(node, { id: `edited ${node.id}`, label: 'edited', labelVisibility: 'hidden', x: 1e6, w: 0 }) },
+    'node label bounds': layout => { for (const node of layout.nodes) if (node.labelBounds) Object.assign(node.labelBounds, over) },
+    'node label frames': layout => { for (const node of layout.nodes) if (node.labelContainer) Object.assign(node.labelContainer, { w: 1, h: 1 }) },
+    'edges spliced': layout => { layout.edges.splice(0) },
+    'null pushed on edges': layout => { layout.edges.push(null as never) },
+    'edge fields': layout => { for (const edge of layout.edges) Object.assign(edge, { id: 'edited', from: 'edited', visibility: 'hidden' }) },
+    'edge points': layout => { for (const edge of layout.edges) { for (const point of edge.path) Object.assign(point, [1e6, 1e6]); edge.path.pop() } },
+    'edge labels': layout => { for (const edge of layout.edges) if (edge.label) { edge.label.text = 'edited'; if (edge.label.bounds) Object.assign(edge.label.bounds, over) } },
+    'groups spliced': layout => { layout.groups.splice(0) },
+    'group fields': layout => { for (const group of layout.groups) { Object.assign(group, far); group.members.splice(0) } },
+    'labels spliced': layout => { layout.labels?.splice(0) },
+    'label fields': layout => { for (const label of layout.labels ?? []) Object.assign(label, { id: 'edited', visibility: 'hidden' }) },
+    'label bounds': layout => { for (const label of layout.labels ?? []) if (label.bounds) Object.assign(label.bounds, over) },
+    'options': (_layout, options) => { options.padding = 400; options.graphLayout.viewport.width = 10; options.mermaidConfig.themeVariables.primaryColor = '#00ff00' },
+  }
+  const certificate = (read: () => unknown): string => { try { return JSON.stringify(read()) } catch (error) { return String(error) } }
+  const options = (): RenderOptions & Record<string, any> => ({ padding: 20, graphLayout: { viewport: { width: 800, height: 600 } }, mermaidConfig: { themeVariables: { primaryColor: '#ff0000' } } })
+  it.each([
+    ['flowchart', 'flowchart LR\nsubgraph g\nA[Hello]-->|yes|B\nend\nB-->C'],
+    ...['state', 'er', 'requirement'].map(id => [id, BUILTIN_FAMILY_METADATA.find(family => family.id === id)!.example!]),
+  ])('%s certifies from what it kept, whatever the caller edits first', (_id, source) => {
+    const switched = spyOn(assertions, 'sceneAssertionsSwitch').mockImplementation(() => false)
+    try {
+      const asked = {
+        layout: JSON.stringify(layoutMermaidWithReceipt(`${source}\n%% asked`, { ...options(), certify: true }).receipt.layoutCertification),
+        svg: JSON.stringify(renderMermaidSVGWithReceipt(`${source}\n%% asked`, { ...options(), certify: true }).receipt.layoutCertification),
+      }
+      const read: Record<string, { layout: string, svg: string }> = {}
+      for (const [name, edit] of Object.entries(edits)) {
+        const layoutOptions = options(), svgOptions = options()
+        const unread = layoutMermaidWithReceipt(`${source}\n%% ${name}`, layoutOptions)
+        const rendered = renderMermaidSVGWithReceipt(`${source}\n%% ${name}`, svgOptions)
+        edit(unread.layout, layoutOptions)
+        edit(structuredClone(unread.layout), svgOptions)
+        read[name] = { layout: certificate(() => unread.receipt.layoutCertification), svg: certificate(() => rendered.receipt.layoutCertification) }
+      }
+      expect(read).toEqual(Object.fromEntries(Object.keys(edits).map(name => [name, asked])))
+    } finally { switched.mockRestore() }
   })
 
   // The test preload turns Scene assertions on, which takes the Scene path; the

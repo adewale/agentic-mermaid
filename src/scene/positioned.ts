@@ -4,6 +4,7 @@ import { isBuiltinDefaultBackend } from './backend.ts'
 import { directDrawingOf, isOriginalSceneLowering } from './drawing.ts'
 import { drawDirect, type DirectDrawing } from './direct-drawing.ts'
 import type { FamilyLayoutResult } from '../agent/families.ts'
+import type { PositionedErDiagram } from '../er/types.ts'
 import type { ResolvedRenderRequest } from '../render-contract.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { retainedFamilyProjection } from '../positioning.ts'
@@ -14,7 +15,7 @@ import { admitFamilyScene } from './admission.ts'
 import { drawsCheckedScene, sceneAssertionsEnabled } from './assertions.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import type { SceneDoc } from './ir.ts'
-import { certifyDirectPaint, MAX_ISSUES, type PaintLayoutCertification } from './paint-certification.ts'
+import { certifyDirectPaint, MAX_ISSUES, paintLabelRows, type PaintLabelRow, type PaintLayoutCertification } from './paint-certification.ts'
 import { inspectScenePaintGeometry, inspectSketchedScenePaintGeometry, paintFindingNames, unmeasuredPaintText, type ScenePaintGeometryInspection } from './inspection.ts'
 import { sketchEvidenceRendererOf, type SketchRender } from './sketch-evidence.ts'
 import type { StyleBackendContext } from './backend.ts'
@@ -33,7 +34,9 @@ const direct = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, Po
 const retained = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedScene>>()
 // Above this conservative direct custody capacity, retain one immutable Scene
 // before drawing. This avoids spending the paint allowance on an abandoned
-// direct capture; both adapters certify under the same unchanged limits.
+// direct capture; both adapters certify under the same unchanged limits. The
+// entities are counted in the positioned layout, one projected node each, not
+// in the projection a layout JSON caller holds and may edit (review R72-5).
 const ER_DIRECT_PAINT_NODE_CAPACITY = 256
 
 /** Lower once from the actual positioned artifact, shared by SVG, layout,
@@ -87,7 +90,7 @@ function positionedDirectProducer(request: ResolvedRenderRequest, layout: Family
   let bypass = drawsCheckedScene(request) ? 'scene-assertions' : plan.family.id.startsWith('family:') ? 'external-family'
     : plan.backend && !isBuiltinDefaultBackend(plan.backend.backend) ? 'alternate-backend'
       : !(plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default') ? 'unsupported-mode' : undefined
-  if (!bypass && plan.family.id === 'er' && (retainedFamilyProjection(layout)?.nodes.length ?? 0) > ER_DIRECT_PAINT_NODE_CAPACITY) bypass = 'paint-proof-capacity'
+  if (!bypass && plan.family.id === 'er' && (layout.positioned as PositionedErDiagram).entities.length > ER_DIRECT_PAINT_NODE_CAPACITY) bypass = 'paint-proof-capacity'
   const producer = bypass ? undefined : directDrawingOf(plan.family.lowerScene)
   if (!producer) bypass ??= 'no-direct-producer'
   if (bypass) observeFallback('direct-drawing', bypass)
@@ -167,21 +170,27 @@ export function validatePositionedDrawing(request: ResolvedRenderRequest, layout
  * byte bound (plan decision 98); else undefined. The drawing kept for that
  * render is released, so until the certificate is read the layout is what
  * stays; the read draws it again with its paint records, without laying out,
- * and lets it go. Call the result inside `lateCertificateRead`. */
+ * and lets it go. The labels it checks are its own rows, taken now: the
+ * projection is the layout JSON a caller holds and may edit before the read
+ * (review R72-5). Each row is one of the projection's nodes or labels the
+ * bound counts. Call the result inside `lateCertificateRead`. */
 export function retainedLayoutCertificate(request: ResolvedRenderRequest, layout: FamilyLayoutResult, svgBytes: number | undefined): (() => PaintLayoutCertification) | undefined {
   const view = retainedFamilyProjection(layout)
   if (!view || svgBytes === undefined || !keepsLateCertificate(view.nodes.length + view.edges.length + view.groups.length + (view.labels?.length ?? 0), svgBytes)) return undefined
   direct.get(layout)?.delete(request)
   retained.get(layout)?.delete(request)
-  let held: FamilyLayoutResult | undefined = layout
+  let held: FamilyLayoutResult | undefined = layout, labels = paintLabelRows(view)
   return () => {
-    const kept = held!
-    held = undefined
-    return positionedPaintCertification(request, kept)
+    const kept = held!, rows = labels
+    held = labels = undefined
+    return positionedPaintCertification(request, kept, rows)
   }
 }
 
-export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification {
+/** `kept` are the rows of the layout's labels the check reads, taken when the
+ * layout was kept for a late read; else the projection's, read now. */
+export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult, kept?: readonly PaintLabelRow[]): PaintLayoutCertification {
+  const labels = (): readonly PaintLabelRow[] | undefined => kept ?? paintLabelRows(retainedFamilyProjection(layout))
   const existing = direct.get(layout)?.get(request)
   const drawing = existing?.drawing.paint ? existing.drawing : retainedDirectDrawing(request, layout, true)
   if (drawing) {
@@ -190,7 +199,7 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
     if (entry.certification) return entry.certification
     const evidence = entry.drawing, paint = evidence.paint!
     const { repaired, viewport } = directViewport(evidence)
-    return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport } }), paint), layout)
+    return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, paint, labels(), { outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport } }), paint), layout)
   }
   const scene = retainedPositionedScene(request, layout)
   const entry = retained.get(layout)!.get(request)!
@@ -201,11 +210,11 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
   const sketch = !request.appearance.colors.shadow ? retainedSketchRender(request, layout) : undefined
   if (sketch) {
     const paint = inspectSketchedScenePaintGeometry(scene, sketch.evidence)
-    return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, retainedFamilyProjection(layout), { outputGaps: sketch.evidence.unproved, fixedViewport: true }), paint), layout)
+    return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, labels(), { outputGaps: sketch.evidence.unproved, fixedViewport: true }), paint), layout)
   }
   const supported = !request.appearance.colors.shadow && (plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default')
   const paint = entry.inspection ??= inspectScenePaintGeometry(scene)
-  return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, retainedFamilyProjection(layout), { outputSupported: supported }), paint), layout)
+  return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, labels(), { outputSupported: supported }), paint), layout)
 }
 
 /** The viewport the drawing is written with when its paint reaches past the

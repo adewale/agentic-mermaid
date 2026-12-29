@@ -101,7 +101,7 @@ const SEMANTIC_ROLES = new Set(['edge', 'relationship'])
  * or arbitrary CSS/backend changes. It never treats path-hull overlap as proof.
  */
 export function certifyScenePaint(scene: SceneDoc, projection?: Pick<RenderedLayout, 'nodes' | 'labels'>, options: { outputSupported?: boolean } = {}): PaintLayoutCertification {
-  return certifyDirectPaint(scene, inspectScenePaintGeometry(scene), projection, options)
+  return certifyDirectPaint(scene, inspectScenePaintGeometry(scene), paintLabelRows(projection), options)
 }
 
 
@@ -122,14 +122,26 @@ export interface PaintCertificationOptions {
   readonly emittedViewport?: { readonly expanded: boolean; readonly viewport: PaintViewport }
 }
 
-/** Compatibility adapter for the existing projection's declaration order. The
- * checker itself needs only the retained allocation and available region; it
+/** A label the paint check reads: its id, its bounds and the frame it must
+ * stay in. */
+export type PaintLabelRow = readonly [id: string, bounds: PaintLabelRegion | undefined, container: PaintLabelRegion | undefined]
+
+/** The labels a projection shows, in its declaration order, as rows of the
+ * check's own: a projection handed to a caller may be edited before a late
+ * certificate reads them (review R72-5). */
+export function paintLabelRows(projection: Pick<RenderedLayout, 'nodes' | 'labels'> | undefined): readonly PaintLabelRow[] | undefined {
+  if (!projection) return undefined
+  const region = (value: PaintLabelRegion | undefined): PaintLabelRegion | undefined => value && { x: value.x, y: value.y, w: value.w, h: value.h }
+  const rows: PaintLabelRow[] = []
+  for (const node of projection.nodes) if (node.label?.trim() && node.labelVisibility !== 'hidden' && node.labelVisibility !== 'semantic') rows.push([String(node.id), region(node.labelBounds), region(node.labelContainer)])
+  for (const value of projection.labels ?? []) if (value.text.trim() && value.visibility !== 'hidden' && value.visibility !== 'semantic') rows.push([value.id, region(value.bounds), region(value.container)])
+  return rows
+}
+
+/** The checker needs only the retained allocation and available region; it
  * does not require a RenderedLayout or a positioned graph projection. */
-export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePaintGeometryInspection, projection?: Pick<RenderedLayout, 'nodes' | 'labels'>, options: PaintCertificationOptions = {}): PaintLayoutCertification {
-  return certifyPaintReads(scene, inspection, projection ? visit => {
-    for (const node of projection.nodes) if (node.label?.trim() && node.labelVisibility !== 'hidden' && node.labelVisibility !== 'semantic') visit(String(node.id), node.labelBounds, node.labelContainer)
-    for (const value of projection.labels ?? []) if (value.text.trim() && value.visibility !== 'hidden' && value.visibility !== 'semantic') visit(value.id, value.bounds, value.container)
-  } : undefined, options)
+export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePaintGeometryInspection, labels?: readonly PaintLabelRow[], options: PaintCertificationOptions = {}): PaintLayoutCertification {
+  return certifyPaintReads(scene, inspection, labels ? visit => { for (const [id, bounds, container] of labels) visit(id, bounds, container) } : undefined, options)
 }
 
 /** The full existing predicate/receipt controller. Its input remains subject

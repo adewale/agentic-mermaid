@@ -5723,4 +5723,38 @@ not change the nodes array itself.
 - **How to confirm:** a table-driven test at the receipt boundary (splice, pop, push(null), deep
   edits of nodes, edges, groups and points before the read) gives the up-front certificate, for
   SVG and layout receipts, and fails on `4b944c864`; identity hash and digest unchanged.
-- **Response:**
+- **Response:** fixed on `basalt/late-cert-own`. The late read on the Scene path read two values the
+  caller holds: the projection's label rows (ids, label text, visibility, bounds and frames) and,
+  for ER, the projection's node count, which chooses between the direct drawing and a lowered Scene.
+  - Label rows: `retainedLayoutCertificate` now takes its own rows when it keeps the layout
+    (`paintLabelRows`: id, bounds and frame per shown label, each box a new record, made once, not
+    frozen), and the read certifies from those rows. `certifyDirectPaint` takes rows, not a
+    projection.
+  - ER: the capacity check counts `positioned.entities`, which projects one node each.
+  - Bound: each row is one of the projection's nodes or labels that the R72-1 bound already counts
+    at 6 KiB. Kept heap per unread artifact (656 real diagrams, against `4b944c864`): SVG 17.9 vs
+    16.9 KB median, 328.8 vs 389.8 KB max; layout JSON 17.1 vs 16.1 KB median, 285.7 vs 326.7 KB
+    max. The probe's noise is about 1 KB.
+  - Other kept values checked:
+    - The positioned layout the read draws from shares nothing with the returned layout JSON, except
+      Wardley's `groups[].members` arrays, which no drawing reads. An object walk over the 656 real
+      diagrams found only that one.
+    - Receipts copy `uncertifiedLayout`, and the output cache copies on insert and hand-out.
+    - A resolved request shares no object with the caller's options.
+    - The Basalt writer's `keptDrawing` and the SVG path's kept layout are not reachable from an
+      SVG caller.
+    - A probe edited every writable field and array of the returned layout, of the SVG options and
+      of the SVG receipt before the read, on all 656 real diagrams, with Scene assertions off and on.
+      Every certificate equalled the up-front ask. Editing one call's answers changed no later
+      call's answer or certificate.
+  - Test: `agent-family-layouts.test.ts`, "certifies from what it kept, whatever the caller edits
+    first". It runs with Scene assertions off, as the package does; under them the read lays the
+    source out again. It covers 18 edits on Flowchart (the reported source), State, ER and
+    Requirement: nodes, edges, groups, labels, path points and options are spliced, popped,
+    pushed null, grown and edited in their fields. Each read is compared with an up-front
+    `certify: true` ask, for the layout receipt and the SVG receipt. On `4b944c864` all 4 cases
+    fail, with 6 to 10 layout edits differing each, including the `push(null)` throw; reverting
+    only the ER count fails the ER case. SVG receipts never differed.
+  - Identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` are unchanged.
+  - Render with both receipts, fix ÷ `4b944c864`: 0.992 geomean [0.986, 0.999] with the fix second,
+    1.005 [0.998, 1.013] with it first.
