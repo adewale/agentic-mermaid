@@ -46,8 +46,8 @@ describe('editor motion primitives', () => {
 
   test('coalesces rapid edits without delaying isolated input or overriding expensive work', () => {
     const { motion } = loadMotion()
-    // A 55 ms typing cadence can straddle 60 ms on a slower device.
-    for (const [gap, delay] of [[0, 60], [30, 60], [40, 60], [55, 67], [60, 72], [65, 72], [71, 72], [72, 24], [80, 24]] as const) {
+    // The next key in an 80 ms burst can arrive a few milliseconds late.
+    for (const [gap, delay] of [[0, 60], [40, 60], [55, 67], [72, 84], [80, 92], [90, 102], [119, 120], [120, 24], [150, 24]] as const) {
       expect(motion.adaptiveRenderDelay(null, true, gap)).toBe(delay)
       expect(motion.adaptiveRenderDelay(10, true, gap)).toBe(delay)
     }

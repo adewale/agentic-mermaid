@@ -9,9 +9,9 @@ EditorMotion = (function() {
   }
 
   function adaptiveRenderDelay(lastSuccessfulMs, hasStartedPreview, gapMs) {
-    // A busy main thread can stretch a rapid edit gap past 60 ms. Leave
-    // room for that jitter while keeping the fastest bursts at 60 ms.
-    var burstWindow = 72;
+    // During a burst, wait just beyond the observed key interval so the
+    // next key can replace the timer. After a pause, favor a fast preview.
+    var burstWindow = 120;
     var minimumDelay = gapMs < burstWindow ? clamp(gapMs + 12, 60, burstWindow) : 24;
     if (!Number.isFinite(lastSuccessfulMs)) return hasStartedPreview ? minimumDelay : 0;
     return clamp(lastSuccessfulMs * 1.5, minimumDelay, 300);
