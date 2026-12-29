@@ -13,14 +13,30 @@ export class GraphLayoutNotRetainedError extends TypeError {
   }
 }
 
-interface Retained { readonly rows: unknown; readonly parts: ReadonlyMap<string, unknown>; handedOut?: ReadonlyMap<string, unknown> }
+/** A check the layout ran on its rows and stopped before it finished, as the
+ * issue its certificate reports; that certificate is then never passed (plan
+ * decision 15). */
+export type UnfinishedLayoutCheck = Readonly<Pick<import('../scene/paint-certification.ts').PaintCertificationIssue, 'code' | 'message'>>
+
+interface Retained { readonly rows: unknown; readonly parts: ReadonlyMap<string, unknown>; readonly unfinished: readonly UnfinishedLayoutCheck[]; handedOut?: ReadonlyMap<string, unknown> }
 const retained = new WeakMap<object, Retained>()
 
 /** Keep the rows `layout` was written from. `parts` are the fields its drawing
- * takes from the rows; the first holds an object of this layout alone. */
-export function retainLayout<L extends object>(layout: L, parts: readonly [keyof L & string, ...(keyof L & string)[]], rows: unknown): L {
-  retained.set(layout[parts[0]] as object, { rows, parts: new Map(parts.map(part => [part, layout[part]])) })
+ * takes from the rows; the first holds an object of this layout alone.
+ * `unfinished` are the layout's checks of those rows that did not finish. */
+export function retainLayout<L extends object>(layout: L, parts: readonly [keyof L & string, ...(keyof L & string)[]], rows: unknown, unfinished: readonly UnfinishedLayoutCheck[] = []): L {
+  retained.set(layout[parts[0]] as object, { rows, parts: new Map(parts.map(part => [part, layout[part]])), unfinished })
   return layout
+}
+
+/** The unfinished checks of the rows a layout was written from, found as
+ * `handOutLayout` finds them; none for a layout that keeps no rows. */
+export function unfinishedLayoutChecks(layout: object): readonly UnfinishedLayoutCheck[] {
+  for (const value of Object.values(layout)) {
+    const record = typeof value === 'object' && value !== null ? retained.get(value) : undefined
+    if (record) return record.unfinished
+  }
+  return []
 }
 
 /** A host is about to hold `layout`, and may edit it. Copy what its drawing

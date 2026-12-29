@@ -11,11 +11,12 @@ import { retainedFamilyProjection } from '../positioning.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { certificationAsked } from '../shared/certification-ask.ts'
 import { keepsLateCertificate } from '../shared/late-certificate.ts'
+import { unfinishedLayoutChecks } from '../shared/retained-layout.ts'
 import { admitFamilyScene } from './admission.ts'
 import { drawsCheckedScene, sceneAssertionsEnabled } from './assertions.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import type { SceneDoc } from './ir.ts'
-import { certifyDirectPaint, MAX_ISSUES, paintLabelRows, type PaintLabelRow, type PaintLayoutCertification } from './paint-certification.ts'
+import { certifyDirectPaint, leaveUnverified, MAX_ISSUES, paintLabelRows, type PaintLabelRow, type PaintLayoutCertification } from './paint-certification.ts'
 import { inspectScenePaintGeometry, inspectSketchedScenePaintGeometry, paintFindingNames, unmeasuredPaintText, type ScenePaintGeometryInspection } from './inspection.ts'
 import { sketchEvidenceRendererOf, type SketchRender } from './sketch-evidence.ts'
 import type { StyleBackendContext } from './backend.ts'
@@ -128,11 +129,12 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
   return drawing
 }
 
-/** The receipt's layout certificate also records geometry drawn uncertified
- * and a graph laid out under the bounded cost profile. */
+/** The receipt's layout certificate also records geometry drawn uncertified,
+ * a graph laid out under the bounded cost profile, and the layout's own checks
+ * of its rows that did not finish (the Class marker-ink check). */
 function withGeometryCertification(certification: PaintLayoutCertification, layout: FamilyLayoutResult): PaintLayoutCertification {
   const layoutCost = (layout.positioned as { layoutCost?: PaintLayoutCertification['layoutCost'] }).layoutCost
-  return composeGeometryCertification(certification, layout.uncertifiedLayout, layoutCost)
+  return composeGeometryCertification(certification, layout.uncertifiedLayout, layoutCost, unfinishedLayoutChecks(layout.positioned))
 }
 
 /** A proof that read text drawn without a fitted advance outside the measured
@@ -147,7 +149,7 @@ export function withUnmeasuredText(certification: PaintLayoutCertification, insp
   const others = texts.length > 1 ? ` (and ${texts.length - 1} more text${texts.length > 2 ? 's' : ''}: ${texts.slice(1, 4).map(text => named(text.id)).join(', ')}${texts.length > 4 ? ', ...' : ''})` : ''
   const chars = [...first.text], quoted = chars.length > 40 ? `${chars.slice(0, 40).join('')}...` : first.text
   const message = `Text "${quoted}" is drawn without a fitted advance and ${first.reason}${others}; its occupied band is only an estimate`
-  return { ...certification, status: 'unverified', issues: [...certification.issues, { code: 'OUTPUT_SCOPE', id: named(first.id), message }] }
+  return leaveUnverified(certification, [{ code: 'OUTPUT_SCOPE', id: named(first.id), message }])
 }
 
 /** Draw the layout once, as its certificate would, so the drawing's

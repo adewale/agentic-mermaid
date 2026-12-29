@@ -12,6 +12,7 @@ import { connector } from '../../../scene/marks.ts'
 import { MAX_OCCLUSION_PAIRS } from '../../../scene/paint-certification.ts'
 import { type RgbaColor, tryParseCssColor } from '../../../shared/color-math.ts'
 import { rectangleFromEdges, rectangleFromSize, rectanglesOverlap, type Rectangle } from '../../../shared/rectangle.ts'
+import type { UnfinishedLayoutCheck } from '../../../shared/retained-layout.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../../shared/svg-number.ts'
 import { createInlineColorAttributeResolver, type DiagramColors } from '../../../theme.ts'
 import type { Point } from '../../../types.ts'
@@ -117,16 +118,32 @@ function coveredStroke(earlier: MarkerInk, later: MarkerInk, from: number, work:
   return undefined
 }
 
-/** The marker check's verdict: passed only when it ran to the end. */
-export type MarkerInkVerdict = 'passed' | 'unverified'
+/** The marker check's verdict: passed only when it ran to the end; the
+ * cover it found where it does not refuse one. */
+export type MarkerInkVerdict = 'passed' | 'unverified' | { readonly covered: string }
+
+/** What the layout certificate reports for a verdict that is not passed. */
+export function unfinishedMarkerInk(verdict: Exclude<MarkerInkVerdict, 'passed'>): UnfinishedLayoutCheck {
+  return typeof verdict === 'object' ? { code: 'POTENTIAL_OCCLUSION', message: verdict.covered } : UNFINISHED_MARKER_INK
+}
+const UNFINISHED_MARKER_INK: UnfinishedLayoutCheck = Object.freeze({
+  code: 'POTENTIAL_OCCLUSION',
+  message: 'The Class marker-ink check did not check every pair of endpoint markers (a paint backend whose markers it does not read, a caption without a seat, or its pair or work limit); a later marker\'s fill may hide an earlier marker\'s stroke',
+})
 
 /** Reject a placement whose later marker hides an earlier marker's stroke.
- * Passes only after checking every overlapping pair; rounded routes, a
- * caption without a seat, the pair limit and an exhausted ledger leave the
- * check unverified (decision 15: never certified unless completed). */
-export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramColors, ledger: ClassWork): MarkerInkVerdict {
+ * Passes only after checking every overlapping pair; a caption without a
+ * seat, the pair limit and an exhausted ledger leave the check unverified
+ * (decision 15: never certified unless completed). A rounded route starts
+ * and ends on its first and last legs (each corner takes at most half of a
+ * leg), so its markers are posed as on a square one. Markers that are not
+ * admitted (a sketch backend's drawing with notes) are checked with no note
+ * restoring covered ink. A cover found on a rounded route or on markers not
+ * admitted is reported, not refused, so the drawing stays the one drawn
+ * before. */
+export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramColors, ledger: ClassWork, admitted = true): MarkerInkVerdict {
   const { model, slab } = placement, style = model.style, diagram = model.diagram
-  if (style.edgeBendRadius > 0 || ledger.exhausted) return 'unverified'
+  if (ledger.exhausted) return 'unverified'
   const work = (): boolean => chargeClassWork(ledger)
   const resolve = createInlineColorAttributeResolver()
   const color = (value: string | undefined): RgbaColor | undefined => {
@@ -186,7 +203,7 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
       if (block.text && p) later.push(rectangleFromSize(p.x - block.width / 2 - halo, p.y - block.height / 2 - halo, block.width + 2 * halo, block.height + 2 * halo))
     }
   })
-  for (const place of placement.notes) {
+  if (admitted) for (const place of placement.notes) {
     if (!work()) return 'unverified'
     const b = boxOf(slab, place.box), target = pointOf(slab, place.target), anchor = pointOf(slab, place.anchor)
     later.push(rectangleFromEdges(b.x - 1, b.y - 1, b.x + b.width + 1, b.y + b.height + 1))
@@ -207,7 +224,10 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
       const point = a.witnesses[witness]!
       from = witness + 1
       if (markers.slice(after + 1).some(m => contains(m.bounds, point)) || later.some(box => contains(box, point))) continue
-      throw new LayoutCertificationError([{ strategy: 'class-marker-meaning', violations: [`Later marker ${b.owner} covers actual stroke ink of ${a.owner}`] }])
+      const covered = `Later marker ${b.owner} covers actual stroke ink of ${a.owner}`
+      if (style.edgeBendRadius > 0) return { covered: `${covered} on a rounded route` }
+      if (!admitted) return { covered: `${covered} in a sketched drawing with notes` }
+      throw new LayoutCertificationError([{ strategy: 'class-marker-meaning', violations: [covered] }])
     }
     if (ledger.exhausted) return 'unverified'
   }

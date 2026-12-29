@@ -75,9 +75,10 @@ export interface ClassPlacement {
   routes: ClassRoute[]
   notes: ClassNotePlace[]
   title?: PositionedDiagramTitle
-  /** The marker-ink check's verdict, when the check ran (canonical marker
-   * paint): 'unverified' when it stopped before checking every pair. */
-  markerInk?: 'passed' | 'unverified'
+  /** The marker-ink check's verdict, when a relationship has a marker:
+   * 'unverified' when it did not check every pair (or the paint backend's
+   * markers are not admitted), the cover it found on a rounded route. */
+  markerInk?: import('./marker-ink.ts').MarkerInkVerdict
 }
 
 /** The sizing loop's inputs that a later pass may change. */
@@ -437,6 +438,12 @@ export function classMarkersAdmitted(model: ClassModel): boolean {
   const id = model.paintBackendId, diagram = model.diagram
   const canonical = id === undefined || id === 'backend:default' || ((id === 'backend:rough' || id === 'backend:hybrid') && diagram.notes.length === 0)
   return canonical && diagram.relationships.some(rel => rel.markerAt !== 'none')
+}
+
+/** Whether the paint backend is a built-in sketch one, which draws the
+ * canonical markers (its notes are what keep them from admission). */
+export function classSketchMarkers(model: ClassModel): boolean {
+  return model.paintBackendId === 'backend:rough' || model.paintBackendId === 'backend:hybrid'
 }
 
 export interface ClassPlacementRun {
