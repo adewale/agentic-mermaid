@@ -5698,3 +5698,29 @@ cache keys that cannot collide, caches bounded (about 0.5 MB worst case).
 - **How to confirm:** the palette test "answers a palette asked again … in the caller's own array"
   passes; the freeze count returns to the base's.
 - **Response:**
+
+### R72-5. Important. A caller that edits the returned layout changes or breaks its late certificate
+
+Found after the merge by CI machine 2 while preparing its pass on `4b944c864`; reproduced by the
+integrator. Round 72's reviewer reported edits to the returned layout as harmless; that check did
+not change the nodes array itself.
+
+- **Where:** `layoutMermaidWithReceipt` returns a layout whose `nodes` array and node objects are
+  shared with `retainedFamilyProjection(result)`, which the late read certifies from
+  (`src/scene/paint-certification.ts:130` reads `projection.nodes`). Introduced by decision 98(1)
+  (`32ad97190`); the base laid the request out again on read.
+- **Claim:** a certificate can pass having checked less than was drawn, or a receipt read can
+  throw: an invariant break (a certificate passing a wrong drawing; a crash).
+- **Evidence:** `flowchart LR / subgraph g / A[Hello]-->|yes|B / end / B-->C`, then
+  `v.layout.nodes.splice(0)` before reading `v.receipt.layoutCertification`: status `passed`, 0
+  labels checked (base: 3, equal to `certify: true`). `nodes.push(null)` makes the read throw
+  `TypeError: null is not an object (evaluating 'node.label')`; a deep edit of a node's fields
+  turned a state diagram's certificate to `unverified` with `UNMEASURED_PAINT` naming the edited
+  value. Seen on flowchart, state, ER, sequence, pie and class.
+- **Suggested change:** the late read certifies only from rows the caller cannot reach, kept once
+  at the keep site (plan §4.5), counted in the R72-1 bound; check every keeping path for other
+  sharing with caller-visible values.
+- **How to confirm:** a table-driven test at the receipt boundary (splice, pop, push(null), deep
+  edits of nodes, edges, groups and points before the read) gives the up-front certificate, for
+  SVG and layout receipts, and fails on `4b944c864`; identity hash and digest unchanged.
+- **Response:**
