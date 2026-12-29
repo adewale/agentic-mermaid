@@ -21,12 +21,15 @@ let bound = LATE_CERTIFICATE_BYTES
 /** Whether a render keeps its geometry for a late certificate read, judged
  * before it keeps anything, from what it would keep: its elements (nodes,
  * edges, groups, labels and notes, each counted whether drawn or not, so an
- * invisible link counts; review R72-1) and the bytes of SVG drawn from them,
- * which carry their text.
- * On the real diagrams the kept heap is at most 16 KiB, plus 5.0 KiB an
- * element, plus 4 bytes per SVG byte; an element is weighed at 6 KiB. */
-export function keepsLateCertificate(elements: number, svgBytes: number): boolean {
-  return (16 << 10) + elements * (6 << 10) + svgBytes * 4 <= bound
+ * invisible link counts; review R72-1), the characters of their text, each
+ * kept as a prepared block of about one record per grapheme (review R73-1),
+ * and the bytes of SVG drawn from them.
+ * On the real diagrams and long-label sources the kept heap is at most
+ * 16 KiB, plus 5.0 KiB an element, plus 70 bytes a character (52 in the
+ * default look), plus 4 bytes per SVG byte; an element is weighed at 6 KiB
+ * and a character at 80 bytes. */
+export function keepsLateCertificate(elements: number, characters: number, svgBytes: number): boolean {
+  return (16 << 10) + elements * (6 << 10) + characters * 80 + svgBytes * 4 <= bound
 }
 
 /** Run with another bound: measurement and tests only. */
