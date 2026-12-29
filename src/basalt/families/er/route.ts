@@ -318,6 +318,13 @@ function pieceBounds(pieces: readonly Rectangle[]): Rectangle {
   return rectangleFromEdges(x, y, right, bottom)
 }
 
+type Curve = readonly [Point, Point, Point, Point]
+/** The point at `t` of a cubic curve. */
+function cubicPoint([a, b, c, d]: Curve, t: number): Point {
+  const u = 1 - t, at = (axis: 'x' | 'y') => u * u * u * a[axis] + 3 * u * u * t * b[axis] + 3 * u * t * t * c[axis] + t * t * t * d[axis]
+  return { x: at('x'), y: at('y') }
+}
+
 /** Actual family ink is separate from generic marker-resource certification:
  * cardinalities are ordinary compound shapes and opaque pills are later ink. */
 export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
@@ -362,18 +369,31 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
       return { index, end, rel, id: end ? rel.entity2 : rel.entity1, point, toward, pieces }
     })
   })
+  /** A foreign line's ink for the gap tests. A rounded corner is read along its
+   * curve, because the far corner of its box is empty; it turns once, so each
+   * sixteenth of it lies in the box of its ends. */
+  const inkOf = ({ box, half, curve }: ReturnType<typeof shafts>[number]): readonly Rectangle[] => {
+    if (!curve) return [box]
+    charge(16)
+    return Array.from({ length: 16 }, (_, i) => {
+      const a = cubicPoint(curve, i / 16), b = cubicPoint(curve, (i + 1) / 16)
+      return rectangleFromEdges(Math.min(a.x, b.x) - half, Math.min(a.y, b.y) - half, Math.max(a.x, b.x) + half, Math.max(a.y, b.y) + half)
+    })
+  }
   /** Whether a foreign line's ink comes within the stroke gap of a glyph's. A
    * zero cardinality's last piece is its circle, measured as one: the corner of
    * the circle's box is empty. */
-  const crowdsGlyph = (glyph: ReturnType<typeof glyphs>[number], line: Rectangle): boolean => {
+  const crowdsGlyph = (glyph: ReturnType<typeof glyphs>[number], foreign: ReturnType<typeof shafts>[number]): boolean => {
     const cardinality = glyph.end ? glyph.rel.cardinality2 : glyph.rel.cardinality1
-    charge(glyph.pieces.length)
-    return glyph.pieces.some((piece, at) => {
+    const near = (line: Rectangle): boolean => glyph.pieces.some((piece, at) => {
+      charge()
       const radius = at === glyph.pieces.length - 1 && cardinality.startsWith('zero-') ? (piece.right - piece.x) / 2 : 0
       const dx = Math.max(line.x - piece.right + radius, piece.x + radius - line.right, 0)
       const dy = Math.max(line.y - piece.bottom + radius, piece.y + radius - line.bottom, 0)
       return Math.hypot(dx, dy) - radius < gap
     })
+    // The box holds the curve, so only a near box needs the closer reading.
+    return near(foreign.box) && (!foreign.curve || inkOf(foreign).some(near))
   }
   const terminalDepth = (pieces: readonly Rectangle[], point: Point, horizontal: boolean, sign: number): number => Math.max(0, ...pieces.map(piece => {
     charge()
@@ -398,14 +418,14 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     }
     if (radius > 0 && points.length > 2) {
       const geometry = projectRoundedConnectorPath(points, radius, { metric: 'manhattan' }).geometry
-      const boxes: Array<{ index: number; box: Rectangle; first: boolean; last: boolean; line?: readonly [Point, Point] }> = []
+      const boxes: Array<{ index: number; box: Rectangle; half: number; curve?: Curve; first: boolean; last: boolean; line?: readonly [Point, Point] }> = []
       let lastLine: readonly [Point, Point] | undefined
       if (geometry.kind !== 'path' || !visitTypedPathSegments(geometry.d, part => {
         charge()
         let box = rectangleFromEdges(part.bounds.x - half, part.bounds.y - half, part.bounds.right + half, part.bounds.bottom + half)
         if (!boxes.length && part.line) box = clipButtCap(box, part.line[0], part.line[1], true)
         lastLine = part.line
-        boxes.push({ index, box, first: false, last: false, ...(part.line ? { line: part.line } : {}) })
+        boxes.push({ index, box, half, ...(part.cubic ? { curve: part.cubic } : {}), first: false, last: false, ...(part.line ? { line: part.line } : {}) })
         return true
       }, () => { charge(); return true })) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
       // The emitted quadratic corners meet their straight neighbors tangentially.
@@ -425,7 +445,7 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
       let box = rectangleFromEdges(Math.min(a.x, b.x) - half, Math.min(a.y, b.y) - half, Math.max(a.x, b.x) + half, Math.max(a.y, b.y) + half)
       if (i === 0) box = clipButtCap(box, a, b, true)
       if (i === points.length - 2) box = clipButtCap(box, a, b, false)
-      return { index, box, first: i === 0, last: i === points.length - 2, line: [a, b] as const }
+      return { index, box, half, curve: undefined, first: i === 0, last: i === points.length - 2, line: [a, b] as const }
     })
   })
   let captions = finalizeErCaptions(layout, work)
@@ -521,19 +541,20 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     const foreign = [
       // Caption centers are still movable; finalize them after fixed face slots.
       // They are not immutable obstacles for allocating those slots.
-      ...shaftQuery(window).filter(shaft => shaft.index !== terminal.index && !laterOnFace.some(g => { charge(); return g.index === shaft.index && (g.end ? shaft.last : shaft.first) })).map(shaft => shaft.box),
+      ...shaftQuery(window).filter(shaft => shaft.index !== terminal.index && !laterOnFace.some(g => { charge(); return g.index === shaft.index && (g.end ? shaft.last : shaft.first) })),
     ]
     const occupied = [...obstacleQuery(window).filter(o => o.id !== terminal.id || !!o.group !== groupIds.has(terminal.id)).map(o => o.box), ...peers]
     const oppositePieces = new Set(currentGlyphs.filter(g => g.index === terminal.index).flatMap(g => g.pieces))
     charge(oppositePieces.size)
     const leadObstacles = [...obstacleQuery(window).filter(o => (o.id !== terminal.id || !!o.group !== groupIds.has(terminal.id)) && !o.border).map(o => o.box), ...peers.filter(piece => !oppositePieces.has(piece))]
+    charge(occupied.length + leadObstacles.length + foreign.length)
+    if (current >= low && current <= high && !foreign.some(line => intersects(leadBox, line.box) || crowdsGlyph(thisGlyph, line))
+      && !leadObstacles.some(other => intersects(leadBox, other)) && !thisGlyph.pieces.some(piece => occupied.some(other => intersects(piece, other)))) continue
     // A foreign line keeps the stroke gap from a glyph on every side; the
     // intervals below add it along the face.
-    const pastGlyph = foreign.map(box => horizontal ? rectangleFromEdges(box.x - gap, box.y, box.right + gap, box.bottom) : rectangleFromEdges(box.x, box.y - gap, box.right, box.bottom + gap))
-    const reservations = [...thisGlyph.pieces.map(piece => ({ piece, occupied: [...occupied, ...pastGlyph] })), { piece: leadBox, occupied: [...leadObstacles, ...foreign] }]
-    charge(occupied.length + leadObstacles.length + 2 * foreign.length + reservations.length)
-    if (current >= low && current <= high && !foreign.some(line => intersects(leadBox, line) || crowdsGlyph(thisGlyph, line))
-      && !leadObstacles.some(other => intersects(leadBox, other)) && !thisGlyph.pieces.some(piece => occupied.some(other => intersects(piece, other)))) continue
+    const pastGlyph = foreign.flatMap(inkOf).map(box => horizontal ? rectangleFromEdges(box.x - gap, box.y, box.right + gap, box.bottom) : rectangleFromEdges(box.x, box.y - gap, box.right, box.bottom + gap))
+    const reservations = [...thisGlyph.pieces.map(piece => ({ piece, occupied: [...occupied, ...pastGlyph] })), { piece: leadBox, occupied: [...leadObstacles, ...foreign.map(shaft => shaft.box)] }]
+    charge(pastGlyph.length + reservations.length)
     const opposite = currentGlyphs[terminal.index * 2 + 1 - terminal.end]!
     const oppositeHorizontal = opposite.point.y === opposite.toward.y
     if (horizontal !== oppositeHorizontal) {
@@ -706,7 +727,7 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     }
   }
   for (const glyph of allGlyphs) for (const shaft of shaftQuery(widened(glyphBounds.get(glyph)!))) {
-    if (shaft.index !== glyph.index && crowdsGlyph(glyph, shaft.box)) throw new ErRouteGeometryError(glyph.rel.entity1, glyph.rel.entity2)
+    if (shaft.index !== glyph.index && crowdsGlyph(glyph, shaft)) throw new ErRouteGeometryError(glyph.rel.entity1, glyph.rel.entity2)
   }
   for (const label of allLabels) {
     const rel = relationships[label.index]!

@@ -5517,9 +5517,9 @@ Random diagrams, the samples of R68-1:
 | 12,000 medium refused | 1,448 | 41 | 9 | 52 |
 | 30,000 small refused | 797 | 5 | 4 | 14 |
 
-So 43 medium and 10 small diagrams that R68-1 drew are refused again; 15 medium and 10 small of those refused now drew at cf84de294. The rule also refuses 11 medium and 9 small that 4f9b563a2 drew: the proof never held a gap, and in 18 of these 20 the drawing had a line 0 to 1.19 px from a tick or a circle. In the other 2 it was clear (1.39 and 2.80 px); a port that moves to keep the gap now crowds another one, and no retry was added. With `lineWidth: 2, bendRadius: 8`, 108 of 4,500 medium ones are refused (116 at 4f9b563a2, 72 at 35ef13a36).
+So 43 medium and 10 small diagrams that R68-1 drew are refused again; 15 medium and 10 small of those refused now drew at cf84de294. The rule also refuses 11 medium and 9 small that 4f9b563a2 drew: the proof never held a gap, and in 18 of these 20 the drawing had a line 0 to 1.19 px from a tick or a circle. In the other 2 it was clear (1.39 and 2.80 px); a port that moves to keep the gap now crowds another one, and no retry was added. With `lineWidth: 2, bendRadius: 8`, 108 of 4,500 medium ones were refused as first written, by a corner's box; R70-1 makes that 83 (116 at 4f9b563a2, 72 at 35ef13a36).
 
-0 of the 656 real diagrams change at the defaults or at `lineWidth: 4`. At `lineWidth: 2, bendRadius: 8` one does, official ER #18: a line 1.875 px from a tick, where 2.25 is asked, moves 3 px. Red to green: the er-integration row "never draws a line against another relationship's cardinality" expects the refusal at the defaults and the drawing with rounded lines; it fails at a9899c679.
+0 of the 656 real diagrams change at the defaults or at `lineWidth: 4`. At `lineWidth: 2, bendRadius: 8` this moved one, official ER #18, for no defect: the 1.875 px first given here was to the empty corner of a bend's box, and the line itself was 7.25 px away. R70-1 puts it back. Red to green: the er-integration row "never draws a line against another relationship's cardinality" expects the refusal at the defaults and the drawing with rounded lines; it fails at a9899c679.
 
 ### R69-2. Minor. The span fix blanks the authored source with a second directive scan whose result the same function already receives
 
@@ -5568,4 +5568,18 @@ families, a 2,000-line Flowchart with directives parsing in 69 ms against 80 ms.
   the RL source draws at `bendRadius: 8` with every foreign ink gap at least
   `lineWidth + .25`; R69-1's row still refuses at the defaults; 0 real diagrams change at
   the default style.
-- **Response:**
+- **Response:** fixed. The gap tests read a rounded corner along its curve (`inkOf` in
+  route.ts): sixteen boxes, each a sixteenth of the curve grown by half a stroke, built
+  only for a corner whose own box is within the gap or when a seat has to move. The
+  overlap checks still use the corner's box. Eight boxes were too coarse for one of
+  4,500 random diagrams, and building them for every corner ran another over the work
+  limit. #18 at `lineWidth: 2, bendRadius: 8` and the RL source at `bendRadius: 8` are
+  byte-identical to `a9899c679`, with smallest foreign ink gaps of 7.25 and 3.00 px. 0 of
+  the 656 real diagrams differ from `a9899c679` at the defaults, `lineWidth: 4`,
+  `bendRadius: 8`, `lineWidth: 2, bendRadius: 8` or `lineWidth: 7, bendRadius: 18`.
+  Random refusals, `a9899c679` then now: 9 and 52 of 12,000 medium, 4 and 14 of 30,000
+  small (both as in R69-1); at `lineWidth: 2, bendRadius: 8` 72 and 83 of 4,500 medium,
+  at `bendRadius: 8` 60 and 59. Every rounded drawing refused again had a line inside the
+  gap, and no drawing in the four samples has one now, measured from the SVG. Red to
+  green: the er-integration row of R69-1 also draws the RL source; it throws at
+  424f7d0b0.

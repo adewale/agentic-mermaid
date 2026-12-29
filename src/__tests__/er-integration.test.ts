@@ -426,6 +426,17 @@ describe('renderMermaidSVG – ER label positioning (multi-segment paths)', () =
     expect(() => renderMermaidSVG(source)).toThrow('no clear frame corridor')
     const rounded = renderMermaidSVG(source, { style: { roles: { edge: { bendRadius: 8 } } } })
     expect(rounded.match(/class="er-relationship"/g)).toHaveLength(7)
+    // A line turning beside a cardinality is as near as its curve, not as the
+    // empty corner of the curve's box.
+    expect(renderMermaidSVG(`erDiagram
+      direction RL
+      D }|--o{ C : ""
+      E }o..|{ B : "of"
+      A ||..|{ C : ""
+      E |o--o| C : "is"
+      E ||--|| C : "has many"
+      B }o--|| B : ""
+      B }o--|{ C : x`, { style: { roles: { edge: { bendRadius: 8 } } } }).match(/class="er-relationship"/g)).toHaveLength(7)
   })
 
   it('label background pill also sits on the polyline', () => {
