@@ -5969,7 +5969,7 @@ confirmed by the integrator.
     fails there (`svg: 1, layout: 1`).
   - Identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` are unchanged.
 
-## Round 75 (29 December 2026, about 22:40-23:10 UTC)
+## Round 75 (29 December 2026, about 22:35-22:50 UTC)
 
 Scheduled round on the jointly refitted late-certificate keep rule (R74-1, `b91a0a22e`, merged as
 `b6573271f`) at `ff0f38ae5` against `e9e54146a`, read under decision 101. No findings from either
@@ -5984,7 +5984,7 @@ with style hand-drawn four real diagrams still draw again on an SVG read (kept 2
 estimates of 1,060-1,500 KiB, an over-count, the same or worse at the base), and a hand-drawn
 layout read always draws again, as designed.
 
-## Round 76 (30 December 2026, about 00:00-00:40 UTC, pre-merge)
+## Round 76 (29 December 2026, about 23:00-23:15 UTC, pre-merge)
 
 Pre-merge round on `basalt/class-marker-verdict` `34a615261` (TRANS-11: an unfinished Class
 marker-ink check leaves the certificate unverified) against `basalt-backend` `8ad739ffb`. The change

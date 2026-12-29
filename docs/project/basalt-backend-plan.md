@@ -2764,7 +2764,7 @@ finds why `layoutMermaidWithReceipt` lays a diagram out again after an SVG rende
 and what Main reuses there; it reports before anything is changed, and any new store or change of
 direction comes back to the owner.
 
-**101. The late-certificate keep rule is a fitted estimate (owner, 29 December, about 22:40 UTC:
+**101. The late-certificate keep rule is a fitted estimate (owner, 29 December, about 22:35 UTC:
 "5- yes").** Lazy certification's 1 MiB limit (decision 98(1)) is an estimate fitted to measured
 kept heap, not a guaranteed bound; four fixes in a row (R72-1, R73-1, R73-2, R74-1) each closed one
 generated case and opened another, while no real diagram came near it and every certificate stayed
@@ -2772,7 +2772,7 @@ correct. It is refitted once more, against CI machine 2's sweep of diagram shape
 the rule keeps; after that it is refitted only when a real diagram (contributing/diagram-quality.md
 §1) keeps more than the limit. Generated inputs that exceed it are recorded, not fixed.
 
-**102. Two follow-ups from an outside review (owner, 29 December, about 23:15 UTC: "2= yes",
+**102. Two follow-ups from an outside review (owner, 29 December, about 22:55 UTC: "2= yes",
 "3= yes").** (1) A read-only measurement of the verify-first workflow (verify, then SVG and
 layout receipts) on the real diagrams: layouts solved, time and kept memory per step, against
 Main. (2) A prototype of staged-writer replay for Flowchart, State, Agentflow and Swimlane:
@@ -2782,7 +2782,7 @@ unmerged, until it shows a CPU gain with bounded kept memory; a store that lives
 goes to the owner first (decision 21).
 
 **103. Measure before the second-layout options; the Class follow-ups (owner, 29 December, about
-23:55 UTC: "1- do the measurement", "2- yes", "5- yes").** (1) Option A (the SVG render also
+23:05 UTC: "1- do the measurement", "2- yes", "5- yes").** (1) Option A (the SVG render also
 writes the layout JSON, with its certificate, into the existing output cache for Architecture, C4,
 ER, Class and Sequence): measure first what projecting the layout costs renders that only ask for
 SVG; building it is a later owner decision. (2) Option B (the layout call skips its own typed parse
