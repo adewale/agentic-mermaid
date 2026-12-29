@@ -375,6 +375,15 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **Drawing is faster.** Building and writing the drawn marks costs less:
+  mark fields are set directly, identity attributes are read with fixed
+  expressions, derived chart palettes and contrast answers are kept in small
+  bounded caches, and the text ink face is read once per font stack. Over
+  the 656 real diagrams, the drawing stage of the 23 diagram families drawn
+  directly takes about 10% less time (render about 5% less; GitGraph and
+  Treemap drawing 17% and 31% less), and the other ten families' drawing
+  about 3% less. Output is byte-identical.
+
 - **State pages open a round trip sooner in the lazy browser entry.**
   `renderMermaidSVGAsync` fetches the ELK layout chunk for a State diagram
   together with the State family code instead of after it, so a State page
