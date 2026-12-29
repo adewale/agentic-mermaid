@@ -410,9 +410,11 @@ describe('renderMermaidSVG – ER label positioning (multi-segment paths)', () =
     expect(seats).toEqual(Object.fromEntries(labels.map(label => [label, true])))
   })
 
-  // One line running past a card leaves the card's own ports a seat.
-  it('draws a relationship whose card another line runs past', () => {
-    const svg = renderMermaidSVG(`erDiagram
+  // One line runs past card D's whole face. Square lines leave it no room
+  // beside D's circles, and touching one would read as joined; a rounded
+  // line's wider lane does.
+  it('never draws a line against another relationship\'s cardinality', () => {
+    const source = `erDiagram
       direction BT
       D }o--o{ E : "of"
       F }o--o| E : "has many"
@@ -420,8 +422,10 @@ describe('renderMermaidSVG – ER label positioning (multi-segment paths)', () =
       E ||--o| C : ""
       H |o--o| F : "x"
       F }|--|| G : "to"
-      D ||--o{ E : "has many"`)
-    expect(svg.match(/class="er-relationship"/g)).toHaveLength(7)
+      D ||--o{ E : "has many"`
+    expect(() => renderMermaidSVG(source)).toThrow('no clear frame corridor')
+    const rounded = renderMermaidSVG(source, { style: { roles: { edge: { bendRadius: 8 } } } })
+    expect(rounded.match(/class="er-relationship"/g)).toHaveLength(7)
   })
 
   it('label background pill also sits on the polyline', () => {
