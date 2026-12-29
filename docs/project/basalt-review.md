@@ -5917,4 +5917,54 @@ confirmed by the integrator.
   among the real diagrams; the 1,100-member class still draws again; the R73-2 slots at 60,000
   characters draw again and the longest kept slot keeps at most 1 MiB; the R72-1 test rows pass;
   digest `ea5180c20df5db26` unchanged.
-- **Response:**
+- **Response:** fixed on `basalt/late-cert-refit`.
+  - **Rule.** `keepsLateCertificate` keeps three terms:
+    - elements;
+    - characters: the source body (`source.text`) plus `JSON.stringify(source.config)`. The config
+      holds the front matter and any caller `mermaidConfig`, so front-matter configuration is
+      counted once; `originalText` counted it twice;
+    - SVG bytes. These still charge drawn rows that are not elements, such as class members and
+      entity attributes.
+  - **Fit.** The weights were refitted jointly on 1,828 cases: the smallest weights with estimate ≥
+    kept on every case. Kept heap per unread artifact is heap at an unbounded bound minus heap at
+    bound 0. Every case whose kept heap came near the estimate was measured three more times with
+    more artifacts and the median taken, because the first pass's noise on small diagrams reached
+    ±400 KB. The cases:
+    - the 656 real diagrams, SVG and layout JSON;
+    - the R73-2 text slots at 2,000 and 8,000 characters, SVG, layout JSON and hand-drawn SVG;
+    - reviewer A's R74 probes (class members, ER attributes, gantt, packet, shared edge labels,
+      pie, xychart and others, including the interactive pie and xychart);
+    - the R73 long-label probes;
+    - 12 nodes with 100 to 1,200 `~~~` links, and 100- to 1,200-node chains, each in all three
+      modes.
+
+    | | per element | per character | per SVG byte | real diagrams that fall back |
+    |---|---|---|---|---|
+    | R73-2 (`e9e54146a`) | 6 KiB | 144 B | 4 B | 5 |
+    | smallest feasible | 1.25 KiB | 146 B | 3 B | 0 |
+    | chosen (10-20% above) | 1.5 KiB | 160 B | 3.5 B | 0 |
+
+    All rows also charge 16 KiB. Under the chosen weights the cases that come closest are the
+    hand-drawn pie with a 5,000-character slice (kept/estimate 0.90) and the 450-member hand-drawn
+    class (0.87). No case is judged within the bound while keeping more than 1 MiB. The most any
+    kept case keeps is 786 KiB.
+  - **Real diagrams.** No real diagram now draws again, on SVG or layout JSON (counted by first
+    reads that draw again).
+    - `fixture/frankenmermaid-14.mmd`, `fixture/mermaid-7822.mmd` and
+      `fixture/xmiksay-mermaid-396-c4.mmd` are estimated at 771, 785 and 1,020 KiB, keeping
+      133-347 KB.
+    - `official/sankey:sankey.md#0` and `fixture/mermaid-6337.mmd` are now kept too (estimates
+      827 and 912 KiB, kept 143-313 KB). Your criterion named them as the two that draw again.
+      They fell back before only because 6 KiB per element overweighed them.
+  - **Probes.**
+    - The 1,100-member class draws again on both reads (estimate 2,361 KiB, 3,148 KiB
+      hand-drawn).
+    - The 450-member class is kept: estimate 967 KiB, 613 KB kept.
+    - At 60,000 characters every R73-2 slot draws again.
+    - At the longest length still kept, the most a slot keeps is 711 KiB in the default look
+      (quadrant point) and 800 KiB hand-drawn (pie slice).
+  - **Test.** The R72-1 test in `output-cache.test.ts` gains two rows at the shipped bound, run as
+    packaged: the 1,100-member class draws again, and `fixture/mermaid-7822.mmd` is kept, on SVG
+    and layout JSON. The first is a regression guard that also passes at `e9e54146a`. The second
+    fails there (`svg: 1, layout: 1`).
+  - Identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` are unchanged.

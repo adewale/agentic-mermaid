@@ -7,6 +7,7 @@
 // and MCP; a caller that writes into its receipt; PNG; and the requests the
 // cache must not answer.
 
+import { readFileSync } from 'node:fs'
 import { expect, spyOn, test } from 'bun:test'
 import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
 import { applyOps, layoutMermaidWithReceipt, renderMermaidPNGWithReceipt, verifyMermaid } from '../agent/index.ts'
@@ -18,7 +19,7 @@ import * as assertions from '../scene/assertions.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
 import { withSceneDrawing } from './helpers/scene-drawing.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
-import { withLateCertificateBound } from '../shared/late-certificate.ts'
+import { LATE_CERTIFICATE_BYTES, withLateCertificateBound } from '../shared/late-certificate.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
 import type { RenderOptions } from '../types.ts'
@@ -359,8 +360,8 @@ test('what a render keeps for a late read is judged by what it keeps, drawn or n
   const invisible = ['flowchart LR', ...Array.from({ length: 12 }, (_, i) => `  N${i}`), ...Array.from({ length: 100 }, (_, i) => `  N${i % 12} ~~~ N${(i * 5 + 1) % 12}`)].join('\n')
   // Few elements, much text: each kept label keeps its prepared block (review R73-1).
   const long = ['flowchart LR', ...Array.from({ length: 3 }, (_, i) => `  L${i}["${Array.from({ length: 250 }, (_, j) => `w${(i * 7 + j) % 97}x`).join(' ')}"]`), '  L0 --> L1 --> L2'].join('\n')
-  const drawnAgain = (source: string, options: RenderOptions, render: (source: string, options: RenderOptions) => { receipt: { layoutCertification?: unknown } } = renderMermaidSVGWithReceipt) => {
-    const unread = withLateCertificateBound(256 << 10, () => render(source, options))
+  const drawnAgain = (source: string, options: RenderOptions, render: (source: string, options: RenderOptions) => { receipt: { layoutCertification?: unknown } } = renderMermaidSVGWithReceipt, bound = 256 << 10) => {
+    const unread = withLateCertificateBound(bound, () => render(source, options))
     let count = 0
     withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'certificate-rerender') count += event.units }, () => unread.receipt.layoutCertification)
     return count
@@ -387,6 +388,17 @@ test('what a render keeps for a late read is judged by what it keeps, drawn or n
     layout: drawnAgain(`${source}\n%% layout`, {}, layoutMermaidWithReceipt),
   }])))
   expect(reads).toEqual(Object.fromEntries(Object.keys(kinds).map(kind => [kind, { svg: 1, layout: 1 }])))
+  // At the shipped bound, drawn text is not charged twice, as characters and
+  // as SVG bytes, so a real diagram with much text keeps (review R74-1); the
+  // SVG bytes still charge drawn rows that are not elements, so a class of
+  // 1,100 members keeps nothing.
+  const members = `classDiagram\nclass A {\n${Array.from({ length: 1100 }, (_, i) => `+m${i}\n`).join('')}}`
+  const realText = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-7822.mmd', import.meta.url), 'utf8')
+  const shipped = asPackaged(() => Object.fromEntries(Object.entries({ members, 'mermaid-7822': realText }).map(([name, source]) => [name, {
+    svg: drawnAgain(`${source}\n%% svg`, {}, renderMermaidSVGWithReceipt, LATE_CERTIFICATE_BYTES),
+    layout: drawnAgain(`${source}\n%% layout`, {}, layoutMermaidWithReceipt, LATE_CERTIFICATE_BYTES),
+  }])))
+  expect(shipped).toEqual({ members: { svg: 1, layout: 1 }, 'mermaid-7822': { svg: 0, layout: 0 } })
 }, 60_000)
 
 // Review R26-1: the key does not hold the ask, so a certificate stored by a
