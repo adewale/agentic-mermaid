@@ -223,8 +223,8 @@ const MAX_WIDTH_VERIFICATIONS = 64
  * is rendered again at the measured width and, while that fails, at what
  * that render measures (at least one cell wider), until a render fits; that
  * width is reported. It is a width the request renders at, not necessarily
- * the narrowest. If MAX_WIDTH_VERIFICATIONS renders do not find one, the
- * last measurement is reported unverified. Verification renders are quiet:
+ * the narrowest. If MAX_WIDTH_VERIFICATIONS renders do not find one, or a
+ * render fails for another reason, the last measurement is reported unverified. Verification renders are quiet:
  * neither config nor projection diagnostics are reported again. */
 function verifiedWidthError(preparedInput: PreparedRenderInput, options: AsciiRenderOptions, error: AsciiWidthError): AsciiWidthError {
   const bound = options.targetWidth !== undefined ? 'targetWidth' : options.maxWidth !== undefined ? 'maxWidth' : undefined
@@ -235,7 +235,10 @@ function verifiedWidthError(preparedInput: PreparedRenderInput, options: AsciiRe
     try {
       renderWithinWidth(preparedInput, { ...quiet, [bound]: width }, false)
     } catch (retry) {
-      width = Math.max(width + 1, retry instanceof AsciiWidthError ? retry.requiredWidth : 0)
+      // Only a width error says the width does not fit. Anything else (the
+      // request's cell budget spent) ends the search at the width measured.
+      if (!(retry instanceof AsciiWidthError)) break
+      width = Math.max(width + 1, retry.requiredWidth)
       continue
     }
     return width === error.requiredWidth ? error : new AsciiWidthError(error.requestedWidth, width, error.family, error.reason)
