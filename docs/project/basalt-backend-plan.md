@@ -2781,6 +2781,18 @@ again, with the certificate still computed from the replayed rows. It stays on i
 unmerged, until it shows a CPU gain with bounded kept memory; a store that lives across requests
 goes to the owner first (decision 21).
 
+**103. Measure before the second-layout options; the Class follow-ups (owner, 29 December, about
+23:55 UTC: "1- do the measurement", "2- yes", "5- yes").** (1) Option A (the SVG render also
+writes the layout JSON, with its certificate, into the existing output cache for Architecture, C4,
+ER, Class and Sequence): measure first what projecting the layout costs renders that only ask for
+SVG; building it is a later owner decision. (2) Option B (the layout call skips its own typed parse
+when regions, actions and debug are not asked and the family is known): measure the gain, and build
+it only if the gain is clear beyond the A/A band and every error message stays the same. (3) After
+TRANS-11 merges, one lane fixes the three Class findings its lane reported: the shared paint check
+misses a marker fill covering another marker's stroke at line width 2.6; square bends at line width
+2.6 or more refuse `classDiagram.md#14` even under report layout safety; the strict refusal says
+"failed" for an unverified certificate.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
