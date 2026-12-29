@@ -8,9 +8,12 @@ EditorMotion = (function() {
     return Math.min(max, Math.max(min, value));
   }
 
-  function adaptiveRenderDelay(lastSuccessfulMs) {
-    if (!Number.isFinite(lastSuccessfulMs)) return 300;
-    return clamp(lastSuccessfulMs * 1.5, 60, 300);
+  function adaptiveRenderDelay(lastSuccessfulMs, hasStartedPreview) {
+    // A pending or failed first preview has no measurement yet. Subsequent
+    // edits still need a debounce so they can replace one another.
+    var minimumDelay = 24;
+    if (!Number.isFinite(lastSuccessfulMs)) return hasStartedPreview ? minimumDelay : 0;
+    return clamp(lastSuccessfulMs * 1.5, minimumDelay, 300);
   }
 
   function reduced() {
