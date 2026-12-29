@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 29 December 2026, about 16:10 UTC, by the integrator (owner's
+Updated 29 December 2026, about 17:30 UTC, by the integrator (owner's
 session). Decisions 1-99 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -37,7 +37,8 @@ session). Decisions 1-99 (plan §10) set the rules; the performance programme
   restored). Lazy certification (decision 98(1), `basalt/lazy-cert`, review round 72):
   a render that did not ask for certification keeps its geometry, so reading the
   receipt's certificate later certifies it instead of drawing again; what may be kept
-  is judged before keeping, from the elements kept (drawn or not) and the SVG bytes,
+  is judged before keeping, from the elements and label characters kept (drawn or not;
+  R72-1, R73-1) and the SVG bytes,
   against 1 MiB, else the read draws again (2 of 656 real diagrams). Certificates equal
   an up-front ask on every real diagram, also when the caller edits the returned
   layout or options first (R72-5: the late read certifies from rows it keeps itself);
