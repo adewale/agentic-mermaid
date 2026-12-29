@@ -379,13 +379,10 @@ describe('QUAL-1: opaque family layout outcomes stay explicit', () => {
   }
 })
 
-// Review R26-3: a layout returned without an ask keeps no drawing for its
-// certificate. Reading the certificate later draws the kept layout again,
-// asking, where the layout was drawn directly within the byte bound (plan
-// decision 98), and otherwise lays the request out again, as under the Scene
-// assertions the test preload turns on; either reports the certificate an
-// up-front ask reports, whatever the caller wrote on the layout meanwhile
-// (review R28-2).
+// A late read inspects the private occurrences, draws the kept geometry,
+// or lays the request out again (as under the test preload's Scene
+// assertions). All three give the up-front answer whatever the caller
+// wrote on the layout meanwhile (reviews R28-2 and R72-5).
 describe('a late read of a layout certificate', () => {
   it.each(['flowchart', 'state', 'er', 'block', 'class', 'sequence'])('%s lays out again and equals an up-front ask', id => {
     const source = BUILTIN_FAMILY_METADATA.find(family => family.id === id)!.example!
@@ -465,7 +462,7 @@ describe('a late read of a layout certificate', () => {
 
   // The test preload turns Scene assertions on, which takes the Scene path; the
   // direct path runs with them off.
-  it('the direct path keeps and looks up no drawing until the read', () => {
+  it('the direct path checks the private fragments on read without a second drawing', () => {
     const probe = `
       const root = ${JSON.stringify(new URL('..', import.meta.url).href)};
       const { layoutMermaidWithReceipt } = await import(root + 'agent/index.ts');
@@ -474,16 +471,16 @@ describe('a late read of a layout certificate', () => {
       withPerformanceObserver(event => {
         if (event.kind === 'cache' && (event.owner === 'direct-drawing' || event.owner === 'positioned-scene')) events.push(event.owner + ' ' + event.outcome);
         if (event.kind === 'work' && event.owner === 'request-layout') events.push('layout');
+        if (event.kind === 'work' && event.owner === 'paint-certification') events.push('check');
       }, () => {
         const unread = layoutMermaidWithReceipt('flowchart LR\\n  A --> B');
+        events.push('unread');
         events.push('read ' + unread.receipt.layoutCertification.status);
       });
       console.log(JSON.stringify(events));
     `
     const result = Bun.spawnSync([process.execPath, '-e', probe], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
     expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
-    // The one layout is the render's; the one miss is the read's own drawing
-    // of the kept layout, which asks.
-    expect(JSON.parse(new TextDecoder().decode(result.stdout))).toEqual(['layout', 'direct-drawing miss', 'read passed'])
+    expect(JSON.parse(new TextDecoder().decode(result.stdout))).toEqual(['layout', 'unread', 'check', 'read passed'])
   }, 60000)
 })

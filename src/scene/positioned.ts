@@ -28,7 +28,7 @@ interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification
 type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText' | 'written'>
 /** The viewport a direct drawing is written with, from the extrema it folded
  * as it was drawn (review R26-4). */
-const directViewport = ({ header, extrema }: DirectDrawing) => paintViewportFromExtrema(header.width, header.height, extrema.x0, extrema.y0, extrema.x1, extrema.y1)
+const directViewport = ({ header, extrema }: Pick<DirectDrawing, 'header' | 'extrema'>) => paintViewportFromExtrema(header.width, header.height, extrema.x0, extrema.y0, extrema.x1, extrema.y1)
 interface PositionedDirect { drawing: DirectDrawing; certification?: PaintLayoutCertification }
 const direct = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedDirect>>()
 const retained = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedScene>>()
@@ -153,32 +153,49 @@ export function withUnmeasuredText(certification: PaintLayoutCertification, insp
 /** Draw the layout once, as its certificate would, so the drawing's
  * validation (the Scene validator and its host limits) answers for a surface
  * that returns a layout without asking for its certificate (plan decision 45).
- * The drawing is not kept: a layout the caller keeps would keep it alive
- * (review R26-3), and a late read of the certificate draws the layout again
- * (plan decision 98). Returns the bytes of SVG drawn directly, which that
- * read's byte bound weighs; a Scene lowered instead has none. */
-export function validatePositionedDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult): number | undefined {
+ * Its private fragments can supply inspection if the estimate fits. */
+export function validatePositionedDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult): DirectDrawing | undefined {
   const kept = direct.get(layout)?.get(request)
-  if (kept || retained.get(layout)?.get(request)) return kept?.drawing.svg.length
+  if (kept || retained.get(layout)?.get(request)) return kept?.drawing
   const chosen = positionedDirectProducer(request, layout)
   if ('bypass' in chosen) lowerPositionedScene(request, layout)
-  else return drawPositionedDirect(request, layout, chosen, false).svg.length
+  else return drawPositionedDirect(request, layout, chosen, false)
 }
 
-/** The certificate of a render that did not ask, from the positioned layout
- * that drew `svgBytes` of SVG, when the layout's projection shows it fits the
- * byte bound (plan decision 98); else undefined. The drawing kept for that
- * render is released, so until the certificate is read the layout is what
- * stays; the read draws it again with its paint records, without laying out,
- * and lets it go. The labels it checks are its own rows, taken now: the
- * projection is the layout JSON a caller holds and may edit before the read
- * (review R72-5). Each row is one of the projection's nodes or labels the
- * bound counts. Call the result inside `lateCertificateRead`. */
-export function retainedLayoutCertificate(request: ResolvedRenderRequest, layout: FamilyLayoutResult, svgBytes: number | undefined): (() => PaintLayoutCertification) | undefined {
+/** Inspect the actual occurrences the writer validated. This function holds
+ * no reference to the whole layout or the serialized SVG. Release the paid
+ * capture on use. The checker and the viewport decision are the same as
+ * on an explicit ask. */
+function lateDirectCertificate(request: ResolvedRenderRequest, header: DirectDrawing['header'], deferred: DirectDrawing['deferred'], labels: readonly PaintLabelRow[] | undefined, geometry: PaintLayoutCertification['geometry'], cost: PaintLayoutCertification['layoutCost']): () => PaintLayoutCertification {
+  return () => {
+    const read = deferred!.read
+    deferred = undefined
+    const { paint, extrema } = withTextMeasurementExecution(resolvedRenderExecutionPlanOf(request).textMeasurement, read)
+    observeCache('paint-certification', 'miss', undefined, 'direct')
+    return composeGeometryCertification(directCertificate(request, header, extrema, paint, labels), geometry, cost)
+  }
+}
+
+function directCertificate(request: ResolvedRenderRequest, header: DirectDrawing['header'], extrema: DirectDrawing['extrema'], paint: NonNullable<DirectDrawing['paint']>, labels: readonly PaintLabelRow[] | undefined): PaintLayoutCertification {
+  const { repaired, viewport } = directViewport({ header, extrema })
+  return withUnmeasuredText(certifyDirectPaint(header, paint, labels, { outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport } }), paint)
+}
+
+/** Retain private written occurrences where they fit, else only the layout
+ * that drew them, else nothing (plan decision 98). Both routes snapshot the
+ * checked label rows now, before a caller may edit the returned projection
+ * (review R72-5). Call the result inside lateCertificateRead. */
+export function retainedLayoutCertificate(request: ResolvedRenderRequest, layout: FamilyLayoutResult, input: number | DirectDrawing | undefined): (() => PaintLayoutCertification) | undefined {
   const view = retainedFamilyProjection(layout)
-  if (!view || svgBytes === undefined || !keepsLateCertificate(request, view.nodes.length + view.edges.length + view.groups.length + (view.labels?.length ?? 0), svgBytes)) return undefined
+  if (!view || input === undefined) return undefined
+  const size = typeof input === 'number' ? input : input.svg.length
+  const drawing = typeof input === 'number' ? direct.get(layout)?.get(request)?.drawing : input
+  const elements = view.nodes.length + view.edges.length + view.groups.length + (view.labels?.length ?? 0)
+  const useParts = drawing?.deferred && keepsLateCertificate(request, elements, size, drawing.deferred.extraBytes)
+  if (!useParts && !keepsLateCertificate(request, elements, size)) return undefined
   direct.get(layout)?.delete(request)
   retained.get(layout)?.delete(request)
+  if (useParts) return lateDirectCertificate(request, drawing.header, drawing.deferred, paintLabelRows(view), layout.uncertifiedLayout, (layout.positioned as { layoutCost?: PaintLayoutCertification['layoutCost'] }).layoutCost)
   let held: FamilyLayoutResult | undefined = layout, labels = paintLabelRows(view)
   return () => {
     const kept = held!, rows = labels
@@ -198,8 +215,7 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
     observeCache('paint-certification', entry.certification ? 'hit' : 'miss', undefined, 'direct')
     if (entry.certification) return entry.certification
     const evidence = entry.drawing, paint = evidence.paint!
-    const { repaired, viewport } = directViewport(evidence)
-    return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, paint, labels(), { outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport } }), paint), layout)
+    return entry.certification = withGeometryCertification(directCertificate(request, evidence.header, evidence.extrema, paint, labels()), layout)
   }
   const scene = retainedPositionedScene(request, layout)
   const entry = retained.get(layout)!.get(request)!

@@ -42,6 +42,12 @@ export interface DirectDrawing {
   /** The certificate records, built as the drawing is written when a
    * certificate is asked of it. */
   readonly paint?: ScenePaintGeometryInspection
+  /** Only the original writer owns the parts and the allowance that paid
+   * for their capture. Keep them together until a late inspection. */
+  readonly deferred?: {
+    readonly extraBytes: number
+    readonly read: () => { paint: ScenePaintGeometryInspection; extrema: PaintExtrema }
+  }
   /** The canvas joined with the painted envelope of every leaf outside a
    * conditional group, whether or not the work allowance captured or
    * observed it: the viewport the drawing is written with (review R26-4). */
@@ -234,6 +240,20 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
   return { paint: recorder.finish(), extrema: { x0, y0, x1, y1 } }
 }
 
+// Keep the emitted occurrences and the paid prefix, never the producer,
+// the validator, or the render scope. The owned producer does not expose
+// these fragments to a layout JSON caller or to extension code.
+function deferPaint(header: DirectDrawing['header'], parts: readonly Fragment[], emission: ReturnType<typeof createDirectPaintEmission>, drawn: WeakMap<Fragment, string>, extraBytes: number): DirectDrawing['deferred'] {
+  return {
+    extraBytes,
+    read: () => {
+      const result = inspectPaint(header, parts, emission.observe, drawn)
+      emission.finish(result.paint, header)
+      return result
+    },
+  }
+}
+
 /** The canvas joined with the paint envelope of every leaf occurrence, from
  * the bounds its primitives would record (directLeafPaintEnvelope). A leaf
  * the allowance did not capture or observe still paints: the drawn viewport
@@ -294,7 +314,7 @@ function paintExtrema(header: PaintInspectionHeader, parts: readonly Fragment[])
  * this writer that leaves the public output failing the full security walk,
  * the document envelope or an XML parser (renderer-security.test.ts), or any
  * output or refusal that differs from full validation on the real corpus. */
-export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style?: StyleSpec, owned?: boolean, certified?: true, crossChecks?: boolean): Required<DirectDrawing>
+export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style?: StyleSpec, owned?: boolean, certified?: true, crossChecks?: boolean): DirectDrawing & { readonly paint: ScenePaintGeometryInspection }
 export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style: StyleSpec | undefined, owned: boolean, certified: boolean, crossChecks?: boolean): DirectDrawing
 export function drawDirect(
   producer: DrawingProducer,
@@ -447,7 +467,12 @@ export function drawDirect(
   if (!finalHeader || !emission.same({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, paintHeader)) emission.uncertain()
   // A drawing no certificate is asked of folds only its envelopes; one asked
   // builds its records as it draws and folds them.
-  if (!certified) return { svg, header: paintHeader, preparedText, extrema: paintExtrema(paintHeader, parts), written: privateGroups }
+  if (!certified) {
+    // In addition to the ordinary geometry estimate, count each private
+    // mark or group once per occurrence, and the fragment strings.
+    const deferred = privateGroups ? deferPaint(paintHeader, parts, emission, drawn, nodeCount * 1024 + svg.length * 2) : undefined
+    return { svg, header: paintHeader, preparedText, extrema: paintExtrema(paintHeader, parts), written: privateGroups, deferred }
+  }
   const { paint, extrema } = inspectPaint(paintHeader, parts, emission.observe, drawn)
   emission.finish(paint, paintHeader)
   return { svg, header: paintHeader, preparedText, paint, extrema, written: privateGroups }
