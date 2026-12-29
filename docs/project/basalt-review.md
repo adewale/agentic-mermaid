@@ -5758,3 +5758,41 @@ not change the nodes array itself.
   - Identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` are unchanged.
   - Render with both receipts, fix ÷ `4b944c864`: 0.992 geomean [0.986, 0.999] with the fix second,
     1.005 [0.998, 1.013] with it first.
+
+## Round 73 (29 December 2026, about 16:40-17:10 UTC)
+
+Scheduled round on the two fixes merged on the integrator's own check (`2fbdb6d92`, R72-1/R72-2;
+`bf0b91f29`, R72-5) at `ec948ef1a` against `def210ae0` (reviewer A), and on a local, unpushed
+combined candidate `f279d1d13` (`basalt/drawing-wins` `41ef0d164` merged into `ec948ef1a`) against
+`ec948ef1a` (reviewer B). Both reviewers found the same defect independently with different
+probes, and the integrator reproduced it, so that agreement stands in for cross-examination. Found
+sound: 536 caller-edit cases (everything reachable from the layout result, receipt and options,
+deep-edited before the read) give the up-front certificate; the R72-5 test fails on `4b944c864`
+and passes; the combined candidate's SVG, receipts, late certificates and layout JSON equal
+`ec948ef1a` over 656 real diagrams × 3 option sets; late certificates after six renders under
+other colours (contrast and palette caches churned, font memo evicted) equal an up-front ask on
+276 cases.
+
+### R73-1. Minor. The late-certificate bound still undercounts label text
+
+- **Where:** `src/shared/late-certificate.ts:28-30` (`keepsLateCertificate`); callers
+  `src/basalt/svg/graph-document.ts:622-624` (`lateRepaint`) and `src/scene/positioned.ts:179`
+  (`retainedLayoutCertificate`).
+- **Claim:** the estimate charges text only through 4 bytes per SVG byte (about 8-18 bytes per
+  label character), but each kept label keeps its prepared text block, about one object per
+  grapheme (45-80 bytes per character). Long labels pass the check and keep 2-6 × the 1 MiB that
+  decision 98 and the R72-1 Response promise, on both paths, drawn or invisible. 0 of 656 real
+  diagrams exceed it (largest kept 344 KB).
+- **Evidence:** 20 nodes with 300-word labels (`review/a/r73/para20.mmd`, SVG 84 KB): kept
+  1.8-2.1 MB per unread artifact (three runs, two by the integrator's check), 2.8 MB hand-drawn,
+  1.8 MB layout JSON, no redraw on read; one node with a 30,000-word label: 6.2 MB; `flowchart LR`
+  with 20 invisible links of 4,000 characters: 4.3 MB. Heap with the default bound minus heap at
+  bound 0, under `ulimit -v`. Certificates stay correct in every case.
+- **Suggested change:** charge the kept text at the two keep sites that already count elements
+  (characters of kept `labelBlock.text` on the Basalt writer; projection node labels and
+  `labels[].text` on the Scene path), weighed like the element weight, replacing or adding to the
+  SVG-byte term; refit on the real diagrams plus a long-label case.
+- **How to confirm:** the R72-1 test in `output-cache.test.ts` gains a long-label row at a 256 KiB
+  bound that keeps nothing and draws again on read, failing at `ec948ef1a`; the two probes keep at
+  most 1 MiB; identity hash `f12531a5c4174fea` and digest `ea5180c20df5db26` unchanged.
+- **Response:**
