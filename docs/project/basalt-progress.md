@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 29 December 2026, about 00:55 UTC, by the integrator (owner's
+Updated 29 December 2026, about 03:55 UTC, by the integrator (owner's
 session). Decisions 1-97 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -32,6 +32,19 @@ session). Decisions 1-97 (plan §10) set the rules; the performance programme
     ER ink ordering charges only comparisons, derived colours on the palette record,
     `classDef default` styles every node in Flowchart, Swimlane, Agentflow and State,
     one checker for today-marker values.
+- **Merged 29 December, 01:00-03:50 UTC:** review round 69 fixed. Source-map columns
+  blank an authored line from the directive spans parse already has, so a source with
+  an accessibility directive parses in its pre-fix time (R69-2); ER lines keep a
+  stroke's gap from another relationship's cardinality and the proof checks the same
+  gap (R69-1: 0 real diagrams change at default style, official ER #18 moves 3 px at
+  lineWidth 2 / bendRadius 8). Decision 97(2)'s answer on lazy certification is
+  withdrawn: reading a receipt's certificate draws the diagram again, and the
+  real-usage run (`basalt-timing-results` `44324fb`) puts the library step with both
+  receipts at 0.95 of Main (summed 0.82); every lane without receipts is faster than
+  Main (library 1.58, preview 1.55, local Code Mode 1.12). Perf check 02:15 on
+  `5858019d7`: paired 0.639 [0.629, 0.649], 0 beyond the band, G8 passes. CI machine
+  2: correctness pass `abcce41a7` against `a9146058d`, 457,168 answers a side, every
+  difference classed; the pass on `5858019d7` is running.
 - **Gates.** G1: digest `ea5180c20df5db26` over 1,312 renders (since edge names,
   decision 94; `6025a75ffcc61603` before). Perf check 22:21 on `08308d1bc`: paired
   0.643 [0.633, 0.654] of public, 0 of 217 beyond the A/A band; G8 passes
