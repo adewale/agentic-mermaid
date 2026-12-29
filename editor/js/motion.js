@@ -9,9 +9,10 @@ EditorMotion = (function() {
   }
 
   function adaptiveRenderDelay(lastSuccessfulMs, hasStartedPreview, gapMs) {
-    // Keep rapid changes on a trailing timer, even when the first preview
-    // is pending or failed and there is no successful measurement yet.
-    var minimumDelay = gapMs < 60 ? 60 : 24;
+    // A busy main thread can stretch a rapid edit gap past 60 ms. Leave
+    // room for that jitter while keeping the fastest bursts at 60 ms.
+    var burstWindow = 72;
+    var minimumDelay = gapMs < burstWindow ? clamp(gapMs + 12, 60, burstWindow) : 24;
     if (!Number.isFinite(lastSuccessfulMs)) return hasStartedPreview ? minimumDelay : 0;
     return clamp(lastSuccessfulMs * 1.5, minimumDelay, 300);
   }
