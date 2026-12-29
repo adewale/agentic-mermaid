@@ -308,7 +308,7 @@ describe('editor preview scheduling and pane fitting', () => {
     const editor = { value: source }
     const requests: Array<{ options: unknown; resolve(value: unknown): void; reject(error: Error): void }> = []
     const statusText = node('status-text')
-    let lastDelay = -1
+    let lastDelay = -1, now = 0
     let requestStarted!: () => void
     const firstRequest = new Promise<void>(resolve => { requestStarted = resolve })
     const api = evaluateBrowserScript<{
@@ -320,7 +320,7 @@ describe('editor preview scheduling and pane fitting', () => {
       window: { __mermaid: { ...BROWSER_EDITOR_ADAPTER, prepareEditorRenderOptions: prepare, cancelPendingRender: () => { cancelled++ } } },
       getComputedStyle, previewPaneSize,
       ResizeObserver: class { constructor(callback: () => void) { resized = callback } observe() {} disconnect() {} },
-      ...timers,
+      ...timers, performance: { now: () => now },
       setTimeout(callback: () => void, delay: number) { lastDelay = delay; return timers.setTimeout(callback) },
       statusText, statusDot: node('status-dot'), renderTime: node('render-time'), spinner: node('spinner'),
       EditorMotion: evaluateBrowserScript(editorScript('motion.js'), {}, 'EditorMotion'),
@@ -334,7 +334,7 @@ describe('editor preview scheduling and pane fitting', () => {
     const artifact = (digest: string, family = 'pie') => ({ svg: '<svg/>', receipt: { sharedRequestDigest: digest, requestDigest: digest, appearanceDigest: digest, executionDecision: { family: { id: `family:${family}` } } }, verification: { ok: true, warnings: [] } })
     return {
       api, state, editor, previewInner, requests, firstRequest, timers, artifact, zooms, automaticFits,
-      statusText, lastDelay: () => lastDelay, cancelled: () => cancelled,
+      statusText, lastDelay: () => lastDelay, advance: (ms: number) => { now += ms }, cancelled: () => cancelled,
       resize: (next = width) => { width = next; resized() },
       changeWidth: (next: number) => { width = next },
       changeHeight: (next: number) => { height = next },
@@ -353,9 +353,15 @@ describe('editor preview scheduling and pane fitting', () => {
     pane.api.scheduleRender()
     expect(pane.lastDelay()).toBeGreaterThan(0)
     pane.timers.flush()
+    pane.advance(100)
     pane.requests[1]!.reject(new Error('Incomplete diagram type'))
     await new Promise<void>(resolve => setImmediate(resolve))
+    expect(pane.statusText.textContent).toBe('Ready')
+    expect(pane.lastDelay()).toBe(50) // Time already spent waiting for the worker counts toward the pause.
+    pane.advance(50)
+    pane.timers.flush()
     expect(pane.statusText.textContent).toBe('Error')
+    expect(pane.timers.pending()).toBe(0)
     expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(false)
 
     pane.editor.value = 'flowchart LR'
@@ -372,6 +378,61 @@ describe('editor preview scheduling and pane fitting', () => {
     expect(pane.statusText.textContent).toBe('OK')
     expect(pane.previewInner.dataset.sharedRequestDigest).toBe('repaired')
     expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(true)
+  })
+
+  test('a correction replaces a pending diagnostic without restoring stale export authority', async () => {
+    const pane = panePreview('flowchart LR\nA[Label]')
+    const first = pane.api.doRender()
+    pane.requests[0]!.resolve(pane.artifact('original', 'flowchart'))
+    await first
+    pane.editor.value = 'flowchart LR\nA[Label'
+    pane.api.scheduleRender()
+    pane.timers.flush()
+    pane.requests[1]!.reject(new Error('Missing bracket'))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(pane.statusText.textContent).toBe('OK')
+    expect(pane.api.hasCurrentVerifiedSvgArtifact()).toBe(false)
+    expect(pane.previewInner.dataset.sharedRequestDigest).toBeUndefined()
+    expect(pane.timers.pending()).toBe(1)
+    pane.editor.value += ']'
+    pane.api.scheduleRender()
+    expect(pane.timers.pending()).toBe(1)
+    pane.timers.flush()
+    expect(pane.statusText.textContent).toBe('OK')
+    pane.requests[2]!.resolve(pane.artifact('corrected', 'flowchart'))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(pane.previewInner.dataset.sharedRequestDigest).toBe('corrected')
+    expect(pane.timers.pending()).toBe(0)
+  })
+
+  test('a pending diagnostic cannot outlive a pane change before resize observer delivery', async () => {
+    const pane = panePreview()
+    pane.api.scheduleRender()
+    pane.timers.flush()
+    pane.requests[0]!.reject(new Error('Cannot render at this width'))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    pane.changeWidth(424)
+    pane.timers.flush()
+    expect(pane.statusText.textContent).not.toBe('Error')
+    expect(pane.timers.pending()).toBe(1)
+    pane.timers.flush()
+    expect(pane.requests[1]!.options).toHaveProperty('pie.maxWidth', 360)
+    pane.requests[1]!.resolve(pane.artifact('refit'))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(pane.previewInner.dataset.sharedRequestDigest).toBe('refit')
+  })
+
+  test.each(['manual', 'runtime', 'slow'])('%s failure needs no extra wait for typing', async cause => {
+    const pane = panePreview('flowchart LR\nA[Label')
+    pane.api.scheduleRender(cause === 'manual' ? 0 : undefined)
+    pane.timers.flush()
+    if (cause === 'slow') pane.advance(200)
+    const error = new Error('Preview failed')
+    if (cause === 'runtime') error.name = 'PreviewRuntimeLoadError'
+    pane.requests[0]!.reject(error)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(pane.statusText.textContent).toBe('Error')
+    expect(pane.timers.pending()).toBe(0)
   })
 
   test.each(['success', 'error'])('undo ignores a late %s from the original generation of the same source', async result => {

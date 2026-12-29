@@ -74,14 +74,16 @@ export function scheduleRender(delay) {
   // never leave stale export buttons or receipts live during the debounce.
   invalidateRenderedArtifacts();
   clearRenderSpinner();
+  var errorDeadline = 0;
   if (delay == null) {
     var now = performance.now();
+    errorDeadline = now + 150;
     delay = EditorMotion.adaptiveRenderDelay(lastSuccessfulUiMs, hasStartedPreview, now - lastAutomaticRequestAt);
     lastAutomaticRequestAt = now;
   }
   renderTimer = setTimeout(function() {
     renderTimer = null;
-    doRender(version);
+    doRender(version, errorDeadline);
   }, delay);
 }
 
@@ -475,7 +477,7 @@ export function ensureTextOutputs(source) {
 }
 
 
-export async function doRender(version) {
+export async function doRender(version, errorDeadline) {
   if (typeof version !== "number") version = ++renderRequestVersion;
   if (typeof cancelPreviewMotion === 'function') cancelPreviewMotion();
   clearRenderSpinner();
@@ -572,32 +574,50 @@ export async function doRender(version) {
   } catch (err) {
     if (!isCurrentRender(version, source)) return;
     var ms = (performance.now() - t0).toFixed(0);
-    previewInner.innerHTML = formatRenderErrorHtml(err);
-    delete previewInner.dataset.sharedRequestDigest;
-    delete previewInner.dataset.renderRequestDigest;
-    delete previewInner.dataset.appearanceDigest;
-    ui.verifiedRender = null;
-    var errorLoc = extractErrorLocation(String(err || ""));
-    setEditorErrorLine(errorLoc ? errorLoc.line : 0);
-    statusText.textContent = "Error";
-    statusText.className = "status-err";
-    statusDot.className = "status-dot err";
-    renderTime.textContent = "Failed in " + ms + "ms";
-    markTextOutputsDirty();
-    if (err && err.name === 'PreviewRuntimeLoadError') {
-      resetVerifyPanel("Editor code unavailable; verification not run");
-      setTextOutputs("Retry or reload the editor to see Unicode output.", "Retry or reload the editor to see ASCII output.");
+    // The worker reports parse and render failures as plain errors. Give
+    // unfinished source a chance to change, but never delay a successful
+    // preview, an explicit request or a runtime-loading failure.
+    var remaining = errorDeadline - performance.now();
+    if (remaining > 0 && renderOptions && !rendered && err?.name !== 'PreviewRuntimeLoadError') {
+      // Reuse the render timer so the next request cancels this diagnostic.
+      renderTimer = setTimeout(function() {
+        renderTimer = null;
+        if (!isCurrentRender(version, source)) return;
+        if (JSON.stringify(renderOptions) !== paneFitKey()) return scheduleRender();
+        publishRenderError(err, ms);
+      }, remaining);
     } else {
-      resetVerifyPanel("Parse or render failed");
-      setVerifyTier(verifyTierStructural, verifyStructural, "err", "Fix source first");
-      setTextOutputs("Fix the render error to see Unicode output.", "Fix the render error to see ASCII output.");
+      publishRenderError(err, ms);
     }
-    if (typeof updateExportAvailability === "function") updateExportAvailability();
-    if (typeof refreshC4Navigation === "function") refreshC4Navigation();
-  if (typeof refreshDiagramTools === "function") refreshDiagramTools();
   } finally {
     if (version === renderRequestVersion) clearRenderSpinner();
   }
+}
+
+function publishRenderError(err, ms) {
+  previewInner.innerHTML = formatRenderErrorHtml(err);
+  delete previewInner.dataset.sharedRequestDigest;
+  delete previewInner.dataset.renderRequestDigest;
+  delete previewInner.dataset.appearanceDigest;
+  ui.verifiedRender = null;
+  var errorLoc = extractErrorLocation(String(err || ""));
+  setEditorErrorLine(errorLoc ? errorLoc.line : 0);
+  statusText.textContent = "Error";
+  statusText.className = "status-err";
+  statusDot.className = "status-dot err";
+  renderTime.textContent = "Failed in " + ms + "ms";
+  markTextOutputsDirty();
+  if (err && err.name === 'PreviewRuntimeLoadError') {
+    resetVerifyPanel("Editor code unavailable; verification not run");
+    setTextOutputs("Retry or reload the editor to see Unicode output.", "Retry or reload the editor to see ASCII output.");
+  } else {
+    resetVerifyPanel("Parse or render failed");
+    setVerifyTier(verifyTierStructural, verifyStructural, "err", "Fix source first");
+    setTextOutputs("Fix the render error to see Unicode output.", "Fix the render error to see ASCII output.");
+  }
+  if (typeof updateExportAvailability === "function") updateExportAvailability();
+  if (typeof refreshC4Navigation === "function") refreshC4Navigation();
+  if (typeof refreshDiagramTools === "function") refreshDiagramTools();
 }
 
 export function initialize() {
