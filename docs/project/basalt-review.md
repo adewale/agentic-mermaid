@@ -5583,3 +5583,17 @@ families, a 2,000-line Flowchart with directives parsing in 69 ms against 80 ms.
   gap, and no drawing in the four samples has one now, measured from the SVG. Red to
   green: the er-integration row of R69-1 also draws the RL source; it throws at
   424f7d0b0.
+
+## Round 71 (29 December 2026, about 07:35-08:00 UTC)
+
+Post-merge review of R70-1's fix (`48dc84537`): `basalt-backend` `c3dd7863e` against
+`911bf6def`. No findings. Reviewer A (safety): 0 drawings with a foreign line inside the
+gap over 3,000 random ER diagrams in each of 9 styles (bendRadius 1 to 30, lineWidth up to
+4, relationship-role styles), measured from the SVG; 0 newly refused; the sixteen boxes
+contain each piece's ink because every emitted corner turns once per axis; the seat test and
+the proof read the same rule. Reviewer B (cost and stability): nothing that drew at the base
+is refused, up to 80 entities; first renders 0.95-1.00 of the base; ER work within 1.002 of
+the base; 16 boxes and 256 give identical results; output deterministic; the 26 real ER
+diagrams change only where intended (#18 at lineWidth 2 / bendRadius 8). Noted, not a
+finding: at lineWidth 7 / bendRadius 18, three random diagrams the base refused with
+`ER_ROUTE_BLOCKED` now fail the existing `offCanvas` certification instead (refused either way).
