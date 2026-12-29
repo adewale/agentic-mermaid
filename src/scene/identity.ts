@@ -62,13 +62,23 @@ export function semanticNamespacedId(namespace: string, value: string, ...parts:
 }
 
 
+/** A markup fragment's first opening tag. */
+const OPENING_TAG = /^\s*<([A-Za-z][\w:-]*)\b[^>]*>/
+/** The identity attributes read and written here, each with the expression a
+ * per-call `new RegExp` built for it: its value, and the whole attribute.
+ * Neither is global or sticky, so a shared expression keeps no state. */
+const IDENTITY_ATTRIBUTES = ['class', 'data-id', 'data-role', 'data-from', 'data-to'] as const
+type IdentityAttribute = typeof IDENTITY_ATTRIBUTES[number]
+const ATTRIBUTE_VALUE = new Map<IdentityAttribute, RegExp>(IDENTITY_ATTRIBUTES.map(name => [name, new RegExp(`\\s${name}="([^"]*)"`)]))
+const ATTRIBUTE = new Map<IdentityAttribute, RegExp>(IDENTITY_ATTRIBUTES.map(name => [name, new RegExp(`\\s${name}="[^"]*"`)]))
+
 export function semanticIdentityForSvg(
   svg: string,
   fallback: Pick<SvgSemanticIdentity, 'id' | 'role'>,
 ): SvgSemanticIdentity {
-  const opening = svg.match(/^\s*<([A-Za-z][\w:-]*)\b[^>]*>/)?.[0] ?? ''
-  const attr = (name: string): string | undefined => {
-    const value = opening.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
+  const opening = svg.match(OPENING_TAG)?.[0] ?? ''
+  const attr = (name: IdentityAttribute): string | undefined => {
+    const value = opening.match(ATTRIBUTE_VALUE.get(name)!)?.[1]
     return value === undefined ? undefined : decodeXML(value)
   }
   const classNames = (attr('class') ?? '').split(/\s+/).filter(Boolean)
@@ -96,12 +106,12 @@ export function hasDomSvgIdentityRole(role: SceneRole): boolean {
  */
 export function ensureSvgIdentity(svg: string, identity: SvgSemanticIdentity): string {
   if (!hasDomSvgIdentityRole(identity.role)) return svg
-  const opening = svg.match(/^\s*<([A-Za-z][\w:-]*)\b[^>]*>/)?.[0]
+  const opening = svg.match(OPENING_TAG)?.[0]
   if (!opening || opening.startsWith('<style') || opening.startsWith('<defs') || opening.startsWith('<svg')) return svg
 
-  const set = (source: string, name: string, value: string): string => {
+  const set = (source: string, name: IdentityAttribute, value: string): string => {
     const encoded = escapeAttr(value)
-    const pattern = new RegExp(`\\s${name}="[^"]*"`)
+    const pattern = ATTRIBUTE.get(name)!
     // A function replacement: authored text may spell `$&` or `$'`.
     if (pattern.test(source)) return source.replace(pattern, () => ` ${name}="${encoded}"`)
     const close = source.endsWith('/>') ? '/>' : '>'
