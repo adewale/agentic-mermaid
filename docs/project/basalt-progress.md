@@ -39,7 +39,7 @@ session). Decisions 1-101 (plan §10) set the rules; the performance programme
   receipt's certificate later certifies it instead of drawing again; what may be kept
   is judged before keeping, from the elements kept (drawn or not; R72-1), every character of
   the request's source and configuration (R73-1, R73-2) and the SVG bytes,
-  against 1 MiB, else the read draws again (0 of 656 real diagrams; the weights are fitted jointly to measured
+  against 1 MiB, else the read draws again (0 of 656 real diagrams in the default look, 4 hand-drawn; the weights are fitted jointly to measured
   kept heap over 1,828 cases, R74-1, so the bound is a fitted estimate (decision 101), tightest at 0.87-0.90
   of it on generated long-text probes). Certificates equal
   an up-front ask on every real diagram, also when the caller edits the returned
