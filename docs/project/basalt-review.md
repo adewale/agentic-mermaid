@@ -5983,3 +5983,71 @@ ER, Mindmap, gitGraph, Architecture, CJK labels) keeps more than 1 MiB, the most
 with style hand-drawn four real diagrams still draw again on an SVG read (kept 294-652 KiB against
 estimates of 1,060-1,500 KiB, an over-count, the same or worse at the base), and a hand-drawn
 layout read always draws again, as designed.
+
+## Round 76 (30 December 2026, about 00:00-00:40 UTC, pre-merge)
+
+Pre-merge round on `basalt/class-marker-verdict` `34a615261` (TRANS-11: an unfinished Class
+marker-ink check leaves the certificate unverified) against `basalt-backend` `8ad739ffb`. The change
+is correct for the reported case (`official/class:classDiagram.md#14` at line width 2.6, bend radius
+8 is unverified on every surface; drawings unchanged on 304 real renders), but it does not yet close
+TRANS-11's failure class. Three findings, each cross-examined by the other reviewer.
+
+### R76-1. Important. A sketch-backend Class diagram with a note skips the marker check and certifies a covered marker stroke as passed
+
+- **Where:** `src/basalt/families/class/index.ts:47` and `:75`, with `place.ts:436-440`.
+- **Claim:** the marker-ink check runs only when `classMarkersAdmitted(model)` holds, which is false
+  for the rough and hybrid backends when the diagram has any note and for paint backends that are
+  not built in. `markerInk` then stays undefined, nothing is recorded, and the certificate says
+  passed, while the same drawing in the default backend, or without the note, is refused.
+- **Evidence:** `classDiagram / direction LR / Animal <|--|> Zebra / note "hi"` with
+  `['hand-drawn', { roles: { edge: { lineWidth: 3 } } }]` and `certify: true`: passed with no
+  issues at head and base (reproduced by both reviewers and the integrator); markers 36 px each on a
+  60 px route overlap by 12 px, and the PNG at scale 2 shows the start marker's base stroke erased for
+  y 58-70 at x = 196. A grid over line widths 2.5-5 and bend radii 0 and 8 gives 20 false passes
+  (10 hand-drawn, 10 freehand), all LR with a note. No real diagram shows it (the 78 real Class
+  certificates under hand-drawn and freehand are unchanged by the fix below). Present at the base.
+- **Suggested change:** when markers are not admitted but a relationship has one, record
+  'unverified' (the check's note excuse assumes a note painted over the cover, which is the very
+  reason markers were not admitted, and a backend that is not built in may not draw the standard
+  markers), and widen the `UNFINISHED_MARKER_INK` message to name markers that are not admitted.
+- **How to confirm:** a row in the receipts table of `src/__tests__/basalt-class-paint.test.ts` with
+  the source above reads 'unverified' with `POTENTIAL_OCCLUSION` on every surface (passed at
+  `34a615261`); the grid's 20 false passes become 0; real Class certificates and SVG unchanged.
+- **Response:**
+
+### R76-2. Important. The rounded-bend give-up is unnecessary and leaves a third of real Class diagrams unverified under the rounded presets
+
+- **Where:** `src/basalt/families/class/marker-ink.ts:138-139` and `156-161`, and "a rounded bend"
+  in `UNFINISHED_MARKER_INK` at `:125-128`.
+- **Claim:** the check stops on rounded routes because "its written ends are curves". They are not:
+  `roundedConnectorCommands` (`src/scene/rounded-connector-path.ts:106-130`) caps each corner at half
+  of each leg and writes a line before every curve, so every rounded route starts and ends on a
+  straight segment along its first and last legs, and its markers sit exactly in the square pose. The
+  change turns the stop into a counter that gives up once two markers exist anywhere.
+- **Evidence:** under `accessible-high-contrast`, `status-dashboard` and `publication-figure`, 13 of
+  38 real Class diagrams are unverified at head against 3, 2 and 0 at the base (cross-examination's
+  count; the first report said 14 of 39). 688 rounded marked paths over 38 real and 4 synthetic
+  diagrams, line widths 1-4, bend radii 2-40, crisp and hand-drawn: none starts or ends on a curve.
+  With the give-up removed (rounded routes posed as square ones, a cover on a rounded route recorded
+  as 'unverified' so drawings stay as at the base): 33 certificates pass again, 0 SVG differences in
+  304 renders, #14 at line width 2.6 is still caught, the new test passes 7 of 7. Introduced by this
+  change (at the base the verdict was computed and never read).
+- **Suggested change:** delete the rounded branch and its counter, pose rounded routes as square ones,
+  record a cover found on a rounded route as 'unverified' with a definite message, and drop "a
+  rounded bend" from the message.
+- **How to confirm:** a row with `Animal <|-- Duck`, `Animal <|-- Fish`, `Duck --> Fish` at
+  `{ lineWidth: 2.6, bendRadius: 10 }` reads 'passed' (unverified at `34a615261`); the rounded
+  presets leave no more real Class diagrams unverified than the base does; SVG digest unchanged.
+- **Response:**
+
+### R76-3. Minor. A fourth hand-written copy of "make a certificate unverified and add an issue"
+
+- **Where:** `src/scene/geometry-certification.ts:15-23` (new), beside `withUnmeasuredText`
+  (`src/scene/positioned.ts:146-153`), `certifyWrittenGraphPaint` (`src/basalt/svg/paint-read.ts:12-15`)
+  and `paintCertificationAtDeviceScale` (`src/scene/paint-certification.ts:62-68`).
+- **Claim:** the copies differ on the issue cap, `limitations` and freezing. **Narrowed:** no
+  certificate status can differ, because a passed certificate carries no issues, so each copy turns
+  passed into unverified with one issue; the differences show only in an already unverified list at
+  the cap of 64, an already failed one, or the writer's `limitations` line.
+- **Suggested change:** the new site uses one shared helper rather than adding a fourth copy.
+- **Response:**
