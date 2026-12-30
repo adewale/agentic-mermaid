@@ -12,7 +12,7 @@ import { measureRenderStage, withRenderStageContinuation } from '../../render-st
  * default-look PNG requests. Those it declines (sketch looks, strict, Scene,
  * verify, layout JSON) still take Basalt's layout through the Scene adapter. */
 export function renderStagedGraph(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {
-  if (!graphicalStagingEligible(request, 'flowchart', 'state')) return undefined
+  if (!graphicalStagingEligible(request)) return undefined
   return withRenderStageContinuation('layout', closeLayout => withResolvedCertifiedRouteGraph(request, value => {
     closeLayout()
     const plan = resolvedRenderExecutionPlanOf(request)

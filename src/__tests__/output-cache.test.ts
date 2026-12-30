@@ -24,6 +24,7 @@ import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
 import type { RenderOptions } from '../types.ts'
 import { createTracingMermaid } from '../mcp/facade.ts'
+import { stagedGraphicalRenderer, stagedWriterMayServe } from '../render-options-snapshot.ts'
 import { runSourceTool } from '../mcp/source-tools.ts'
 import { HOSTED_CODE_MODE_HOST_POLICY } from '../render-host-policy.ts'
 
@@ -102,9 +103,10 @@ const mcp = (name: Parameters<typeof runSourceTool>[0], args: Record<string, unk
 const families = ['flowchart', 'state', 'swimlane', 'class', 'c4', 'architecture']
 // Verify's certificate answers a later receipt where that receipt's drawing
 // is certified on verify's positioned path: on the installed pipeline, for
-// a family no staged writer draws (in the default look; the writers draw no
-// sketch). A scope's own renderer may draw any.
-const verifiedSvgCertificate = (id: string, pipeline: string) => pipeline === 'staged' && !['flowchart', 'state', 'swimlane'].includes(id)
+// a family no staged writer is installed for (in the default look; the
+// writers draw no sketch). A scope's own renderer may draw any.
+const installedWriters = stagedGraphicalRenderer()
+const verifiedSvgCertificate = (id: string, pipeline: string) => pipeline === 'staged' && !stagedWriterMayServe(installedWriters, id, true)
 const agentSteps: { shape: string, layouts: number | ((id: string, pipeline: string) => number), entries: number, families?: string[], step: (source: string) => Record<string, unknown> }[] = [
   // Receipts read after the step, outside the count.
   { shape: 'library', layouts: 1, entries: 2, step: source => {
@@ -264,6 +266,18 @@ test("a receipt is the caller's own: as mutable with the cache on as off, and wr
       expect({ label, receipt: later.receipt }).toEqual({ label, receipt: coldJson })
     })
   }
+  // A layout answer verify kept holds verify's certificate, which every later
+  // layout receipt reads.
+  const unique = 'flowchart LR\nA[wide 界 text] --> B\nB --> A\n%% layout'
+  const receipt = () => layoutMermaidWithReceipt(unique).receipt
+  const cold = withCache(false, receipt)
+  withCache(true, () => asPackaged(() => {
+    verifyMermaid(unique)
+    const served = receipt(), servedJson = JSON.parse(JSON.stringify(served)) as unknown
+    expect(frozenness(served)).toEqual(frozenness(cold))
+    scribble(served)
+    expect(JSON.parse(JSON.stringify(receipt()))).toEqual(servedJson)
+  }))
 })
 
 test('a layout has the shape of a cold one: no two labels share a container object', () => {

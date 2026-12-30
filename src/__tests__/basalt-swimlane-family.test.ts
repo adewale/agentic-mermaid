@@ -28,9 +28,9 @@ test.each(cases)('the internal Swimlane entry draws %p byte-identically with the
   expect(actual.receipt.layoutCertification?.status).toBe(expected.receipt.layoutCertification?.status)
 })
 
+// The writer is asked only for a Swimlane request (the families it is
+// installed for); of those it declines what only the original path draws.
 test.each<[string, RenderOptions]>([
-  [`flowchart LR\n${lanes}`, {}],
-  [`---\nconfig:\n  layout: swimlane\n---\nflowchart LR\n${lanes}`, {}],
   [`swimlane-beta LR\n${lanes}`, { layoutSafety: 'strict' }],
   [`swimlane-beta LR\n${lanes}`, { style: 'hand-drawn' }],
 ])('the internal Swimlane entry declines what only the original path draws: %p %p', (source, options) => {

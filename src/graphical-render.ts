@@ -388,7 +388,7 @@ export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: Reso
   const key = graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout()], sceneAssertionsEnabled())
   if (key === undefined) return
   const family = resolvedRenderExecutionPlanOf(request).family.id
-  const layoutCertification = stagedWriterMayServe(staged, family, graphicalStagingEligible(request, family)) ? undefined : rendered.layoutCertification
+  const layoutCertification = stagedWriterMayServe(staged, family, graphicalStagingEligible(request)) ? undefined : rendered.layoutCertification
   retainGraphicalOutput(key, { svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout), ...(layoutCertification ? { layoutCertification } : {}) }, true)
 }
 
