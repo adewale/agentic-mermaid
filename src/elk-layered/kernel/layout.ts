@@ -11,7 +11,7 @@ import { compactGraph } from './compaction.ts'
 import { prepareEndLabels, selectEndLabelSides, sortEndLabels, finishEndLabels } from './end-labels.ts'
 import { preprocessSelfLoops, restoreSelfLoopPorts, routeSelfLoops, postprocessSelfLoops } from './self-loops.ts'
 import { insertLabelDummies, switchLabelDummies, selectLabelSides, removeLabelDummies } from './edge-labels.ts'
-import { breakGreedyCycles, breakModelOrderCycles, breakGreedyModelOrderCycles } from './cycle-breaking.ts'
+import { breakGreedyCycles, breakModelOrderCycles } from './cycle-breaking.ts'
 import { Random } from './random.ts'
 import { applyHighDegreeLayers } from './high-degree.ts'
 import { assignNetworkSimplexLayers } from './network-simplex.ts'
@@ -339,7 +339,6 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   const cycle = enumOption(state.options, 'layered.cycleBreaking.strategy', ['GREEDY', 'DEPTH_FIRST', 'INTERACTIVE', 'MODEL_ORDER', 'GREEDY_MODEL_ORDER', 'SCC_CONNECTIVITY', 'SCC_NODE_TYPE', 'DFS_NODE_ORDER', 'BFS_NODE_ORDER'] as const, 'GREEDY')
   if (cycle === 'GREEDY') breakGreedyCycles(cycleGraph)
   else if (cycle === 'MODEL_ORDER') breakModelOrderCycles(cycleGraph)
-  else if (cycle === 'GREEDY_MODEL_ORDER') breakGreedyModelOrderCycles(cycleGraph)
   else throw new Error('ELK TypeScript port: cycle strategy ' + cycle + ' is not implemented yet')
   const centerLabels = nodes.some(node => node.ports.some(port => port.outgoing.some(edge => edge.source.node !== edge.target.node && edge.labels.some(label => enumOption(label.options, 'edgeLabels.placement', ['CENTER', 'HEAD', 'TAIL'] as const, 'CENTER') === 'CENTER')))) ? insertLabelDummies(nodes, state.options) : undefined
   const layererNodes = nodes.slice()
