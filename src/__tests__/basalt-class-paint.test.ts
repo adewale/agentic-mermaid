@@ -18,21 +18,27 @@ const parse = (source: string) => {
 }
 
 // Two hollow markers meeting the same card: the later one's background fill
-// hides the earlier one's stroke unless the two stand apart.
+// hides the earlier one's stroke unless the two stand apart. Report layout
+// safety draws the cover, recorded for the layout's receipt; strict refuses.
 test.each([
-  ['a later marker covering an earlier marker stroke is refused', 3, '#ffffff', true],
+  ['a later marker covering an earlier marker stroke is found', 3, '#ffffff', true],
   ['a translucent marker covers nothing', 3, '#ffffff80', false],
   ['markers standing apart are admitted', 40, '#ffffff', false],
-] as const)('class marker admission: %s', (_, gap, bg, refused) => {
+] as const)('class marker admission: %s', (_, gap, bg, covered) => {
   const source = 'classDiagram\nA o-- B\nA o-- C'
   const diagram = parse(source)
-  const placement = layoutClassModel(classModel(diagram, {}, source))
-  const routes: Point[][] = [[{ x: 100, y: 100 }, { x: 100, y: 200 }], [{ x: 100 + gap, y: 100 }, { x: 100 + gap, y: 200 }]]
-  routes.forEach((points, i) => placement.slab.replacePathPoints(placement.routes[i]!.path, placement.model.relationOwners[i]!, points))
+  const place = (options: RenderOptions) => {
+    const placement = layoutClassModel(classModel(diagram, options, source))
+    const routes: Point[][] = [[{ x: 100, y: 100 }, { x: 100, y: 200 }], [{ x: 100 + gap, y: 100 }, { x: 100 + gap, y: 200 }]]
+    routes.forEach((points, i) => placement.slab.replacePathPoints(placement.routes[i]!.path, placement.model.relationOwners[i]!, points))
+    return placement
+  }
+  const placement = place({}), strict = place({ layoutSafety: 'strict' })
   const palette = resolveDiagramColors({ bg }, {})
-  const basalt = () => assertClassMarkerInk(placement, palette, createClassWork())
-  if (refused) expect(basalt).toThrow('covers actual stroke ink')
-  else expect(basalt()).toBe('passed')
+  if (covered) {
+    expect(assertClassMarkerInk(placement, palette, createClassWork())).toEqual({ covered: 'Later marker relationship 1 A->C start covers actual stroke ink of relationship 0 A->B start', targets: ['A->B', 'A->C'] })
+    expect(() => assertClassMarkerInk(strict, palette, createClassWork())).toThrow('covers actual stroke ink')
+  } else for (const laid of [placement, strict]) expect(assertClassMarkerInk(laid, palette, createClassWork())).toBe('passed')
   // Decision 15: a check stopped by the work limit is never passed. With
   // too little work left to finish, the refusal is not found and the
   // verdict is unverified, at every remaining allowance.
@@ -44,40 +50,51 @@ test.each([
 })
 
 // Decision 15 at the receipt: a marker-ink check that did not pass never
-// certifies the layout as passed. With a 2.6 line and rounded bends, the two
-// inheritance markers of official/class:classDiagram.md#14 overlap and the
-// later one's fill hides the earlier one's base stroke; the paint proof
-// alone passes it, and the check reports the cover, as rounded routes end on
-// straight legs (review R76-2). A hand-drawn diagram with a note draws
-// markers the check does not admit (R76-1). Rounded routes whose markers
-// stand apart pass. Every receipt surface, read up front or late, on the
-// direct and the Scene path.
+// certifies the layout as passed. With a 2.6 line, the two inheritance
+// markers of official/class:classDiagram.md#14 overlap and the later one's
+// fill hides the earlier one's base stroke: the paint proof finds it (one
+// connector paints its start marker before its end marker), and report
+// layout safety draws the layout recorded as uncertified while strict
+// refuses, at rounded and square bends alike. A hand-drawn diagram with a
+// note draws markers the check does not admit (review R76-1). Rounded routes
+// whose markers stand apart pass (R76-2). Every receipt surface, read up
+// front or late, on the direct and the Scene path.
 test.each([
-  ['two markers at rounded bends', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2.6, bendRadius: 8 }, 'unverified', true],
-  ['one marker at rounded bends', 'classDiagram\n    Animal <|-- Zebra', { lineWidth: 2.6, bendRadius: 8 }, 'passed', false],
-  ['two markers at square bends', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2, bendRadius: 0 }, 'passed', false],
-  ['markers apart at rounded bends', 'classDiagram\n    Animal <|-- Duck\n    Duck <|-- Fish\n    Animal --> Fish', { lineWidth: 2.6, bendRadius: 10 }, 'passed', false],
+  ['two markers at rounded bends', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2.6, bendRadius: 8 }, 'failed', ['MARKER_OCCLUDED'], true],
+  ['two markers at square bends, covered', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2.6, bendRadius: 0 }, 'failed', ['MARKER_OCCLUDED'], true],
+  ['one marker at rounded bends', 'classDiagram\n    Animal <|-- Zebra', { lineWidth: 2.6, bendRadius: 8 }, 'passed', [], false],
+  ['two markers at square bends', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2, bendRadius: 0 }, 'passed', [], false],
+  ['markers apart at rounded bends', 'classDiagram\n    Animal <|-- Duck\n    Duck <|-- Fish\n    Animal --> Fish', { lineWidth: 2.6, bendRadius: 10 }, 'passed', [], false],
   // The paint proof leaves these markers' envelopes unverified on its own.
-  ['markers near at rounded bends', 'classDiagram\n    Animal <|-- Duck\n    Animal <|-- Fish\n    Duck --> Fish', { lineWidth: 2.6, bendRadius: 10 }, 'unverified', false],
-  ['markers not admitted', 'classDiagram\n    direction LR\n    Animal <|--|> Zebra\n    note "hi"', ['hand-drawn', { roles: { edge: { lineWidth: 3 } } }], 'unverified', true],
-] as const)('class receipts and an unfinished marker-ink check: %s', (_, source, style, status, named) => {
+  ['markers near at rounded bends', 'classDiagram\n    Animal <|-- Duck\n    Animal <|-- Fish\n    Duck --> Fish', { lineWidth: 2.6, bendRadius: 10 }, 'unverified', [], false],
+  // The layout receipt reads no sketched paint, so only the marker-ink
+  // check's cover speaks there.
+  ['markers not admitted', 'classDiagram\n    direction LR\n    Animal <|--|> Zebra\n    note "hi"', ['hand-drawn', { roles: { edge: { lineWidth: 3 } } }], { svg: ['failed', ['MARKER_OCCLUDED']], layout: ['unverified', ['POTENTIAL_OCCLUSION']] }, undefined, true],
+] as const)('class receipts and the marker-ink check: %s', (_, source, style, certified, issued, covered) => {
   const options = { style: Array.isArray(style) ? style : { roles: { edge: style } } } as RenderOptions
+  type Receipt = { layoutCertification?: { status: string; issues: readonly { code: string; message: string }[] }; uncertifiedLayout?: { violations: readonly { kind: string }[] } }
   // Each read renders its own source, so none is answered from another's output.
-  const read = (path: string, scene: boolean, certificate: (source: string) => { status: string; issues: readonly { code: string; message: string }[] } | undefined) => {
+  const read = (path: string, scene: boolean, receiptOf: (source: string) => Receipt) => {
     const switched = spyOn(assertions, 'sceneAssertionsSwitch').mockImplementation(() => scene)
     try {
-      const { status, issues } = certificate(`${source}\n%% ${path} ${scene}`)!
-      return [path, scene, status, issues.filter(issue => /Class marker-ink|^Later marker/.test(issue.message)).map(issue => issue.code)]
+      const receipt = receiptOf(`${source}\n%% ${path} ${scene}`), { status, issues } = receipt.layoutCertification!
+      const marker = issues.filter(issue => issue.code === 'MARKER_OCCLUDED' || /Class marker-ink|^Later marker/.test(issue.message)).map(issue => issue.code)
+      return [path, scene, status, marker, receipt.uncertifiedLayout?.violations.map(violation => violation.kind) ?? []] as unknown[]
     } finally { switched.mockRestore() }
   }
   const reads = [true, false].flatMap(scene => [
-    read('svg', scene, text => renderMermaidSVGWithReceipt(text, { ...options, certify: true }).receipt.layoutCertification),
-    read('layout', scene, text => layoutMermaidWithReceipt(text, { ...options, certify: true }).receipt.layoutCertification),
-    read('svg late', scene, text => { const { receipt } = renderMermaidSVGWithReceipt(text, options); return receipt.layoutCertification }),
-    read('layout late', scene, text => { const { receipt } = layoutMermaidWithReceipt(text, options); return receipt.layoutCertification }),
+    read('svg', scene, text => renderMermaidSVGWithReceipt(text, { ...options, certify: true }).receipt),
+    read('layout', scene, text => layoutMermaidWithReceipt(text, { ...options, certify: true }).receipt),
+    read('svg late', scene, text => renderMermaidSVGWithReceipt(text, options).receipt),
+    read('layout late', scene, text => layoutMermaidWithReceipt(text, options).receipt),
   ])
-  const reason = named ? ['POTENTIAL_OCCLUSION'] : []
-  expect(reads).toEqual([true, false].flatMap(scene => ['svg', 'layout', 'svg late', 'layout late'].map(path => [path, scene, status, reason])))
+  const drawn = covered ? ['markerCovers'] : []
+  const expected = (path: string): unknown[] => typeof certified === 'string' ? [certified, issued] : [...certified[path.startsWith('svg') ? 'svg' : 'layout']]
+  expect(reads).toEqual([true, false].flatMap(scene => ['svg', 'layout', 'svg late', 'layout late'].map(path => [path, scene, ...expected(path), drawn] as unknown[])))
+  // Strict layout safety refuses whatever report records as uncertified.
+  const strict = () => renderMermaidSVGWithReceipt(`${source}\n%% strict`, { ...options, layoutSafety: 'strict' })
+  if (covered || certified !== 'passed') expect(strict).toThrow()
+  else expect(strict().receipt.layoutCertification?.status).toBe('passed')
 })
 
 // The resolved Scene is public JSON, so its field order is output that SVG
