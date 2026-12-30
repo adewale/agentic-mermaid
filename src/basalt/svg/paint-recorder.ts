@@ -13,6 +13,7 @@ export function createReadPaintRecorder(header: PaintInspectionHeader) {
     read(node: Mark, key: string, ancestors: readonly SceneOwner[], measured: boolean): void {
       const owner = node.owner ?? ancestors.at(-1) ?? node.identity ?? node
       const source = node.reads, matrix = node.matrix ?? IDENTITY
+      if (!source) throw new TypeError(`Mark "${node.id}" was written without its paint record`)
       const primitive: ScenePaintGeometry = {
         key, id: node.id, ...writtenName(node), role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors,
         coverage: node.hidden ? 'non-painting' : measured ? 'measured' : 'unmeasured',

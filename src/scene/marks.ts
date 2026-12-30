@@ -16,7 +16,7 @@ import type {
   ConnectorHitGeometry, ConnectorLabelDescriptor, ConnectorMark, ConnectorRelationship,
   ConnectorRoute, ConnectorStroke, ConnectorTerminalProjection, DocumentMark, GroupMark,
   Geometry, LinearGradientDescriptor, MarkAttributes, MarkPaint, MarkerDescriptor,
-  SceneNode, ScenePoint, SceneOwner, SceneRole, SceneTransform, SemanticChannels, ShapeMark, TextMark,
+  SceneNode, SceneOwner, SceneRole, SceneTransform, SemanticChannels, ShapeMark, TextMark,
 } from './ir.ts'
 import type { DiagramColors } from '../theme.ts'
 import type { SvgSemanticIdentity } from './identity.ts'
@@ -34,8 +34,7 @@ import {
   pathMoveCount,
   sameConnectorPoint,
 } from './connector-contours.ts'
-import { connectorInlineLabelText, pathBounds } from './bounds.ts'
-import { connectorPathContours, type ConnectorPathProjectionSegment } from './connector-geometry.ts'
+import { connectorInlineLabelText } from './bounds.ts'
 import { setConnectorTerminalProjection, copyDeferredTerminalProjection, deferredTerminalProjectionInput } from './deferred-terminal-projection.ts'
 import type { parseSvgTransform } from './transforms.ts'
 import { assertInertGroup } from './group-emission.ts'
@@ -58,11 +57,9 @@ import { FLOWCHART_DOTTED_DASH } from '../styles.ts'
 // field functions) hand the constructors that same value, so every proof
 // over a family's Scene geometry is a proof over the written SVG and no
 // reader compares a raw number with its spelling. Spelling a written value
-// again changes nothing, so the SVG bytes are those it always had. A
-// connector holds its stroke width and its markers' numbers as written, and
-// turns its markers along its written route. Text keeps its raw anchor: the
-// writer derives each fragment's position from it, and paint certification
-// reads text through padded glyph boxes. The
+// again changes nothing, so the SVG bytes are those it always had. Text
+// keeps its raw anchor: the writer derives each fragment's position from it,
+// and paint certification reads text through padded glyph boxes. The
 // constructors themselves keep what they are given: an external Scene or a
 // hand-built mark may still hold a raw value, and certification reads it as
 // such.
@@ -154,122 +151,17 @@ export function writtenShapeFields<F extends { geometry: Geometry; transform?: S
   const geometry = writtenGeometry(fields.geometry), transform = writtenTransform(fields.transform)
   return geometry === fields.geometry && transform === fields.transform ? fields : { ...fields, geometry, ...(transform ? { transform } : {}) }
 }
-/** A paint's numeric attributes as written; its colours stay as the source
- * names them, and the certificate reads them through the palette. */
-const PAINT_NUMBERS = { strokeWidth: 'stroke-width', strokeDasharray: 'stroke-dasharray', strokeDashoffset: 'stroke-dashoffset', strokeMiterlimit: 'stroke-miterlimit', opacity: 'opacity', fillOpacity: 'fill-opacity', strokeOpacity: 'stroke-opacity' } as const
-function writtenPaint(paint: MarkPaint): MarkPaint {
-  let next: MarkPaint | undefined
-  for (const [field, name] of Object.entries(PAINT_NUMBERS) as [keyof typeof PAINT_NUMBERS, string][]) {
-    const value = paint[field]
-    if (value === undefined) continue
-    const spelled = formatSvgNumericAttribute(name, value)
-    if (spelled !== value) (next ??= { ...paint })[field] = spelled
-  }
-  return next ?? paint
-}
-const writtenMarkers = new WeakMap<MarkerDescriptor, MarkerDescriptor>()
-/** A marker resource as its definition is written: every number the writer
- * spells at twelve significant digits holds that spelling. The same source
- * descriptor gives the same written one, so readers that key on a
- * descriptor's identity still share their work. */
-export function writtenMarker(marker: MarkerDescriptor): MarkerDescriptor {
-  const known = writtenMarkers.get(marker)
-  if (known) return known
-  const geometry = marker.geometry && writtenGeometry(marker.geometry)
-  const size = marker.size && writtenDimensions(marker.size), ref = marker.ref && writtenPoint(marker.ref)
-  const viewBox = marker.viewBox && writtenBox(marker.viewBox)
-  const paint = marker.paint && writtenPaint(marker.paint)
-  const written = geometry === marker.geometry && size === marker.size && ref === marker.ref && viewBox === marker.viewBox && paint === marker.paint ? marker
-    : { ...marker, ...(geometry ? { geometry } : {}), ...(size ? { size } : {}), ...(ref ? { ref } : {}), ...(viewBox ? { viewBox } : {}), ...(paint ? { paint } : {}) }
-  writtenMarkers.set(marker, written)
-  if (written !== marker) writtenMarkers.set(written, written)
-  return written
-}
-function writtenDimensions<S extends { width: number; height: number }>(size: S): S {
-  const width = writtenNumber(size.width), height = writtenNumber(size.height)
-  return width === size.width && height === size.height ? size : { ...size, width, height }
-}
-function writtenBox<B extends { x: number; y: number; width: number; height: number }>(box: B): B {
-  const point = writtenPoint(box), size = writtenDimensions(box)
-  return point === box && size === box ? box : { ...box, x: point.x, y: point.y, width: size.width, height: size.height }
-}
-function writtenStroke(stroke: NonNullable<ConnectorFields['stroke']>): NonNullable<ConnectorFields['stroke']> {
-  const width = typeof stroke.width === 'string' ? formatSvgNumericAttribute('stroke-width', stroke.width) : stroke.width === undefined ? undefined : writtenNumber(stroke.width)
-  const dash = stroke.dash && writtenDash(stroke.dash)
-  return width === stroke.width && dash === stroke.dash ? stroke : { ...stroke, ...(width !== undefined ? { width } : {}), ...(dash ? { dash } : {}) }
-}
-function writtenDash(dash: ConnectorDash): ConnectorDash {
-  const array = typeof dash.array === 'string' ? formatSvgNumericAttribute('stroke-dasharray', dash.array) : dash.array.every(value => writtenNumber(value) === value) ? dash.array : dash.array.map(writtenNumber)
-  const offset = typeof dash.offset === 'string' ? formatSvgNumericAttribute('stroke-dashoffset', dash.offset) : dash.offset === undefined ? undefined : writtenNumber(dash.offset)
-  return array === dash.array && offset === dash.offset ? dash : { ...dash, array, ...(offset !== undefined ? { offset } : {}) }
-}
-/** A written path's endpoint directions, from its own operands. SVG turns a
- * marker along the path it draws, so a direction the source derived from its
- * raw operands is the drawn one only when the written operands agree. Only an
- * absolute or relative M, L, H, V, Q, C path with one subpath is read. */
-function writtenPathContours(d: string): readonly ConnectorContourSemantics[] | undefined {
-  let start: ScenePoint | undefined, x = 0, y = 0, ok = true
-  const segments: ConnectorPathProjectionSegment[] = []
-  pathBounds(d, undefined, undefined, {
-    get bounds() { return start && ok ? { x, y, width: 0, height: 0, right: x, bottom: y } : undefined },
-    command(command, args) {
-      const upper = command.toUpperCase(), dx = command === upper ? 0 : x, dy = command === upper ? 0 : y
-      const at = (i: number): ScenePoint => ({ x: args[i]! + dx, y: args[i + 1]! + dy })
-      if (upper === 'M') { if (start) return ok = false; start = at(0) }
-      else if (upper === 'L') segments.push({ kind: 'line', end: at(0) })
-      else if (upper === 'H') segments.push({ kind: 'line', end: { x: args[0]! + dx, y } })
-      else if (upper === 'V') segments.push({ kind: 'line', end: { x, y: args[0]! + dy } })
-      else if (upper === 'Q') segments.push({ kind: 'quadratic', control: at(0), end: at(2) })
-      else if (upper === 'C') segments.push({ kind: 'cubic', control1: at(0), control2: at(2), end: at(4) })
-      else return ok = false
-      const end = segments.at(-1)?.end ?? start!
-      x = end.x; y = end.y
-      return true
-    },
-  })
-  return start && ok ? connectorPathContours(start, segments) : undefined
-}
 export function writtenConnectorFields(fields: ConnectorFields): ConnectorFields {
   const geometry = writtenConnectorGeometry(fields.geometry), transform = writtenTransform(fields.transform)
   const endpoints = writtenEndpoints(fields.endpoints)
-  const paint = writtenPaint(fields.paint), stroke = fields.stroke && writtenStroke(fields.stroke)
-  const marked = fields.markers, markers = marked && {
-    ...(marked.start ? { start: writtenMarker(marked.start) } : {}),
-    ...(marked.mid ? { mid: marked.mid.every(marker => writtenMarker(marker) === marker) ? marked.mid : marked.mid.map(writtenMarker) } : {}),
-    ...(marked.end ? { end: writtenMarker(marked.end) } : {}),
-  }
-  const sameMarkers = !marked || markers!.start === marked.start && markers!.mid === marked.mid && markers!.end === marked.end
-  // Supplied directions are the source's exact derivatives; the drawn ones
-  // are the written path's. A path that does not end where the source's
-  // route does (a family that writes another spelling of its route) keeps the
-  // source's directions.
-  const supplied = fields.route?.contours
-  const spelled = supplied?.map(contour => {
+  const contours = fields.route?.contours?.map(contour => {
     const start = writtenPoint(contour.start), end = writtenPoint(contour.end)
     return start === contour.start && end === contour.end ? contour : { ...contour, start, end }
   })
-  const derived = spelled && geometry.kind === 'path' ? writtenPathContours(geometry.d) : undefined
-  const contours = derived && derived.length === spelled!.length && derived.every((contour, index) => sameEnds(contour, spelled![index]!))
-    ? derived.map((contour, index) => zeroLengthDirection(contour, spelled![index]!)) : spelled
-  if (geometry === fields.geometry && transform === fields.transform && endpoints === fields.endpoints && paint === fields.paint && stroke === fields.stroke && sameMarkers
-    && (contours ?? []).every((contour, index) => sameContour(contour, supplied![index]!))) return fields
-  return { ...fields, geometry, paint, ...(stroke ? { stroke } : {}), ...(markers ? { markers } : {}), ...(endpoints ? { endpoints } : {}), ...(transform ? { transform } : {}),
+  if (geometry === fields.geometry && transform === fields.transform && endpoints === fields.endpoints
+    && (contours ?? []).every((contour, index) => contour === fields.route!.contours![index])) return fields
+  return { ...fields, geometry, ...(endpoints ? { endpoints } : {}), ...(transform ? { transform } : {}),
     ...(contours ? { route: { ...fields.route, contours } } : {}) }
-}
-/** SVG turns a marker on a path of zero length along positive x
- * (https://www.w3.org/TR/SVG2/paths.html#PathDirectionality). A written path
- * has no direction of its own only when its written operands coincide; one
- * whose source had none either keeps none, as an unknown orientation. */
-function zeroLengthDirection(written: ConnectorContourSemantics, source: ConnectorContourSemantics): ConnectorContourSemantics {
-  if (written.startTangent || written.endTangent || !source.startTangent && !source.endTangent) return written
-  return { ...written, ...(source.startTangent ? { startTangent: { x: 1, y: 0 } } : {}), ...(source.endTangent ? { endTangent: { x: 1, y: 0 } } : {}) }
-}
-const samePoint = (left: ScenePoint | undefined, right: ScenePoint | undefined): boolean => left === right || !!left && !!right && left.x === right.x && left.y === right.y
-function sameEnds(left: ConnectorContourSemantics, right: ConnectorContourSemantics): boolean {
-  return left.closed === right.closed && samePoint(left.start, right.start) && samePoint(left.end, right.end)
-}
-function sameContour(left: ConnectorContourSemantics, right: ConnectorContourSemantics): boolean {
-  return left === right || sameEnds(left, right) && samePoint(left.startTangent, right.startTangent) && samePoint(left.endTangent, right.endTangent)
 }
 
 /** Hooks are inert by construction: class tokens and data-* values only, with

@@ -1,10 +1,10 @@
 import { visitGraphMarkerDefinitionsParts } from '../../scene/drawing.ts'
 import type { MarkerDescriptor, MarkPaint } from '../../scene/ir.ts'
-import { writtenMarker } from '../../scene/marks.ts'
 import { serializeMarkerResource, visitMarkerResource } from '../../scene/marker-resources.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { buildShadowDefs, type createCommonPaletteCssResolver, type DiagramColors } from '../../theme.ts'
 import { refuse } from '../paint/marks.ts'
+import { writtenMarker } from '../paint/markers.ts'
 import { svgShadowId } from './document.ts'
 import { attribute as spell } from './written-attributes.ts'
 
@@ -82,9 +82,9 @@ function buildMarker(marker: MarkerDescriptor, prefix: string, colors: PaletteCs
     },
     close: indent => `${indent}</marker>`,
   }).join('\n')
-  // The numbers are the Scene's written marker's, so the connector the Scene
-  // draws and this definition hold one descriptor; only the id and the
-  // paint's colours take this document's spelling. Every element of one
+  // The numbers are the written marker's the Scene's connector holds, so
+  // that connector and this definition hold one descriptor; only the id and
+  // the paint's colours take this document's spelling. Every element of one
   // marker takes the marker's own paint.
   return { svg, characters: serializeMarkerResource(marker).length, written: { ...writtenMarker(marker), id: text(resource, 'id'), paint: written } }
 }

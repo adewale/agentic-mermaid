@@ -10,13 +10,13 @@ import type { OutputSecurityDiagnostic } from '../../output-security.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
-import { connectorMarkerPaintRegions, nodePaintBounds, unmeasuredTextLine } from '../../scene/bounds.ts'
-import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints } from '../../scene/connector-geometry.ts'
+import { connectorMarkerPaintRegions, connectorPaintReadBounds, nodePaintBounds, ribbonCubicPointBounds, unmeasuredTextLine } from '../../scene/bounds.ts'
+import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, type ConnectorPathProjectionSegment } from '../../scene/connector-geometry.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
 import { drawingHeaderFields, type DrawingFactory, type GraphConnectorRecipe, type GraphDiamondNodeFactory, type GraphGroupDrawingFactory, type GraphHeaderBandRecipe, type GraphIconFallbackNodeFactory, type GraphImageNodeFactory, type GraphKnownIconNodeFactory, type GraphNumericNodeFactory, type GraphRectangleNodeFactory, type GraphSemanticPathNodeFactory, type GraphSemanticPathNodeRecipe, type GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
 import { directPaintOccurrenceMatrix, leafPaintBounds, retainUnmeasuredPaintText, shapePaints, type DirectPaintReadSource, type PaintGeometryRead, type ScenePaintGeometryInspection, type UnmeasuredPaintText } from '../../scene/inspection.ts'
-import type { ConnectorContourSemantics, ConnectorMark, Geometry, MarkerDescriptor, MarkPaint, SceneDoc, SceneOwner, SceneRole, SceneTransform } from '../../scene/ir.ts'
+import type { ConnectorContourSemantics, ConnectorMark, ConnectorStroke, Geometry, MarkerDescriptor, MarkPaint, SceneDoc, SceneOwner, SceneRole, SceneTransform } from '../../scene/ir.ts'
 import { writtenMarks, writtenPoint } from '../../scene/marks.ts'
 import { imageLandscapePathLiteral, roundedHeaderPathLiteral, squareHeaderPathLiteral, type NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
 import { PaintLayoutCertificationError, type PaintLabelVisitor, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
@@ -39,6 +39,7 @@ import { chargeDrawnGraph, withinDrawnGraphLimits, type DrawnGraphBounds } from 
 import type { ConnectorSource } from '../paint/connectors.ts'
 import { refuse, type BasaltMarks } from '../paint/marks.ts'
 import { routeSceneConnector, routeSceneLeader } from '../paint/scene-marks.ts'
+import { writtenMarker } from '../paint/markers.ts'
 import { commonHeader } from './common-header.ts'
 import { writeConnectorPath } from './connector-literal.ts'
 import { writeSvgDocument, type SvgDocumentChunk } from './document.ts'
@@ -69,7 +70,11 @@ export interface Mark {
   readonly text: boolean
   readonly hidden: boolean
   readonly bounds?: Rectangle
-  readonly reads: DirectPaintReadSource
+  /** What the paint checker reads. A connector written for a render that
+   * keeps no paint records has none. */
+  readonly reads?: DirectPaintReadSource
+  /** A connector's route as written, which the Scene limits charge. */
+  readonly route?: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>
   /** The mark's matrix, for artwork drawn in a transformed group. */
   readonly matrix?: AffineMatrix
   /** A turned text's painted box in its own frame. */
@@ -100,6 +105,10 @@ const PATH_FIELDS = ['kind', 'd'] as const
 const DOCUMENT: DirectPaintReadSource = { kind: 'document' }
 const NO_ANCESTORS: readonly SceneOwner[] = []
 const WORLD: SceneTransform = { kind: 'matrix', a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
+/** What a connector's envelope reads besides its route. */
+type Painted = Pick<ConnectorMark, 'stroke' | 'markers' | 'labels'>
+/** An invisible route's: it is not painted, so no envelope reads it. */
+const INVISIBLE: Painted = { stroke: { color: 'var(--_line)', width: '1', lineCap: 'butt', lineJoin: 'miter', miterLimit: 4, nonScaling: false }, markers: { mid: [] }, labels: [] }
 const measured = (bounds: Rectangle | undefined): bounds is Rectangle => !!bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y) && Number.isFinite(bounds.right) && Number.isFinite(bounds.bottom) && bounds.x <= bounds.right && bounds.y <= bounds.bottom
 const n = (value: number): number => Number(formatSvgNumber(value))
 // The Scene's limits on a drawing (drawn-limits.ts): a UTF-16 code unit
@@ -342,11 +351,12 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
       : roundedHeaderPathLiteral(write, formatSvgNumber, x, y, right, bottom, n(p.r), n(p.topStart), n(p.topEnd), n(p.shoulderY)), band.paint, band.id, 'group-header'))
   }
 
-  /** The definition written for a connector's marker. */
+  /** The definition written for a connector's marker, given as its source or
+   * as the Scene's written form of it. */
   const defined = (marker: MarkerDescriptor | undefined): MarkerDescriptor | undefined => {
     if (!marker) return undefined
     const found = definitions?.markers.get(marker.id)
-    if (found?.source !== marker) throw new TypeError('Connector marker does not belong to its definitions')
+    if (!found || writtenMarker(found.source) !== writtenMarker(marker)) throw new TypeError('Connector marker does not belong to its definitions')
     return found.written
   }
   /** The Scene's connector, spelled as this document writes it: its colours
@@ -354,23 +364,28 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const spelled: Pick<DrawingFactory<ConnectorMark>, 'connector'> = { connector: ({ paint, markers, ...fields }) => writtenMarks.connector({ ...fields,
     paint: { ...paint, ...(paint.stroke !== undefined ? { stroke: colour(paint.stroke) } : {}), ...(paint.fill !== undefined ? { fill: colour(paint.fill) } : {}) },
     ...(markers ? { markers: { ...(markers.start ? { start: defined(markers.start) } : {}), mid: (markers.mid ?? []).map(marker => defined(marker)!), ...(markers.end ? { end: defined(markers.end) } : {}) } } : {}) }) }
+  /** A connector's stroke as this document writes it, with the defaults the
+   * Scene's connector takes for a paint that names none. */
+  const writtenStroke = (color: string, width: string, dash: string | undefined): ConnectorStroke => ({ color: colour(color), width, ...(dash === undefined ? {} : { dash: { array: dash } }), lineCap: 'butt', lineJoin: 'miter', miterLimit: 4, nonScaling: false })
   type Connector = Readonly<Pick<Mark, 'id' | 'costs' | 'identity' | 'svg' | 'hidden' | 'gaps' | 'markerStart' | 'markerEnd'>> & Readonly<{
-    node: ConnectorMark; route: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>; at: readonly Point[]; oriented: boolean }>
-  /** A written connector as one mark. Its paint record is the Scene
-   * recorder's for the Scene's own connector mark (`node`, drawn by the
-   * Scene's function in this document's spelling): its envelope and marker
-   * regions by the Scene's functions, and its stroke, markers and endpoints as
-   * that mark holds them, so verify's drawing and this one record the same
-   * connector (plan decision 106(3)). Only the route is read from the written
-   * operands, which are the numbers the Scene's mark holds. */
+    painted: Painted; node?: ConnectorMark; route: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>; at: readonly Point[]; oriented: boolean; singleCubic?: () => Rectangle | undefined }>
+  /** A written connector as one mark. Its envelope, which the viewBox joins
+   * on every render, is read from its written operands and its stroke and
+   * markers. When the request keeps paint records, `node` is the Scene's own
+   * connector mark, drawn by the Scene's function in this document's
+   * spelling: the envelope reads its stroke and markers, and its record holds
+   * that mark's stroke, markers, endpoints and marker regions, so verify's
+   * drawing and this one record the same connector (plan decision 106(3)).
+   * Otherwise no record is kept, and the envelope reads `painted`, the same
+   * stroke and markers as written. */
   const connectorMark = (mark: Connector): Mark => {
-    const { node, route, at, oriented } = mark
-    const joins = route.kind === 'path' || at.length !== 2
-    const regions = mark.hidden || !oriented || !asked ? [] : connectorMarkerPaintRegions(node, WORLD)
-    const bounds = mark.hidden ? undefined : leafPaintBounds(node, undefined, 1, header.colors?.font).bounds
+    const { node, route, at, oriented, singleCubic } = mark
+    const joins = route.kind === 'path' || at.length !== 2, anchors = { starts: [at[0]!], ends: [at.at(-1)!] }
+    const bounds = mark.hidden ? undefined : connectorPaintReadBounds(node ?? mark.painted, { bounds: () => route.bounds(), hasJoins: () => joins, anchors: () => anchors, midpoints: () => [], singleCubic: singleCubic ?? (() => undefined) }, undefined)
+    const regions = !node || mark.hidden || !oriented ? [] : connectorMarkerPaintRegions(node, WORLD)
     return { id: mark.id, identity: mark.identity, svg: mark.svg, hidden: mark.hidden, gaps: mark.gaps, costs: mark.costs, markerStart: mark.markerStart, markerEnd: mark.markerEnd,
-      group: false, kind: 'connector', role: 'edge', elements: 1, text: false, ...(bounds ? { bounds } : {}),
-      reads: connectorRead(node.lineStyle, node.endpoints, node.stroke, node.markers, { geometry: route, closed: false }, joins, regions) }
+      group: false, kind: 'connector', role: 'edge', elements: 1, text: false, ...(bounds ? { bounds } : {}), route,
+      ...(node ? { reads: connectorRead(node.lineStyle, node.endpoints, node.stroke, node.markers, { geometry: route, closed: false }, joins, regions) } : {}) }
   }
   const connector = (reference: number, r: GraphConnectorRecipe, label: string | undefined, anchored: boolean): Mark => {
     const { geometry, stroke: authored, markers: resources } = r, invisible = r.style === 'invisible'
@@ -386,7 +401,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     // The written points: every operand formatted once. An invisible route is
     // not written, so its record keeps the layout's own numbers.
     const at: Point[] = []
-    let read: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>, value: string
+    let read: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>, value: string, only: ConnectorPathProjectionSegment | undefined
     if (commands) {
       longestPath = Math.max(longestPath, (commands.segments.length + 1) * COMMAND_CHARACTERS)
       visitProjectedConnectorPoints(commands.start, commands.segments, () => { samples++; return true }, 0.5)
@@ -397,6 +412,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
       value = written.path.signature
       read = connectorPathRead(written.path)
       at.push(written.start, written.last)
+      if (written.segments.length === 1) only = written.segments[0]
     } else {
       if (geometry.kind !== 'polyline') return refuse()
       value = ''
@@ -414,13 +430,19 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     points += CONNECTOR_POINTS + declared.length * CONTOUR_POINTS + (label ? 1 : 0) + markerPoints(resources?.start) + markerPoints(resources?.end) + samples
     // Sanitizing a label replaces characters one for one or two for one.
     if (label) textCharacters += label.length
-    const gaps: string[] = [], node = routeSceneConnector(spelled, reads.edges, native.appearance.style, reference, r), contours = node.route.contours
-    const sourceUnknown = !!resources?.start && !declared[0]?.startTangent || !!resources?.end && !declared.at(-1)?.endTangent
-    const unknownOrientation = sourceUnknown || !!start && !contours[0]?.startTangent || !!end && !contours.at(-1)?.endTangent
-    if (unknownOrientation) gaps.push(sourceUnknown ? 'Original unknown-orientation marker signature has no scalar binding yet' : 'Actual emitted marker orientation has no scalar binding')
-    let svg = ''
+    // The Scene's connector and its marker directions, only for a record.
+    const gaps: string[] = [], node = asked ? routeSceneConnector(spelled, reads.edges, native.appearance.style, reference, r) : undefined
+    let oriented = true
+    if (node) {
+      const contours = node.route.contours
+      const sourceUnknown = !!resources?.start && !declared[0]?.startTangent || !!resources?.end && !declared.at(-1)?.endTangent
+      oriented = !(sourceUnknown || !!start && !contours[0]?.startTangent || !!end && !contours.at(-1)?.endTangent)
+      if (!oriented) gaps.push(sourceUnknown ? 'Original unknown-orientation marker signature has no scalar binding yet' : 'Actual emitted marker orientation has no scalar binding')
+    }
+    let svg = '', painted: Painted = INVISIBLE
     if (!invisible) {
       const paint = colour(authored!.color), width = formatSvgNumericAttribute('stroke-width', authored!.width), dash = authored!.dash === undefined ? undefined : formatSvgNumericAttribute('stroke-dasharray', authored!.dash)
+      painted = { stroke: writtenStroke(authored!.color, width, dash), markers: { ...(start ? { start } : {}), mid: [], ...(end ? { end } : {}) }, labels: [] }
       const accessibility = relationAccessibility({ id: r.publicId, role: 'edge', from: r.from, to: r.to }, r.accessibleLabel, r.direction)!
       svg = `<${commands ? 'path' : 'polyline'}${attribute('class', ['edge', ...r.classNames].join(' ')) + attribute('data-style', r.style) + attribute('data-arrow-start', r.hasArrowStart) + attribute('data-arrow-end', r.hasArrowEnd)
         + attribute('data-marker-start', r.hasArrowStart ? r.startMarker : undefined) + attribute('data-marker-end', r.hasArrowEnd ? r.endMarker : undefined)
@@ -432,7 +454,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     }
     return connectorMark({ id: r.id, identity: { id: r.publicId, role: 'edge' }, svg, hidden: invisible, ...(gaps.length ? { gaps } : {}), costs: { ...(label ? { text: label } : {}), samples, contours: declared, anchored },
       ...(resources?.start ? { markerStart: resources.start } : {}), ...(resources?.end ? { markerEnd: resources.end } : {}),
-      node, route: read, at, oriented: !unknownOrientation })
+      painted, ...(node ? { node } : {}), route: read, at, oriented,
+      singleCubic: () => only?.kind === 'cubic' ? ribbonCubicPointBounds(at[0]!, only.control1, only.control2, only.end, Number.parseFloat(String((node ?? painted).stroke.width)) / 2) : undefined })
   }
 
   /** An attached State note's dashed leader, from its target to the note. */
@@ -441,13 +464,14 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const at = r.points.map(writtenVertex), contour = chord(r.points.map(writtenPoint))
     points += CONNECTOR_POINTS + (contour ? CONTOUR_POINTS : 0) + at.length
     const paint = colour(r.paint.stroke), width = formatSvgNumericAttribute('stroke-width', r.paint.strokeWidth), dash = r.paint.strokeDasharray
+    const node = asked ? routeSceneLeader(spelled, r) : undefined
     const accessibility = relationAccessibility({ id: r.id, role: 'edge', from: r.from, to: r.to })!
     const id = partId(r.id, 'edge')
     return connectorMark({ id, hidden: false, costs: { samples: at.length, contours: contour ? [contour] : [] },
       svg: `<polyline${attribute('class', 'state-note-connector') + attribute('points', formatSvgNumericAttribute('points', at.map(point => `${formatSvgNumber(point.x)},${formatSvgNumber(point.y)}`).join(' '))) + attribute('fill', colour('none')) + attribute('stroke', paint) + attribute('stroke-width', width) + attribute('stroke-dasharray', dash)
         + attribute('data-relationship', 'edge') + attribute('data-direction', r.from === r.to ? 'self' : 'undirected') + attribute('data-id', id) + attribute('data-role', 'edge') + attribute('data-from', r.from) + attribute('data-to', r.to)
         + attribute('role', accessibility.role) + attribute('aria-roledescription', accessibility.roleDescription) + attribute('aria-label', accessibility.label)} />`,
-      node: routeSceneLeader(spelled, r), route: pointsRead('polyline', at), at, oriented: true })
+      painted: { stroke: writtenStroke(r.paint.stroke, width, dash), markers: { mid: [] }, labels: [] }, ...(node ? { node } : {}), route: pointsRead('polyline', at), at, oriented: true })
   }
 
   // Keep only the two regions the certificate reads. The label painter

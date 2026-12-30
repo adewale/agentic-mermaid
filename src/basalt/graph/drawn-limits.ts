@@ -55,13 +55,9 @@ export function chargeDrawnGraph(parts: readonly Token[], drawing: Readonly<{ he
       if (node.definitions) charge({ kind: 'document', markerResources: resources }, definitionsSvg(resources, drawing.colors))
       else charge({ kind: 'document' }, node.role === 'prelude' ? drawing.header : '</svg>')
     } else if (node.kind === 'text') charge({ kind: 'text', text: costs!.text }, svg)
-    else if (reads.kind === 'shape') {
-      const uncharged = (read: PaintGeometryRead): Geometry => read.kind === 'polygon' ? { kind: 'polygon', points: points(read.points().length) } : UNCHARGED
-      charge({ kind: 'shape', geometry: reads.geometry.kind === 'compound' && reads.geometry.children.length > 1 ? { kind: 'compound', children: reads.geometry.children.map(uncharged) }
-        : uncharged(reads.geometry.kind === 'compound' ? reads.geometry.children[0]! : reads.geometry) }, svg)
-    } else if (reads.kind === 'connector') {
+    else if (node.kind === 'connector') {
       // One list for the route and its hit area: the validator charges it once.
-      const list = points(costs!.samples!), route = reads.route.geometry, geometry = route.kind === 'path' ? { kind: 'path', d: route.outline()[1], points: list } : { kind: 'polyline', points: list }
+      const list = points(costs!.samples!), route = node.route!, geometry = route.kind === 'path' ? { kind: 'path', d: route.outline()[1], points: list } : { kind: 'polyline', points: list }
       const contours = costs!.contours!.map(contour => ({ ...contour, closed: false, start: POINT, end: POINT }))
       let written = svg
       for (const marker of [node.markerStart, node.markerEnd]) if (marker) written = written.replace(`="url(#${drawing.markers.get(marker.id)!.written.id})"`, `="url(#${marker.id})"`)
@@ -69,6 +65,10 @@ export function chargeDrawnGraph(parts: readonly Token[], drawing: Readonly<{ he
         route: { geometry, contours, startTangent: contours[0]?.startTangent, endTangent: contours.at(-1)?.endTangent, labelAnchors: points(costs!.anchored ? 1 : 0) },
         hit: { geometry }, markers: { start: node.markerStart, mid: [], end: node.markerEnd },
         labels: costs!.text ? [{ text: sanitizeDisplayLines(costs!.text), anchor: POINT }] : [] }, written)
+    } else if (reads?.kind === 'shape') {
+      const uncharged = (read: PaintGeometryRead): Geometry => read.kind === 'polygon' ? { kind: 'polygon', points: points(read.points().length) } : UNCHARGED
+      charge({ kind: 'shape', geometry: reads.geometry.kind === 'compound' && reads.geometry.children.length > 1 ? { kind: 'compound', children: reads.geometry.children.map(uncharged) }
+        : uncharged(reads.geometry.kind === 'compound' ? reads.geometry.children[0]! : reads.geometry) }, svg)
     }
     return { svg, depth: 0 }
   }
