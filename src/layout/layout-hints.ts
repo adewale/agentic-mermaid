@@ -1,6 +1,8 @@
 import type { PlacementTarget } from '../basalt/graph/place/target.ts'
 import { buildNodeToSubgraphMap } from '../basalt/graph/place/setup.ts'
-import type { GraphLayoutHints, MermaidGraph } from '../types.ts'
+import type { GraphLayoutHints, MermaidGraph, MermaidSubgraph } from '../types.ts'
+import { resolvedSubgraphDirections } from '../flowchart/subgraph-direction.ts'
+import { layoutFlow } from './geometry.ts'
 import { edgeSelectorIndices } from '../shared/edge-selectors.ts'
 import { RenderConfigError } from '../render-options-snapshot.ts'
 
@@ -23,7 +25,9 @@ function invalidHint(reason: string): never {
 
 /** The caller's hints resolved against the whole authored graph, or a
  * configuration error naming the first hint that names nothing there or
- * contradicts itself. Undefined only without hints. */
+ * contradicts itself. Undefined when the hints ask for nothing, so that
+ * placement takes exactly its unhinted path: no hints, empty lists, and ranks
+ * that leave every node at the unlisted rank zero. */
 export function resolveLayoutHints(graph: MermaidGraph, hints: GraphLayoutHints | undefined): ResolvedLayoutHints | undefined {
   if (!hints) return undefined
   const requireNode = (id: string): string => {
@@ -51,6 +55,7 @@ export function resolveLayoutHints(graph: MermaidGraph, hints: GraphLayoutHints 
     if (index === undefined) invalidHint(`unknown edge "${id}"`)
     return index
   }))
+  if (![...ranks.values()].some(rank => rank !== 0) && !adjacent.length && !shortEdges.size) return undefined
   return { ranks, adjacent, shortEdges }
 }
 
@@ -62,6 +67,39 @@ export function resolveLayoutHints(graph: MermaidGraph, hints: GraphLayoutHints 
 export function laneLayoutHints(hints: ResolvedLayoutHints | undefined, nodes: ReadonlyMap<string, unknown>): ResolvedLayoutHints | undefined {
   if (!hints) return undefined
   return { ranks: new Map(), adjacent: hints.adjacent.filter(ids => ids.every(id => nodes.has(id))), shortEdges: new Set() }
+}
+
+/** The nodes each node must stay behind along the diagram's flow under
+ * ranks. In a container holding a nonzero rank, every node of one rank
+ * precedes every node of the next along the container's drawn direction; a
+ * child group sits at rank zero with all its members. Placement draws them
+ * so, and a later pass that pushes a node forward along the diagram's flow
+ * (to honour a link's length) pushes these along, so the ranks keep their
+ * order. A container drawn against the diagram's flow (`direction RL` in an
+ * LR chart) has its later ranks behind the earlier ones; one drawn across it
+ * holds no rank order along the flow. */
+export function rankSuccessors(graph: MermaidGraph, ranks: ReadonlyMap<string, number>): ReadonlyMap<string, readonly string[]> {
+  const successors = new Map<string, string[]>()
+  const containers = buildNodeToSubgraphMap(graph.subgraphs)
+  // The directions placement lays each container out in, as it reads them;
+  // a group lining up unlinked children keeps its own once it holds a rank.
+  const directions = resolvedSubgraphDirections(graph)
+  const members = (group: MermaidSubgraph): string[] => [...group.nodeIds.filter(id => graph.nodes.has(id)), ...group.children.flatMap(members)]
+  const flow = layoutFlow(graph.direction)
+  const order = (container: string | undefined, groups: readonly MermaidSubgraph[]): void => {
+    const nodes = [...graph.nodes.keys()].filter(id => containers.get(id) === container)
+    const along = layoutFlow(container === undefined ? graph.direction : directions.get(container) ?? graph.direction)
+    if (along.main === flow.main && nodes.some(id => (ranks.get(id) ?? 0) !== 0)) {
+      const byRank = new Map<number, string[]>([[0, groups.flatMap(members)]])
+      for (const id of nodes) { const rank = ranks.get(id) ?? 0; byRank.set(rank, [...byRank.get(rank) ?? [], id]) }
+      const bands = [...byRank].sort(([a], [b]) => a - b).map(([, ids]) => ids).filter(ids => ids.length)
+      if (along.sign !== flow.sign) bands.reverse()
+      for (let at = 1; at < bands.length; at++) for (const id of bands[at - 1]!) successors.set(id, [...successors.get(id) ?? [], ...bands[at]!])
+    }
+    for (const group of groups) order(group.id, group.children)
+  }
+  order(undefined, graph.subgraphs)
+  return successors
 }
 
 /** Hints only change layout metadata. Authored nodes and relationships are never removed. */
@@ -103,6 +141,11 @@ export function applyPlacementHints<Node, Edge>(root: Node, hints: ResolvedLayou
     const entries = ids.map(placed)
     const parent = entries[0]!.parent
     const children = target.children(parent)!
+    // The new order is for crossing minimization alone: cycle breaking keeps
+    // reading the children's places before any adjacency moved them, so the
+    // hint orders a rank and reverses for cycles exactly the links the
+    // unhinted layout reverses.
+    for (const [place, node] of children.entries()) if (target.node(node).layoutOptions?.['agentic.layered.cycleBreaking.authoredOrder'] === undefined) target.node(node).layoutOptions = { ...target.node(node).layoutOptions, 'agentic.layered.cycleBreaking.authoredOrder': String(place) }
     const first = Math.min(...entries.map(entry => children.indexOf(entry.node)))
     target.setChildren(parent, [...children.slice(0, first), ...entries.map(entry => entry.node), ...children.slice(first).filter(node => !ids.includes(target.node(node).id))])
     target.node(parent).layoutOptions = { ...target.node(parent).layoutOptions, 'elk.layered.crossingMinimization.forceNodeModelOrder': 'true' }

@@ -235,7 +235,7 @@ export function sceneGroupOpacity(value: string | undefined): number {
 export function multiplySceneOpacity(left: number, right: number): number {
   return left === 0 || right === 0 ? 0 : left * right
 }
-export function textPaints(hasText: boolean, paint: MarkPaint): boolean {
+function textPaints(hasText: boolean, paint: MarkPaint): boolean {
   return hasText && Number(paint.opacity ?? 1) !== 0 && (!absentPaint(paint.fill) || paint.stroke !== undefined && !absentPaint(paint.stroke) && Number.parseFloat(paint.strokeWidth ?? '1') !== 0)
 }
 
@@ -418,8 +418,10 @@ export function retainUnmeasuredPaintText(inspection: ScenePaintGeometryInspecti
   if (texts.length) unmeasuredTexts.set(inspection, texts)
 }
 
-/** A leaf occurrence's paint bounds, as its primitive records them. */
-function leafPaintBounds(node: Exclude<SceneNode, { kind: 'group' }>, parent: AffineMatrix | undefined, groupOpacity: number, documentFont: string | undefined) {
+/** A leaf occurrence's paint bounds, as its primitive records them. Basalt's
+ * writer records its text through this, so a written text primitive is the
+ * Scene's by construction. */
+export function leafPaintBounds(node: Exclude<SceneNode, { kind: 'group' }>, parent: AffineMatrix | undefined, groupOpacity: number, documentFont: string | undefined) {
   const hidden = groupOpacity === 0 || nonPainting(node)
   const parentTransform = directPaintParentTransform(parent, () => node.transform)
   const bounds = hidden ? undefined : nodePaintBounds(node, parentTransform, documentFont)

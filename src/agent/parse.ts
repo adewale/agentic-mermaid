@@ -45,6 +45,7 @@ import { ok, err } from './types.ts'
 import { assertJsonConfigAdmission, JsonConfigAdmissionError } from '../shared/json-config-admission.ts'
 import { isBuiltinFamilyId, type FamilyDescriptor } from './family-registry.ts'
 import { attachSourceMapSpans, recordSourceCleanup, type StatementGroups } from './source-map-spans.ts'
+import { headerSeparatedText, mermaidLineEnd } from '../shared/mermaid-cleanup.ts'
 
 // Re-exports for callers/tests that used the previous in-tree parser homes.
 export { parseSequenceBody } from './sequence-body.ts'
@@ -174,19 +175,17 @@ function semanticFamilyLineSource(
   if (!authoredHeader) return { source: routedSource, authoredHeader }
   const relativeStart = line.indexOf(authoredHeader)
   const headerStart = lineStart + relativeStart
-  const headerEnd = headerStart + authoredHeader.length
   // Pie permits an inline title in its header. Decode only the grammar
-  // prefix, even when XML references spell its whitespace or letters. An
-  // entity-spelled space after a header is no separator (Mermaid rejects
-  // `erDiagram&#32;A`), so decoding must not make it one.
+  // prefix, even when XML references spell its whitespace or letters.
   const decodedHeader = decodeXML(authoredHeader)
+  const decodedSplit = pieInlineTitle ? decodedHeader : splitHeaderStatement(decodedHeader)
   const semanticHeader = pieInlineTitle
     ? `${pieInlineTitle.decodedPrefix}${pieInlineTitle.authoredTitle}`
-    : splitHeaderStatement(decodedHeader) === decodedHeader ? decodedHeader : authoredHeader
+    : decodedSplit === decodedHeader ? decodedHeader : authoredHeader
   return {
     source: semanticHeader === authoredHeader
       ? routedSource
-      : `${routedSource.slice(0, headerStart)}${semanticHeader}${routedSource.slice(headerEnd)}`,
+      : `${routedSource.slice(0, headerStart)}${semanticHeader}${routedSource.slice(headerStart + authoredHeader.length)}`,
     authoredHeader,
   }
 }
@@ -237,7 +236,25 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   }
   const capturedFamily = capturedDetection!.kind === 'registered' ? capturedDetection!.family : null
   const familyLineBoundary = authoredEnvelope.wrapperSource?.length ?? 0
-  const familyLine = semanticFamilyLineSource(source, familyLineBoundary, capturedFamily)
+  // The header line's separators that references spell, as the source's
+  // cleanup decided them for every view (entitySeparatedHeader): this parse
+  // reads the line with them written out, and keeps the authored header and
+  // where a statement it reads on the authored header line starts.
+  const separated = authoredEnvelope.cleanup && headerSeparatedText(authoredEnvelope.cleanup)
+  const separatedBoundary = separated ? separated.separatedOffset(familyLineBoundary) : familyLineBoundary
+  const familyLine = semanticFamilyLineSource(separated?.text ?? source, separatedBoundary, capturedFamily)
+  let authoredHeader = familyLine.authoredHeader
+  let statementStart: number | undefined
+  if (separated?.separators.length && authoredHeader) {
+    const at = separated.text.indexOf(authoredHeader, separatedBoundary), end = at + authoredHeader.length
+    const start = separated.authoredOffset(at)
+    authoredHeader = source.slice(start, separated.authoredOffset(end))
+    const statement = /\S/g
+    statement.lastIndex = end
+    const next = statement.exec(separated.text)?.index
+    const lineEnd = mermaidLineEnd(source, start)
+    if (next !== undefined && separated.authoredOffset(next) < (lineEnd < 0 ? source.length : lineEnd)) statementStart = separated.authoredOffset(next)
+  }
   const normalizedSemanticSource = familyLine.source === source
     ? authoredEnvelope
     : normalizeMermaidSource(familyLine.source, {}, 'authored', () => capturedFamily)
@@ -252,8 +269,10 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
     : {
         ...normalizedSemanticSource,
         originalText: source,
+        // The wrapper as the semantic source spells it, whose cleanup this is:
+        // a separator a reference spells there is written out.
         ...(authoredEnvelope.wrapperSource !== undefined
-          ? { wrapperSource: authoredEnvelope.wrapperSource }
+          ? { wrapperSource: separated ? separated.text.slice(0, separatedBoundary) : authoredEnvelope.wrapperSource }
           : { wrapperSource: undefined }),
       }
   // A parsed diagram always has an authored wrapper boundary, even when that
@@ -266,20 +285,21 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   // this exact published body.
   // The envelope remains the single owner of init configuration layers.
   const canonicalSource = capturedFamily?.canonicalSource === 'preserved'
-    ? withAccessibilityColonsIn(stripMermaidInitDirectives(familyLine.source.slice(familyLineBoundary)), capturedFamily)
+    ? withAccessibilityColonsIn(stripMermaidInitDirectives(familyLine.source.slice(separatedBoundary)), capturedFamily)
     : capturedFamily && INDENTED_GRAMMARS.has(capturedFamily.id)
     ? indentedCanonicalText(authoredEnvelope.body)
     : authoredEnvelope.text
   const sourceMapCanonicalSource = maskAccessibilityDirectivesForSourceMap(canonicalSource, capturedFamily)
   const documentSpans = sourcePreservationSpans(
     source,
-    familyLine.authoredHeader || semanticHeader,
+    authoredHeader || semanticHeader,
     familyLineBoundary,
     capturedFamily,
+    statementStart,
   )
   const tracedSourceMap = (map: SourceMap, statementGroups?: StatementGroups): SourceMap => {
     if (authoredEnvelope.cleanup) recordSourceCleanup(map, authoredEnvelope.cleanup)
-    return attachSourceMapSpans(map, canonicalSource, source, documentSpans, statementGroups, sourceMapCanonicalSource === canonicalSource ? undefined : sourceMapCanonicalSource)
+    return attachSourceMapSpans(map, canonicalSource, source, documentSpans, statementGroups, sourceMapCanonicalSource === canonicalSource ? undefined : sourceMapCanonicalSource, statementStart)
   }
   // Opaque and extension bodies own the exact authored bytes AFTER the leading
   // wrapper. The wrapper is retained separately in meta.wrapperSource, so
@@ -287,8 +307,10 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   // comments/blank lines in both fields and duplicate them on serialization.
   // Slicing the original source at the one core-owned boundary also preserves
   // non-leading init directives and original line endings for every future
-  // registered family without descriptor-specific cleanup.
-  const opaqueSource = source.slice(familyLineBoundary)
+  // registered family without descriptor-specific cleanup. The header line's
+  // separators that references spell are the one exception: they are read,
+  // and so written, as the separators they spell.
+  const opaqueSource = (separated?.text ?? source).slice(separatedBoundary)
 
   if (normalized.lines.length === 0) {
     errors.push({ code: 'EMPTY', message: 'Empty diagram' })
@@ -302,7 +324,7 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
       detection,
       source,
       familyLineBoundary,
-      familyLine.authoredHeader,
+      authoredHeader,
       capturedFamily,
     )
     const preservation = diagnostic.preservation

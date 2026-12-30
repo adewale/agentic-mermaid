@@ -1,8 +1,9 @@
+import { decodeXML } from 'entities'
 import type { FamilySourceMapContext } from './family-registry.ts'
 import { type FlowchartLineGroup, type FlowchartScan, type FlowchartTextRange, flowchartTextArrowLabelRanges, scanFlowchart } from '../flowchart-lexer.ts'
 import { INIT_DIRECTIVE_REGEX, MERMAID_DIRECTIVE_REGEX, splitHeaderStatement } from '../mermaid-source-wrapper.ts'
 import type { PreservedSourceSpans, SourceLocation, SourceMap, SourceMapSpans, SourceSpan } from './types.ts'
-import type { MermaidCleanup } from '../shared/mermaid-cleanup.ts'
+import { entitySeparatedHeader, type MermaidCleanup } from '../shared/mermaid-cleanup.ts'
 import { sourceLineStarts, sourcePointAt, sourceSpan } from '../family-detection.ts'
 import { preservedMermaidFamilySource } from '../mermaid-source.ts'
 
@@ -92,7 +93,7 @@ function physicalLines(source: string): PhysicalLine[] {
  * Match canonical, trimmed grammar lines back to the exact authored physical
  * lines. Sequential matching keeps repeated statements stable.
  */
-function authoredLineMap(canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans): Map<number, PhysicalLine> {
+function authoredLineMap(canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, statementStart?: number): Map<number, PhysicalLine> {
   const canonical = physicalLines(canonicalSource)
   const authored = physicalLines(authoredSource)
   const result = new Map<number, PhysicalLine>()
@@ -106,6 +107,17 @@ function authoredLineMap(canonicalSource: string, authoredSource: string, preser
   const split = header && splitHeaderStatement(header.text).split('\n')
   if (header && split?.length === 2) {
     authored.splice(cursor, 1, { text: split[0]!, start: header.start }, { text: split[1]!, start: header.start + header.text.indexOf(split[1]!, split[0]!.length) })
+  } else if (header && statementStart !== undefined && statementStart > header.start && statementStart <= header.start + header.text.length) {
+    // A reference spelled the separator (`erDiagram&#32;A`): the statement
+    // starts where the parse read it, and the header is read decoded. A
+    // separator the statement starts with (`stateDiagram-v2&#59;A`) is read
+    // written out, as entitySeparatedHeader decided.
+    const at = statementStart - header.start
+    let statement = header.text.slice(at)
+    for (const separator of entitySeparatedHeader(header.text).toReversed()) {
+      if (separator.start >= at) statement = statement.slice(0, separator.start - at) + separator.text + statement.slice(separator.end - at)
+    }
+    authored.splice(cursor, 1, { text: decodeXML(header.text.slice(0, at)), start: header.start }, { text: statement, start: statementStart })
   }
   for (let index = 0; index < canonical.length; index++) {
     const wanted = canonical[index]!.text.trim()
@@ -493,11 +505,11 @@ function mapStatementSpans(locations: Map<string, SourceLocation>, lineStarts: r
  * `readableCanonical`, the canonical text with accessibility directives
  * blanked as the builders read it, and on authored lines with
  * `preserved.accessibilityDirectives` blanked the same way. */
-export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, statementGroups?: StatementGroups, readableCanonical?: string): SourceMap {
+export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, statementGroups?: StatementGroups, readableCanonical?: string, statementStart?: number): SourceMap {
   authoredSourceBySourceMap.set(sourceMap, authoredSource)
   const authored = authoredSourceMapSpans.get(sourceMap)
   const lineStarts = sourceLineStarts(authoredSource)
-  const lines = authoredLineMap(canonicalSource, authoredSource, preserved)
+  const lines = authoredLineMap(canonicalSource, authoredSource, preserved, statementStart)
   const canonicalLines = physicalLines(canonicalSource)
   // A flowchart statement read across lines is analysed across them.
   const statementLines = statementGroups ? flowchartStatementLines(canonicalLines, lines, authoredSource, statementGroups) : new Map<number, PhysicalLine>()

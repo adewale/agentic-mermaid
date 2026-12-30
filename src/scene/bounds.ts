@@ -3,7 +3,7 @@ import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import type { ConnectorLabelDescriptor, ConnectorMark, Geometry, MarkPaint, MarkerDescriptor, SceneBox, SceneNode, ScenePoint, SceneTransform } from './ir.ts'
 import { connectorEndpointAnchors, connectorMidpoints, type ConnectorGeometryRead } from './connector-contours.ts'
-import { preparePixelText, type PixelTextBlock, type PixelTextLine, type PixelTextFragment } from '../shared/prepared-text.ts'
+import { preparePixelText, type PixelTextBlock, type PixelTextLine } from '../shared/prepared-text.ts'
 import { resolveLabelContent } from '../shared/display-text-reading.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { measureFittedTextWidth, measureMonospaceTextWidth } from '../text-metrics.ts'
@@ -693,11 +693,11 @@ export function hasBundledTextInkFont(stack: string): boolean {
  * glyph advance the overhang table was measured at; a host measurement that
  * reports wider text stretches the glyphs, and their overhang, by the same
  * factor. */
-function fittedStretch(block: PixelTextBlock, text: string, width: number, bold: boolean, fontSize?: number, fontWeight?: number): number {
-  const weight = bold ? Math.max(700, fontWeight ?? block.fontWeight) : fontWeight ?? block.fontWeight
+function fittedStretch(block: PixelTextBlock, text: string, width: number, bold: boolean): number {
+  const weight = bold ? Math.max(700, block.fontWeight) : block.fontWeight
   const estimate = withTextMeasurementExecution(undefined, () => block.monospace
-    ? measureMonospaceTextWidth(text, fontSize ?? block.fontSize)
-    : measureFittedTextWidth(text, fontSize ?? block.fontSize, weight))
+    ? measureMonospaceTextWidth(text, block.fontSize)
+    : measureFittedTextWidth(text, block.fontSize, weight))
   return estimate > 0 ? Math.max(1, width / estimate) : 1
 }
 
@@ -735,7 +735,7 @@ const INTER_INK_DOMAIN = new RegExp(`^[\\x20-\\x7e\\u00a0-\\u017f${INTER_SYMBOLS
  * `monospace` text names no face of its own here, but the page's `mono` class
  * draws it in a monospace family, so Inter's symbols do not describe it.
  * Both the Scene and the written-SVG certificates apply this one rule. */
-export function unmeasuredUnfittedText(text: string, fontFamily: string | undefined, monospace = false): string | undefined {
+function unmeasuredUnfittedText(text: string, fontFamily: string | undefined, monospace = false): string | undefined {
   if (fontFamily !== undefined && !hasBundledTextInkFont(fontFamily)) return `is set in ${fontFamily.split(',')[0]!.trim()}, not a bundled face`
   if (NATURAL_INK_DOMAIN.test(text)) return undefined
   const inter = !monospace && bundledTextFace(fontFamily) === TEXT_INK_OVERHANG.inter
@@ -767,10 +767,12 @@ function textInkAllowance(node: Extract<SceneNode, { kind: 'text' }>, documentFo
   return preparedTextInkAllowance(block, node.fontSize, node.measurement === 'prepared' && node.block !== undefined, documentFont)
 }
 
-/** The current bundled-face allowance arithmetic, shared with observed text.
- * Omitted emitted metrics preserve the existing Scene caller exactly. */
-export function preparedTextInkAllowance(block: PixelTextBlock, em: number, written: boolean, documentFont: string | undefined, emittedAdvance?: number, metricFontSize?: number, metricFontWeight?: number, emitted?: Readonly<{ line: PixelTextLine; fragment?: PixelTextFragment; text: string; fontFamily: string }>): { left: number; right: number; below: number } {
-  const face = bundledTextFace(emitted?.fontFamily ?? block.fontFamily ?? documentFont)
+/** The bundled-face ink allowance of a prepared block at `em` px: how far
+ * its glyphs reach past the advance on each side, and below the line box.
+ * `written` says whether the writer draws the block's lines from it with a
+ * fitted advance (see drawnUnfitted). */
+function preparedTextInkAllowance(block: PixelTextBlock, em: number, written: boolean, documentFont: string | undefined): { left: number; right: number; below: number } {
+  const face = bundledTextFace(block.fontFamily ?? documentFont)
   // Monospace class text names families we do not bundle, so it falls back
   // to the default face; text set in a bundled monospace face keeps it.
   const inter = TEXT_INK_OVERHANG.inter!
@@ -778,8 +780,7 @@ export function preparedTextInkAllowance(block: PixelTextBlock, em: number, writ
   const shaped = viewerShapedBlock(block)
   let left = 0, right = 0
   for (const line of block.lineBlocks) {
-    if (emitted && line !== emitted.line) continue
-    const text = emitted?.text ?? preparedLineText(line)
+    const text = preparedLineText(line)
     if (text === '') continue
     if (drawnUnfitted(line, text, written, shaped)) {
       left = Math.max(left, face.natural[0] * em)
@@ -790,13 +791,9 @@ export function preparedTextInkAllowance(block: PixelTextBlock, em: number, writ
     const reachLeft = edgeReaches(face.edges[0], text[0]) || (block.monospace && edgeReaches(inter.edges[0], text[0]))
     const reachRight = edgeReaches(face.edges[1], text.at(-1)) || (block.monospace && edgeReaches(inter.edges[1], text.at(-1)))
     if (!reachLeft && !reachRight) continue
-    const fragment = emitted?.fragment
-    const bold = fragment && (line.runs[fragment.runIndex]?.bold ?? false)
-    const stretch = fragment
-      ? fittedStretch(block, text, emittedAdvance ?? fragment.glyphWidth ?? fragment.width, !!bold, metricFontSize, bold ? block.fontWeight : metricFontWeight)
-      : line.fragments
-      ? line.fragments.reduce((max, fragment) => Math.max(max, fittedStretch(block, fragment.text, fragment.glyphWidth ?? fragment.width, line.runs[fragment.runIndex]?.bold ?? false, metricFontSize, metricFontWeight)), 1)
-      : fittedStretch(block, text, emittedAdvance ?? line.glyphWidth ?? line.width, false, metricFontSize, metricFontWeight)
+    const stretch = line.fragments
+      ? line.fragments.reduce((max, fragment) => Math.max(max, fittedStretch(block, fragment.text, fragment.glyphWidth ?? fragment.width, line.runs[fragment.runIndex]?.bold ?? false)), 1)
+      : fittedStretch(block, text, line.glyphWidth ?? line.width, false)
     if (reachLeft) left = Math.max(left, extent[0] * em * stretch)
     if (reachRight) right = Math.max(right, extent[1] * em * stretch)
   }

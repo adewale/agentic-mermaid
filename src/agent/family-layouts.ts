@@ -135,8 +135,9 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
   try {
     result = withUnusedStyleObserver(finding => unusedStyles.push(finding), () => positionResolvedFamily(d.kind, request, request.source, options))
   } catch (error) {
-    // A work budget is the host's refusal, the same whichever call reached
-    // it, so it reaches the caller as the SVG call reports it (review R82-2).
+    // A work budget is the host's refusal, not a hook fault: unwrapped, it
+    // keeps verify's reason equal to the SVG call's message (review R84-3).
+    // The layout call unwraps every hook error itself.
     if (error instanceof DiagramWorkLimitError) throw error
     throw new FamilyLayoutError(d.kind, 'layout', error)
   }
@@ -188,14 +189,12 @@ export function finishedFamilyLayout(d: Pick<ParsedDiagram, 'kind'>, request: Re
 /** Keep verify's layout as the answer a layout JSON request with the same
  * inputs would compute: the key holds the resolved inputs, never the output
  * or verify's Scene checks, and the projection is the one a layout request
- * makes. Verify's certificate `certification` is kept with it where verify
- * drew the layout as a layout's certificate draws it, on the default backend
- * (plan decision 104(2)); a sketch look's layout certificate reads no
- * sketched paint, so its receipt reads its own. */
+ * makes. Verify's certificate `certification` is kept with it: verify drew
+ * the layout as a layout's certificate draws it, with the same paint backend,
+ * sketch looks included (plan decision 104(2), owner decision 108(4)). */
 export function retainVerifiedLayout(artifact: ProjectedFamilyArtifact, certification: PaintLayoutCertification | undefined): void {
   if (!verifyKeeping().layout) return
-  const kept = resolvedRenderExecutionPlanOf(artifact.request).backend?.inputName === 'default' ? certification : undefined
-  keepFinishedLayout(artifact, finishedLayoutKey(artifact.rendered.kind, artifact.request), kept)
+  keepFinishedLayout(artifact, finishedLayoutKey(artifact.rendered.kind, artifact.request), certification)
 }
 
 /** The cache key of a family's layout JSON on the positioned pipeline, when

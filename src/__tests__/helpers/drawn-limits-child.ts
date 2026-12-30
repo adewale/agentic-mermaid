@@ -18,7 +18,7 @@ export type DrawnLimitsAnswer = string | null | readonly string[]
 const limits = await openSceneLimits()
 const { renderMermaidSVG } = await import('../../index.ts')
 const drawnLimits = await import('../../basalt/graph/drawn-limits.ts')
-const { withResolvedCertifiedRouteGraph } = await import('../../basalt/graph/resolved-candidate.ts')
+const { withRouteGraphSvgContinuation, writableRouteGraphRequest } = await import('../../basalt/graph/resolved-candidate.ts')
 const { graphicalStagingEligible } = await import('../../graphical-staging-policy.ts')
 const { resolveRenderRequestForExecution } = await import('../../render-contract.ts')
 const { withSceneDrawing } = await import('./scene-drawing.ts')
@@ -45,12 +45,13 @@ function answer(asked: DrawnLimitsRequest): DrawnLimitsAnswer {
   const judged = spyOn(drawnLimits, 'withinDrawnGraphLimits').mockReturnValue(false)
   const walked = spyOn(drawnLimits, 'chargeDrawnGraph').mockImplementation((...marks) => { walk = marks })
   try {
-    return withResolvedCertifiedRouteGraph(request, value => {
+    const scope = writableRouteGraphRequest(request)
+    return scope ? withRouteGraphSvgContinuation(scope, value => {
       const { svg, bound } = value.write().output
       // The bound allows three bytes a character; ASCII text takes one.
       const bytes = /^[\0-\x7f]*$/.test(svg) ? 1 / 3 : 1
       return answerWith({ ...bound, maxAggregateSerializationBytes: bound.maxAggregateSerializationBytes * bytes, maxSerializationBytesPerNode: bound.maxSerializationBytesPerNode * bytes }, () => charge(...walk!))
-    }) ?? null
+    }) : null
   } finally { judged.mockRestore(); walked.mockRestore() }
 }
 

@@ -38,10 +38,12 @@ let pending = 0
  * member, row and invisible-link probes and of 35 diagram shapes at the
  * largest size the rule keeps (default look and hand-drawn): 1.375 KiB an
  * element, 0.75 KiB a row, 156 bytes a character and 3.75 bytes an SVG byte,
- * over 16 KiB, cover each swept shape by 5% or more while every real diagram
- * stays kept in the default look. A generated input may still keep more than
- * the bound (a hand-drawn pie slice of 5,000 characters keeps 1.07 MiB); it is
- * recorded, not fitted. */
+ * over 16 KiB, cover all but one swept shape by 5% or more while every real
+ * diagram stays kept in the default look. Generated inputs may still keep more
+ * than the bound: a hand-drawn pie slice of 5,000 characters keeps 1.07 MiB,
+ * and a hub with hundreds of invisible links, which add elements but almost no
+ * SVG, keeps up to 1.10 MiB hand-drawn at 505 links and up to 3% over as
+ * layout at 600. They are recorded, not fitted: no real diagram comes close. */
 export function keepsLateCertificate(request: ResolvedRenderRequest, elements: number, svgBytes: number): boolean {
   const characters = request.source.text.length + JSON.stringify(request.source.config).length
   const rows = Math.max(0, request.source.lines.length - elements)

@@ -261,6 +261,7 @@ export function initializeLayoutGraph(graph: LayoutGraph, connectEdges: (graph: 
   buildGraphs(graph, 'SEPARATE_CHILDREN')
   for (const current of graphs) { connectEdges(current); assignModelOrder(current) }
   for (const current of graphs) if (current.nodes.some(node => node.nestedGraph !== undefined) && (current.parentNode === undefined || current.parentNode.nestedGraph !== current)) assignCompoundModelOrder(current)
+  for (const current of graphs) assignCycleModelOrder(current)
   return graph
 }
 export interface LayoutNodeInput {
@@ -534,6 +535,19 @@ function assignModelOrder(graph: LayoutGraph): void {
   }
   graph.maxModelOrderNodes = index; graph.modelOrderGroupCount = groups.size
   if (needs) for (let edgeIndex = 0; edgeIndex < graph.containedEdges.length; edgeIndex++) { const edge = graph.containedEdges[edgeIndex]!; if (!edge.noLayout) edge.modelOrder = edgeIndex }
+}
+
+/** Agentic Mermaid: a caller that reorders a graph's children for crossing
+ * minimization alone gives each child `agentic.layered.cycleBreaking.authoredOrder`,
+ * its place before the reorder. Model-order cycle breaking then reads the
+ * children's model orders in that place, so the reorder changes the order
+ * within layers but never which way a link runs. */
+function assignCycleModelOrder(graph: LayoutGraph): void {
+  const ordered = graph.nodes.filter(node => node.modelOrder !== undefined)
+  const authored = ordered.map(node => optionalIntegerOption(node.options, 'agentic.layered.cycleBreaking.authoredOrder'))
+  if (authored.every(place => place === undefined)) return
+  const orders = ordered.map(node => node.modelOrder!).sort((a, b) => a - b)
+  ordered.map((node, at) => ({ node, place: authored[at] ?? at })).sort((a, b) => a.place - b.place).forEach(({ node }, at) => { node.cycleModelOrder = orders[at] })
 }
 
 /** ElkGraphImporter's compound BFS counters span the complete imported hierarchy. */

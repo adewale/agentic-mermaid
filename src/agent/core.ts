@@ -439,9 +439,6 @@ import type { RenderOptions } from '../types.ts'
 import { collectActionRecords as collectRenderedActionRecords } from './analyze.ts'
 import { isBuiltinFamilyId } from './family-registry.ts'
 import { finishedFamilyLayout, FamilyLayoutError } from './family-layouts.ts'
-import { GanttError } from '../gantt/types.ts'
-import { MermaidFamilyDetectionError } from '../family-detection.ts'
-import { LocatedParserError } from '../shared/syntax-error.ts'
 import { frozenUncertifiedLayout } from '../layout/uncertified-layout.ts'
 import { parseRegisteredMermaid as _parse } from './parse.ts'
 import { prepareRenderInput } from './render-input.ts'
@@ -491,27 +488,23 @@ function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOpti
   // actions come from that source's own parse, never the caller's object.
   const kind = preparedInput.resolutionOptions.expectedFamilyId
   const enriched = debug || regions || actions
-  // A plain layout of a built-in family's source reads nothing from the typed
-  // parse but the family the request already resolved (owner decision 104),
-  // so it parses only to diagnose a layout that failed. Regions, actions and
-  // debug read the parsed diagram, and an extension family's own parser
-  // admits its source, so those parse first.
+  // The layout reads nothing from the typed parse but the family the request
+  // already resolved (owner decision 104), so the request is laid out first
+  // and fails as the SVG call does (decision 106(5)). Then regions, actions
+  // and debug read the parsed diagram, and an extension family's own parser
+  // admits its source.
   const planned = resolvedRenderExecutionPlanOf(request).family.id
-  const skipsParse = typeof input === 'string' && !enriched && isBuiltinFamilyId(planned)
-  const fromSource = typeof input === 'string' ? !skipsParse : (kind === 'flowchart' || kind === 'state') && enriched
-  const diagram = fromSource ? parsedSource(source) : typeof input === 'string' ? undefined : input
-  const family = kind ?? diagram?.kind ?? planned as ParsedDiagram['kind']
+  const family = kind ?? planned as ParsedDiagram['kind']
   let finished: ReturnType<typeof finishedFamilyLayout>
   try {
     finished = finishedFamilyLayout({ kind: family }, request, { debug })
   } catch (error) {
-    if (skipsParse && syntaxDiagnosable(error)) parsedSource(source)
-    throw error
+    // The family hook's wrapper is verify's; the SVG call throws the hook's own error.
+    throw error instanceof FamilyLayoutError ? error.cause : error
   }
-  if (!finished) {
-    if (skipsParse) parsedSource(source)
-    throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
-  }
+  const parses = typeof input === 'string' ? enriched || !isBuiltinFamilyId(planned) : enriched && (kind === 'flowchart' || kind === 'state')
+  const diagram = parses ? parsedSource(source, family) : enriched && typeof input !== 'string' ? input : undefined
+  if (!finished) throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
   const familyLayout = finished.layout
   // The layout's evidence, as the request that laid it out recorded it: the
   // same as this request's own when it laid the layout out.
@@ -536,25 +529,13 @@ function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOpti
   }
 }
 
-/** The typed parse of a layout's source: a source it rejects throws its
- * syntax errors, as the SVG call reports them. */
-function parsedSource(source: string): ParsedDiagram {
+/** The typed parse of a layout's source, which the request resolved as
+ * `family`: a source it rejects throws its syntax errors. */
+function parsedSource(source: string, family: ParsedDiagram['kind']): ParsedDiagram {
   const parsed = _parse(source)
   if (!parsed.ok) throw new Error(parsed.error.map(error => error.message).join('; '))
+  if (parsed.value.kind !== family) throw new Error(`Resolved request planned family ${family}, not ${parsed.value.kind}`)
   return parsed.value
-}
-
-/** Whether a failed layout may be reported as its source's syntax errors:
- * every link of its cause chain is a parser's rejection, an untyped Error or
- * the family hook's wrapper. A typed refusal (configuration, a work budget,
- * paint or layout certification, an engine invariant) passes unchanged. */
-function syntaxDiagnosable(error: unknown): boolean {
-  const seen = new Set<Error>()
-  for (let link = error; link instanceof Error && !seen.has(link); link = link.cause) {
-    seen.add(link)
-    if (!(link instanceof FamilyLayoutError || link instanceof LocatedParserError || link instanceof GanttError || link instanceof MermaidFamilyDetectionError || Object.getPrototypeOf(link) === Error.prototype)) return false
-  }
-  return true
 }
 
 export function layoutMermaid(d: ParsedDiagram, opts: LayoutMermaidOptions = {}): RenderedLayout {

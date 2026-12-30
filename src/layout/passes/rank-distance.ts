@@ -34,8 +34,10 @@ export interface RankGeometryAccess<Node, Edge, Group> extends Pick<PortLaneAcce
   indistinct(): Array<{ a: Edge; b: Edge; reason: 'twin' | 'arrowhead' }>
 }
 
-/** The established rank-distance controller over owned numeric geometry. */
-export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<Node, Edge, Group>, graph: MermaidGraph, terminals: TerminalAssignment<Edge>, style: LabelMetricsStyle, fallback: LinkRankFallback): void {
+/** The established rank-distance controller over owned numeric geometry.
+ * `ranked` names, for a node, the nodes that hinted ranks keep ahead of it:
+ * a move pushes them on by what it takes beyond the room between them. */
+export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<Node, Edge, Group>, graph: MermaidGraph, terminals: TerminalAssignment<Edge>, style: LabelMetricsStyle, fallback: LinkRankFallback, ranked?: ReadonlyMap<string, readonly string[]>): void {
   const { nodes, edges, groups } = access
   if (!graph.edges.some(e => (e.length ?? 1) > 1)) return
   const classes = classifyRoutes(graph)
@@ -133,6 +135,22 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
       outgoing.get(u)!.push(v)
     }
   }
+  // A node a rank keeps ahead moves only by what a move takes beyond the
+  // room already between them: the gap, measured before any move, between
+  // the frames that must stay in order (for each end, the outermost group
+  // holding it but not the other end, or the node itself if none), less the
+  // node spacing.
+  const rankAhead = new Map<string, Array<{ v: string; slack: number }>>()
+  const frame = (id: string, other: string): string => {
+    const otherScopes = new Set(scopeChainOf.get(other) ?? [])
+    return (scopeChainOf.get(id) ?? []).find(scope => !otherScopes.has(scope) && groupMap.has(scope)) ?? id
+  }
+  for (const [u, ahead] of ranked ?? []) for (const v of ahead) if (isForwardish(u, v)) {
+    const slack = Math.max(0, (endpointEntry(frame(v, u))! - endpointExit(frame(u, v))!) * f.sign - DEFAULTS.nodeSpacing)
+    const list = rankAhead.get(u) ?? []
+    list.push({ v, slack })
+    rankAhead.set(u, list)
+  }
 
   const mainDelta = new Map<string, number>() // net main-axis shift applied per node
   // Pre-move main-axis starts, exact: subtracting a net shift back off a
@@ -154,7 +172,7 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
         if (access.shape(n)[f.main] !== previous) changed.add(n)
         mainDelta.set(id, (mainDelta.get(id) ?? 0) + delta)
       }
-      if (downstream) for (const next of outgoing.get(id) ?? []) stack.push(next)
+      if (downstream) { for (const next of outgoing.get(id) ?? []) stack.push(next); for (const { v } of rankAhead.get(id) ?? []) stack.push(v) }
     }
   }
 
@@ -281,7 +299,7 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
       const base = Math.max(0, ...sources.map(id => shove.get(id) ?? 0))
       for (const id of targets) raised = raise(id, base + deficit) || raised
     }
-    for (const [id, delta] of [...shove]) for (const next of outgoing.get(id) ?? []) raised = raise(next, delta) || raised
+    for (const [id, delta] of [...shove]) { for (const next of outgoing.get(id) ?? []) raised = raise(next, delta) || raised; for (const { v, slack } of rankAhead.get(id) ?? []) raised = raise(v, delta - slack) || raised }
   }
   for (const [id, delta] of shove) moveSet([id], delta * f.sign, false)
   // Containment does not impose a forward sibling rank. With no actual move,

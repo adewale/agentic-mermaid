@@ -1181,9 +1181,13 @@ function subgraphToPlacement<Node, Edge>(
   // (subgraphsLiningUpChildren), not ELK's packing of separate components
   // into rows by aspect ratio: one layer across the perpendicular flow,
   // in model order.
+  // A caller's nonzero rank on a member says the children do not share one
+  // rank, so the group keeps its own direction for the ranks to run along,
+  // in source order, still kept together and in model order.
   const linesUp = linedUp.has(sg.id)
+  const ranked = linesUp && sg.nodeIds.some(id => (opts.placementHints?.ranks.get(id) ?? 0) !== 0)
   if (linesUp) {
-    layoutOptions['elk.direction'] = effectiveDirection === 'LR' || effectiveDirection === 'RL' ? 'DOWN' : 'RIGHT'
+    if (!ranked) layoutOptions['elk.direction'] = effectiveDirection === 'LR' || effectiveDirection === 'RL' ? 'DOWN' : 'RIGHT'
     layoutOptions['elk.separateConnectedComponents'] = 'false'
     layoutOptions['elk.layered.crossingMinimization.forceNodeModelOrder'] = 'true'
   }
@@ -1262,7 +1266,7 @@ function subgraphToPlacement<Node, Edge>(
   // them around. Architecture keeps parser order (nodes, then subgraphs) for
   // stable group-boundary routing.
   const sourceAware = useSourceAwareOrder && !linesUp
-  const childOrder = linesUp ? (effectiveDirection === 'RL' || effectiveDirection === 'BT' ? [...scopeChildOrder(sg, graph)].reverse() : scopeChildOrder(sg, graph))
+  const childOrder = linesUp ? (!ranked && (effectiveDirection === 'RL' || effectiveDirection === 'BT') ? [...scopeChildOrder(sg, graph)].reverse() : scopeChildOrder(sg, graph))
     : sourceAware ? scopeChildOrder(sg, graph) : sg.nodeIds
   const nested = new Map(sg.children.map(child => [child.id, child])), placed = new Set<MermaidSubgraph>()
   const addNested = (child: MermaidSubgraph) => {

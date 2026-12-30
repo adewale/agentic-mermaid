@@ -420,8 +420,16 @@ const options = {
 ```
 
 Ranks are ordered ELK partitions, with unlisted nodes in partition zero; they
-are not absolute pixel positions. Adjacency prefers consecutive sibling model
-order within one container. Short-edge preferences use authored IDs or
+are not absolute pixel positions. Hints that ask for nothing (empty lists, or
+ranks that leave every node at zero) draw exactly as no hints. Ranks order
+the members of one container along the direction that container is drawn in:
+its own `direction` where it sets one (a group whose members no link touches
+lines them up along it; a rank orders them along it), except that a group
+whose members are linked from outside it but not to each other is drawn, and
+ranked, along its parent's direction, as without hints. Adjacency prefers consecutive sibling model
+order within one container: it orders nodes within a rank, and links are
+reversed to break cycles exactly as without the hint (on the real-diagram
+corpus no hinted drawing turns a link that is on no cycle). Short-edge preferences use authored IDs or
 `from->to` / `from->to#k` occurrence IDs. All references are checked; unknown
 identities and conflicting adjacency groups fail explicitly. A Swimlane places
 its tasks by rank and adjacency across all lanes and ignores short-edge

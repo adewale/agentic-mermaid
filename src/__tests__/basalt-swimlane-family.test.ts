@@ -1,6 +1,7 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
-import { renderSwimlaneSvg, swimlaneStagingEligible } from '../basalt/families/swimlane/svg.ts'
+import { renderStagedSwimlane, swimlaneStagingEligible } from '../basalt/families/swimlane/svg.ts'
+import * as assertions from '../scene/assertions.ts'
 import { withStagedGraphicalRenderer } from '../render-options-snapshot.ts'
 import { resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
@@ -19,11 +20,20 @@ test.each(cases)('the internal Swimlane entry draws %p byte-identically with the
   // The certificates are read, so both renders ask for them (plan decision 45).
   const expected = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
   let family: string | undefined
-  const actual = withStagedGraphicalRenderer((request, diagnostics) => {
-    family = resolvedRenderExecutionPlanOf(request).family.id
-    return renderSwimlaneSvg(request, diagnostics)
-  }, () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)))
-  expect(family).toBe('swimlane')
+  // The unit run's assertions switch makes the writer decline; switched off,
+  // the writer's own renderer serves the request, as in the package.
+  const switched = spyOn(assertions, 'sceneAssertionsSwitch').mockImplementation(() => false)
+  let drawn = false
+  let actual: ReturnType<typeof renderMermaidSVGWithReceipt>
+  try {
+    actual = withStagedGraphicalRenderer((request, diagnostics) => {
+      family = resolvedRenderExecutionPlanOf(request).family.id
+      const served = renderStagedSwimlane(request, diagnostics)
+      drawn = served !== undefined
+      return served
+    }, () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)))
+  } finally { switched.mockRestore() }
+  expect({ family, drawn }).toEqual({ family: 'swimlane', drawn: true })
   expect(actual.svg).toBe(expected.svg)
   expect(actual.receipt.layoutCertification?.status).toBe(expected.receipt.layoutCertification?.status)
 })

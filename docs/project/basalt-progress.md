@@ -6,8 +6,8 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 30 December 2026, about 03:50 UTC, by the integrator (owner's
-session). Decisions 1-106 (plan §10) set the rules; the performance programme
+Updated 30 December 2026, about 09:30 UTC, by the integrator (owner's
+session). Decisions 1-108 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 `basalt-backend` has not been merged into the main branch, and no PR is open.
@@ -51,6 +51,39 @@ session). Decisions 1-106 (plan §10) set the rules; the performance programme
   base (a shared-machine review run could not resolve the whole-render gain). CI machine 2: `6db8658ff` against `424f7d0b0` clean, 457,168 answers
   a side; drawing-wins colour-order check clean. Perf check 14:21 on `def210ae0`: paired
   0.646 [0.635, 0.657], 0 beyond the band, G8 passes, heap after GC 60.7 MB.
+- **Merged 30 December, 06:15-09:30 UTC:** layout hints (`acc8eb686`, round 87, CI machine 2's findings D
+  and A2): an adjacency hint inside a joined group no longer crashes, ranks keep their order in a reversed
+  group and follow a lined-up group's own direction (12,000 nested ranked graphs: 0 out of order, 5 before;
+  the 16 real diagrams whose hinted drawing changed are each accounted for as intended). The layout
+  certificate refuses a node across or inside a group that does not hold it (`d7a495f2f`, round 88, finding
+  G; 0 real drawings change; 290 of 290 generated overlaps uncertified). A header separator or keyword spelled
+  with a character reference, also before the keyword, reads as written out on every surface (`2aab836dd`,
+  round 89, findings E and F; 0 of 84 prefixed variants disagree, 60 before). An adjacency hint no longer turns
+  a link against the flow: cycle breaking reads the authored order (`82057b1c1`, round 90; 223 turned links over
+  the real hint sets to 0; 76 asked pairs that sat together only by turning a link no longer do). Decision 108
+  (`rs-renderer#152` joins the real corpus; the strict sketched layout checks the sketch) is on
+  `basalt/decision-108`. Open: `basalt/staged-cert-exact` (text records bound; binding connector records after
+  review), #636 (merge awaits the owner), the PR into main (awaits the owner), the two recorded gaps (await the
+  owner). Later: decision 108 merged (round 91): under strict safety a sketched layout certifies the sketch as
+  the SVG call does (strict layout and SVG agree on 657 of 657 in every sketched look, 0 before), verify's
+  layout entry keeps its certificate in every look (a late read after verify redraws 1 of 657 hand-drawn, 657
+  before), and `rs-renderer#152` is real diagram 657. Startup gzip grew 7,973 to 8,594 B since 04:22: +377 B the
+  staged-writer dispatch (decision 106(3)), +243 B the header splitter that reads a reference-spelled keyword
+  (round 89); both run on every render. Known, not fixed: two arrowheads landing 3-5 px apart on one node face
+  (strict refuses the paint) occur only under self-contradictory adjacency hints; 0 of 656 unhinted real
+  diagrams in the default and hand-drawn looks. Next: CI machine 2's finding H on `basalt/entity-header-2`.
+- **Merged 30 December, 03:50-06:15 UTC:** option B (`88e89617d`, round 82): a plain layout call parses
+  only to diagnose a failure. Certificates frozen where made and shared by the output cache (`c16204ce2`,
+  round 80). Decision 106(5) (`5dcc75d69`, round 84): the layout call fails with the SVG call's own error
+  (differences 20,988 to 60 of 36,788 refusals, the rest strict with a sketch look); an entity-spelled
+  header separator is read as the request reads it, linearly (a 61 KB header parse 30 s to 48 ms).
+  Decision 106(3) (`359728bcc`, round 85): after verify, a staged writer's SVG receipt is served from
+  verify's certificate without its emission charge (2,178 of 2,178 workload reads, about 24 CPU s a pass,
+  6,980 reads byte-identical to uncached). Layout hints (`7158a8b6f`, round 86, CI machine 2's findings):
+  empty or all-zero hints draw as none; ranks stay ordered past long links (0 out-of-order over 748 real
+  sets); a valid rank never fails the layout. Decisions 106 and 107 (options A and C dropped). Open: #636
+  (`basalt/subgraph-sprawl` 4c2a293df, round 83 fixed; merge awaits the owner), CI machine 2 on the new
+  head, the PR into main (awaits the owner).
 - **Merged 30 December, 02:00-03:50 UTC:** R78-1/R78-3 (a Class marker cover is a verdict; strict refuses it
   through the paint refusal, origin source). Decision 104(1)-(2) (`f3c0510e4`, review round 80): verify
   reports a failed drawable paint certificate on every built-in backend (0 of 7,216 real sketch-look

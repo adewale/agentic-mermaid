@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import * as marks from '../scene/marks.ts'
 import { readFileSync } from 'node:fs'
 import { connectorMarkerPaintRegions, nodePaintBounds } from '../scene/bounds.ts'
-import { certifyDirectPaint, certifyScenePaint, prepareMarkerPolygonInk, compareMarkerStrokeInk } from '../scene/paint-certification.ts'
+import { certificationWithoutEmissionCharge, certifyDirectPaint, certifyScenePaint, leaveUnverified, prepareMarkerPolygonInk, compareMarkerStrokeInk } from '../scene/paint-certification.ts'
 import type { Geometry, MarkPaint, SceneDoc, SceneNode, SceneTransform, MarkerDescriptor } from '../scene/ir.ts'
 import { preparePixelText, transferRetainedPixelText } from '../shared/prepared-text.ts'
 import { admitFamilyScene } from '../scene/admission.ts'
@@ -1449,6 +1449,28 @@ test('shaft checks use composed final transforms and preserve only incident card
   expect(certifyScenePaint({ ...scene([group]), width: 400, height: 400 }).issues).toContainEqual(expect.objectContaining({ code: 'CONNECTOR_CARD_CROSSING', id: 'route', by: 'unrelated' }))
   const ownCard = marks.shape({ ...card, owner: { id: 'B', role: 'node' } })
   expect(certifyScenePaint(scene([edge, ownCard])).status).toBe('passed')
+})
+
+// Plan decision 106(3): a direct drawing's emission charges the allowance
+// before its check begins (decision 17). The same check on the same paint
+// records, started from nothing, counts only its own work, so the certificate
+// without the charge is the uncharged check's. A certificate made from it
+// keeps the record; a check that ran out of its allowance keeps none.
+test('a certificate without its emission charge is the same check started from nothing', () => {
+  const context = { positioned: { width: 100, height: 80 }, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } }
+  const producer: DrawingProducer = factory => ({ ...scene([]), parts: [factory.shape({ id: 'card', role: 'node', owner: { id: 'card', role: 'node' }, geometry: { kind: 'rect', x: 10, y: 10, width: 80, height: 60 }, paint: { fill: '#fff', stroke: '#111' } })] })
+  const drawing = drawDirect(producer, context, 'flowchart', undefined, true)
+  const charged = certifyDirectPaint(drawing.header, drawing.paint), uncharged = certifyScenePaint(producer(marks, context))
+  expect(charged.checks.operations).toBeGreaterThan(uncharged.checks.operations)
+  expect(certificationWithoutEmissionCharge(charged)).toEqual(uncharged)
+  expect(certificationWithoutEmissionCharge(uncharged)).toBe(uncharged)
+  const derived = leaveUnverified(charged, [{ code: 'OUTPUT_SCOPE', message: 'derived' }])
+  expect(certificationWithoutEmissionCharge(derived)).toEqual(leaveUnverified(uncharged, [{ code: 'OUTPUT_SCOPE', message: 'derived' }]))
+  const d = `M5 5${' L95 5 L5 5'.repeat(35_000)}`
+  const edge = marks.connector({ id: 'long-route', role: 'edge', lineStyle: 'solid', geometry: { kind: 'path', d, points: [{ x: 5, y: 5 }, { x: 95, y: 5 }, { x: 5, y: 5 }] }, paint: { stroke: '#111' }, endpoints: { from: 'A', to: 'B' } })
+  const spent = certifyScenePaint(scene([edge, surface()]))
+  expect(spent.issues).toContainEqual(expect.objectContaining({ code: 'CHECK_BUDGET' }))
+  expect(certificationWithoutEmissionCharge(spent)).toBeUndefined()
 })
 
 test('typed shaft parsing shares the finite final-check work budget', () => {

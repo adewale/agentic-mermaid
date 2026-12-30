@@ -375,25 +375,77 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
-- **Layout calls are faster, and lay out what the SVG call draws.**
-  `layoutMermaidWithReceipt` given a built-in family's source no longer
-  parses it into a typed diagram first unless `regions`, `actions` or `debug`
-  is asked; it parses only to report a failed layout, so a broken source fails
-  with the message it gave before, the SVG call's. A refusal of the layout
-  itself (configuration, a work limit, certification, an engine check) is
-  reported unchanged even when the source also fails that parse. Over the 656
-  real diagrams a layout call takes about 18% less time (13% with the
-  receipt's certificate read), and layout JSON and receipts are byte-identical.
-  A header separated by an entity (`erDiagram&#32;A`, `pie&#32;"a": 1`) and
-  Sequence participant IDs with a colon, which the SVG call draws, now lay out
-  instead of being refused, but only without `regions`, `actions` or `debug`:
-  those still read the typed parse, which still refuses them. `pie&#32;title`
-  fails with the Pie parser's message instead of "Resolved request planned
-  family pie, not family:unknown". A diagram over a work limit now fails the
-  layout call with the SVG call's `DiagramWorkLimitError` and message, without
-  the "Mermaid family … layout hook failed:" prefix, in every family; `verify`
-  reports it with the same code and origin, its reason losing that prefix.
-  Extension families, and parsed diagrams, are laid out as before.
+- **Layout calls are faster, lay out what the SVG call draws, and fail as it
+  fails.** `layoutMermaidWithReceipt` given a built-in family's source no
+  longer parses it into a typed diagram unless `regions`, `actions` or `debug`
+  is asked, and then only after the layout. Over the 656 real diagrams a
+  layout call takes about 18% less time (13% with the receipt's certificate
+  read), and layout JSON and receipts are byte-identical.
+  A source the SVG call refuses now fails the layout call, asked or not, with
+  the SVG call's error class and message: never the "Mermaid family … layout
+  hook failed:" wrapper, and never the typed parse's errors joined into a
+  plain `Error`. An invalid layout hint is the SVG call's `RenderConfigError`
+  "LAYOUT_HINT_INVALID: …"; a work limit its `DiagramWorkLimitError`; a
+  Flowchart syntax error its `MermaidSyntaxError`, a GitGraph one its
+  `GitGraphParseError`; a fault in a family's layout hook is the hook's own
+  error. Across 21,914 real, damaged, strict, hinted, misconfigured,
+  over-limit and test-literal sources, the class or message differed on 20,988
+  of 36,788 refusals both calls made (with and without `regions`, `actions` and
+  `debug`) and then differed on 60, all one case: a strict request in a
+  sketched look, which the layout call now certifies as the SVG call does
+  (below). The diagnostics Code Mode, `execute` and
+  `am render --format layout` report keep their codes, origins and exit
+  statuses; 3,488 of the 18,456 measured lose the "Mermaid family … layout
+  hook failed:" prefix, and `pie&#32;title` with `debug` now reports the Pie
+  parser's `MERMAID_SYNTAX_ERROR`, as without it. `verifyMermaid` still names
+  the family whose hook failed.
+  A character reference that spells a separator around the header
+  (whitespace or a line break before it, `&#10;kanban`, also after
+  frontmatter; the space or `;` after it, `erDiagram&#32;A`,
+  `journey&#32;section Work`, `xychart-beta&#32;horizontal`,
+  `stateDiagram-v2&#59;A`; or the line break that ends its line,
+  `kanban&#10;a`, `C4Context&#10;  Person(…)`) is now read as that separator
+  written out by every surface: the SVG, ASCII and Unicode drawings, the
+  layout call with or without `regions`, `actions` and `debug`,
+  `parseRegisteredMermaid` and `verifyMermaid`. One reader decides it, finding
+  the header where the request does, and every view of the source reads its
+  decision. A keyword spelled with a numeric reference is read decoded with
+  the statement its header line holds (`&#106;ourney section Work`,
+  `&#101;rDiagram A ||--o{ B : r`). Before, the drawings of
+  `journey&#32;section Work` and `&#106;ourney section Work` lost the section
+  (and a title or task written there) while `verifyMermaid` passed it;
+  `kanban&#10;a`, `requirementDiagram&#10;…`, `block&#10;…`,
+  `stateDiagram-v2&#59;A`, `&#10;journey…` and `&#101;rDiagram A …` drew but
+  failed the layout call with `regions`, `actions` or `debug` with a plain
+  "Resolved request planned family …" error; `mindmap&#10;r`,
+  `treeView-beta&#10;…`, `C4Context&#10;…`, `&#10;C4Context…` and
+  `cynefin-beta&#32;complex` were refused while the same source written out
+  draws; `verifyMermaid('&#10;block\na')` threw. `verifyMermaid` now warns
+  `UNSUPPORTED_SYNTAX` (`entity_separated_header`) once for such a header,
+  on its authored line: pinned Mermaid rejects it, or reads the reference as
+  text of the first statement. A typed diagram, an opaque body and the
+  wrapper before the header write the separator itself; a keyword spelled
+  with references keeps its spelling in an opaque body, and verify gives it
+  no warning. TreeView, Event Modeling, Railroad, Use Case and Block still
+  refuse a keyword spelled with a reference in the typed parse and in
+  `verifyMermaid` (a plain error), where the drawing may read it. 0 of the
+  656 real diagrams have a character reference on or before the header line.
+  Sequence participant IDs with a colon, which the SVG call draws, lay out
+  only without `regions`, `actions` or `debug`: the typed Sequence body still
+  refuses them. Under `layoutSafety: 'strict'` with a sketched style the
+  layout call now certifies the sketched paint the SVG call draws, as that
+  call does: it returns the layout where the SVG call draws and refuses with
+  its error otherwise. It used to refuse every such diagram with "Final paint
+  certification unverified: scene: …"; over the 656 real diagrams in each of
+  the eleven sketched looks, the two calls disagreed on all 656 and now agree
+  on all 656 (392 to 414 drawn, the rest refused, in each look). After
+  `verifyMermaid` in a sketched look, a layout receipt's certificate on the
+  same source is now verify's, as in the default look, instead of a second
+  layout and sketch (hand-drawn, 657 real diagrams: 657 redraws, 13.4 s, now
+  1, 0.5 s). An extension family
+  is laid out before its parser admits the source, so a source both calls
+  refuse fails with the SVG call's error. Parsed diagrams are laid out as
+  before.
 
 - **Drawing is faster.** Building and writing the drawn marks costs less:
   mark fields are set directly, identity attributes are read with fixed
@@ -1042,8 +1094,46 @@ read **Breaking changes** before upgrading.
   decides, so unranked flow keeps its direction), partition constraints join
   before ELK sets separate layers aside, and hinted containers skip
   post-compaction, which ignored partitions, and keep their components
-  together. Ranks that leave every node in rank zero still leave the drawing
-  unchanged.
+  together. A long link (`T -----> Q`) pushed its target past a later rank
+  (`{ ranks: { P: 1 } }` with `T --> P` drew the unlisted Q below P): the
+  pass that lengthens links now pushes every later rank on by what the move
+  takes beyond the room already between them, so a rank already clear of
+  the push stays where it is drawn unhinted, and in a group drawn against the
+  diagram's flow (`direction RL` in an LR chart) it pushes the earlier ranks,
+  which lie ahead there. A ranked group member with a lower-ranked successor in its group
+  and a link leaving the group no longer fails its first layout attempts:
+  partitioning reversed that link into the group's exit port. With a
+  parallel long link and a self-loop
+  (`N0 --> N1` in a group, `N0 ----> N2`, `N0 --> N2`, `N2 --> N2`,
+  `{ ranks: { N0: 1 } }`) no attempt was left and the render failed. A
+  group whose members no link touches lines them up along its `direction`;
+  a rank on a member now orders them along that direction too, where it
+  laid the ranks across it (pele#104's `direction TB` pair with
+  `{ ranks: { b: 1 } }` stood side by side), and its unranked members keep
+  source order in a `direction RL` or `BT` group.
+- An adjacency hint inside a group laid out with its parent no longer fails
+  the layout with an internal `TypeError` (`Cannot read properties of
+  undefined (reading 'value_0')`). The hint asks the group's child graph for
+  model order, and ELK's model-order comparison read a count only the top
+  graph keeps (elkjs fails the same way); the child now reads the joined
+  hierarchy's count. On mermaid-5094 every attempt failed for some mixed
+  hints (`{ adjacent: [['rule', 'speed-check']], ranks: { 'private-servers': 1 } }`);
+  others drew only from the fallback that lays groups out separately.
+- An adjacency hint orders siblings within a rank, and cycle breaking reverses
+  exactly the links it reverses without the hint. Its new sibling order also reached model-order cycle breaking,
+  which reversed every link running against it, cycle or not: mermaid-2793
+  with `{ adjacent: [['DB', 'Commit', 'StartTransaction']] }` drew DB above
+  the transaction that writes it, and agentflow's review example with
+  `{ adjacent: [['ok', 'analyse', 'changes']] }` drew its verdict first.
+  Cycle breaking now reads the siblings' order from before the hint, so it
+  reverses the links it reverses without the hint. Nodes on different ranks
+  stay apart: of 441 asked pairs in 336 real-diagram adjacency sets, the 76
+  that stood together only by turning a link around or laying it sideways
+  no longer do.
+- Layout hints that ask for nothing (`{}`, empty lists, or ranks that leave
+  every node at rank zero) draw exactly as no hints. Labelled links between
+  the same pair of nodes were drawn bent instead of as straight parallels, up
+  to 47 px taller or 41 px wider (2 of the 656 real diagrams changed).
 - Layout hints are resolved once per render, against the whole diagram,
   before any layout attempt. An invalid hint (an unknown node or edge,
   conflicting or repeated adjacency) is a configuration error in every family

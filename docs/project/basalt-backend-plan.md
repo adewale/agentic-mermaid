@@ -2825,7 +2825,33 @@ parse detects a header as the request's resolution does (R82-1), and an invalid 
 layout call unwrapped; a "surfaces disagree" invariant, so it needs no real-input count. (6) Before the
 #636 fix merges, investigate `rs-renderer#152` (a turned group in an LR chart: 8 crossings, and the fix
 adds a shared run) and what fixing it would take; whether #636 closes with the PR into main is decided on
-that evidence. Options A and C (decision 104) stay open.
+that evidence.
+
+**107. Options A and C are dropped (owner, 30 December, about 04:25 UTC: "Yes to 1 and 2").** Neither
+is built; both stay recorded with their measurements, to revisit only on evidence from real usage.
+Option A (the SVG render of Architecture, C4, ER, Class and Sequence also stores its layout in the
+output cache) costs every SVG-only render of those families 1.034 [1.025, 1.043] to save 10% only when
+a layout call follows, and the stored layout has no certificate; verify's cache entries (decision
+104(2)) give the larger saving where repeats happen, and option B removed the second parse. Option C
+(a `layout` field on `renderMermaidWithActions`) would add public API that returns no receipts or
+certificates and, for Flowchart and State, a layout different from `layoutMermaidWithReceipt`'s, so two
+surfaces would disagree; agents wanting both use verify or the two receipt calls. Decision 106(3) is the
+route to reuse for the staged families.
+
+**108. `rs-renderer#152` joins the real-diagram corpus, and the strict sketched layout checks the sketch
+(owner, 30 December, about 09:15 UTC: "Yes to 2 and 4").** (2) The `rs-renderer#152` diagram is added to
+the real-diagram corpus, so the #636 sprawl work and its one misleading shared line there are measured
+like every other real diagram. (4) Under `layoutSafety: 'strict'` with a sketched style, the layout call
+certifies the sketched paint as the SVG call does, so both calls draw and refuse the same sources;
+before, the layout call refused every such diagram with "Final paint certification unverified". The
+#636 merge (question 1), the draft pull request (question 3) and the two recorded gaps (question 5)
+are not decided.
+
+**109. The #636 fix merges only once it makes no real diagram worse (owner, 30 December, about 11:15 UTC:
+"1- yes").** With `rs-renderer#152` in the corpus, the fix on `basalt/subgraph-sprawl` draws one misleading
+shared run there, a finding §2 of `diagram-quality.md` ranks above crossings, bends and area, and a split
+sibling row on `frankenmermaid-14`. The lane removes the shared run on `rs-renderer#152` and tries to avoid
+the split row; the fix merges only if `quality:impact` over the 657 real diagrams shows nothing worse.
 
 ## 11. Sources
 
