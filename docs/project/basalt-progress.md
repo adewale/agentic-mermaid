@@ -83,7 +83,13 @@ session). Decisions 1-108 (plan §10) set the rules; the performance programme
   by a 32 px overlap; its cause is a feedback edge making R a second parent of OTHER, and fixing it means
   redesigning the rs-renderer#29 guard (three variants measured, each worse on rs-renderer#29); generated
   `cyc:RL/TB` and `cyc:RL/BT` go from 1 to 2 crossings and a `rowMixed:BT/BT` route leaves its group and
-  returns (0 real).
+  returns (0 real). Unit suite red since the entity-header merge (`2aab836dd`, round 89; found by CI machine 2's
+  full run on `cda90f964`, 21,869 pass, 2 fail): `terminal-output-contract.test.ts` "model reuse respects
+  admitted entity decoding" (a reference-spelled header separator changes whether a label's tags are read)
+  and `timeline-direction-diagnosis.test.ts` "entity-encoded family whitespace" (`timeline&#32;TB` written
+  back decoded). The integrator merged on focused runs that did not include these files; the arrow-record lane
+  reported both as failing at its base and the integrator did not act on it. Both belong to decision 110 and
+  are settled on `basalt/reference-content`; every merge from here runs the complete unit suite first.
 - **Merged 30 December, 03:50-06:15 UTC:** option B (`88e89617d`, round 82): a plain layout call parses
   only to diagnose a failure. Certificates frozen where made and shared by the output cache (`c16204ce2`,
   round 80). Decision 106(5) (`5dcc75d69`, round 84): the layout call fails with the SVG call's own error
