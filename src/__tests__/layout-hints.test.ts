@@ -163,8 +163,17 @@ test('partition zero leaves cyclic ELK placement unconstrained', () => {
 
 // Ranks that leave every node in partition zero constrain nothing, so they
 // must not switch the engine's cycle breaking or compaction either.
-test('all-zero ranks retain the unhinted drawing', () => {
-  expect(renderMermaidSVGWithReceipt(SOURCE, { layoutHints: { ranks: { A: 0, D: 0 } } }).svg).toBe(renderMermaidSVGWithReceipt(SOURCE).svg)
+// Hints that ask for nothing take the unhinted path, including the straight
+// placement of parallel labelled links.
+const PARALLEL_LABELS = 'flowchart LR\n A -->|one| B\n A -->|two| B'
+test.each([
+  [SOURCE, { ranks: { A: 0, D: 0 } }],
+  [SOURCE, {}],
+  [PARALLEL_LABELS, {}],
+  [PARALLEL_LABELS, { ranks: { A: 0 } }],
+  [PARALLEL_LABELS, { ranks: {}, adjacent: [], shortEdges: [] }],
+] as [string, GraphLayoutHints][])('all-zero ranks retain the unhinted drawing: %j %j', (source, layoutHints) => {
+  expect(renderMermaidSVGWithReceipt(source, { layoutHints }).svg).toBe(renderMermaidSVGWithReceipt(source).svg)
 })
 
 
@@ -220,11 +229,12 @@ test('ELK rank, order and shortness preferences retain authored reciprocal occur
 // cycle breaking re-reversed the edges partitioning had reversed (a ranked node
 // with an unlisted successor), leaving a backward edge that crashed layout, or
 // that a guard skipped when it left the last layer. Post-compaction slid a sink
-// node back into an earlier rank's band.
+// node back into an earlier rank's band, and lengthening a link after
+// placement pushed its target past a later rank.
 // Each graph below is acyclic, so arrows within one rank must also run forward.
 // A nested row draws `body` in group S (a State composite in a State row), in
 // its own direction where `within` is set, and `out` after the group.
-test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: string; body: string; ranks: Record<string, number>; nested?: boolean; state?: boolean; out?: string; within?: string }> => [
+test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: string; body: string; ranks: Record<string, number>; nested?: boolean; state?: boolean; out?: string; within?: string; unmoved?: string }> => [
   { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 } },
   { direction, body: 'mul -->|lhs| div\n mul -->|rhs| three\n div -->|lhs| six\n div -->|rhs| two', ranks: { mul: 1 } },
   { direction, body: 'A -->|x| B\n B --> C', ranks: { A: 1 } },
@@ -245,36 +255,54 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // component of the group's own layout, packed side by side whatever their rank.
   { direction, body: 'A\n R\n Z\n B', out: 'Y --> B\n X --> A', ranks: { R: 1 }, nested: true },
   { direction, body: 'A\n R\n Z\n B', out: 'Y --> B\n X --> A', ranks: { R: 1 }, nested: true, state: true },
+  // A link's length pushed its unlisted target past a later rank: the pass
+  // that lengthens links after placement did not carry the ranks along.
+  { direction, body: 'T --> P\n T -----> Q', ranks: { P: 1 } },
+  { direction, body: 'T --> P\n T -----> Q', ranks: { P: 1 }, nested: true },
+  // A later rank already clear of a long link's push stays where it is
+  // unhinted: the push carried P down by the whole length of T ---> Q.
+  { direction, body: 'T --> A\n A --> B\n B --> C\n C --> P\n T ---> Q', ranks: { P: 1 }, unmoved: 'P' },
+  // A child group is a rank-zero item of its container: its box ends before
+  // a later rank begins, also when a long link into it moves its members.
+  { direction, body: 'T --> P\n subgraph G\n g1 --> g2\n end\n T -------> g1', ranks: { P: 1 } },
+  { direction, body: 'subgraph I\n i1 --> i2\n end\n T --> P\n T -----> i1', ranks: { P: 1 }, nested: true },
+  // Partitioning reversed the ranked member's link into the group's exit
+  // port, which must keep only incoming links; every default attempt failed,
+  // and with a parallel long link and a self-loop no attempt was left.
+  { direction, body: 'N0 --> N1', out: 'N0 ----> N2\n N2 --> N2\n N0 --> N2', ranks: { N0: 1 }, nested: true },
   // State diagrams share the hints and both defects.
   { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 }, state: true },
   { direction, body: 'A --> B\n B --> C\n A --> D', ranks: { A: 0, B: 1, C: 2, D: 2 }, state: true },
-]))('ranks order the drawn nodes along the flow: $direction $ranks $body $out (state: $state, within: $within)', ({ direction, body, ranks, nested, state, out, within }) => {
+]))('ranks order the drawn nodes along the flow: $direction $ranks $body $out (state: $state, within: $within)', ({ direction, body, ranks, nested, state, out, within, unmoved }) => {
   const header = state ? `stateDiagram-v2\n direction ${direction === 'TD' ? 'TB' : direction}` : `flowchart ${direction}`
   const group = state ? ['state S {', '}'] : ['subgraph S', 'end']
   const source = nested ? `${header}\n ${group[0]}${within ? `\n direction ${within}` : ''}\n ${body}\n ${group[1]}${out ? `\n ${out}` : ''}` : `${header}\n ${body}`
   const placed = layout(source, { ranks })
-  const authored = `${body}\n${out ?? ''}`.split('\n').filter(line => line.includes('-->')).map(line => line.trim().replace(/ -->(\|[^|]*\|)? /, '->'))
+  const authored = `${body}\n${out ?? ''}`.split('\n').filter(line => line.includes('-->')).map(line => line.trim().replace(/ -+->(\|[^|]*\|)? /, '->'))
   expect(placed.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(authored.sort())
   // The flow axis of a container: the group's own direction where it has one.
   const flow = (parent: string | undefined) => parent === 'S' && within ? within : direction
   // Flow-axis interval of a node, oriented so that the flow runs forward.
-  const span = (node: typeof placed.nodes[number]): readonly [number, number] => {
+  const span = (node: { parentId?: string; x: number; y: number; w: number; h: number }): readonly [number, number] => {
     const along = flow(node.parentId), vertical = along === 'TD' || along === 'TB' || along === 'BT'
     const sign = along === 'BT' || along === 'RL' ? -1 : 1
     const [start, size] = vertical ? [node.y, node.h] : [node.x, node.w]
     return sign > 0 ? [start, start + size] : [-(start + size), -start]
   }
+  // A group is an item of rank zero in its parent container.
   const rank = (id: string) => ranks[id] ?? 0
-  for (const early of placed.nodes) for (const late of placed.nodes) {
+  const items = [...placed.nodes, ...placed.groups]
+  for (const early of items) for (const late of items) {
     if (early.parentId !== late.parentId || rank(early.id) >= rank(late.id)) continue
     expect({ early: early.id, late: late.id, ends: span(early)[1] < span(late)[0] }).toEqual({ early: early.id, late: late.id, ends: true })
   }
   // Within one rank these acyclic graphs keep every authored arrow forward.
   const node = (id: string) => placed.nodes.find(candidate => candidate.id === id)!
   for (const edge of placed.edges) {
-    if (rank(edge.from) !== rank(edge.to) || node(edge.from).parentId !== node(edge.to).parentId) continue
+    if (edge.from === edge.to || rank(edge.from) !== rank(edge.to) || node(edge.from).parentId !== node(edge.to).parentId) continue
     expect({ edge: `${edge.from}->${edge.to}`, forward: span(node(edge.from))[1] < span(node(edge.to))[0] }).toEqual({ edge: `${edge.from}->${edge.to}`, forward: true })
   }
+  if (unmoved) expect(span(node(unmoved))[0]).toBe(span(layout(source).nodes.find(candidate => candidate.id === unmoved)!)[0])
 })
 
 // A rank on one state must not turn the rest of the flow around: with

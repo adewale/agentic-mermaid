@@ -1061,8 +1061,20 @@ read **Breaking changes** before upgrading.
   decides, so unranked flow keeps its direction), partition constraints join
   before ELK sets separate layers aside, and hinted containers skip
   post-compaction, which ignored partitions, and keep their components
-  together. Ranks that leave every node in rank zero still leave the drawing
-  unchanged.
+  together. A long link (`T -----> Q`) pushed its target past a later rank
+  (`{ ranks: { P: 1 } }` with `T --> P` drew the unlisted Q below P): the
+  pass that lengthens links now pushes every later rank on by what the move
+  takes beyond the room already between them, so a rank already clear of
+  the push stays where it is drawn unhinted. A ranked group member with a lower-ranked successor in its group
+  and a link leaving the group no longer fails its first layout attempts:
+  partitioning reversed that link into the group's exit port. With a
+  parallel long link and a self-loop
+  (`N0 --> N1` in a group, `N0 ----> N2`, `N0 --> N2`, `N2 --> N2`,
+  `{ ranks: { N0: 1 } }`) no attempt was left and the render failed.
+- Layout hints that ask for nothing (`{}`, empty lists, or ranks that leave
+  every node at rank zero) draw exactly as no hints. Labelled links between
+  the same pair of nodes were drawn bent instead of as straight parallels, up
+  to 47 px taller or 41 px wider (2 of the 656 real diagrams changed).
 - Layout hints are resolved once per render, against the whole diagram,
   before any layout attempt. An invalid hint (an unknown node or edge,
   conflicting or repeated adjacency) is a configuration error in every family
