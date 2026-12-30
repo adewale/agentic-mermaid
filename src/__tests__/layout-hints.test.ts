@@ -259,6 +259,10 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // that lengthens links after placement did not carry the ranks along.
   { direction, body: 'T --> P\n T -----> Q', ranks: { P: 1 } },
   { direction, body: 'T --> P\n T -----> Q', ranks: { P: 1 }, nested: true },
+  // A child group is a rank-zero item of its container: its box ends before
+  // a later rank begins, also when a long link into it moves its members.
+  { direction, body: 'T --> P\n subgraph G\n g1 --> g2\n end\n T -------> g1', ranks: { P: 1 } },
+  { direction, body: 'subgraph I\n i1 --> i2\n end\n T --> P\n T -----> i1', ranks: { P: 1 }, nested: true },
   // Partitioning reversed the ranked member's link into the group's exit
   // port, which must keep only incoming links; every default attempt failed,
   // and with a parallel long link and a self-loop no attempt was left.
@@ -276,14 +280,16 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // The flow axis of a container: the group's own direction where it has one.
   const flow = (parent: string | undefined) => parent === 'S' && within ? within : direction
   // Flow-axis interval of a node, oriented so that the flow runs forward.
-  const span = (node: typeof placed.nodes[number]): readonly [number, number] => {
+  const span = (node: { parentId?: string; x: number; y: number; w: number; h: number }): readonly [number, number] => {
     const along = flow(node.parentId), vertical = along === 'TD' || along === 'TB' || along === 'BT'
     const sign = along === 'BT' || along === 'RL' ? -1 : 1
     const [start, size] = vertical ? [node.y, node.h] : [node.x, node.w]
     return sign > 0 ? [start, start + size] : [-(start + size), -start]
   }
+  // A group is an item of rank zero in its parent container.
   const rank = (id: string) => ranks[id] ?? 0
-  for (const early of placed.nodes) for (const late of placed.nodes) {
+  const items = [...placed.nodes, ...placed.groups]
+  for (const early of items) for (const late of items) {
     if (early.parentId !== late.parentId || rank(early.id) >= rank(late.id)) continue
     expect({ early: early.id, late: late.id, ends: span(early)[1] < span(late)[0] }).toEqual({ early: early.id, late: late.id, ends: true })
   }
