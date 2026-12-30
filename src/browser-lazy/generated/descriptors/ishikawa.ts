@@ -142,7 +142,6 @@ const descriptorData = Object.freeze({
   "example": "ishikawa\n  Slow release\n  Process\n    Manual checks\n  Tooling\n    Slow builds"
 } as const),
   detect: familyDetection.detectsIshikawaFamily,
-  detectLoose: familyDetection.detectsIshikawaFamily,
 })
 
 export default descriptorData

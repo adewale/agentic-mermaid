@@ -6,8 +6,8 @@
  */
 import { afterAll, beforeAll, describe, it, expect } from 'bun:test'
 import { parseSequenceDiagram, readSequenceStatements } from '../sequence/parser.ts'
-import { parseSequenceBody, renderSequence, sequenceUnsupportedSyntaxWarnings } from '../agent/sequence-body.ts'
-import { parseRegisteredMermaid, asSequence, mutate, serializeMermaid } from '../agent/index.ts'
+import { parseSequenceBody, renderSequence } from '../agent/sequence-body.ts'
+import { parseRegisteredMermaid, asSequence, layoutMermaidWithReceipt, mutate, serializeMermaid } from '../agent/index.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { layoutSequenceDiagram } from '../sequence/layout.ts'
@@ -115,22 +115,26 @@ describe('parseSequenceDiagram – actors', () => {
     expect(() => renderSequence({ kind: 'sequence', participants: [], messages: [], statements: [{ kind: 'opaque-block', lines: [declaration] }] })).toThrow('Sequence participant ID')
   })
 
+  // A declaration ID that cannot be written back is refused by the parser's
+  // one rule, for the drawing as for the editor (owner decision 110(2)).
   it.each([
-    ['participant note:0 as Authored', 'note:0', 'Authored', 'participant'],
-    ['actor B:start as Named', 'B:start', 'Named', 'actor'],
-    ['participant title:C@{ "type": "control", "alias": "Control" }', 'title:C', 'Control', 'control'],
-    ['create participant item:0 as Created', 'item:0', 'Created', 'participant'],
-  ] as const)('preserves clear family-parser colon IDs but refuses a typed body that cannot write them: %s', (declaration, id, label, type) => {
+    'participant note:0 as Authored',
+    'actor B:start as Named',
+    'participant title:C@{ "type": "control", "alias": "Control" }',
+    'create participant item:0 as Created',
+  ])('refuses a colon declaration ID on every surface: %s', declaration => {
     const source = `sequenceDiagram\n${declaration}\nparticipant A as Before\nA->>B: Unchanged`
-    // A create no later message reaches binds at the message right after it.
-    expect(parse(source).actors[0]).toEqual({ id, label, type, ...(declaration.startsWith('create') ? { createMessageIndex: 0 } : {}) })
-    expect(sequenceUnsupportedSyntaxWarnings(source)).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'sequence_participant_id_extension', line: 2 }))
+    const message = 'Rename this ID and its references, and put display punctuation in an alias'
+    expect(() => parse(source)).toThrow(message)
+    expect(readSequenceStatements([declaration]).issues).toContainEqual({ syntax: 'sequence_participant_id', line: 0, message: expect.stringContaining(message) })
     const parsed = parseRegisteredMermaid(source)
     expect(parsed.ok).toBe(false)
-    if (!parsed.ok) expect(parsed.error).toContainEqual(expect.objectContaining({ code: 'PARSE_FAILED', message: expect.stringContaining('rename this ID and its references') }))
-    expect(() => parseSequenceBody([declaration])).toThrow('Typed editing and serialization require a portable ID')
-    expect(() => renderSequence({ kind: 'sequence', participants: [], messages: [], statements: [{ kind: 'opaque-block', lines: [declaration] }] })).toThrow('Typed editing and serialization require a portable ID')
-    expect(verifyMermaid(source).warnings).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: expect.stringContaining('Typed editing and serialization require a portable ID') }))
+    if (!parsed.ok) expect(parsed.error).toContainEqual(expect.objectContaining({ code: 'PARSE_FAILED', message: expect.stringContaining(message) }))
+    expect(() => parseSequenceBody([declaration])).toThrow(message)
+    expect(() => renderSequence({ kind: 'sequence', participants: [], messages: [], statements: [{ kind: 'opaque-block', lines: [declaration] }] })).toThrow(message)
+    expect(() => renderMermaidSVG(source)).toThrow(message)
+    for (const ask of [{}, { regions: true }, { actions: true }, { debug: true }]) expect(() => layoutMermaidWithReceipt(source, ask)).toThrow(message)
+    expect(verifyMermaid(source).warnings).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: expect.stringContaining(message) }))
   })
 
   it.each(['A+B', 'A/B', 'A\\B', 'A(B)', 'create)', '$', '資料'])('keeps valid punctuation and Unicode declaration IDs: %s', id => {

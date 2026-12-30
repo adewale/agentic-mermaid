@@ -1,7 +1,6 @@
 import { sourceLineStarts, sourcePointAt, sourceSpan } from './shared/source-spans.ts'
 export { sourceLineStarts, sourcePointAt, sourceSpan } from './shared/source-spans.ts'
 import { isMermaidConfigDirective } from './shared/pinned-mermaid-config/directive-types.ts'
-import { decodeXML } from 'entities'
 import type { FamilyDescriptor } from './agent/families.ts'
 import { detectInstalledFamilyDescriptorFromFirstLine, installedFamilyStatementEnds } from './shared/family-router.ts'
 import type {
@@ -32,12 +31,9 @@ type MermaidFamilyDescriptorClassification =
 
 /** Internal descriptor-bearing classification captures one immutable registry
  * snapshot across detection and dispatch. */
-export function classifyMermaidFamilyDescriptorFromFirstLine(
-  firstLine: string,
-  mode: 'strict' | 'loose' = 'strict',
-): MermaidFamilyDescriptorClassification {
+export function classifyMermaidFamilyDescriptorFromFirstLine(firstLine: string): MermaidFamilyDescriptorClassification {
   const semanticFirstLine = normalizeFamilyDetectionLine(firstLine)
-  const family = detectInstalledFamilyDescriptorFromFirstLine(semanticFirstLine, mode)
+  const family = detectInstalledFamilyDescriptorFromFirstLine(semanticFirstLine)
   if (family) return { kind: 'registered', family }
   const upstream = findUpstreamFamilyByHeader(semanticFirstLine)
   if (upstream) return { kind: 'upstream', match: upstream }
@@ -79,7 +75,7 @@ function accessibilityDirectiveSpans(
   const physical = [...source.slice(bodyStart).matchAll(/[^\r\n]*(?:\r\n?|\n|$)/g)]
   const physicalLines = physical.map(match => match[0])
   const authored = source.slice(bodyStart)
-  const quoted = installedFamilyStatementEnds(decodeXML(header), maskMermaidConfigForGrammar(authored).split(/\r\n?|\n/), capturedFamily)
+  const quoted = installedFamilyStatementEnds(header, maskMermaidConfigForGrammar(authored).split(/\r\n?|\n/), capturedFamily)
   const regions = classifyGrammarAccessibilityRegions(authored, quoted)
   const grammar = authored.split('')
   for (const region of regions.directives) for (let offset = region.start; offset < region.end; offset++) if (grammar[offset] !== '\r' && grammar[offset] !== '\n') grammar[offset] = ' '
@@ -89,7 +85,7 @@ function accessibilityDirectiveSpans(
   const spans: SourceSpan[] = []
   // A line inside a statement's quoted text is the family's, as in source
   // normalization.
-  const statementEnds = installedFamilyStatementEnds(decodeXML(header), lines, capturedFamily)
+  const statementEnds = installedFamilyStatementEnds(header, lines, capturedFamily)
   for (let index = 0; index < lines.length; index++) {
     const directive = parseAccessibilityDirective(lines, index)
     // An unclosed block consumes the remainder of the source. Continuing
@@ -171,9 +167,6 @@ export function sourcePreservationSpans(
   header: string,
   familyLineBoundary?: number,
   capturedFamily?: FamilyDescriptor | null,
-  /** Where a statement the parse read off the header line starts, when no
-   * authored space or `;` separates it (`erDiagram&#32;A`). */
-  statementStart?: number,
 ): PreservedSourceSpans {
   const lineStarts = sourceLineStarts(source)
   let headerStart = -1
@@ -195,15 +188,12 @@ export function sourcePreservationSpans(
     // family's grammar reads one there, a space; it belongs to the body.
     const suffix = trimmed.startsWith(header) ? trimmed.slice(header.length) : ''
     const semicolon = /^\s*;/.test(suffix)
-    const inline = suffix !== '' && statementStart !== undefined && statementStart > lineStart && statementStart <= lineEnd
-    if (trimmed === header || semicolon || inline || (/^\s/.test(suffix) && splitHeaderStatement(trimmed) !== trimmed)) {
+    if (trimmed === header || semicolon || (/^\s/.test(suffix) && splitHeaderStatement(trimmed) !== trimmed)) {
       const relativeStart = raw.indexOf(header)
       headerStart = lineStart + relativeStart
       headerEnd = headerStart + header.length
       if (trimmed === header) {
         payloadStart = ending ? ending.index + ending[0].length : source.length
-      } else if (inline && !semicolon) {
-        payloadStart = statementStart!
       } else {
         payloadStart = semicolon ? source.indexOf(';', headerEnd) + 1 : headerEnd
         while (payloadStart < lineEnd && /[ \t]/.test(source[payloadStart]!)) payloadStart++
@@ -231,11 +221,8 @@ export function sourcePreservationSpans(
   })
 }
 
-export function classifyMermaidFamilyFromFirstLine(
-  firstLine: string,
-  mode: 'strict' | 'loose' = 'strict',
-): MermaidFamilyClassification {
-  const classification = classifyMermaidFamilyDescriptorFromFirstLine(firstLine, mode)
+export function classifyMermaidFamilyFromFirstLine(firstLine: string): MermaidFamilyClassification {
+  const classification = classifyMermaidFamilyDescriptorFromFirstLine(firstLine)
   return classification.kind === 'registered'
     ? { kind: 'registered', familyId: classification.family.id }
     : classification
@@ -331,20 +318,18 @@ export class MermaidFamilyDetectionError extends Error {
 export function requireRegisteredMermaidFamily(
   firstLine: string,
   source: string,
-  mode: 'strict' | 'loose' = 'strict',
   familyLineBoundary?: number,
 ): FamilyId {
-  return requireRegisteredMermaidFamilyDescriptor(firstLine, source, mode, familyLineBoundary).id
+  return requireRegisteredMermaidFamilyDescriptor(firstLine, source, familyLineBoundary).id
 }
 
 export function requireRegisteredMermaidFamilyDescriptor(
   firstLine: string,
   source: string,
-  mode: 'strict' | 'loose' = 'strict',
   familyLineBoundary?: number,
   authoredHeader?: string,
 ): FamilyDescriptor {
-  const classification = classifyMermaidFamilyDescriptorFromFirstLine(firstLine, mode)
+  const classification = classifyMermaidFamilyDescriptorFromFirstLine(firstLine)
   if (classification.kind === 'registered') return classification.family
   throw new MermaidFamilyDetectionError(
     familyDetectionDiagnostic(classification, source, familyLineBoundary, authoredHeader, null),

@@ -1014,7 +1014,7 @@ function renderCreate(statement: SequenceCreateStatement): string {
 }
 
 function assertParticipantDeclarations(source: ReturnType<typeof readSequenceStatements>): void {
-  const problem = source.issues.find(issue => issue.syntax === 'sequence_participant_id' || issue.syntax === 'sequence_participant_id_extension')
+  const problem = source.issues.find(issue => issue.syntax === 'sequence_participant_id')
   if (problem) {
     const statement = source.statements.find(entry => entry.line === problem.line && entry.error instanceof SequenceParticipantIdError)
     throw new SequenceParticipantIdError(problem.message, { diagramType: 'sequence', line: problem.line + 1, column: statement === undefined ? undefined : statement.column + statement.raw.search(/\S/) + 1 })

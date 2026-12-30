@@ -144,7 +144,6 @@ test('entity-encoded Pie directive grammar does not consume authored title entit
   for (const [source, authoredTitle, visible] of [
     ['pie title A#65;B\n  "X" : 1\n', 'A#65;B', 'AAB'],
     ['pie title A;B\n  "X" : 1\n', 'A;B', 'A;B'],
-    ['pie&#32;title A&#65;B\n  "X" : 1\n', 'A&#65;B', 'A&AB'],
     ['pie\n  t&#105;tle A&#65;B\n  "X" : 1\n', 'A&#65;B', 'A&AB'],
     ['pie title &#32;X\n  "X" : 1\n', '&#32;X', '& X'],
     ['pie\n  title &#32;X\n  "X" : 1\n', '&#32;X', '& X'],
@@ -157,7 +156,7 @@ test('entity-encoded Pie directive grammar does not consume authored title entit
     expect(serializeMermaid(agent.value)).toContain(`title ${authoredTitle}`)
     expect(decodeXML(titleXml(source))).toBe(visible)
     const firstLineLength = source.indexOf('\n')
-    if (source.startsWith('pie title') || source.startsWith('pie&#32;title')) {
+    if (source.startsWith('pie title')) {
       expect(agent.value.source.spans?.preserved.header.end.offset).toBe(firstLineLength)
       expect(agent.value.source.spans?.preserved.body.start.offset).toBe(firstLineLength + 1)
     }

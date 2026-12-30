@@ -231,7 +231,6 @@ const descriptorData = Object.freeze({
   "example": "xychart-beta\n  title \"Revenue\"\n  x-axis [Q1, Q2, Q3]\n  y-axis \"USD\" 0 --> 100\n  bar [45, 62, 80]"
 } as const),
   detect: familyDetection.detectsXychartFamily,
-  detectLoose: familyDetection.detectsXychartFamily,
 })
 
 export default descriptorData

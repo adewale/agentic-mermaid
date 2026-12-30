@@ -410,7 +410,7 @@ test('Kanban payload parsing decodes transport XML once and preserves authored l
   expect(span).toBeDefined()
   expect(source.slice(span!.start.offset, span!.end.offset)).toBe('A&amp;amp;@{literal\rB')
   const expected = ['A&amp;@{literal\rB', 'Task&amp;\rOne']
-  for (const renderedSource of [source, source.replace('kanban', 'kanb&#97;n')]) {
+  for (const renderedSource of [source]) {
     const tags = scanSvgStartTags(renderMermaidSVG(renderedSource, { embedFontImport: false }))
     expect(tags.filter(tag => decodedSvgAttributeValue(tag, 'data-id') !== undefined && decodedSvgAttributeValue(tag, 'data-id') !== 'diagram-title').map(tag => decodedSvgAttributeValue(tag, 'data-id'))).toEqual(expected)
     expect(renderMermaidASCIIWithMeta(renderedSource, { colorMode: 'none' }).regions.filter(region => region.kind === 'band' || region.kind === 'node').map(region => region.id)).toEqual(expected)

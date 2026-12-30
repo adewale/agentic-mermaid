@@ -394,7 +394,6 @@ describe('gantt lexical text and structure-level failures', () => {
   })
 
   const opaqueCases: Array<[string, string]> = [
-    ['header suffix', 'gantt LR\n  Task :t1, 2024-01-01, 1d'],
     ['duplicate task ids', 'gantt\n  A :x, 2024-01-01, 1d\n  B :x, 2024-01-02, 1d'],
     ['unclosed accDescr block', 'gantt\n  accDescr {\n    never closed\n  Task :t1, 2024-01-01, 1d'],
   ]

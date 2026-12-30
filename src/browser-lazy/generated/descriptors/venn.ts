@@ -113,7 +113,6 @@ const descriptorData = Object.freeze({
   "example": "venn-beta\nset A[\"Frontend\"]:20\nset B[\"Backend\"]:12\nunion A,B[\"Shared\"]:3"
 } as const),
   detect: familyDetection.detectsVennFamily,
-  detectLoose: familyDetection.detectsVennFamily,
 })
 
 export default descriptorData

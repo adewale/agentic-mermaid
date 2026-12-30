@@ -241,7 +241,6 @@ const descriptorData = Object.freeze({
   "example": "flowchart TD\n  A[Start] --> B{Ship?}\n  B -->|yes| C[Deploy]\n  B -->|no| D[Fix]"
 } as const),
   detect: familyDetection.detectsFlowchartFamily,
-  detectLoose: familyDetection.detectsFlowchartFamily,
 })
 
 export default descriptorData

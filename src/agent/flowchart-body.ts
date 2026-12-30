@@ -16,6 +16,7 @@
 // ============================================================================
 
 import { parseMermaid as parseFlowchartLegacy } from '../parser.ts'
+import { flowchartIdsMermaidRejects } from './flowchart-unsupported.ts'
 import { MermaidSyntaxError } from '../shared/syntax-error.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { cleanupMermaidSource } from '../shared/mermaid-cleanup.ts'
@@ -34,6 +35,7 @@ import {
   scanFlowchart,
   checkedFlowchartStyleProps,
   flowchartStyleValueCanSerialize,
+  flowchartIdCharMermaidRejects,
 } from '../flowchart-lexer.ts'
 import { parseFlowchartLabel, writeFlowchartLabelText } from '../flowchart-labels.ts'
 import type { LabelContent } from '../shared/display-text.ts'
@@ -122,10 +124,9 @@ function subgraphIdError(id: string): MutationError | undefined {
 }
 
 function readsBackAs(id: string, source: string, same: (graph: MermaidGraph) => boolean): boolean {
-  // Our reader is generous; Mermaid 12.2.0's flowchart lexer reads a
-  // non-ASCII identifier character only when it is a letter (not `¹`, `٣`,
-  // a combining mark, an emoji or a joiner).
-  if (/[\r\n\u2028\u2029]|[^\x00-\x7F\p{L}]/u.test(id)) return false
+  // Our reader is generous; an id it reads that pinned Mermaid does not
+  // (flowchartIdCharMermaidRejects) is never written.
+  if (flowchartIdCharMermaidRejects(id) !== undefined) return false
   try {
     return same(parseFlowchartLegacy(source))
   } catch {
@@ -136,7 +137,9 @@ function readsBackAs(id: string, source: string, same: (graph: MermaidGraph) => 
 export function parseFlowchartBody(canonicalSource: string, opaqueSource = canonicalSource): Result<FlowchartBody | Extract<DiagramBody, { kind: 'opaque' }>, ParseError[]> {
   try {
     const graph = parseFlowchartLegacy(canonicalSource)
-    if (nonportableNodeId(graph) !== undefined || !portableGraphStyles(graph)) return ok({ kind: 'opaque', family: 'flowchart', source: opaqueSource })
+    // An id pinned Mermaid cannot read is drawn and kept as written
+    // (flowchartIdsMermaidRejects, the walk verify warns from).
+    if (nonportableNodeId(graph) !== undefined || !portableGraphStyles(graph) || flowchartIdsMermaidRejects(canonicalSource).length > 0) return ok({ kind: 'opaque', family: 'flowchart', source: opaqueSource })
     return ok({ kind: 'flowchart', graph })
   } catch (e) {
     if (e instanceof DiagramWorkLimitError && e.resource === 'sourceCharacters') throw e

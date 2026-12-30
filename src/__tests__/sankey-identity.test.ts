@@ -127,7 +127,7 @@ describe('Sankey source identities correspond across graphical and terminal proj
     }
   })
 
-  test('structural CR and encoded wrappers keep quoted CSV identities across projections', () => {
+  test('structural CR and wrappers keep quoted CSV identities across projections', () => {
     const links = [
       { id: 'link:A"&\rB->&amp;', from: 'A"&\rB', to: '&amp;' },
       { id: 'link:A"&\nB->Other', from: 'A"&\nB', to: 'Other' },
@@ -145,7 +145,7 @@ describe('Sankey source identities correspond across graphical and terminal proj
       const parsed = parseRegisteredMermaid(source)
       if (!parsed.ok) throw new Error('parse failed')
       expect(layoutMermaid(parsed.value).edges.map(({ id, from, to }) => ({ id, from, to }))).toEqual(links)
-      for (const renderedSource of [source, source.replace(/^---(?:\r\n?|\n)/, '&#45;&#45;&#45;&#10;')]) {
+      for (const renderedSource of [source]) {
         const tags = scanSvgStartTags(renderMermaidSVG(renderedSource, { embedFontImport: false }))
         expect(tags.filter(tag => decodedSvgAttributeValue(tag, 'data-role') === 'edge').map(tag => ({
           id: decodedSvgAttributeValue(tag, 'data-id'),

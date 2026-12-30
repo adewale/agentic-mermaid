@@ -77,7 +77,7 @@ describe('M1 CLI structured error envelope', () => {
   })
 
   test('am parse error: message is a human string, details is the ParseError[]', () => {
-    const { code, out } = capture(() => runCli(['parse', tmp('flowchart XX\n  A --> B')]))
+    const { code, out } = capture(() => runCli(['parse', tmp('flowchart TD\n  A -->')]))
     expect(code).toBe(2)
     const payload = JSON.parse(out)
     expect(payload.ok).toBe(false)
