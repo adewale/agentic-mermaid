@@ -2808,7 +2808,7 @@ message stays the SVG call's; the layout call then also draws the five test sour
 draws and it refused. (4) Port PR #646 (layout-hint ranks) onto basalt-backend with its tests, and
 check its three bugs are fixed on Basalt.
 
-**105. #636 is fixed in Basalt before the PR into main (owner, 30 December, about 02:25 UTC:
+**105. #636 is fixed in Basalt before the PR into main (owner, 30 December, about 02:10 UTC:
 "4- fix it in Basalt").** Directed subgraphs sprawl (#636; `frankenmermaid-14` is 6449×2196 on
 basalt-backend against 6182×2180 on main) is a Flowchart layout defect on a real diagram, and Basalt
 owns Flowchart layout, so it is fixed there as a lane; the PR into main waits for it, and the
