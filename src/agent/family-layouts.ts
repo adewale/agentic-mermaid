@@ -189,14 +189,12 @@ export function finishedFamilyLayout(d: Pick<ParsedDiagram, 'kind'>, request: Re
 /** Keep verify's layout as the answer a layout JSON request with the same
  * inputs would compute: the key holds the resolved inputs, never the output
  * or verify's Scene checks, and the projection is the one a layout request
- * makes. Verify's certificate `certification` is kept with it where verify
- * drew the layout as a layout's certificate draws it, on the default backend
- * (plan decision 104(2)); a sketch look's layout certificate reads no
- * sketched paint, so its receipt reads its own. */
+ * makes. Verify's certificate `certification` is kept with it: verify drew
+ * the layout as a layout's certificate draws it, with the same paint backend,
+ * sketch looks included (plan decision 104(2), owner decision 108(4)). */
 export function retainVerifiedLayout(artifact: ProjectedFamilyArtifact, certification: PaintLayoutCertification | undefined): void {
   if (!verifyKeeping().layout) return
-  const kept = resolvedRenderExecutionPlanOf(artifact.request).backend?.inputName === 'default' ? certification : undefined
-  keepFinishedLayout(artifact, finishedLayoutKey(artifact.rendered.kind, artifact.request), kept)
+  keepFinishedLayout(artifact, finishedLayoutKey(artifact.rendered.kind, artifact.request), certification)
 }
 
 /** The cache key of a family's layout JSON on the positioned pipeline, when

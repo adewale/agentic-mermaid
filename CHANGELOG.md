@@ -391,8 +391,9 @@ read **Breaking changes** before upgrading.
   error. Across 21,914 real, damaged, strict, hinted, misconfigured,
   over-limit and test-literal sources, the class or message differed on 20,988
   of 36,788 refusals both calls made (with and without `regions`, `actions` and
-  `debug`) and now differs on 60, all one remaining case: a strict request in
-  a sketched look (below). The diagnostics Code Mode, `execute` and
+  `debug`) and then differed on 60, all one case: a strict request in a
+  sketched look, which the layout call now certifies as the SVG call does
+  (below). The diagnostics Code Mode, `execute` and
   `am render --format layout` report keep their codes, origins and exit
   statuses; 3,488 of the 18,456 measured lose the "Mermaid family … layout
   hook failed:" prefix, and `pie&#32;title` with `debug` now reports the Pie
@@ -429,12 +430,19 @@ read **Breaking changes** before upgrading.
   refuse a keyword spelled with a reference in the typed parse and in
   `verifyMermaid` (a plain error), where the drawing may read it. 0 of the
   656 real diagrams have a character reference on or before the header line.
-  reference. Sequence participant IDs with a colon,
-  which the SVG call draws, lay out only without `regions`, `actions` or
-  `debug`: the typed Sequence body still refuses them. Under
-  `layoutSafety: 'strict'` with a sketched style the layout call still refuses
-  every diagram with "Final paint certification unverified: scene: …", where
-  the SVG call certifies the sketched paint and may draw. An extension family
+  Sequence participant IDs with a colon, which the SVG call draws, lay out
+  only without `regions`, `actions` or `debug`: the typed Sequence body still
+  refuses them. Under `layoutSafety: 'strict'` with a sketched style the
+  layout call now certifies the sketched paint the SVG call draws, as that
+  call does: it returns the layout where the SVG call draws and refuses with
+  its error otherwise. It used to refuse every such diagram with "Final paint
+  certification unverified: scene: …"; over the 656 real diagrams in each of
+  the eleven sketched looks, the two calls disagreed on all 656 and now agree
+  on all 656 (392 to 414 drawn, the rest refused, in each look). After
+  `verifyMermaid` in a sketched look, a layout receipt's certificate on the
+  same source is now verify's, as in the default look, instead of a second
+  layout and sketch (hand-drawn, 657 real diagrams: 657 redraws, 13.4 s, now
+  1, 0.5 s). An extension family
   is laid out before its parser admits the source, so a source both calls
   refuse fails with the SVG call's error. Parsed diagrams are laid out as
   before.

@@ -694,6 +694,11 @@ export interface InternalRenderExecutionPlan {
   readonly family: FamilyDescriptor
   readonly backend?: BackendDescriptor
   readonly requestedBackendId?: string
+  /** The backend that draws this request's paint: a Scene plan's backend,
+   * and for a layout the one the SVG call of the same request draws with,
+   * by the same decision (owner decision 108(4)). Undefined for terminal and
+   * family-SVG output. */
+  readonly paintBackend?: BackendDescriptor
   /** Immutable diagnostics computed from the exact admitted pre-normalization
    * config while this family execution plan is captured. */
   readonly configDiagnostics?: readonly ConfigDiagnostic[]
@@ -845,8 +850,7 @@ export function resolvedFamilyRenderContextOf(
 ): ResolvedFamilyRenderContext {
   const prior = FAMILY_CONTEXT_BY_REQUEST.get(request)
   if (prior) return prior
-  const paintBackendId = EXECUTION_PLAN_BY_REQUEST.get(request)?.backend?.identity.id
-    ?? (request.output === 'layout' ? `backend:${request.appearance.inferredBackend}` : undefined)
+  const paintBackendId = EXECUTION_PLAN_BY_REQUEST.get(request)?.paintBackend?.identity.id
   const context = Object.freeze({
     renderOptions: request.renderOptions,
     ...(request.appearance.face ? { styleFace: request.appearance.face } : {}),
@@ -1936,15 +1940,19 @@ function resolveExecutionPlan(
 ): InternalRenderExecutionPlan {
   let mode: InternalRenderExecutionPlan['mode']
   let backend: BackendDescriptor | undefined
+  let paintBackend: BackendDescriptor | undefined
+  // The one backend decision for a Scene's paint, whichever output asks.
+  const paintBackendId = appearance.styled ? appearance.inferredBackend : 'default'
   let requestedBackendId: string | undefined
   if (output === 'svg' || output === 'png') {
     mode = appearance.styled || family.lowerScene ? 'scene' : 'family-svg'
     if (mode === 'scene') {
-      requestedBackendId = appearance.styled ? appearance.inferredBackend : 'default'
-      backend = getBackendDescriptor(requestedBackendId, resolutionOptions.backendPolicy)
+      requestedBackendId = paintBackendId
+      backend = paintBackend = getBackendDescriptor(paintBackendId, resolutionOptions.backendPolicy)
     }
   } else if (output === 'layout') {
     mode = 'layout'
+    paintBackend = getBackendDescriptor(paintBackendId, resolutionOptions.backendPolicy)
   } else {
     mode = 'terminal'
   }
@@ -2000,6 +2008,7 @@ function resolveExecutionPlan(
     family,
     ...(backend ? { backend } : {}),
     ...(requestedBackendId ? { requestedBackendId } : {}),
+    ...(paintBackend ? { paintBackend } : {}),
     ...(configDiagnostics === undefined ? {} : { configDiagnostics }),
     ...(onConfigDiagnostic ? { onConfigDiagnostic } : {}),
     ...(certify ? { certify } : {}),

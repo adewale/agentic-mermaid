@@ -64,6 +64,15 @@ graphical backends, uncertified geometry and unverified interactive states
 cannot become successful strict renders. Output security remains a separate
 policy.
 
+A layout call's certificate is the SVG call's: the layout of a request is
+certified from the paint the SVG call of the same request draws, chosen by the
+same backend decision. A sketched look's layout reads the ink the sketch draws,
+so under `strict` `layoutMermaidWithReceipt` returns the layout exactly where
+`renderMermaidSVGWithReceipt` draws, and otherwise refuses with the SVG call's
+error. Over the 656 real diagrams in each of the eleven sketched looks the two
+calls agree on every one; they used to agree on none, since the layout call
+refused each with `scene: …` for want of the sketch's proof.
+
 ## Pixel geometry
 
 The graphical checker consumes the admitted Scene from the exact positioned
