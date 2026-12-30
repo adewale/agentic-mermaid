@@ -6796,7 +6796,7 @@ findings, two important. Not merged.
   form; a verify-line row for the State source.
 - **Response:** Fixed in `be1d54ff7`: one change per run of separators; the C4 case takes 560 ms against 355 ms written out (2.9-3.0 s before), and a second quadratic step before the keyword was removed (128,000 leading `&#32;` in 93 ms). A statement split off the header maps to the header's authored line: `stateDiagram-v2&#59;A --> B` warns on line 1.
 
-## Round 90 (30 December 2026, about 09:00-09:35 UTC, pre-merge)
+## Round 90 (30 December 2026, about 09:00-09:25 UTC, pre-merge)
 
 Pre-merge round on `eed2d86da` (`basalt/layout-hints-4`: an adjacency hint no longer turns a link against the
 flow; found accounting for CI machine 2's changed hinted drawings) against `ccd6951bb`. Both reviewers: about 20

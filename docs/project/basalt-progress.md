@@ -6,8 +6,8 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 30 December 2026, about 06:15 UTC, by the integrator (owner's
-session). Decisions 1-107 (plan §10) set the rules; the performance programme
+Updated 30 December 2026, about 09:30 UTC, by the integrator (owner's
+session). Decisions 1-108 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 `basalt-backend` has not been merged into the main branch, and no PR is open.
@@ -51,6 +51,20 @@ session). Decisions 1-107 (plan §10) set the rules; the performance programme
   base (a shared-machine review run could not resolve the whole-render gain). CI machine 2: `6db8658ff` against `424f7d0b0` clean, 457,168 answers
   a side; drawing-wins colour-order check clean. Perf check 14:21 on `def210ae0`: paired
   0.646 [0.635, 0.657], 0 beyond the band, G8 passes, heap after GC 60.7 MB.
+- **Merged 30 December, 06:15-09:30 UTC:** layout hints (`acc8eb686`, round 87, CI machine 2's findings D
+  and A2): an adjacency hint inside a joined group no longer crashes, ranks keep their order in a reversed
+  group and follow a lined-up group's own direction (12,000 nested ranked graphs: 0 out of order, 5 before;
+  the 16 real diagrams whose hinted drawing changed are each accounted for as intended). The layout
+  certificate refuses a node across or inside a group that does not hold it (`d7a495f2f`, round 88, finding
+  G; 0 real drawings change; 290 of 290 generated overlaps uncertified). A header separator or keyword spelled
+  with a character reference, also before the keyword, reads as written out on every surface (`2aab836dd`,
+  round 89, findings E and F; 0 of 84 prefixed variants disagree, 60 before). An adjacency hint no longer turns
+  a link against the flow: cycle breaking reads the authored order (`82057b1c1`, round 90; 223 turned links over
+  the real hint sets to 0; 76 asked pairs that sat together only by turning a link no longer do). Decision 108
+  (`rs-renderer#152` joins the real corpus; the strict sketched layout checks the sketch) is on
+  `basalt/decision-108`. Open: `basalt/staged-cert-exact` (text records bound; binding connector records after
+  review), #636 (merge awaits the owner), the PR into main (awaits the owner), the two recorded gaps (await the
+  owner), the 367 B startup growth since 04:22 (cause not yet found).
 - **Merged 30 December, 03:50-06:15 UTC:** option B (`88e89617d`, round 82): a plain layout call parses
   only to diagnose a failure. Certificates frozen where made and shared by the output cache (`c16204ce2`,
   round 80). Decision 106(5) (`5dcc75d69`, round 84): the layout call fails with the SVG call's own error
