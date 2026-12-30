@@ -6,18 +6,8 @@
  */
 
 import { matchMermaidFrontmatter, MERMAID_DIRECTIVE_REGEX, splitHeaderStatement } from './mermaid-source-wrapper.ts'
-import { decodeHtmlEntityReference, isHtmlEntityName } from './shared/html-entity-table.ts'
-import { XML_NAMED_ENTITIES } from './shared/mermaid-entities.ts'
+import { characterReferenceAt } from './shared/character-references.ts'
 import { MermaidHeaderWordsError, MermaidReferenceSyntaxError } from './shared/syntax-error.ts'
-
-const CHARACTER_REFERENCE = /&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/y
-
-/** The characters a character reference spells. */
-function referenceText(reference: string): string {
-  if (reference[1] !== '#') return XML_NAMED_ENTITIES.get(reference.slice(1, -1)) ?? decodeHtmlEntityReference(reference)
-  const code = /^&#[xX]/.test(reference) ? Number.parseInt(reference.slice(3, -1), 16) : Number.parseInt(reference.slice(2, -1), 10)
-  return code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd'
-}
 
 /** The line a grammar reads first, without its leading whitespace, and its
  * authored line number. Directives are blanked in place, so line numbers
@@ -44,15 +34,10 @@ export function assertHeaderWithoutReference(text: string): void {
   if (header === undefined || !header.text.includes('&')) return
   const line = header.text
   // A name no table knows (`&foo;`) is no reference: it is text.
-  const reference = (index: number) => {
-    CHARACTER_REFERENCE.lastIndex = index
-    const found = line[index] === '&' ? CHARACTER_REFERENCE.exec(line)?.[0] : undefined
-    const name = found?.[1] === '#' ? undefined : found?.slice(1, -1)
-    return name === undefined || XML_NAMED_ENTITIES.has(name) || isHtmlEntityName(name) ? found : undefined
-  }
-  const refuse = (found: string): never => { throw new MermaidReferenceSyntaxError(found, header.line) }
+  const reference = (index: number) => characterReferenceAt(line, index)
+  const refuse = (found: { start: number; end: number }): never => { throw new MermaidReferenceSyntaxError(line.slice(found.start, found.end), header.line) }
   let end = 0
-  while (end < line.length && line[end] !== ';' && !line.startsWith('%%', end)) end += reference(end)?.length ?? 1
+  while (end < line.length && line[end] !== ';' && !line.startsWith('%%', end)) end = reference(end)?.end ?? end + 1
   const declaration = splitHeaderStatement(line.slice(0, end)).split('\n')[0]!.trimEnd()
   for (let index = 0; index < declaration.length; index++) {
     const found = reference(index)
@@ -61,14 +46,14 @@ export function assertHeaderWithoutReference(text: string): void {
   let index = declaration.length
   for (; index < line.length; index++) {
     const found = reference(index)
-    if (found && /^[\s;]+$/.test(referenceText(found))) refuse(found)
+    if (found && /^[\s;]+$/.test(found.value)) refuse(found)
     if (found || !/[\s;]/.test(line[index]!)) break
   }
   // The line break that ends the header line is syntax too (`pie title
   // Plans&#10;"a": 1`).
   for (; index < line.length; index++) {
     const found = reference(index)
-    if (found && /[\r\n\u2028\u2029]/.test(referenceText(found))) refuse(found)
+    if (found && /[\r\n\u2028\u2029]/.test(found.value)) refuse(found)
   }
 }
 
