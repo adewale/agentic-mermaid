@@ -2825,7 +2825,18 @@ parse detects a header as the request's resolution does (R82-1), and an invalid 
 layout call unwrapped; a "surfaces disagree" invariant, so it needs no real-input count. (6) Before the
 #636 fix merges, investigate `rs-renderer#152` (a turned group in an LR chart: 8 crossings, and the fix
 adds a shared run) and what fixing it would take; whether #636 closes with the PR into main is decided on
-that evidence. Options A and C (decision 104) stay open.
+that evidence.
+
+**107. Options A and C are dropped (owner, 30 December, about 04:25 UTC: "Yes to 1 and 2").** Neither
+is built; both stay recorded with their measurements, to revisit only on evidence from real usage.
+Option A (the SVG render of Architecture, C4, ER, Class and Sequence also stores its layout in the
+output cache) costs every SVG-only render of those families 1.034 [1.025, 1.043] to save 10% only when
+a layout call follows, and the stored layout has no certificate; verify's cache entries (decision
+104(2)) give the larger saving where repeats happen, and option B removed the second parse. Option C
+(a `layout` field on `renderMermaidWithActions`) would add public API that returns no receipts or
+certificates and, for Flowchart and State, a layout different from `layoutMermaidWithReceipt`'s, so two
+surfaces would disagree; agents wanting both use verify or the two receipt calls. Decision 106(3) is the
+route to reuse for the staged families.
 
 ## 11. Sources
 
