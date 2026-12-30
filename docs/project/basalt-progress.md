@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 30 December 2026, about 03:50 UTC, by the integrator (owner's
+Updated 30 December 2026, about 06:30 UTC, by the integrator (owner's
 session). Decisions 1-107 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -51,6 +51,18 @@ session). Decisions 1-107 (plan §10) set the rules; the performance programme
   base (a shared-machine review run could not resolve the whole-render gain). CI machine 2: `6db8658ff` against `424f7d0b0` clean, 457,168 answers
   a side; drawing-wins colour-order check clean. Perf check 14:21 on `def210ae0`: paired
   0.646 [0.635, 0.657], 0 beyond the band, G8 passes, heap after GC 60.7 MB.
+- **Merged 30 December, 03:50-06:30 UTC:** option B (`88e89617d`, round 82): a plain layout call parses
+  only to diagnose a failure. Certificates frozen where made and shared by the output cache (`c16204ce2`,
+  round 80). Decision 106(5) (`5dcc75d69`, round 84): the layout call fails with the SVG call's own error
+  (differences 20,988 to 60 of 36,788 refusals, the rest strict with a sketch look); an entity-spelled
+  header separator is read as the request reads it, linearly (a 61 KB header parse 30 s to 48 ms).
+  Decision 106(3) (`359728bcc`, round 85): after verify, a staged writer's SVG receipt is served from
+  verify's certificate without its emission charge (2,178 of 2,178 workload reads, about 24 CPU s a pass,
+  6,980 reads byte-identical to uncached). Layout hints (`7158a8b6f`, round 86, CI machine 2's findings):
+  empty or all-zero hints draw as none; ranks stay ordered past long links (0 out-of-order over 748 real
+  sets); a valid rank never fails the layout. Decisions 106 and 107 (options A and C dropped). Open: #636
+  (`basalt/subgraph-sprawl` 4c2a293df, round 83 fixed; merge awaits the owner), CI machine 2 on the new
+  head, the PR into main (awaits the owner).
 - **Merged 30 December, 02:00-03:50 UTC:** R78-1/R78-3 (a Class marker cover is a verdict; strict refuses it
   through the paint refusal, origin source). Decision 104(1)-(2) (`f3c0510e4`, review round 80): verify
   reports a failed drawable paint certificate on every built-in backend (0 of 7,216 real sketch-look
