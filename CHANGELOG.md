@@ -805,6 +805,16 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **A route that runs behind its own end node is no longer certified.** The
+  layout check skipped a route's own source and target entirely, so a route
+  leaving a node and turning back across it passed the certificate, verify
+  and `layoutSafety: "strict"`. Only the segment that meets the node at its
+  port is exempt now; such a route is reported as `LAYOUT_UNCERTIFIED`
+  (`edgeThroughNode`) and refused under strict, and is still drawn by default.
+  Of the 656 real diagrams one loses its certificate: in beautiful-mermaid#25
+  the `否` route leaves the decision's lower-right side and runs under it to
+  its bottom corner. No drawing changes.
+
 - **A Gantt task running past the last date a calendar can show is refused on
   its line.** A duration ending after 275760-09-13 (`999999y`,
   `100000000d`) made verify report `INTERNAL_ERROR`, the SVG and layout throw

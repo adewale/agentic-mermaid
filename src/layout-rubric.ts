@@ -620,11 +620,17 @@ export function assessLayoutRead<Node, Edge>(read: LayoutRubricRead<Node, Edge>,
 
   let edgeThroughNode = 0
   for (const e of read.edges) {
-    const bounds = routeBounds(read.points(e))
+    const points = read.points(e)
+    const bounds = routeBounds(points)
     for (const node of read.nodes) {
-      if (read.id(node) === read.edge(e).source || read.id(node) === read.edge(e).target || routeMissesShapeBox(bounds, read.shape(node))) continue
-      for (let i = 1; i < read.points(e).length; i++) {
-        if (segmentThroughShape(read.points(e)[i - 1]!, read.points(e)[i]!, read.shape(node))) {
+      if (routeMissesShapeBox(bounds, read.shape(node))) continue
+      // A route's own end node is checked too, but for the segment that
+      // meets its face at the port: any other part of the route inside its
+      // own endpoint runs behind it.
+      const ownSource = read.id(node) === read.edge(e).source, ownTarget = read.id(node) === read.edge(e).target
+      for (let i = 1; i < points.length; i++) {
+        if ((ownSource && i === 1) || (ownTarget && i === points.length - 1)) continue
+        if (segmentThroughShape(points[i - 1]!, points[i]!, read.shape(node))) {
           edgeThroughNode++
           violations.push({ metric: 'edgeThroughNode', detail: `${read.edge(e).source}->${read.edge(e).target} segment ${i} through ${read.id(node)}`, targets: [warningId(e), read.id(node)] })
           break
