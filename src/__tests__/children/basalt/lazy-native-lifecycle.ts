@@ -7,6 +7,7 @@ import { captureGraphicalSelection, withStagedGraphicalRenderer } from '../../..
 import { withSceneDrawing } from '../../helpers/scene-drawing.ts'
 import * as writer from '../../../basalt/svg/graph-document.ts'
 import * as contract from '../../../render-contract.ts'
+import { withLateCertificateBound } from '../../../shared/late-certificate.ts'
 
 // The Flowchart and State family modules import Basalt statically, so a failed
 // fetch of Basalt fails the family module's. Fail the first fetch. Bun keeps
@@ -58,10 +59,17 @@ try {
   assert.equal(Object.hasOwn(off, 'resolveAsync'), true)
   assert.equal(off.resolveAsync, undefined)
   const expected = await withSceneDrawing(() => renderMermaidSVGWithReceiptAsync(source, options))
-  const result = await withStagedGraphicalRenderer(() => { calls++; return undefined }, () => renderMermaidSVGWithReceiptAsync(source, options))
+  // A render that keeps its geometry certifies a late read from it, so the
+  // selection answers once (plan decision 98(1)).
+  const kept = await withStagedGraphicalRenderer(() => { calls++; return undefined }, () => renderMermaidSVGWithReceiptAsync(source, options))
   assert.equal(calls, 1)
-  // Reading the receipt's certificate re-renders under the captured selection,
-  // which answers once more (plan decision 45).
+  assert.deepEqual(kept, expected)
+  assert.equal(calls, 1)
+  // One that keeps nothing re-renders under the captured selection when its
+  // certificate is read, which answers once more (plan decision 45).
+  calls = 0
+  const result = await withLateCertificateBound(0, () => withStagedGraphicalRenderer(() => { calls++; return undefined }, () => renderMermaidSVGWithReceiptAsync(source, options)))
+  assert.equal(calls, 1)
   assert.deepEqual(result, expected)
   assert.equal(calls, 2)
   assert.equal(inherited, 0)

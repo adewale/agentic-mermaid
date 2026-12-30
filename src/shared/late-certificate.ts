@@ -40,9 +40,14 @@ export function keepsLateCertificate(request: ResolvedRenderRequest, elements: n
   return (16 << 10) + elements * 1536 + characters * 160 + svgBytes * 3.5 <= bound
 }
 
-/** Run with another bound: measurement and tests only. */
+/** Run with another bound: measurement and tests only. A promise keeps the
+ * bound until it settles, so an asynchronous render is judged under it. */
 export function withLateCertificateBound<T>(bytes: number, run: () => T): T {
   const held = bound
   bound = bytes
-  try { return run() } finally { bound = held }
+  let result: T
+  try { result = run() } catch (error) { bound = held; throw error }
+  if (result instanceof Promise) return result.finally(() => { bound = held }) as T
+  bound = held
+  return result
 }
