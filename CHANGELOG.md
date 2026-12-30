@@ -386,8 +386,13 @@ read **Breaking changes** before upgrading.
   receipt's certificate read), and layout JSON and receipts are byte-identical.
   A header separated by an entity (`erDiagram&#32;A`, `pie&#32;"a": 1`) and
   Sequence participant IDs with a colon, which the SVG call draws, now lay out
-  instead of being refused; `pie&#32;title` fails with the Pie parser's message
-  instead of "Resolved request planned family pie, not family:unknown".
+  instead of being refused, but only without `regions`, `actions` or `debug`:
+  those still read the typed parse, which still refuses them. `pie&#32;title`
+  fails with the Pie parser's message instead of "Resolved request planned
+  family pie, not family:unknown". A diagram over a work limit now fails the
+  layout call with the SVG call's `DiagramWorkLimitError` and message, without
+  the "Mermaid family … layout hook failed:" prefix, in every family; `verify`
+  reports it with the same code and origin, its reason losing that prefix.
   Extension families, and parsed diagrams, are laid out as before.
 
 - **Drawing is faster.** Building and writing the drawn marks costs less:

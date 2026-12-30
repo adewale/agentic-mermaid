@@ -527,15 +527,20 @@ describe('a layout call parses its source only to read or diagnose it', () => {
   })
 
   // The typed parse refused these, though the SVG call draws them: a header
-  // separated by an entity, and colon participant IDs read as authored.
+  // separated by an entity, and colon participant IDs read as authored. A
+  // plain layout draws them. Regions, actions and debug read the typed parse,
+  // which still refuses them: the remaining gap (review R82-1), closed only
+  // when that parse detects the header as the request does.
+  const colonIds = 'Sequence participant ID "B:start" is read as authored, but pinned Mermaid rejects colons in declaration IDs. Typed editing and serialization require a portable ID; rename this ID and its references, and put display punctuation in an alias'
   it.each([
-    ['erDiagram&#32;A ||--o{ B : r', 'er', ['A', 'B']],
-    ['pie&#32;"a": 1', 'pie', ['slice#0:a']],
-    ['sequenceDiagram\nparticipant B:start\nA->>C: hi', 'sequence', ['B:start', 'A', 'C']],
-  ])('lays out what the SVG call draws: %p', (source, kind, ids) => {
+    ['erDiagram&#32;A ||--o{ B : r', 'er', ['A', 'B'], 'Resolved request planned family er, not family:unknown'],
+    ['pie&#32;"a": 1', 'pie', ['slice#0:a'], 'Resolved request planned family pie, not family:unknown'],
+    ['sequenceDiagram\nparticipant B:start\nA->>C: hi', 'sequence', ['B:start', 'A', 'C'], colonIds],
+  ])('lays out what the SVG call draws: %p', (source, kind, ids, enrichedRefusal) => {
     expect(() => renderMermaidSVGWithReceipt(source)).not.toThrow()
     const { layout } = layoutMermaidWithReceipt(source)
     expect({ kind: layout.kind as string, ids: layout.nodes.map(node => node.id) }).toEqual({ kind, ids })
+    for (const ask of ['regions', 'actions', 'debug']) expect(() => layoutMermaidWithReceipt(source, { [ask]: true })).toThrow(enrichedRefusal)
   })
 
   // A typed refusal of the layout passes unchanged even when the source also
