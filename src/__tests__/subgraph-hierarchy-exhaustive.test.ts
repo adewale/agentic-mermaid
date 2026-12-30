@@ -407,7 +407,8 @@ function expectSharedHierarchyPorts(graph: MermaidGraph, options: NonNullable<Pa
   const visit = (node: ElkNode, x: number, y: number) => {
     x += node.x ?? 0; y += node.y ?? 0
     hosted.push({ host: node, x, y })
-    for (const port of node.ports ?? []) located.set(port.id, { x: x + (port.x ?? 0), y: y + (port.y ?? 0) })
+    // Synthetic boundary ports sit on groups; a leaf's ports are its own.
+    if (node.children?.length) for (const port of node.ports ?? []) located.set(port.id, { x: x + (port.x ?? 0), y: y + (port.y ?? 0) })
     for (const child of node.children ?? []) visit(child, x, y)
   }
   visit(elkResult, 0, 0)
@@ -646,10 +647,11 @@ describe('protected UP synthetic boundary ports', () => {
   })
 
   // A titled group that flows with its graph declares the flow side of each
-  // port; one that turns its own direction leaves the side to ELK.
+  // port; one that turns its own direction takes its parent's flow faces,
+  // title band or not.
   test.each([
     ['TD', '', 'WEST', 'SOUTH'], ['LR', '', 'WEST', 'EAST'], ['RL', '', 'EAST', 'WEST'],
-    ['LR', 'direction TB\n', undefined, undefined], ['TD', 'direction LR\n', 'WEST', undefined],
+    ['LR', 'direction TB\n', 'WEST', 'EAST'], ['TD', 'direction LR\n', 'NORTH', 'SOUTH'],
   ] as const)('a %s scope %sdeclares its protected port sides', (direction, turn, incoming, outgoing) => {
     const elk = convertToElkFormat(parseMermaid(`flowchart ${direction}\nsubgraph G\n${turn}A --> B\nend\nX --> A\nB --> Y`), {separateHierarchy: true})
     expect(hierarchyScope(elk, 'G').ports!.map(port => port.layoutOptions?.['elk.port.side'])).toEqual([incoming, outgoing])

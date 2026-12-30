@@ -156,8 +156,16 @@ export function positionHierarchyPorts(layers: Node[][], options: Options, geome
   if (layers.length > 0) fix(layers[0]!)
   if (layers.length > 1) fix(layers[layers.length - 1]!)
 }
+/** Agentic Mermaid: the connection to the border leaves a replacement at its
+ * free end. sizeHierarchyPortDummies widens a layer's NORTH replacements
+ * downwards and its SOUTH ones upwards, and the layer centres them, so an
+ * entry's connection nests from the end its edges do not leave (x 0), and an
+ * exit's from the end its edges do not reach (its width). ELK connects both at
+ * x 0, where each exit's run to the border crossed every exit arriving below
+ * it (mermaid-rs-renderer#152's four exits from Gateway's member row). */
 function connect(original: Node, dummy: Node): void {
   const port = providePort(dummy, 'OUTPUT', dummy.externalPortSide!, false), input = original.ports[0]!
+  if (dummy.ports.every(other => other.outgoing.length === 0)) port.x = dummy.width
   const edge: Edge = { data: null, source: port, target: input, options: new Map(), labels: [], sourceLabels: [], priorityDirection: 0, priorityShortness: 0, reversed: false, bends: [] }
   port.outgoing.push(edge); input.incoming.push(edge)
 }

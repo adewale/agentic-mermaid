@@ -64,7 +64,32 @@ session). Decisions 1-108 (plan §10) set the rules; the performance programme
   (`rs-renderer#152` joins the real corpus; the strict sketched layout checks the sketch) is on
   `basalt/decision-108`. Open: `basalt/staged-cert-exact` (text records bound; binding connector records after
   review), #636 (merge awaits the owner), the PR into main (awaits the owner), the two recorded gaps (await the
-  owner), the 367 B startup growth since 04:22 (cause not yet found).
+  owner). Later: decision 108 merged (round 91): under strict safety a sketched layout certifies the sketch as
+  the SVG call does (strict layout and SVG agree on 657 of 657 in every sketched look, 0 before), verify's
+  layout entry keeps its certificate in every look (a late read after verify redraws 1 of 657 hand-drawn, 657
+  before), and `rs-renderer#152` is real diagram 657. Startup gzip grew 7,973 to 8,594 B since 04:22: +377 B the
+  staged-writer dispatch (decision 106(3)), +243 B the header splitter that reads a reference-spelled keyword
+  (round 89); both run on every render. Known, not fixed: two arrowheads landing 3-5 px apart on one node face
+  (strict refuses the paint) occur only under self-contradictory adjacency hints; 0 of 656 unhinted real
+  diagrams in the default and hand-drawn looks. Decision 110 (11:41): a character reference is content, never syntax, with one
+  admitted reading for every surface, on `basalt/reference-content`; it supersedes finding H's header fix.
+  Merged at 13:10: #636 (decisions 105 and 109, rounds 83 and 92): a turned subgraph's routes meet its
+  parent's flow faces beside their members. Over the 657 real diagrams 4 SVGs change, all better, 0 worse, 0
+  certification changes (`quality:impact`, integrator's run): `mermaid-rs-renderer-152` crossings 8 to 1, bends
+  32 to 28, no shared run; frankenmermaid-14 sprawl cleared, crossings 31 to 23, bends 79 to 115; official
+  flowchart #100 bends 7 to 2; mermaid-6066 bends 6 to 2. The frozen digest moves to `ef13a3d4f6884726` over
+  1,312 renders (official flowchart #100, frankenmermaid-14 and mermaid-6066). Known, not fixed:
+  frankenmermaid-14's `siblingRowSplit` (Q's children HC and OTHER), already drawn at the base and hidden there
+  by a 32 px overlap; its cause is a feedback edge making R a second parent of OTHER, and fixing it means
+  redesigning the rs-renderer#29 guard (three variants measured, each worse on rs-renderer#29); generated
+  `cyc:RL/TB` and `cyc:RL/BT` go from 1 to 2 crossings and a `rowMixed:BT/BT` route leaves its group and
+  returns (0 real). Unit suite red since the entity-header merge (`2aab836dd`, round 89; found by CI machine 2's
+  full run on `cda90f964`, 21,869 pass, 2 fail): `terminal-output-contract.test.ts` "model reuse respects
+  admitted entity decoding" (a reference-spelled header separator changes whether a label's tags are read)
+  and `timeline-direction-diagnosis.test.ts` "entity-encoded family whitespace" (`timeline&#32;TB` written
+  back decoded). The integrator merged on focused runs that did not include these files; the arrow-record lane
+  reported both as failing at its base and the integrator did not act on it. Both belong to decision 110 and
+  are settled on `basalt/reference-content`; every merge from here runs the complete unit suite first.
 - **Merged 30 December, 03:50-06:15 UTC:** option B (`88e89617d`, round 82): a plain layout call parses
   only to diagnose a failure. Certificates frozen where made and shared by the output cache (`c16204ce2`,
   round 80). Decision 106(5) (`5dcc75d69`, round 84): the layout call fails with the SVG call's own error
@@ -134,7 +159,7 @@ session). Decisions 1-108 (plan §10) set the rules; the performance programme
   `5858019d7`: paired 0.639 [0.629, 0.649], 0 beyond the band, G8 passes. CI machine
   2: correctness pass `abcce41a7` against `a9146058d`, 457,168 answers a side, every
   difference classed; the pass on `5858019d7` is running.
-- **Gates.** G1: digest `ea5180c20df5db26` over 1,312 renders (since edge names,
+- **Gates.** G1: digest `ef13a3d4f6884726` over 1,312 renders since #636 (`ea5180c20df5db26` from edge names,
   decision 94; `6025a75ffcc61603` before). Perf check 22:21 on `08308d1bc`: paired
   0.643 [0.633, 0.654] of public, 0 of 217 beyond the A/A band; G8 passes
   (Flowchart +69.8 KB, State +73.9 KB gzip over `9dd3e47`, median family -2.2 KB);

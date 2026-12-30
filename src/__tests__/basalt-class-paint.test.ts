@@ -70,9 +70,9 @@ test.each([
   ['markers apart at rounded bends', 'classDiagram\n    Animal <|-- Duck\n    Duck <|-- Fish\n    Animal --> Fish', { lineWidth: 2.6, bendRadius: 10 }, 'passed', [], false],
   // The paint proof leaves these markers' envelopes unverified on its own.
   ['markers near at rounded bends', 'classDiagram\n    Animal <|-- Duck\n    Animal <|-- Fish\n    Duck --> Fish', { lineWidth: 2.6, bendRadius: 10 }, 'unverified', [], false],
-  // The layout receipt reads no sketched paint, so only the marker-ink
-  // check's cover speaks there.
-  ['markers not admitted', 'classDiagram\n    direction LR\n    Animal <|--|> Zebra\n    note "hi"', ['hand-drawn', { roles: { edge: { lineWidth: 3 } } }], { svg: ['failed', ['MARKER_OCCLUDED']], layout: ['unverified', ['POTENTIAL_OCCLUSION']] }, undefined, true],
+  // The layout receipt reads the sketched paint the SVG call draws (owner
+  // decision 108(4)), so both name the occluded marker.
+  ['markers not admitted', 'classDiagram\n    direction LR\n    Animal <|--|> Zebra\n    note "hi"', ['hand-drawn', { roles: { edge: { lineWidth: 3 } } }], 'failed', ['MARKER_OCCLUDED'], true],
 ] as const)('class receipts and the marker-ink check: %s', (_, source, style, certified, issued, covered) => {
   const options = { style: Array.isArray(style) ? style : { roles: { edge: style } } } as RenderOptions
   type Receipt = { layoutCertification?: { status: string; issues: readonly { code: string; message: string }[] }; uncertifiedLayout?: { violations: readonly { kind: string }[] } }
@@ -92,8 +92,7 @@ test.each([
     read('layout late', scene, text => layoutMermaidWithReceipt(text, options).receipt),
   ])
   const drawn = covered ? ['markerCovers'] : []
-  const expected = (path: string): unknown[] => typeof certified === 'string' ? [certified, issued] : [...certified[path.startsWith('svg') ? 'svg' : 'layout']]
-  expect(reads).toEqual([true, false].flatMap(scene => ['svg', 'layout', 'svg late', 'layout late'].map(path => [path, scene, ...expected(path), drawn] as unknown[])))
+  expect(reads).toEqual([true, false].flatMap(scene => ['svg', 'layout', 'svg late', 'layout late'].map(path => [path, scene, certified, issued, drawn] as unknown[])))
   // Verify names a cover once, by the relationships the marker-ink check
   // names, not again by the marks that paint it (plan decision 104(1)).
   const verification = verifyMermaid(`${source}\n%% verify`, { renderOptions: options })

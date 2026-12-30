@@ -6822,3 +6822,144 @@ with its response.
   reversed to break cycles exactly as without the hint; on the real-diagram corpus no hinted drawing turns a link
   that is on no cycle.
 
+## Round 91 (30 December 2026, about 10:08-10:25 UTC, pre-merge)
+
+Pre-merge round on `3829afb68` (`basalt/decision-108`: owner decision 108(4), the strict sketched layout certifies
+the sketch; 108(2), `rs-renderer#152` joins the real corpus; a CHANGELOG line) against `9f643a9a8`. Reviewer A,
+over 657 real diagrams in four looks: SVG digests, certificate status and strict SVG outcomes unchanged on 2,624
+rows; layout coordinates unchanged; strict layout and strict SVG outcomes agree on 657 of 657 in every look (0 in
+the sketched looks before); report-policy layout and SVG statuses agree everywhere (about 400 per sketched look
+differed); 18 tricky cases give one certificate across SVG, certify, layout cold and warm, debug and after verify;
+a layout that asks for no certificate draws no sketch; no host policy can reach a layout request; the new fixture
+is byte-identical to the committed evidence copy. Two findings from reviewer B, the first confirmed and the
+second narrowed in cross-examination. Not merged.
+
+### R91-1. Important. Verify's layout entry still drops a sketched certificate, so a later layout read lays out and sketches again
+
+- **Where:** `src/agent/family-layouts.ts:198` (`retainVerifiedLayout` keeps verify's certificate only for the
+  `default` backend); `src/__tests__/output-cache.test.ts:120-122` (the hand-drawn receipts-read row and its comment).
+- **Claim:** the guard's reason (a sketched layout certificate differed from the SVG call's) is gone after
+  `14a6c42b7`, but the guard stays, so after `verifyMermaid` a `layoutMermaidWithReceipt` on the same source in a
+  sketched look lays out and draws the sketch again when its certificate is read (15-61 ms against 0.6-5.6 ms). With
+  the guard removed, verify's kept certificate equals a fresh late one in full on 1,971 of 1,971 rows (657 real
+  diagrams in hand-drawn, watercolor and excalidraw, every family, 660 of them verify not ok). Introduced (the guard
+  lost its reason in this change); cost only, no wrong output.
+- **Suggested change:** keep verify's certificate on its layout entry for every backend; set the test row to
+  `staged ? 1 : 2` layouts and drop its stale comment. Confirm: the row fails at `3829afb68` and passes after; no
+  `certificate-rerender` after verify in a sketched look.
+- **Response:** Fixed in `b48cf2f3e`: verify's layout entry keeps its certificate for every backend; the hand-drawn receipts-read row expects `staged ? 1 : 2` layouts. Hand-drawn over the 657 real diagrams, a layout certificate read after verify redraws 1 time (13.4-13.7 s to 0.49-0.66 s); the one left is `gantt.md#6`, which verify reports not ok and keeps no layout for, in every look.
+
+### R91-2. Minor. The paint-backend decision is a lazy closure, and the layout context still derives its id separately
+
+- **Where:** `src/render-contract.ts:701`, `:1944-1960` (`paintBackend` as a memoized closure), `:853-854`
+  (`resolvedFamilyRenderContextOf` derives `backend:${inferredBackend}` for layouts); `src/scene/positioned.ts:92`.
+- **Claim:** the closure defers a host `backendPolicy` call that no layout request can carry, and the layout's paint
+  backend id (read by the request key and Class `layoutReadsPaintBackend`) comes from a second expression; both agree
+  on every reachable request (the rough and hybrid backends are registered by every entry point), so nothing
+  observable is wrong, but "one decision" is two. Introduced.
+- **Suggested change:** one eager `paintBackend` field both read; derive the context's `paintBackendId` from it and
+  delete the layout fallback; `positioned.ts:92` reads it too (reviewer B's scratch version: `typecheck:core` and 311
+  tests in 8 files pass).
+- **Response:** Fixed in `82159d3fe`: `paintBackend` is one eager descriptor set in `resolveExecutionPlan`; the family context's `paintBackendId` reads it and the `backend:${inferredBackend}` fallback is deleted; the three readers in `positioned.ts` read the field. The request-key hash over 17,082 requests (657 diagrams, 13 looks, layout and SVG) and both digests are unchanged. A host policy is now consulted when a layout plan is built. The lane also showed the `regions`/`actions` options need no place in the layout key: they are added to a copy after the cached layout, and warm equals cold on 657 diagrams in 60 combinations.
+
+## Round 92 (30 December 2026, about 12:37-12:52 UTC, pre-merge)
+
+Pre-merge round on `f1fcb00e0` (`basalt/subgraph-sprawl`, #636, decisions 105 and 109) against `cda90f964`;
+the first six commits were reviewed in round 83. New: `11571ddbb` (a turned member's west and south port
+hints take reverse edge order) and `f1fcb00e0` (three kernel rules: model-order cycle breaking leaves alone
+edges at an external-port dummy that only sends or only receives; an exit's replacement connects to the
+border from its free end; a node's north and south port dummies that carry a border route take the member's
+port index and are chained in-layer). Claimed: over the 657 real diagrams 4 SVGs change, all better, 0
+worse, 0 certification changes (`mermaid-rs-renderer-152` crossings 8 to 1, bends 32 to 28, sharedRuns 0).
+Reviewer A: no findings; 464 generated and seeded cases over 16 direction pairs, State composites and nested
+turned groups give the same certification results as the parent, deterministic within and across processes;
+no constraint cycle; the index reads correctly in every direction. Cross-examination: the rules also reach
+separate-hierarchy groups laid out vertically that are not turned (a BT group in a BT chart); the renders are
+the same or better and no wording outside two code comments claims otherwise; the ELK differential tests
+have no north or south external ports, so they do not exercise the rules (the rules fire in
+`subgraph-direction.test.ts`); generated `cyc:RL/TB` and `cyc:RL/BT` go from 1 to 2 crossings, and
+`rowMixed:BT/BT`'s B->Z leaves its group and comes back in, 0 real diagrams, recorded as known. Three findings,
+all minor, confirmed by cross-examination (one narrowed). Not merged yet.
+
+### R92-1. Minor. A port index becomes binding on a FIXED_SIDE node through an unstated contract
+
+- **Where:** `src/elk-layered/kernel/north-south-ports.ts` (`chainBoundaryDummies`, about 90-107);
+  `src/basalt/graph/place/setup.ts` (the `along` comment, about 926-938; the node constraint, about 1034;
+  `elk.port.index`, about 1042).
+- **Claim:** Basalt declares turned-member hints FIXED_SIDE (order free) and writes `elk.port.index` for every
+  hint; the kernel previously read the index only under FIXED_ORDER and for external ports. The new chain
+  reads it on a FIXED_SIDE node, inferring that the order binds from "a dummy reaches an external port and
+  every port on the side has an index", and falls back silently to the port list when one lacks it. So two
+  places decide that the order binds, coupled through a contract neither names, and the setup comment
+  attributes the numbering to ELK. Reading the port list instead of the index changes rs-renderer#152 and
+  frankenmermaid-14; marking the members FIXED_ORDER changes 52 of 72 generated turned cases for the worse.
+  Cross-examination: confirmed; the order is correct in all 16 direction pairs, so this is coupling, not a
+  wrong drawing.
+- **Suggested change:** Basalt states the contract once: an explicit `agentic.layered.*` node option on a
+  turned member with boundary routes, which the kernel rule keys on instead of inferring it; correct the two
+  comments ("a group laid out vertically, such as a turned group").
+- **Response:** Fixed in `dd1bb93eb`: a turned member's boundary hint carries `boundaryOrder`, its placement input the registered option `agentic.layered.northSouthPorts.boundaryOrder`, and `chainBoundaryDummies` runs only under it, reading every port's index (a missing one throws; the port-list fallback is gone). The comments say Basalt fixes the order and the kernel binds it, and that the boundary-end cycle rule reaches any group laid out on its own. Output byte-identical: the option is set on exactly the nodes where the inferred rule fired, over the 657 real diagrams and 64 generated turned cases.
+
+### R92-2. Minor. The new test re-implements the shared crossing predicate
+
+- **Where:** `src/__tests__/subgraph-direction.test.ts` (about 192-199).
+- **Claim:** a hand-rolled interior-crossing check duplicates `countEdgeCrossings` (`src/layout-rubric.ts`),
+  the shared visible-route predicate the file already imports from. Both give 0 at the head and 3 at the
+  parent.
+- **Suggested change:** assert `countEdgeCrossings(...)` is 0.
+- **Response:** Fixed in `7a49e54f1`: the member-row exit case asserts `countEdgeCrossings` is 0; with the parent's kernel and setup it reads 3, and the exits rise above their members.
+
+### R92-3. Minor. Counts produced by the code under test are re-pinned on each layout commit
+
+- **Where:** `src/__tests__/basalt-route-finishing.test.ts` (frankenmermaid-14 row: clipped [1,2] to [0,0],
+  closed [2,3] to [5,3]), `basalt-balanced-candidate.test.ts` (27 to 23), `basalt-candidate.test.ts` (35 to 25).
+- **Claim:** both layout commits on the branch re-pin the same three f14 values, which the code under test
+  produces; f14's route-finishing row no longer exercises clipped repair. Cross-examination: narrowed;
+  clipped repair stays covered by mermaid-2131, cyclic-labelled-9-chains and xmiksay-397, and the pinning
+  pattern was already at the base.
+- **Suggested change:** drop f14 from the route-finishing table (or assert its contract without counts), and
+  have the candidate tests assert the relation (selected no worse than the alternative) rather than a number.
+- **Response:** Fixed in `4e1ed4818`: frankenmermaid-14 leaves the route-finishing table; the balanced-candidate test asserts that the selected score is the selected strategy's and that each unselected alternative is worse at the criterion the preference names; the candidate test asserts the survivor's selected score equals its compared score. The two clear sources keep their 0-crossing assertion, which is that test's contract. These are regression guards: output did not change.
+
+## Round 93 (30 December 2026, about 13:20-13:32 UTC, pre-merge)
+
+Pre-merge round on `d8d198b26` (`basalt/scene-written-connector`: `da32e95f2`, `e86a581b0`, `d8d198b26`)
+against `ca827da88`. The change makes verify's connector and State note-leader records and the Basalt writer's
+certify-render records one function's output (`routeSceneConnector` / `routeSceneLeader`), holding the
+numbers the SVG is written with; the writer builds those marks only when a record is kept, inside the
+deferred-projection scope. Claimed: 0 SVG and certificate changes over 4,592 real renders, 5,776 steps,
+3,405 reviewer cases and 700 fans; writer-against-verify connector record differences in flat looks 4,716 to
+0 (real), 12,053 to 0 (steps), 57,000 to 0 (fans); certify about 3 percent slower, plain within noise. Both
+reviewers: the records agree over 440 public renders in all 16 looks with plain, certify, late reads, warm
+renders and strict; plain equals certify; the recorder's throw is unreachable; the merge onto `f41303290` is
+clean. Two findings, both minor, confirmed by cross-examination (both narrowed). Not merged yet.
+
+### R93-1. Minor. Sketched looks round an authored stroke width twice
+
+- **Where:** `src/basalt/paint/scene-marks.ts` (`sceneConnectorFields` applying `writtenStroke`, about 81 and
+  102-106); consumed by `src/scene/rough-backend.ts` (about 555 and 634, `strokeWidth * widthRatio`).
+- **Claim:** the Scene connector mark now stores the width already spelled at 12 significant digits, and the
+  sketch backends multiply that by their ratio and format again, so an authored width with more than 12
+  significant digits writes different bytes: `flowchart LR` with `linkStyle 0 stroke-width:3.123456789012345px`
+  in blueprint writes `4.37283950461` against `4.37283950462` at the base, and the certificate's output digest
+  follows; 6 of 224 generated renders in five sketched looks. Cross-examination: narrowed; 0 of the 657 real
+  diagrams author such a width and the real census found 0 SVG changes in every look, the difference is about
+  1e-11 (G1b's passing numeric class), no certificate status changes, and keeping the authored width on the
+  mark (spelling at two sites) would make the records equal by convention rather than by construction.
+- **Suggested change:** keep the code, record the class (generated widths over 12 significant digits, sketched
+  looks, G1b), and scope the "0 SVG changes" claim to real input.
+- **Response:**
+
+### R93-2. Minor. The public viewBox takes a connector's stroke from one of two records, chosen by whether certification was asked
+
+- **Where:** `src/basalt/svg/graph-document.ts` (`connectorPaintReadBounds(node ?? mark.painted, ...)`, about
+  385; `singleCubic`, about 461; the writer's copied stroke defaults, about 251 and 288).
+- **Claim:** a plain render computes each connector's envelope from the writer's painted stroke, a certify,
+  verify, strict or late-read render from the Scene mark; they agree only because the writer repeats the
+  Scene constructor's stroke defaults by hand. Reading `painted` at both sites is byte-identical over 217 real
+  Flowchart and State diagrams in two looks. Cross-examination: confirmed, narrowed to the stroke (the
+  markers are the same objects on both sides; labels and invisible links add no bounds); no input differs
+  today; sketched looks never reach this writer.
+- **Suggested change:** the envelope always reads `mark.painted`; the Scene mark feeds only the record.
+- **Response:**
+

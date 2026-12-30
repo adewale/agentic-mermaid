@@ -23,9 +23,9 @@ A **real diagram** is one a person drew: an example from the official syntax
 pages at the pinned Mermaid revision (every registered family, read by
 `eval/shared/official-fences.ts`), or a gate fixture copied from a user's issue
 or from a file in a public repository (its text names the issue's github.com
-URL, or the file's URL at a commit). There are 647 today: 537 official
-examples, 108 from issues in the Mermaid and Beautiful Mermaid fork graph and
-2 from repository files.
+URL, or the file's URL at a commit). There are 657 today: 537 official
+examples, 117 from issues in the Mermaid and Beautiful Mermaid fork graph and
+other Mermaid renderers' trackers, and 3 from repository files.
 `eval/quality/real-diagrams.ts` is the single definition that `quality:report`,
 `quality:impact` and `layout:gate` share, and `audit:ugly` renders every
 official example too. Hand-built fixtures without a source URL are robustness

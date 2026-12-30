@@ -148,6 +148,8 @@ function sourceAwareNodeOrder(nodeIds: string[], edges: Array<Pick<MermaidEdge, 
 interface HierarchyPort {
   id: string
   direction: 'in' | 'out'
+  /** The route's end inside is a group's frame, not a node. */
+  groupEnd: boolean
 }
 
 interface RoutePortHint {
@@ -163,6 +165,11 @@ interface RoutePortHint {
   labeled: boolean
   constraint: 'FIXED_SIDE' | 'FIXED_ORDER'
   orderReason?: 'primary-duplicate-face'
+  /** A turned group member's end of a route crossing out of the group. Its
+   * face's order is fixed here (slotIndex), and the member's placement input
+   * carries `agentic.layered.northSouthPorts.boundaryOrder` so the kernel
+   * binds it where the face turns north or south. */
+  boundaryOrder?: true
 }
 
 interface RoutePortRelaxation {
@@ -417,37 +424,31 @@ export function mermaidToPlacement<Node, Edge>(
 
   // Determine if we need SEPARATE hierarchy handling
   const separateHierarchy = usesSeparateHierarchy(graph, opts)
-  const routePortHints = buildRoutePortHints(graph, subgraphIds)
-  const subgraphPorts = new Map<string, HierarchyPort[]>()
-  const crossEdgesByHost = new Map<string | null, ElkExtendedEdge[]>()
-  let reservedIds: Set<string> | undefined
+  const directions = resolvedSubgraphDirections(graph), linedUp = subgraphsLiningUpChildren(graph), turned = turnedSubgraphs(graph, directions)
+  const reservedIds = new Set([...graph.nodes.keys(), ...subgraphIds])
   const allocateId = (preferred: string): string => {
-    reservedIds ??= new Set([...graph.nodes.keys(), ...subgraphIds,
-      ...[...routePortHints.byEndpoint.values()].map(port => port.portId)])
     let id = preferred
     while (reservedIds.has(id)) id += '_'
     reservedIds.add(id)
     return id
   }
-  const boundaryPort = (group: string, index: number, direction: 'in' | 'out'): string => {
+  const routePortHints = buildRoutePortHints(graph, subgraphIds, turned, allocateId)
+  for (const hint of routePortHints.byEndpoint.values()) reservedIds.add(hint.portId)
+  const subgraphPorts = new Map<string, HierarchyPort[]>()
+  const crossEdgesByHost = new Map<string | null, ElkExtendedEdge[]>()
+  const boundaryPort = (group: string, index: number, direction: 'in' | 'out', groupEnd: boolean): string => {
     const id = allocateId(`${group}_${direction}_${index}`)
     const ports = subgraphPorts.get(group) ?? []
-    ports.push({ id, direction })
+    ports.push({ id, direction, groupEnd })
     subgraphPorts.set(group, ports)
     return id
   }
   const addHierarchyEdge = (edge: MermaidEdge, index: number): void => {
-    // A group connected to its own descendant is an endpoint on this scope's
-    // boundary, not a reference to the parent node from a different layout.
-    const sourceIsAncestor = subgraphIds.has(edge.source) && endpointAncestors(edge.target).includes(edge.source)
-    const targetIsAncestor = subgraphIds.has(edge.target) && endpointAncestors(edge.source).includes(edge.target)
-    const sourceScopes = sourceIsAncestor ? subgraphAncestors.get(edge.source)! : endpointAncestors(edge.source)
-    const targetScopes = targetIsAncestor ? subgraphAncestors.get(edge.target)! : endpointAncestors(edge.target)
-    const host = deepestCommonAncestor(sourceScopes, targetScopes)
-    const commonDepth = host ? sourceScopes.indexOf(host) + 1 : 0
-    let source = sourceIsAncestor ? boundaryPort(edge.source, index, 'in')
+    const { sourceIsAncestor, targetIsAncestor, sourceScopes, targetScopes, host, commonDepth } = hierarchySpan(edge, subgraphIds, nodeToSubgraphAncestors, subgraphAncestors)
+    const sourceIsGroup = subgraphIds.has(edge.source), targetIsGroup = subgraphIds.has(edge.target)
+    let source = sourceIsAncestor ? boundaryPort(edge.source, index, 'in', true)
       : routePortHints.byEndpoint.get(endpointKey(index, 'source'))?.portId ?? edge.source
-    const target = targetIsAncestor ? boundaryPort(edge.target, index, 'out')
+    const target = targetIsAncestor ? boundaryPort(edge.target, index, 'out', true)
       : routePortHints.byEndpoint.get(endpointKey(index, 'target'))?.portId ?? edge.target
     let order = 0
     const segment = (scope: string | undefined, from: string, to: string, central = false): void => {
@@ -459,11 +460,11 @@ export function mermaidToPlacement<Node, Edge>(
       crossEdgesByHost.set(scope ?? null, edges)
     }
     for (const scope of sourceScopes.slice(commonDepth).reverse()) {
-      const port = boundaryPort(scope, index, 'out')
+      const port = boundaryPort(scope, index, 'out', sourceIsGroup)
       segment(scope, source, port)
       source = port
     }
-    const targetChain = targetScopes.slice(commonDepth).map(scope => ({ scope, port: boundaryPort(scope, index, 'in') }))
+    const targetChain = targetScopes.slice(commonDepth).map(scope => ({ scope, port: boundaryPort(scope, index, 'in', targetIsGroup) }))
     segment(host, source, targetChain[0]?.port ?? target, true)
     for (let i = 0; i < targetChain.length; i++) {
       const entry = targetChain[i]!
@@ -581,12 +582,11 @@ export function mermaidToPlacement<Node, Edge>(
   const useSourceAwareChildOrder = !opts.preserveSubgraphChildOrder
 
   const topLevelSubgraphs = new Map(graph.subgraphs.map(sg => [sg.id, sg]))
-  const directions = resolvedSubgraphDirections(graph), linedUp = subgraphsLiningUpChildren(graph)
   const rootOrder = rootChildOrder(graph, subgraphNodeIds, subgraphIds, nodeToRootSubgraph, Boolean(opts.preserveSubgraphChildOrder))
   for (const id of rootOrder) {
     const sg = topLevelSubgraphs.get(id)
     if (sg) {
-      target.addChild(elkGraph, subgraphToPlacement(sg, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareChildOrder, balancingLabels, separateHierarchy, directions, linedUp, target))
+      target.addChild(elkGraph, subgraphToPlacement(sg, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareChildOrder, balancingLabels, separateHierarchy, directions, linedUp, turned, target))
       continue
     }
     const node = graph.nodes.get(id)
@@ -783,13 +783,44 @@ function certifiesPrimaryDuplicateFaceOrder(entries: RoutePortHint[]): boolean {
   return false
 }
 
-export function buildRoutePortHints(graph: MermaidGraph, subgraphIds: Set<string>): RoutePortHints {
+/** The scopes a cross-hierarchy edge leaves and enters, below the deepest
+ * scope holding both ends (`host`, at depth `commonDepth`). */
+function hierarchySpan(edge: MermaidEdge, subgraphIds: ReadonlySet<string>, nodeAncestors: ReadonlyMap<string, string[]>, groupAncestors: ReadonlyMap<string, string[]>) {
+  // For a subgraph-id endpoint, the containing ancestry (excluding the
+  // subgraph itself): an edge to `Pipeline` targets the container box.
+  const endpointAncestors = (id: string) => nodeAncestors.get(id) ?? groupAncestors.get(id)?.slice(0, -1) ?? []
+  // A group connected to its own descendant is an endpoint on this scope's
+  // boundary, not a reference to the parent node from a different layout.
+  const sourceIsAncestor = subgraphIds.has(edge.source) && endpointAncestors(edge.target).includes(edge.source)
+  const targetIsAncestor = subgraphIds.has(edge.target) && endpointAncestors(edge.source).includes(edge.target)
+  const sourceScopes = sourceIsAncestor ? groupAncestors.get(edge.source)! : endpointAncestors(edge.source)
+  const targetScopes = targetIsAncestor ? groupAncestors.get(edge.target)! : endpointAncestors(edge.target)
+  const host = deepestCommonAncestor(sourceScopes, targetScopes)
+  return { sourceIsAncestor, targetIsAncestor, sourceScopes, targetScopes, host, commonDepth: host ? sourceScopes.indexOf(host) + 1 : 0 }
+}
+
+/** Subgraphs laid out in a direction other than their parent's ("turned"),
+ * each with its parent's resolved direction. */
+export function turnedSubgraphs(graph: MermaidGraph, directions: ReadonlyMap<string, Direction>): Map<string, Direction> {
+  const turned = new Map<string, Direction>()
+  const visit = (sg: MermaidSubgraph, parent: Direction): void => {
+    const own = directions.get(sg.id) ?? graph.direction
+    if (directionToElk(own) !== directionToElk(parent)) turned.set(sg.id, parent)
+    for (const child of sg.children) visit(child, own)
+  }
+  for (const sg of graph.subgraphs) visit(sg, graph.direction)
+  return turned
+}
+
+export function buildRoutePortHints(graph: MermaidGraph, subgraphIds: Set<string>, turned: ReadonlyMap<string, Direction> = new Map(),
+  allocateId: (preferred: string) => string = id => id): RoutePortHints {
   const classes = classifyRoutes(graph)
   // Fixed-side ports are useful pre-layout hints when the route class has a
   // stable semantic side. Primary-forward edges use the flow sides; feedback
   // uses the flipped sides. Container, cross-hierarchy and self-loop routes are
   // still relaxed to the final certifying repair pass because their attachment
-  // side depends on compound/family geometry rather than node-local flow.
+  // side depends on compound/family geometry rather than node-local flow,
+  // except a route's member end in a turned group (below).
   const nonPrimaryIncident = new Set<string>()
   const unsafeIncident = new Set<string>()
   const directionOverrideNodes = directedSubgraphNodeIds(graph.subgraphs)
@@ -813,9 +844,34 @@ export function buildRoutePortHints(graph: MermaidGraph, subgraphIds: Set<string
   const relax = (edgeIndex: number, routeClass: RouteClass, reason: RoutePortRelaxation['reason']): void => {
     relaxations.push({ edgeIndex, routeClass, reason })
   }
+  // A turned group takes the routes crossing it to or from a node on its
+  // parent's flow faces (the boundary ports in subgraphToPlacement), and the
+  // member such a route reaches meets it on that same face, so the interior
+  // section runs straight between the two instead of turning onto the
+  // member's own flow face. Only the SEPARATE hierarchy crosses a boundary
+  // through ports, and a turned group always selects it (usesSeparateHierarchy).
+  const memberHinted = new Set<number>()
+  if (turned.size) {
+    const nodeAncestors = buildNodeSubgraphAncestorsMap(graph.subgraphs), groupAncestors = buildSubgraphAncestorsMap(graph.subgraphs)
+    for (let edgeIndex = 0; edgeIndex < graph.edges.length; edgeIndex++) {
+      const edge = graph.edges[edgeIndex]!, { sourceScopes, targetScopes, commonDepth } = hierarchySpan(edge, subgraphIds, nodeAncestors, groupAncestors)
+      for (const [endpoint, node, scopes] of [['source', edge.source, sourceScopes], ['target', edge.target, targetScopes]] as const) {
+        // The member's innermost group, when the route crosses out of it.
+        const group = scopes.length > commonDepth ? scopes.at(-1)! : undefined, parent = group === undefined ? undefined : turned.get(group)
+        if (parent === undefined || !graph.nodes.has(node) || subgraphIds.has(node)) continue
+        const flow = layoutFlow(parent)
+        const hint: RoutePortHint = { nodeId: node, portId: allocateId(`mp_${safeId(node)}_${edgeIndex}_${endpoint === 'source' ? 's' : 't'}`),
+          side: endpoint === 'source' ? flow.sourceSide : flow.targetSide, edgeIndex, sourceId: edge.source, targetId: edge.target, endpoint,
+          slotIndex: 0, routeClass: classes[edgeIndex] ?? 'primary-forward', labeled: Boolean(edge.label), constraint: 'FIXED_SIDE', boundaryOrder: true }
+        drafts.push(hint)
+        memberHinted.add(edgeIndex)
+      }
+    }
+  }
   for (let edgeIndex = 0; edgeIndex < graph.edges.length; edgeIndex++) {
     const edge = graph.edges[edgeIndex]!
     const routeClass = classes[edgeIndex] ?? 'primary-forward'
+    if (memberHinted.has(edgeIndex)) continue
     if (edge.source === edge.target) { relax(edgeIndex, routeClass, 'self-loop'); continue }
     if (subgraphIds.has(edge.source) || subgraphIds.has(edge.target)) { relax(edgeIndex, routeClass, 'subgraph-endpoint'); continue }
     if (!graph.nodes.has(edge.source) || !graph.nodes.has(edge.target)) { relax(edgeIndex, routeClass, 'missing-node'); continue }
@@ -871,8 +927,23 @@ export function buildRoutePortHints(graph: MermaidGraph, subgraphIds: Set<string
     entries.push(draft)
     byNode.set(draft.nodeId, entries)
   }
+  // Basalt fixes a turned member's face order here, and the kernel binds it
+  // under `agentic.layered.northSouthPorts.boundaryOrder` (leafPlacementInput).
+  // The index runs clockwise, as ELK's `port.index` does: top to bottom on
+  // the east face and left to right on the north, but bottom to top on the
+  // west and right to left on the south. The member's order is settled
+  // inside its turned group, which is laid out on its own and never sees the
+  // route's other end, and the group's boundary port follows it; the faces
+  // those routes meet outside list them in edge order, top to bottom or left
+  // to right. So a member lists its west and south routes in reverse edge
+  // order, and both ends read alike. In edge order, rs-renderer#152's Chat API took Page A's
+  // arrival below Page B's, though Page A sits above: the two crossed, the
+  // bundler merged them with Page B's straight on the hub lane, and the
+  // side-entry repair slid the junction out to Page B, so Page B's whole
+  // line was the shared trunk.
+  const along = (hint: RoutePortHint): number => hint.boundaryOrder && (hint.side === 'W' || hint.side === 'S') ? -1 : 1
   for (const entries of byNode.values()) {
-    entries.sort((a, b) => sideSort(a.side) - sideSort(b.side) || a.edgeIndex - b.edgeIndex || endpointSort(a.endpoint) - endpointSort(b.endpoint))
+    entries.sort((a, b) => sideSort(a.side) - sideSort(b.side) || along(a) * (a.edgeIndex - b.edgeIndex) || endpointSort(a.endpoint) - endpointSort(b.endpoint))
     const perSide = new Map<string, number>()
     for (const entry of entries) {
       const next = perSide.get(entry.side) ?? 0
@@ -967,7 +1038,7 @@ function leafPlacementInput(id: string, node: MermaidNode, style: ResolvedRender
   const ports = hints.byNode.get(id)
   if (ports && ports.length > 0) {
     const constraint = ports.some(p => p.constraint === 'FIXED_ORDER') ? 'FIXED_ORDER' : 'FIXED_SIDE'
-    elkNode.layoutOptions = { ...(elkNode.layoutOptions ?? {}), 'elk.portConstraints': constraint }
+    elkNode.layoutOptions = { ...(elkNode.layoutOptions ?? {}), 'elk.portConstraints': constraint, ...(ports.some(p => p.boundaryOrder) ? { 'agentic.layered.northSouthPorts.boundaryOrder': 'true' } : {}) }
     ;elkNode.ports = ports.map(p => ({
       id: p.portId,
       width: 0,
@@ -1081,6 +1152,7 @@ function subgraphToPlacement<Node, Edge>(
   separateHierarchy: boolean,
   directions: ReadonlyMap<string, Direction>,
   linedUp: ReadonlySet<string>,
+  turned: ReadonlyMap<string, Direction>,
   target: PlacementTarget<Node, Edge>,
 ): Node {
   // Concurrency regions draw no header band of their own, so they reserve
@@ -1177,20 +1249,35 @@ function subgraphToPlacement<Node, Edge>(
     // bearing north face. An authored group endpoint uses the group itself,
     // so its legitimate exterior north-face contact is unaffected.
     const avoidHeader = measuredHeaderHeight > 0
-    const flow = layoutFlow(graph.direction)
+    const flow = layoutFlow(graph.direction), parentDirection = turned.get(sg.id)
+    // A turned group, laid out in a direction other than its parent's, pins
+    // every route crossing it to or from a node to its parent's flow faces:
+    // arrivals on the face its parent's flow enters a node by, departures on
+    // the face it leaves by, each meeting its member on that face too
+    // (buildRoutePortHints). The face is pinned; under a title wider than the
+    // group's content, route finishing can still enter by a side face (a TB
+    // chart's `subgraph G[Turned group with a long title]` with `direction
+    // LR`, review round 83's t1). Left to ELK, these ports took the group's
+    // own flow faces, which are side faces in its parent: ELK seats such ports
+    // beside the group in its layer, so whatever the group feeds starts past
+    // its far side and every band after it steps further out
+    // (frankenmermaid#14's LR channels in a TB chart drew a 6449px
+    // staircase). A route whose end inside is a group's frame keeps the sides
+    // below, as no member port meets it there (mermaid#6337's links between
+    // stores, drawn straight from frame to frame).
+    const parentFlow = parentDirection === undefined ? undefined : layoutFlow(parentDirection)
     target.node(elkNode).ports = ports.map(port => {
+      if (parentFlow && !port.groupEnd) return { id: port.id, layoutOptions: { 'elk.port.side': elkPortSide(port.direction === 'in' ? parentFlow.targetSide : parentFlow.sourceSide) } }
       const preferred = port.direction === 'in' ? flow.targetSide : flow.sourceSide
       const side = preferred === 'N' ? (port.direction === 'in' ? 'W' : 'E') : preferred
       // FIXED_SIDE with no side lets ELK's importer pick one: NORTH on an
       // unsized UP compound, and on an LR group even the far face (xmiksay
       // #397's arrivals from the left entered zone-2 through its right frame
       // and ran back along the strip under its title). A group that flows
-      // with its graph declares the flow side for every port; one that turns
-      // its own direction keeps ELK's choice (frankenmermaid#14's LR channels
-      // in a TB chart cross twice as often with their ports pinned).
+      // with its graph declares the flow side for every port.
       return { id: port.id, ...(avoidHeader && (preferred === 'N' || effectiveDirection === 'BT' || effectiveDirection === graph.direction) ? { layoutOptions: { 'elk.port.side': elkPortSide(side) } } : {}) }
     })
-    if (avoidHeader) target.node(elkNode).layoutOptions!['elk.portConstraints'] = 'FIXED_SIDE'
+    if (avoidHeader || (parentFlow && ports.some(port => !port.groupEnd))) target.node(elkNode).layoutOptions!['elk.portConstraints'] = 'FIXED_SIDE'
   }
 
   // Add direct child nodes and nested subgraphs. Flowchart-like graphs use
@@ -1205,7 +1292,7 @@ function subgraphToPlacement<Node, Edge>(
   const nested = new Map(sg.children.map(child => [child.id, child])), placed = new Set<MermaidSubgraph>()
   const addNested = (child: MermaidSubgraph) => {
     placed.add(child)
-    target.addChild(elkNode, subgraphToPlacement(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, directions, linedUp, target))
+    target.addChild(elkNode, subgraphToPlacement(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, directions, linedUp, turned, target))
   }
   for (const id of childOrder) {
     const node = sg.nodeIds.includes(id) ? graph.nodes.get(id) : undefined

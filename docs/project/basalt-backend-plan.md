@@ -2847,6 +2847,50 @@ before, the layout call refused every such diagram with "Final paint certificati
 #636 merge (question 1), the draft pull request (question 3) and the two recorded gaps (question 5)
 are not decided.
 
+**109. The #636 fix merges only once it makes no real diagram worse (owner, 30 December, about 11:15 UTC:
+"1- yes").** With `rs-renderer#152` in the corpus, the fix on `basalt/subgraph-sprawl` draws one misleading
+shared run there, a finding §2 of `diagram-quality.md` ranks above crossings, bends and area, and a split
+sibling row on `frankenmermaid-14`. The lane removes the shared run on `rs-renderer#152` and tries to avoid
+the split row; the fix merges only if `quality:impact` over the 657 real diagrams shows nothing worse.
+
+**110. A source is admitted once, and a character reference is content, never syntax (owner, 30 December,
+about 11:40 UTC: "Solve 1, 2 and 5 in Basalt in a principled correctness by construction way that also
+preserves performance. Check if the same problem crops up anywhere else").** Today `normalizeMermaidSource`
+makes a decoded render view (the `xml-entity` rewrite in `cleanupMermaidSource`) and an authored view; the
+drawing parses one and the typed parse another, so references act as syntax in 22 of 33 families (236 of
+354 probed positions) and the two readings already disagree on 24 positions (gitGraph, Gantt, Timeline, XY
+chart, Block) and on CI machine 2's finding H. Pinned Mermaid protects references before lexing. The
+three items, solved in Basalt before the pull request, at their cause: (1) the #636 fix (decision 109) removes
+`rs-renderer#152`'s shared run in the router or port choice, not the ranking; (2) a Sequence participant ID
+that cannot be written back is refused by the parser's one rule, for the drawing as for the editor; (5) one
+admitted reading of the source feeds every surface (drawing, ASCII, layout, typed parse, verify), and as in
+pinned Mermaid a reference is protected before any grammar reads the source and decoded only as display text
+after parsing; one standing where syntax is required is refused at admission, the same on every surface, with
+a message naming it; the header-separator write-out (decision 106(5)), the keyword-letter reading and the
+families' decode-into-syntax branches are deleted. Performance must not regress (one pass, fewer views).
+Other places where one input is admitted by two readers with different rules are audited and reported. This
+supersedes decision 106(5)'s generous reading of reference-spelled headers. The draft pull request (question
+3) is not decided. 0 of 657 real diagrams use a reference as syntax or a colon ID.
+
+**111. Each input the audit found admitted by two rules gets one rule at its owning point; correctness of
+parsers and decoders is established by properties, not case by case (owner, 30 December, about 13:20 UTC:
+"Fix 6. Look at our earlier work for correctness by construction and identify any opportunities to use PBT or
+any of our work on state machines/state charts to cheaply improve correctness. We shouldn't be playing
+whackamole to verify the correctness of our deterministic parsers or decoders").** The decision 110 audit
+found four more (0 of 657 real diagrams each): (1) a family header's trailing words are detected strictly by
+the drawing and loosely by the typed parse, so `classDiagram foo` refuses to draw while editing drops `foo`;
+one detection mode, refusing words it cannot place with an accurate message, deletes the loose detector;
+(2) a Flowchart ID such as `A¹` draws and verifies while editing refuses it and a label edit writes source
+Mermaid cannot read; the identifier rule moves into the Flowchart lexer once; (3) link targets have six
+per-family scheme checks and the actions sidecar a seventh, so a relative link draws in C4, is dropped with a
+warning in Flowchart, silently in Class and Gantt, and fails the whole Sequence render; one interaction-target
+admission (`isSafeActionHref`) every parser calls, every dropped link reported by verify; (4) the Quadrant
+writer spells `1e-7`, which its reader refuses; every serializer writes numbers through `mermaidNumber`. Items
+1 and 2 follow decision 110 on `basalt/reference-content` (the same files); items 3 and 4 are a new lane.
+Separately, the existing property and model-based work is surveyed for cheap properties that make a
+parser or decoder's surfaces agree by test of a law (round trip, surface agreement, protected-token
+transparency, a lexer's state table) rather than by enumerated cases.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
