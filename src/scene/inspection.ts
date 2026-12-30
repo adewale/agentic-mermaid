@@ -235,7 +235,7 @@ export function sceneGroupOpacity(value: string | undefined): number {
 export function multiplySceneOpacity(left: number, right: number): number {
   return left === 0 || right === 0 ? 0 : left * right
 }
-export function textPaints(hasText: boolean, paint: MarkPaint): boolean {
+function textPaints(hasText: boolean, paint: MarkPaint): boolean {
   return hasText && Number(paint.opacity ?? 1) !== 0 && (!absentPaint(paint.fill) || paint.stroke !== undefined && !absentPaint(paint.stroke) && Number.parseFloat(paint.strokeWidth ?? '1') !== 0)
 }
 
