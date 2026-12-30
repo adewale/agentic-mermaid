@@ -2872,6 +2872,25 @@ Other places where one input is admitted by two readers with different rules are
 supersedes decision 106(5)'s generous reading of reference-spelled headers. The draft pull request (question
 3) is not decided. 0 of 657 real diagrams use a reference as syntax or a colon ID.
 
+**111. Each input the audit found admitted by two rules gets one rule at its owning point; correctness of
+parsers and decoders is established by properties, not case by case (owner, 30 December, about 13:20 UTC:
+"Fix 6. Look at our earlier work for correctness by construction and identify any opportunities to use PBT or
+any of our work on state machines/state charts to cheaply improve correctness. We shouldn't be playing
+whackamole to verify the correctness of our deterministic parsers or decoders").** The decision 110 audit
+found four more (0 of 657 real diagrams each): (1) a family header's trailing words are detected strictly by
+the drawing and loosely by the typed parse, so `classDiagram foo` refuses to draw while editing drops `foo`;
+one detection mode, refusing words it cannot place with an accurate message, deletes the loose detector;
+(2) a Flowchart ID such as `A¹` draws and verifies while editing refuses it and a label edit writes source
+Mermaid cannot read; the identifier rule moves into the Flowchart lexer once; (3) link targets have six
+per-family scheme checks and the actions sidecar a seventh, so a relative link draws in C4, is dropped with a
+warning in Flowchart, silently in Class and Gantt, and fails the whole Sequence render; one interaction-target
+admission (`isSafeActionHref`) every parser calls, every dropped link reported by verify; (4) the Quadrant
+writer spells `1e-7`, which its reader refuses; every serializer writes numbers through `mermaidNumber`. Items
+1 and 2 follow decision 110 on `basalt/reference-content` (the same files); items 3 and 4 are a new lane.
+Separately, the existing property and model-based work is surveyed for cheap properties that make a
+parser or decoder's surfaces agree by test of a law (round trip, surface agreement, protected-token
+transparency, a lexer's state table) rather than by enumerated cases.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
