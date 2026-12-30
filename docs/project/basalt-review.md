@@ -6641,3 +6641,53 @@ under R86-2. Two findings, one important. Not merged.
   graph, the wording is wrong for an authored name.
 - **Response:** fixed (`f9e75926a`): the order check treats each `placed.groups` entry as a rank-zero item of its parent; both group rows in four directions (8 fail with `layout-hints.ts:82` emptied; 2 BT rows fail with the slack measured from u instead of its frame). The NaN constraint offset is TODO.md BUILD-37 (no code; `?? 0` changes `pele-100` and `mermaid-4790` unhinted); the collapsed-Agentflow wording is left as noted.
 
+## Round 87 (30 December 2026, about 07:05-07:50 UTC, pre-merge)
+
+Pre-merge round on `47d99d688` (`basalt/layout-hints-3`: finding D, a TypeError reading `value_0` when an
+adjacency hint asks a joined child graph for model order, real on `mermaid-5094`; finding A2, ranks out of order
+in a group drawn against the flow) against `4684ad857`. Both reviewers judged the code sound: D red at base and
+green at head, the recovered count only offsets ENFORCED group model order, which nothing in Mermaid sets; the
+lane's third crash path is not reachable from Mermaid input (forced 8 times, 336 cases, 0 errors); the 9 changed
+adjacency drawings certify and mostly place the asked pair together; A2 0 out of order over 1,100 generated
+two-level charts (800 merged with `basalt/subgraph-sprawl`), 5 of 1,100 layouts change, none grows; unhinted
+digest unchanged; deterministic. Both found R87-1 independently. Three findings, one important. Not merged.
+
+### R87-1. Important. Ranks in a group that lines up its children run across its direction, and the new docs say otherwise
+
+- **Where:** `docs/api-advanced.md:424-428`; `src/basalt/graph/place/setup.ts:1133-1135` (a group whose
+  children no link touches is laid out across its direction); `src/layout/layout-hints.ts:86-92` (`drawn()`
+  copies that rule).
+- **Claim:** the new sentence says ranks follow a container's own `direction`. A lined-up group ranks across it:
+  `fixture/pele-104.mmd` `{b:1}` moves b beside a in its TB group; `mermaid-7477-tb` `{B:1}` beside the column;
+  `mermaid-7477-lr` `{B:1}` below the row; `flowchart TB / subgraph G / direction LR / a / b / c / end` with
+  `{a:2,b:1}` stacks a column. The reason to line children up (they share no rank) stops holding once the caller
+  ranks them. Behaviour present at `4684ad857`; the sentence and `drawn()`'s copy are new.
+- **Suggested change:** a group holding a nonzero rank keeps its own direction (still with
+  `separateConnectedComponents=false` and `forceNodeModelOrder`, else rank-0 members reverse), and skips the
+  RL/BT source-order reversal at `setup.ts:1199` with it; delete `drawn()`'s line-up branch. Trialled: 743 of 748
+  real rank sets byte-identical, 5 change (`pele-104` firstUp, lastSink, nestedFirst; `mermaid-7477-tb`,
+  `mermaid-7477-lr` nestedFirst), all certify; 116 State sets unchanged; unhinted output unchanged by construction.
+  Confirm: a ranks-table row of `pele-104`'s shape asserting b below a, red at head.
+- **Response:**
+
+### R87-2. Minor. The direction a container is laid out in is derived in more than one place
+
+- **Where:** `src/layout/layout-hints.ts:84-91` (`drawn()`) restates `src/basalt/graph/place/setup.ts:1091`,
+  `:1133-1135`; `basalt/subgraph-sprawl` adds `turnedSubgraphs`, which ignores line-up.
+- **Claim:** the copies agree today; a change to placement's rule would leave rank succession behind silently.
+  Cross-examination: sprawl's copy cannot change a drawing (a lined-up group has no member-crossing route). With
+  R87-1's change, `drawn()`'s line-up branch is dead and the copy can go.
+- **Suggested change:** with R87-1, delete the line-up branch and have rank succession read the resolved
+  directions placement reads; a shared `layoutDirections(graph)` only if a second reader still needs line-up.
+- **Response:**
+
+### R87-3. Minor. The crash fix leaves an unreachable imitation TypeError and a stale comment
+
+- **Where:** `src/elk-layered/kernel/crossing.ts:60-64`, `:1159-1162`.
+- **Claim:** both `LayoutGraph` builders set the count; only `assignCompoundModelOrder` deletes it, on joined
+  graphs, whose walk ends at the root it sets; so the getter's throw and the walk's two loop guards cannot fire.
+  `requiredModelOrder` (`:79-81`) still throws and is reachable from raw ELK input (as in elkjs); keep it.
+- **Suggested change:** make `ModelOrderContext.maximum` a required number, drop the getter's throw and comment,
+  shorten the walk; when TODO BUILD-37 lands, record the count on joined graphs at import and delete the walk.
+- **Response:**
+
