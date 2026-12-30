@@ -665,14 +665,15 @@ export function normalizeMermaidSource(
   // header; family statement scope is applied to the complete source below.
   const discoveryFields = grammarAccessibilityEdits(text, null)
   const initialCleanup = cleanupMermaidSource(text, discoveryFields)
-  assertHeaderWithoutReference(initialCleanup.lineText)
+  const claims = (line: string) => detectInstalledFamilyDescriptorFromFirstLine(line) !== null
+  assertHeaderWithoutReference(initialCleanup.lineText, claims)
   // Detection is executable extension code. Capture its descriptor once, then
   // retain that same owner through cleanup, config and both grammar views.
   const firstLine = mermaidFirstLine(initialCleanup.lineText)
   const family = resolveFamily ? resolveFamily(firstLine) : detectInstalledFamilyDescriptorFromFirstLine(firstLine)
   // Words after a family's header that it does not take are refused here,
   // the same for every surface, rather than read by a looser detector.
-  if (family === null) assertHeaderPlaced(initialCleanup.lineText, line => detectInstalledFamilyDescriptorFromFirstLine(line) !== null)
+  if (family === null) assertHeaderPlaced(initialCleanup.lineText, claims)
   const grammarFields = grammarAccessibilityEdits(text, family)
   const cleanup = discoveryFields.length > 0 || grammarFields.length > 0 ? cleanupMermaidSource(text, grammarFields) : initialCleanup
   return normalizeSource(text, baseConfig, view, cleanup, family)

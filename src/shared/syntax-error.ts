@@ -50,8 +50,10 @@ export class MermaidReferenceSyntaxError extends MermaidSyntaxError {
   }
 }
 
-/** Words after a family's header that the family does not take on its
- * header line (`classDiagram foo`, `stateDiagram-v2 direction LR`). Every
+/** Words after a family's header that our reader of the family does not
+ * read on its header line (`classDiagram foo`, `stateDiagram-v2 direction
+ * LR`; also `packet-beta title X` and `kanban foo`, which Mermaid reads).
+ * The message says only that we do not read them there. Every
  * surface detects a family by its one detector (owner decision 111): what
  * the header leaves over is refused at admission, the same on every surface,
  * instead of drawn by one surface and read by a looser detector in another. */
@@ -59,7 +61,7 @@ export class MermaidHeaderWordsError extends MermaidSyntaxError {
   override readonly code: string = 'HEADER_WORDS_NOT_TAKEN'
   readonly parseCode: string = 'HEADER_WORDS_NOT_TAKEN'
   constructor(header: string, words: string, line: number) {
-    super(`The ${header} header on line ${line} is followed by ${JSON.stringify(words)}, which that header does not take; remove it or write it on a line of its own`, { line })
+    super(`${JSON.stringify(words)} after the ${header} header on line ${line} is not read on the header line; write it on a line of its own or remove it`, { line })
     this.name = 'MermaidHeaderWordsError'
   }
 }

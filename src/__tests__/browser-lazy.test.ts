@@ -420,8 +420,8 @@ timeline
     ['&#106;ourney\nsection W', 'Character reference '],
     ['sequence&#68;iagram %% Header comment\nAlice->>Bob: hi', 'Character reference '],
     ['futureDiagram &NewLine;x', 'Character reference '],
-    ['classDiagram foo\n  class A', 'The classDiagram header '],
-    ['gitGraph LR foo\n  commit', 'The gitGraph LR header '],
+    ['classDiagram foo\n  class A', '"foo" after the classDiagram header '],
+    ['gitGraph LR foo\n  commit', '"foo" after the gitGraph LR header '],
   ])('refuses the header of %j as the synchronous entry does', async (source, start) => {
     let sync: unknown
     try { renderMermaidSVG(source) } catch (error) { sync = error }

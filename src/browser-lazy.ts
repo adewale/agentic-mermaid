@@ -73,15 +73,16 @@ const loadRenderCore = () => import('./browser-lazy/render-core.ts')
  * HTML entity table, as the family's render does. */
 async function refuseUnclaimedHeader(source: string): Promise<never> {
   const { assertHeaderPlaced, assertHeaderWithoutReference } = await loadRenderCore()
+  const claims = (line: string) => detectBrowserBuiltinFamilyFromFirstLine(line) !== null
   try {
-    assertHeaderWithoutReference(source)
+    assertHeaderWithoutReference(source, claims)
   } catch (error) {
     const load = (error as Partial<HtmlEntityTableNotLoadedError> | undefined)?.loadHtmlEntityTable
     if (typeof load !== 'function') throw error
     await load()
-    assertHeaderWithoutReference(source)
+    assertHeaderWithoutReference(source, claims)
   }
-  assertHeaderPlaced(source, line => detectBrowserBuiltinFamilyFromFirstLine(line) !== null)
+  assertHeaderPlaced(source, claims)
   throw new BrowserFamilyDetectionError(mermaidFirstLine(source))
 }
 

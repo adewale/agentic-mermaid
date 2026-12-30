@@ -316,6 +316,13 @@ describe('normalizeMermaidSource', () => {
     ['%% c&#10;\nflowchart LR\nA[x&#59;y]', null, 0],
     ['flowchart LR\n&#10;A', null, 0],
     ['erDiagram &foo;\nA', null, 0],
+    ['flowchart LR&#59;A-->B', '&#59;', 1],
+    ['swimlane-beta LR&#32;subgraph a', '&#32;', 1],
+    ['%%{init: {\n"theme": "d&#97;rk"\n}} %%\nflowchart TD\nA-->B', null, 0],
+    ['%%{init: {\n"theme": "dark"\n}} %%\nflowchart&#32;TD\nA-->B', '&#32;', 4],
+    // A family whose detector takes any text after its keyword reads that
+    // text as statements: a reference there is content.
+    ...['wardley-beta', 'railroad-beta', 'railroad-ebnf-beta', 'venn-beta', 'usecase-beta', 'cynefin-beta', 'treeView-beta', 'C4Context', 'xychart-beta', 'pie', 'radar-beta', 'timeline'].map(header => [`${header} title R&amp;D Caf&eacute; &#38; &lt;b&gt;`, null, 0] as [string, null, number]),
   ])('admission reads the header of %j', (source, reference, line) => {
     for (const read of [(text: string) => normalizeMermaidSource(text), (text: string) => normalizeMermaidSource(text, {}, 'render')]) {
       if (reference === null) read(source)

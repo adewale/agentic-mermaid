@@ -148,10 +148,23 @@ export function normalizeFamilyDetectionLine(firstLine: string): string {
   return firstLine.replace(/%%.*$/, '').split(';', 1)[0]!.trim().toLowerCase()
 }
 
+/** The line a grammar reads first, without its leading whitespace, and its
+ * authored line number (from 1): after frontmatter, with directives removed
+ * as detection removes them (each keeps its line breaks, so the number stays
+ * authored) and blank and comment lines skipped. Detection and header
+ * admission read the header from here. */
+export function mermaidHeaderLine(text: string): { readonly text: string; readonly line: number } | undefined {
+  const bodyStart = matchMermaidFrontmatter(text)?.source.length ?? 0
+  const breaksOnly = (directive: string) => directive.replace(/[^\r\n]/g, '')
+  const body = text.slice(bodyStart).replace(INIT_DIRECTIVE_REGEX, breaksOnly).replace(MERMAID_DIRECTIVE_REGEX, breaksOnly)
+  const lines = body.split(/\r\n?|\n/)
+  const at = lines.findIndex(line => line.trim() !== '' && !line.trim().startsWith('%%'))
+  return at < 0 ? undefined : { text: lines[at]!.trimStart(), line: text.slice(0, bodyStart).split(/\r\n?|\n/).length + at }
+}
+
 /** The first family line, lowercased: the line `normalizeMermaidSource`
  * reports as `firstLine`, found without parsing frontmatter or directives. */
 export function mermaidFirstLine(text: string): string {
-  return toMermaidLines(splitHeaderStatement(
-    stripMermaidDirectives(text.slice(matchMermaidFrontmatter(text)?.source.length ?? 0)),
-  ))[0]?.toLowerCase() ?? ''
+  const header = mermaidHeaderLine(text)
+  return header === undefined ? '' : toMermaidLines(splitHeaderStatement(header.text))[0]?.toLowerCase() ?? ''
 }

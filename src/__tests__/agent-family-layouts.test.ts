@@ -612,8 +612,10 @@ describe('a layout call parses its source only to read it', () => {
     ['kanban foo\n  a', 'kanban', 'foo', 1],
     ['packet-beta foo\n  0-1: "a"', 'packet-beta', 'foo', 1],
     ['---\ntitle: T\n---\n%% c\nclassDiagram   foo bar %% z\n  class A', 'classDiagram', 'foo bar', 5],
+    ['%%{init: {\n"theme": "dark"\n}} %%\nclassDiagram foo\n  class A', 'classDiagram', 'foo', 4],
+    ['flowchart foo\n  A', 'flowchart', 'foo', 1],
   ])('%j is refused on every surface for the words after its header', (source, header, words, line) => {
-    const message = `The ${header} header on line ${line} is followed by ${JSON.stringify(words)}, which that header does not take; remove it or write it on a line of its own`
+    const message = `${JSON.stringify(words)} after the ${header} header on line ${line} is not read on the header line; write it on a line of its own or remove it`
     const refused = { name: 'MermaidHeaderWordsError', message }
     expect(failure(() => renderMermaidSVGWithReceipt(source))).toEqual(refused)
     expect(failure(() => renderMermaidASCIIWithReceipt(source))).toEqual(refused)
@@ -622,6 +624,15 @@ describe('a layout call parses its source only to read it', () => {
     const verified = verifyMermaid(source)
     expect(verified.ok).toBe(false)
     expect(verified.warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: message })])
+  })
+
+  // A family whose header line holds statements reads a reference in them as
+  // content: the statement draws the same on the header line as on its own.
+  it.each(['wardley-beta', 'railroad-beta', 'railroad-ebnf-beta', 'railroad-abnf-beta', 'railroad-peg-beta', 'cynefin-beta', 'xychart-beta', 'pie', 'radar-beta', 'timeline', 'journey', 'gantt', 'quadrantChart'])('%s title R&amp;D draws as the title on its own line', header => {
+    const title = 'title R&amp;D Caf&eacute; &#38; &lt;b&gt;'
+    const drawn = (source: string) => { try { return renderMermaidSVGWithReceipt(source).svg } catch (error) { return failure(() => { throw error }) } }
+    expect(drawn(`${header} ${title}`)).toEqual(drawn(`${header}\n${title}`))
+    expect(failure(() => renderMermaidSVGWithReceipt(`${header} ${title}`))).not.toEqual(expect.objectContaining({ name: 'MermaidReferenceSyntaxError' }))
   })
 
   // A reference after the header is the family's content, on every surface.

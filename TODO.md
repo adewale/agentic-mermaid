@@ -365,6 +365,19 @@ gone from code and current docs. Dated documents may keep old words.
   `parseFlowchartRenderSource(authored, decoded)` fallback go with it. Done
   when no family reads `text` as grammar input and the view is deleted.
   0 of the 657 real diagrams use a reference as syntax.
+  The decoder is `src/shared/character-references.ts` (its state machine is
+  checked exhaustively); today only header admission reads it, while
+  display (`decodeMermaidEntities`) and the cleanup view (`decodeXML`)
+  decode numeric references two other ways and disagree on `&#65534;`,
+  `&#64976;` and `&#133;`. This work makes that module the one decoder for
+  both, with a table case for those three references.
+  Words on a header line that Mermaid reads and ours refuses at admission
+  (`HEADER_WORDS_NOT_TAKEN`) move here too, read generously: `kanban foo`,
+  `block-beta foo`, `zenuml foo`, `packet-beta title X`,
+  `packet accTitle: X`, `treemap-beta title X`, `ishikawa-beta title X`,
+  `ishikawa LR` and `ishikawa direction LR`. Each family's header reads the
+  statement Mermaid reads there (splitHeaderStatement), or its detector
+  takes the text for the family grammar.
 
 - [ ] **TRANS-17 — The `AGENTIC_MERMAID_ELK_CACHE` switch in benchmark harnesses** (`todo`).
   The ELK layout cache is gone, so the switch does nothing in the current

@@ -5,19 +5,34 @@
  * no family claims that line.
  */
 
-import { matchMermaidFrontmatter, MERMAID_DIRECTIVE_REGEX, splitHeaderStatement } from './mermaid-source-wrapper.ts'
+import { mermaidHeaderLine, splitHeaderStatement } from './mermaid-source-wrapper.ts'
 import { characterReferenceAt } from './shared/character-references.ts'
 import { MermaidHeaderWordsError, MermaidReferenceSyntaxError } from './shared/syntax-error.ts'
 
-/** The line a grammar reads first, without its leading whitespace, and its
- * authored line number. Directives are blanked in place, so line numbers
- * stay authored. */
-function headerLine(text: string): { readonly text: string; readonly line: number } | undefined {
-  const bodyStart = matchMermaidFrontmatter(text)?.source.length ?? 0
-  const body = text.slice(bodyStart).replace(MERMAID_DIRECTIVE_REGEX, token => token.replace(/[^\r\n]/g, ' '))
-  const lines = body.split(/\r\n?|\n/)
-  const at = lines.findIndex(line => line.trim() !== '' && !line.trim().startsWith('%%'))
-  return at < 0 ? undefined : { text: lines[at]!.trimStart(), line: text.slice(0, bodyStart).split(/\r\n?|\n/).length + at }
+/** The header declaration at the start of `line`, read with the detectors
+ * of the families (`claims`): the shortest run of leading words one claims is
+ * the keyword. A detector that also claims the keyword followed by any word
+ * takes no options, and the rest of the line is statement text, the family
+ * grammar's to read (`wardley-beta title R&amp;D`); otherwise the longest run
+ * it claims is the keyword with its options (`gitGraph LR`). A line no
+ * family claims is all declaration. */
+function headerDeclaration(line: string, claims: (headerLine: string) => boolean): string {
+  // A word ends at whitespace or at a reference that spells a separator
+  // (`flowchart LR&#59;A`), so the admission refuses that reference, which
+  // stands after the declaration, rather than reading a longer word.
+  const ends: number[] = []
+  for (let index = 0; index < line.length; index++) {
+    const reference = characterReferenceAt(line, index)
+    if (/\s/.test(line[index]!) || (reference !== undefined && /^[\s;]+$/.test(reference.value))) {
+      if (ends.at(-1) !== index) ends.push(index)
+      if (reference !== undefined) index = reference.end - 1
+    }
+  }
+  ends.push(line.length)
+  const keyword = ends.find(end => claims(line.slice(0, end)))
+  if (keyword === undefined) return line
+  if (claims(`${line.slice(0, keyword)} \uffff`)) return line.slice(0, keyword)
+  return line.slice(0, ends.findLast(end => claims(line.slice(0, end)))!)
 }
 
 /** Admission of the header (owner decision 110): a character reference is
@@ -28,9 +43,9 @@ function headerLine(text: string): { readonly text: string; readonly line: numbe
  * (`erDiagram &#10;A`, `kanban;&#32;a`) or a line break on the header line
  * is refused, before any surface reads a family. Any other reference is the
  * family grammar's to read. */
-export function assertHeaderWithoutReference(text: string): void {
+export function assertHeaderWithoutReference(text: string, claims: (headerLine: string) => boolean): void {
   if (!text.includes('&')) return
-  const header = headerLine(text)
+  const header = mermaidHeaderLine(text)
   if (header === undefined || !header.text.includes('&')) return
   const line = header.text
   // A name no table knows (`&foo;`) is no reference: it is text.
@@ -38,7 +53,10 @@ export function assertHeaderWithoutReference(text: string): void {
   const refuse = (found: { start: number; end: number }): never => { throw new MermaidReferenceSyntaxError(line.slice(found.start, found.end), header.line) }
   let end = 0
   while (end < line.length && line[end] !== ';' && !line.startsWith('%%', end)) end = reference(end)?.end ?? end + 1
-  const declaration = splitHeaderStatement(line.slice(0, end)).split('\n')[0]!.trimEnd()
+  // A statement the reader moves off the header line (splitHeaderStatement)
+  // ends the declaration; otherwise the families' detectors find it.
+  const split = splitHeaderStatement(line.slice(0, end)).split('\n')
+  const declaration = split.length > 1 ? split[0]!.trimEnd() : headerDeclaration(split[0]!.trimEnd(), claims)
   for (let index = 0; index < declaration.length; index++) {
     const found = reference(index)
     if (found) refuse(found)
@@ -66,9 +84,12 @@ export function assertHeaderWithoutReference(text: string): void {
  * unknown family. A statement the family reads on its header line has
  * already moved to a line of its own (splitHeaderStatement). */
 export function assertHeaderPlaced(text: string, claims: (headerLine: string) => boolean): void {
-  const header = headerLine(text)
+  const header = mermaidHeaderLine(text)
   if (header === undefined) return
-  const declaration = splitHeaderStatement(header.text).split('\n')[0]!.replace(/%%.*$/, '').split(';', 1)[0]!.trimEnd()
+  const line = splitHeaderStatement(header.text).split('\n')[0]!
+  let end = 0
+  while (end < line.length && line[end] !== ';' && !line.startsWith('%%', end)) end = characterReferenceAt(line, end)?.end ?? end + 1
+  const declaration = line.slice(0, end).trimEnd()
   const gaps = [...declaration.matchAll(/\s+/g)]
   for (let index = gaps.length - 1; index >= 0; index--) {
     const gap = gaps[index]!

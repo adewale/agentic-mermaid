@@ -5,7 +5,7 @@
  * the complete family registry so direct graph-parser imports remain usable. */
 export function detectsFlowchartFamily(firstLine: string): boolean {
   const line = (firstLine.split(';')[0] ?? '').trim().toLowerCase()
-  return /^(?:flowchart|graph)(?:\s|$)/.test(line)
+  return /^(?:flowchart|graph)(?:\s+(?:td|tb|lr|bt|rl|[<>^v]))?\s*$/.test(line)
 }
 
 export function detectsStateFamily(firstLine: string): boolean {
@@ -19,13 +19,13 @@ export const detectsClassFamily = (line: string) => /^classdiagram(?:-v2)?\s*$/.
 export const detectsErFamily = (line: string) => /^erdiagram(?:\s+subgraph\b.*)?\s*$/.test(line)
 export const detectsJourneyFamily = (line: string) => /^journey\s*$/.test(line)
 export const detectsArchitectureFamily = (line: string) => /^architecture(?:-beta)?\s*$/.test(line)
-export const detectsXychartFamily = (line: string) => /^xychart(?:-beta)?(?:\s|$)/.test(line)
-export const detectsPieFamily = (line: string) => /^pie(?:\s|$)/.test(line)
+export const detectsXychartFamily = (line: string) => /^xychart(?:-beta)?(?:\s+(?:horizontal|vertical))?\s*$/.test(line)
+export const detectsPieFamily = (line: string) => /^pie(?:\s+showdata)?\s*$/.test(line)
 export const detectsQuadrantFamily = (line: string) => /^quadrant(?:chart)?\s*$/.test(line)
 export const detectsGanttFamily = (line: string) => /^gantt\s*$/.test(line)
 export const detectsMindmapFamily = (line: string) => /^mindmap\s*$/.test(line)
 export const detectsGitgraphFamily = (line: string) => /^gitgraph(?:\s+(?:lr|tb|bt))?\s*:?\s*$/.test(line)
-export const detectsRadarFamily = (line: string) => /^radar-beta(?:\s|:|$)/.test(line)
+export const detectsRadarFamily = (line: string) => /^radar-beta\s*:?\s*$/.test(line)
 export const detectsSankeyFamily = (line: string) => /^sankey(?:-beta)?\s*$/.test(line)
 export const detectsC4Family = (line: string) => /^c4(?:context|container|component|dynamic|deployment)(?:\s|$)/.test(line)
 export const detectsPacketFamily = (line: string) => /^packet(?:-beta)?\s*$/.test(line)
@@ -37,10 +37,10 @@ export const detectsBlockFamily = (line: string) => /^block(?:-beta)?\s*$/.test(
 export const detectsZenumlFamily = (line: string) => /^zenuml\s*$/.test(line)
 export const detectsEventmodelingFamily = (line: string) => /^eventmodeling\s*$/.test(line)
 
-export const detectsSwimlaneFamily = (line: string) => /^swimlane(?:-beta)?(?:[\s;]|$)/.test(line)
+export const detectsSwimlaneFamily = (line: string) => /^swimlane(?:-beta)?(?:\s+(?:td|tb|lr|bt|rl|[<>^v]))?\s*$/.test(line)
 export const detectsTreeviewFamily = (line: string) => /^treeview-beta(?:\s|$)/.test(line)
 
-export const detectsAgentflowFamily = (line: string) => /^agentflow-beta(?:\s|$)/.test(line)
+export const detectsAgentflowFamily = (line: string) => /^agentflow-beta(?:\s+(?:lr|rl|tb|td|bt))?\s*$/.test(line)
 
 export const detectsUsecaseFamily = (line: string) => /^usecase-beta(?:\s|$)/.test(line)
 
