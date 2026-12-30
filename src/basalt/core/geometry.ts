@@ -146,7 +146,8 @@ export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Un
   /** Metadata changes share the geometry write log. No entry outside a pass. */
   recordUndo(undo: () => void): void
   currentCheckpoint: GeometryCheckpoint | undefined
-  /** Checkpoints are nested and closed in LIFO order. */
+  /** Checkpoints are nested and closed in LIFO order: a commit or rollback
+   * of any checkpoint but the innermost open one throws, changing nothing. */
   checkpoint(): GeometryCheckpoint
   commit(checkpoint: GeometryCheckpoint): void
   rollback(checkpoint: GeometryCheckpoint): void
