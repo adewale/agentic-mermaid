@@ -6691,3 +6691,56 @@ digest unchanged; deterministic. Both found R87-1 independently. Three findings,
   shorten the walk; when TODO BUILD-37 lands, record the count on joined graphs at import and delete the walk.
 - **Response:**
 
+## Round 88 (30 December 2026, about 07:45-08:30 UTC, pre-merge)
+
+Pre-merge round on `80a0514b0` (`basalt/cert-foreign-frame`: finding G from CI machine 2, a node drawn across or
+inside a group frame that does not hold it passed the certificate, verify and strict) against `4684ad857`. Both
+reviewers: the rule is right (every newly uncertified generated flowchart opened really has a node across a foreign
+frame); 260 real graph-family diagrams byte-identical in all 15 looks and under strict; all 217 real Flowchart and
+State diagrams certify; nested holding, State composites and notes, duplicate membership and group-endpoint links
+handled; deterministic; cost negligible (largest real case 2,366 pair tests). Three findings, all minor, all on
+generated input. Not merged.
+
+### R88-1. Minor. Rejecting a candidate can move selection onto one that flowchart:final refuses
+
+- **Where:** `src/layout/certification.ts` `selectLayoutCandidateValues` (keeps the first certified candidate and
+  compares it with the next) with `src/layout/final-family-policy.ts` (group-on-group overlap checked only after
+  selection).
+- **Claim:** `case231-min` (reviewer A's probes): at `4684ad857` `default` certifies and loses to
+  `separate-hierarchy` on area, certified, strict draws; at `80a0514b0` `default` is refused, the window moves to
+  `separate-hierarchy` vs `without-corank`, which wins on crossings and is refused by `flowchart:final` for
+  `groupOverlaps G2,G1`; strict refuses. 1 of 1,600 generated. Cross-examination narrowed it: the class is already
+  present (base case 128 of 300 likewise); no wrong drawing passes, since the final check refuses; most of the
+  34-to-0 final refusals with a candidate-level check are the same drawings reported earlier (uncertified 130 to
+  126 of 1,200). The final check cannot be deleted: it is the only group-overlap check for every projected family
+  and Swimlane.
+- **Suggested change:** none in this change (generated input only, no wrong drawing certified); a candidate-level
+  group-overlap check would have to reuse the rubric's rule (0.5 px, containment exempt), not a second one.
+- **Response:**
+
+### R88-2. Minor. In Architecture the rule judges a placement that Architecture's later stages redraw
+
+- **Where:** `src/basalt/graph/place-families.ts:46` (purpose `placement`) and `src/layout/certification.ts`
+  (correspondence runs for both purposes).
+- **Claim:** found by both reviewers. Placement candidates are refused (10 times over 300 generated Architecture
+  diagrams), changing 2 of 300 drawings (1 of 200 in the other sample), while no final Architecture drawing, at
+  base or head, has a node across a foreign frame; e.g. a junction inside g0 in placement is nowhere near G0 when
+  drawn. 0 real diagrams change.
+- **Suggested change:** no code without a real diagram; say in the commit and the glossary row that for
+  Architecture the rule judges placement candidates, not the drawing.
+- **Response:**
+
+### R88-3. Minor. The tests read the finding text, not the kind, targets and misleading status agents and selection use
+
+- **Where:** `src/__tests__/layout-certification.test.ts:703-741` (text regex); `src/layout/certification.ts:255`,
+  `MISLEADING_VIOLATIONS` (read by `bestDrawableCandidate`).
+- **Claim:** with the kind changed to `groupBreaches` and targets reversed, 104 of 104 tests pass and verify reports
+  `GROUP_BREACH group N1 member G0` on the repro. Dropping the kind from the misleading set also passes, yet changes
+  which uncertified candidate is drawn in 2 of 1,200 generated flowcharts (case 141 draws 2 foreign overlaps
+  instead of 1).
+- **Suggested change:** assert the structured violation; one public-boundary row (verify on the repro gives
+  `{code: 'LAYOUT_UNCERTIFIED', violation: 'foreignFrameOverlaps', targets: ['G0','N1']}`, strict throws
+  `LayoutCertificationError`); one selection row where a candidate with one foreign overlap loses to one with one
+  non-misleading violation.
+- **Response:**
+
