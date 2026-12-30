@@ -2847,6 +2847,12 @@ before, the layout call refused every such diagram with "Final paint certificati
 #636 merge (question 1), the draft pull request (question 3) and the two recorded gaps (question 5)
 are not decided.
 
+**109. The #636 fix merges only once it makes no real diagram worse (owner, 30 December, about 11:15 UTC:
+"1- yes").** With `rs-renderer#152` in the corpus, the fix on `basalt/subgraph-sprawl` draws one misleading
+shared run there, a finding §2 of `diagram-quality.md` ranks above crossings, bends and area, and a split
+sibling row on `frankenmermaid-14`. The lane removes the shared run on `rs-renderer#152` and tries to avoid
+the split row; the fix merges only if `quality:impact` over the 657 real diagrams shows nothing worse.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
