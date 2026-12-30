@@ -6116,7 +6116,11 @@ second, older gap. Merged as `cd4a11683` on the integrator's own check.
   every family on the sketch backends.
 - **Suggested change:** an owner decision first: whether verify reports a failed drawable paint proof
   on the built-in sketch backends as it does on the default one.
-- **Response:**
+- **Response:** fixed (decision 104(1), merged in `f3c0510e4`, review round 80). Before the change: over the 656
+  real diagrams under all 11 built-in sketch looks (7,216 verifies) no verify answer flips, because no
+  real certificate fails there. Verify now reports a failed, drawable paint certificate on every built-in
+  backend; the duplicate LAYOUT_UNCERTIFIED for one Class cover is dropped per covering pair of
+  relationships, so parallel and self covers still warn.
 
 ## Round 78 (30 December 2026, about 01:35-02:00 UTC, scheduled)
 
