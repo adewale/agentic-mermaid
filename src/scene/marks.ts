@@ -45,7 +45,7 @@ import {
   hasSceneNodeSerialization,
   transferSceneNodeSerialization,
 } from './serialization.ts'
-import { MARK_CLASS_TOKENS, MARK_DATA_KEY, WRITER_OWNED_DATA_KEYS } from './svg-writer.ts'
+import { CONNECTOR_LABEL_HALO, MARK_CLASS_TOKENS, MARK_DATA_KEY, WRITER_OWNED_DATA_KEYS } from './svg-writer.ts'
 import { LINE_HEIGHT_RATIO } from '../text-metrics.ts'
 import { preparedTextLayout } from './text-layout.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
@@ -147,21 +147,64 @@ function writtenEndpoints(endpoints: ConnectorEndpoints | undefined): ConnectorE
   return start === endpoints.start && end === endpoints.end ? endpoints : { ...endpoints, ...(start ? { start } : {}), ...(end ? { end } : {}) }
 }
 
-export function writtenShapeFields<F extends { geometry: Geometry; transform?: SceneTransform }>(fields: F): F {
-  const geometry = writtenGeometry(fields.geometry), transform = writtenTransform(fields.transform)
-  return geometry === fields.geometry && transform === fields.transform ? fields : { ...fields, geometry, ...(transform ? { transform } : {}) }
+// A drawn mark holds the colours its elements are written with, as it holds
+// their numbers, when its drawing resolves colours as it writes (the direct
+// writer of a built-in producer): given the document's colour resolution,
+// the field functions hand the constructors each fill and stroke resolved,
+// so the writer writes the mark as it is and the drawn viewport, coverage
+// and paint certification read the colour the SVG shows. A stroke written
+// #0000 paints nothing, whatever variable named it. Basalt's writer resolves
+// with the same resolution (createCommonPaletteCssResolver over the same
+// stylesheets), so the two producers read one paint. Resolution rewrites only
+// var() and color-mix() calls: any other value is final as given.
+/** A colour as the document writes it, decoded. */
+export type WrittenColour = (value: string) => string
+function writtenColour(value: string, colour: WrittenColour): string {
+  return value.includes('(') ? colour(value) : value
 }
-export function writtenConnectorFields(fields: ConnectorFields): ConnectorFields {
+/** A mark paint with its fill and stroke as written. */
+export function writtenPaint(paint: MarkPaint, colour: WrittenColour): MarkPaint {
+  const fill = paint.fill === undefined ? undefined : writtenColour(paint.fill, colour)
+  const stroke = paint.stroke === undefined ? undefined : writtenColour(paint.stroke, colour)
+  return fill === paint.fill && stroke === paint.stroke ? paint : { ...paint, ...(fill === undefined ? {} : { fill }), ...(stroke === undefined ? {} : { stroke }) }
+}
+
+export function writtenShapeFields<F extends { geometry: Geometry; transform?: SceneTransform; paint?: MarkPaint; childPaints?: readonly MarkPaint[] }>(fields: F, colour?: WrittenColour): F {
+  const geometry = writtenGeometry(fields.geometry), transform = writtenTransform(fields.transform)
+  const paint = colour && fields.paint ? writtenPaint(fields.paint, colour) : fields.paint
+  const childPaints = colour ? fields.childPaints?.map(child => writtenPaint(child, colour)) : fields.childPaints
+  const coloured = paint !== fields.paint || (childPaints ?? []).some((child, index) => child !== fields.childPaints![index])
+  return geometry === fields.geometry && transform === fields.transform && !coloured ? fields
+    : { ...fields, geometry, ...(transform ? { transform } : {}), ...(coloured ? { paint, ...(childPaints ? { childPaints } : {}) } : {}) }
+}
+export function writtenConnectorFields(fields: ConnectorFields, colour?: WrittenColour): ConnectorFields {
   const geometry = writtenConnectorGeometry(fields.geometry), transform = writtenTransform(fields.transform)
   const endpoints = writtenEndpoints(fields.endpoints)
   const contours = fields.route?.contours?.map(contour => {
     const start = writtenPoint(contour.start), end = writtenPoint(contour.end)
     return start === contour.start && end === contour.end ? contour : { ...contour, start, end }
   })
-  if (geometry === fields.geometry && transform === fields.transform && endpoints === fields.endpoints
+  // The stroke's colour as the constructor takes it, and each inline label's
+  // paint and halo as the writer paints them.
+  const color = colour && connectorStrokeColor(fields), strokeColor = colour && writtenColour(color!, colour)
+  const labels = colour && fields.labels?.map(label => {
+    const paint = label.paint && writtenPaint(label.paint, colour)
+    const halo = label.halo && { ...label.halo, color: writtenColour(label.halo.color ?? CONNECTOR_LABEL_HALO, colour) }
+    return paint === label.paint && halo?.color === label.halo?.color ? label : { ...label, ...(paint ? { paint } : {}), ...(halo ? { halo } : {}) }
+  })
+  const stroke = strokeColor !== color ? { ...fields.stroke, color: strokeColor! } : fields.stroke
+  const relabelled = (labels ?? []).some((label, index) => label !== fields.labels![index])
+  if (geometry === fields.geometry && transform === fields.transform && endpoints === fields.endpoints && stroke === fields.stroke && !relabelled
     && (contours ?? []).every((contour, index) => contour === fields.route!.contours![index])) return fields
   return { ...fields, geometry, ...(endpoints ? { endpoints } : {}), ...(transform ? { transform } : {}),
-    ...(contours ? { route: { ...fields.route, contours } } : {}) }
+    ...(contours ? { route: { ...fields.route, contours } } : {}), ...(stroke ? { stroke } : {}), ...(relabelled ? { labels: labels! } : {}) }
+}
+/** A text mark's fields with its paint and spans as written. */
+export function writtenTextFields(fields: TextMarkFields, colour: WrittenColour): TextMarkFields {
+  const paint = writtenPaint(fields.paint, colour)
+  const spans = fields.spans?.map(span => { const fill = writtenColour(span.fill, colour); return fill === span.fill ? span : { ...span, fill } })
+  const respanned = (spans ?? []).some((span, index) => span !== fields.spans![index])
+  return paint === fields.paint && !respanned ? fields : { ...fields, paint, ...(respanned ? { spans: spans! } : {}) }
 }
 
 /** Hooks are inert by construction: class tokens and data-* values only, with
@@ -458,6 +501,11 @@ export interface ConnectorNormalizedSource<G> {
   readonly identity: SvgSemanticIdentity
   readonly accessibility: ReturnType<typeof relationAccessibility>
 }
+/** The colour a connector's stroke takes: its stroke's, else its paint's,
+ * else the line colour. */
+function connectorStrokeColor(fields: Pick<ConnectorFields, 'stroke' | 'paint'>): string {
+  return fields.stroke?.color ?? fields.paint.stroke ?? 'var(--_line)'
+}
 /** Original scalar/default/validation controller. The read adapter retains
  * either actual legacy geometry or one owned operation, never a facade. */
 export function normalizeConnectorSource<G>(fields: ConnectorSourceFields<G>, geometry: ConnectorConstructorGeometry<G>): ConnectorNormalizedSource<G> {
@@ -527,7 +575,7 @@ export function normalizeConnectorSource<G>(fields: ConnectorSourceFields<G>, ge
   const paintOrder = fields.stroke?.paintOrder ?? fields.paint.paintOrder
   const mixBlendMode = fields.stroke?.mixBlendMode
   const stroke: ConnectorStroke = {
-    color: fields.stroke?.color ?? fields.paint.stroke ?? 'var(--_line)',
+    color: connectorStrokeColor(fields),
     width,
     ...(opacity !== undefined ? { opacity } : {}),
     ...(dash ? { dash } : {}),

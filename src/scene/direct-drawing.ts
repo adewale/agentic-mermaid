@@ -11,8 +11,7 @@ import { createOwnedDirectPaintRecorder, directLeafPaintEnvelope, directPaintGro
 import { createDirectSceneValidator, sceneAdmissionError, SCENE_VALIDATION_LIMITS, assertFinalSvgByteBudget } from './scene-validation-core.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import { createDirectPaintEmission, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
-import { writeMarkSvg, type PaintColours } from './svg-writer.ts'
-import { createCommonColorPhaseResolver, type DiagramColors } from '../theme.ts'
+import { createCommonPaletteCssResolver, type DiagramColors } from '../theme.ts'
 import { projectSvgCss, transformSvgCssValues, type SvgCssProjection } from '../svg-structure.ts'
 import { formatSvgNumbers } from '../svg-postprocess.ts'
 import { SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
@@ -130,24 +129,32 @@ const PAINT_CALL = /var\(|color-mix\(/
  *   first mark: a built-in producer writes its header and stylesheets first.
  *   A later fragment that declares a custom property would change colours
  *   already written, and is refused.
- * - Marks resolve each fill and stroke through the phase as they are written
- *   (svg-writer.ts), with the resolver Basalt's writer uses.
+ * - Each mark is built with its fills and strokes resolved through the phase
+ *   (marks.writtenPaint), with the resolver Basalt's writer uses, so the
+ *   writer, the drawn viewport and the certificate read one paint.
  * - Passed-through markup (document fragments, group tags, the backdrop)
  *   keeps the lexical pass, over that fragment only. */
 function drawingColours(colors: DiagramColors) {
-  const sheets: string[] = [], pending: (() => void)[] = []
-  let phase: PaintColours | undefined
+  const sheets: string[] = [], pending: (() => void)[] = [], spellings = new Map<string, string>()
+  let phase: ReturnType<typeof createCommonPaletteCssResolver> | undefined
   const write = (svg: string, projection: SvgCssProjection | undefined): string => {
-    const coloured = projection && PAINT_CALL.test(svg) ? transformSvgCssValues(svg, phase!, projection) : svg
+    const coloured = projection && PAINT_CALL.test(svg) ? transformSvgCssValues(svg, phase!.css, projection) : svg
     return SVG_LONG_DECIMAL.test(coloured) ? formatSvgNumbers(coloured) : coloured
   }
+  /** The phase, fixed by the stylesheets written so far. */
+  const seal = (): NonNullable<typeof phase> => {
+    if (phase) return phase
+    phase = createCommonPaletteCssResolver(colors, sheets)
+    for (const publish of pending) publish()
+    return phase
+  }
   return {
-    /** The phase, fixed by the stylesheets written so far. */
-    seal(): PaintColours {
-      if (phase) return phase
-      phase = createCommonColorPhaseResolver(colors, sheets)
-      for (const publish of pending) publish()
-      return phase
+    seal,
+    /** A mark's colour as the document writes it, decoded. */
+    colour(value: string): string {
+      let found = spellings.get(value)
+      if (found === undefined) spellings.set(value, found = seal().attribute(value) ?? value)
+      return found
     },
     /** Passed-through markup; `publish` receives its output bytes once the
      * stylesheets are known, which is now after the first mark. */
@@ -326,9 +333,12 @@ export function drawDirect(
   // a document fragment as the producer wrote it.
   const colours = privateGroups ? drawingColours(context.colors) : undefined
   const drawn = new WeakMap<Fragment, string>()
+  const colour = colours?.colour
   const leaf = (node: LeafNode): Fragment => {
     const captured = emission.leaf(node), mark = captured.node
-    const svg = validator.node(mark, 0, colours && mark.kind !== 'document' ? writeMarkSvg(mark, colours.seal()) : undefined)
+    // The first mark fixes the colour phase, whether or not it names a colour.
+    if (colours && mark.kind !== 'document') colours.seal()
+    const svg = validator.node(mark)
     const fragment = ownFragment({ kind: 'leaf', node: mark, svg, conditional: captured.conditional, nodeCount: 1, depth: 0,
       prepared: node.kind === 'document' ? !/<\s*text/i.test(svg)
         : node.kind !== 'text' || node.measurement === 'prepared' && node.block !== undefined })
@@ -340,9 +350,9 @@ export function drawDirect(
     return fragment
   }
   const factory: DrawingFactory<Fragment> = {
-    shape: fields => leaf(marks.shape(marks.writtenShapeFields(fields))),
-    text: fields => leaf(marks.text(fields)),
-    connector: fields => leaf(marks.connector(marks.writtenConnectorFields(fields))),
+    shape: fields => leaf(marks.shape(marks.writtenShapeFields(fields, colour))),
+    text: fields => leaf(marks.text(colour ? marks.writtenTextFields(fields, colour) : fields)),
+    connector: fields => leaf(marks.connector(marks.writtenConnectorFields(fields, colour))),
     documentOpen: (fields, svg) => {
       const captured = emission.snapshot(fields)
       if (captured) {

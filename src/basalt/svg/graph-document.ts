@@ -18,7 +18,7 @@ import { drawingHeaderFields, type DrawingFactory, type GraphConnectorRecipe, ty
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
 import { directPaintOccurrenceMatrix, leafPaintBounds, retainUnmeasuredPaintText, shapePaints, type DirectPaintReadSource, type PaintGeometryRead, type ScenePaintGeometryInspection, type UnmeasuredPaintText } from '../../scene/inspection.ts'
 import type { ConnectorContourSemantics, ConnectorMark, ConnectorStroke, Geometry, MarkerDescriptor, MarkPaint, SceneDoc, SceneOwner, SceneRole, SceneTransform } from '../../scene/ir.ts'
-import { writtenMarks, writtenPoint } from '../../scene/marks.ts'
+import { writtenMarks, writtenPoint, writtenTextFields } from '../../scene/marks.ts'
 import { imageLandscapePathLiteral, roundedHeaderPathLiteral, squareHeaderPathLiteral, type NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
 import { PaintLayoutCertificationError, type PaintLabelVisitor, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
@@ -273,13 +273,14 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
         + paintAttrs + attribute('transform', turn && formatSvgNumericAttribute('transform', serializeTransform(turn))) + identity(fields.id, fields.role)
     textCharacters += block.text.length
     const svg = renderMultilineText(block, fields.x, fields.y, block.fontSize, attrs.slice(1), fields.baselineShift ?? 0.35, block.prepared.display === 'literal')
-    // The paint record is the Scene recorder's for the Scene's own text node:
-    // the same function over the same mark, so verify's drawing and this one
-    // record the same text (plan decision 106(3)). This reverses 3ee04346a for
+    // The paint record is the Scene recorder's for the Scene's own text node,
+    // its colours as written: the same function over the same mark, so
+    // verify's drawing and this one record the same text (plan decision
+    // 106(3)). This reverses 3ee04346a for
     // text, which read the band back from the written textLength and anchors:
     // over the real diagrams and sequence steps the two bands were at most
     // 5e-9 px apart, but a text index's sort could count other ties.
-    const node = writtenMarks.text(fields), documentFont = header.colors?.font
+    const node = writtenMarks.text(writtenTextFields(fields, colour)), documentFont = header.colors?.font
     const { hidden, bounds, measured } = leafPaintBounds(node, undefined, 1, documentFont)
     const matrix = node.transform && directPaintOccurrenceMatrix(undefined, () => node.transform)
     const ownBounds = measured && matrix && (matrix[1] !== 0 || matrix[2] !== 0) && node.paint.vectorEffect !== 'non-scaling-stroke' ? nodePaintBounds({ ...node, transform: undefined }, undefined, documentFont) : undefined
