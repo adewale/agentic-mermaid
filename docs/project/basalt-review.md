@@ -6306,3 +6306,65 @@ Merged as `f3c0510e4` on the integrator's check.
 - **Suggested change:** let `installStagedGraphicalRenderer(renderer, families)` own the list, the
   writers drop their own family clause, the test derives it; fix the comment. Behaviour-preserving.
 - **Response:**
+
+## Round 81 (30 December 2026, about 03:00-03:35 UTC, pre-merge)
+
+Pre-merge round on `basalt/layout-hints` `6461ba50b` (the fixes of R79-1..R79-4) against `cb38a26f9`.
+Reviewer A found nothing the fixes introduced (all 656 real diagrams byte-identical unhinted; over 748
+real rank-hint sets 0 errors, 0 backwards same-rank links, 9 out-of-order pairs against 23; 6,000
+generated hinted Flowchart and State diagrams with no non-configuration error; 21 real Swimlanes under 82
+hint sets) and one minor older gap, which B isolated in cross-examination. B found three minor design
+points, narrowed in cross-examination. Not merged yet: the fixes go back to the lane.
+
+### R81-1. Minor (present at the base). A ranked group whose members are linked only from outside packs them by component and ignores ranks
+
+- **Where:** `src/elk-layered/kernel/layout.ts:79-82` (`splitComponents`, `layoutComponent`,
+  `packComponents`), reached from `src/basalt/graph/production.ts:126` through
+  `layoutIndependentDescendants`; `src/layout/layout-hints.ts` (~:106, the ranked parent's options).
+- **Claim:** a group laid out on its own graph is split into connected components; members linked only
+  from outside are single-node components, laid out separately and packed by aspect ratio, so partition
+  order is lost and the certificate passes.
+- **Evidence:** `flowchart LR / subgraph G / A / R / Z / B / end / Y --> B / X --> A` with `{R:1}`: R and Z in
+  one column in LR, RL and TD, Flowchart and a State composite (BT happens to order). `pele-100` `{t03:1}`:
+  7 of the 9 remaining out-of-order pairs. The raw kernel path orders it because `INCLUDE_CHILDREN` never
+  splits components.
+- **Suggested change:** set `elk.separateConnectedComponents: false` on a ranked parent with a nonzero
+  rank, beside `postCompaction NONE`. Trialled: all 8 direction cases ordered, `pele-100` 7 → 0, 102 of 102
+  tests, 0 errors over 748 sets; 17 of the 748 hinted drawings change (7 grow, 6 shrink by more than 1%),
+  unhinted drawings cannot change. Confirm: the row above in the "ranks order the drawn nodes" table.
+- **Response:**
+
+### R81-2. Minor (narrowed). Per-lane Swimlane ranks and short edges change nothing; per-lane adjacency only sets output order
+
+- **Where:** `src/basalt/swimlane/lanes.ts:22`, `:67-72`, `:147-151`; `src/layout/layout-hints.ts:68-77`
+  (`partLayoutHints`).
+- **Claim:** lane measures supply sizes; `swimlaneGrid` places cells from the whole graph's ranks and
+  adjacency. Over 112 hint sets no box moves without per-lane hints. Per-lane adjacency only orders nodes
+  in layout JSON and paint, as Flowchart and State do. Short edges change nothing on a Swimlane (older).
+- **Suggested change:** keep only per-lane adjacency (for consistent output order across families) and
+  drop the per-lane ranks and short-edge renumbering; refuse `shortEdges` for Swimlane at resolution or
+  document it as ignored. Confirm: 0 box differences over the 112 sets; adjacency order unchanged.
+- **Response:**
+
+### R81-3. Minor (narrowed). Dead code in the cycle breaker
+
+- **Where:** `src/elk-layered/kernel/cycle-breaking.ts:247-250` and `:264-287`; `layout.ts:14`, `:342`.
+- **Claim:** the reversal inside the new cross-partition branch never fires (0 times over 748 real sets
+  and 3,000 generated diagrams): preprocessing has already oriented those edges. The branch's `continue`
+  is load-bearing (without it ranks are lost or layout fails). `breakGreedyModelOrderCycles` has no
+  caller since `5a1a4cdc0`.
+- **Suggested change:** keep the condition and `continue` with a comment, delete the inner reversal;
+  delete the greedy breaker, its import and dispatch.
+- **Response:**
+
+### R81-4. Minor. The adjacency container rule is checked twice, with a third copy of the node-to-group map
+
+- **Where:** `src/layout/layout-hints.ts:26-36`, `:52`, `:93`, `:113`; `src/layout/junction-contraction.ts:56`;
+  `buildNodeToSubgraphMap` in the placement setup.
+- **Claim:** admission checks the rule against `authoredContainers`; placement re-checks admitted data and
+  would throw `BasaltInvariantError`; neither reviewer could reach it. `authoredContainers` repeats
+  `buildNodeToSubgraphMap` (which placement uses) and `parentScopes`.
+- **Suggested change:** admission uses `buildNodeToSubgraphMap`, so both read one function; delete the
+  placement re-checks (§4.5). Confirm: the invalid-hint table still reports `adjacent nodes need the same
+  container` with origin config.
+- **Response:**
