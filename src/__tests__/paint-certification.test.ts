@@ -811,8 +811,11 @@ test('Sankey thick cubic ribbons retain compact direct paint bounds', () => {
 
 // Issue A7: report layout safety draws a failed paint proof whose paint stays
 // in the viewport, and verify names the failed check; strict safety refuses.
-test('the production render boundary reports newly occluded text and verify fails naming it', () => {
+// So on every built-in backend: the default, rough (hand-drawn) and hybrid
+// (freehand) ones (plan decision 104(1), review R77-2).
+test.each([[undefined], ['hand-drawn'], ['freehand']] as const)('the production render boundary reports newly occluded text and verify fails naming it, style %p', style => {
   const family = getFamily('flowchart')!
+  const options = style ? { style } : {}
   let lowerings = 0
   const restore = replaceFamilyForTest('flowchart', { ...family, lowerScene(context) {
     lowerings++
@@ -821,15 +824,15 @@ test('the production render boundary reports newly occluded text and verify fail
     return { ...original, parts: [...original.parts.slice(0, -1), cover, original.parts.at(-1)!] }
   } })
   try {
-    const source = 'flowchart LR\nA[Visible] --> B[Read]'
-    const rendered = withCertificationAsked('refuse', () => renderMermaidSVGWithReceipt(source))
+    const source = `flowchart LR\nA[Visible] --> B[Read]\n%% ${style}`
+    const rendered = withCertificationAsked('refuse', () => renderMermaidSVGWithReceipt(source, options))
     expect(rendered.svg).toContain('Visible')
     expect(rendered.receipt.layoutCertification?.status).toBe('failed')
-    const verification = verifyMermaid(source)
+    const verification = verifyMermaid(source, { renderOptions: options })
     expect(verification.ok).toBe(false)
     expect(verification.layoutCertification?.status).toBe('failed')
     expect(verification.warnings).toContainEqual(expect.objectContaining({ code: 'LAYOUT_UNCERTIFIED', violation: 'TEXT_OCCLUDED', targets: expect.arrayContaining(['late-cover']) }))
-    expect(() => renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })).toThrow('Final paint certification failed')
+    expect(() => renderMermaidSVGWithReceipt(source, { ...options, layoutSafety: 'strict' })).toThrow('Final paint certification failed')
     expect(lowerings).toBe(3)
   } finally { restore() }
 })

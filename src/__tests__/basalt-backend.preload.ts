@@ -43,7 +43,7 @@ for (const id of ['agentflow', 'architecture', 'c4', 'class', 'er', 'flowchart',
   const standIn: BasaltFamily<PositionedDiagram> = { layout: ctx => real().layout(ctx), draw: (marks, ctx) => real().draw!(marks, ctx) }
   installBasaltFamily(id, standIn)
 }
-installStagedGraphicalRenderer(() => { load(); return undefined })
+installStagedGraphicalRenderer(() => { load(); return undefined }, [])
 if (!stagedGraphLayout()) {
   const standIn: StagedGraphLayout = (request, source) => installedAfterLoad(standIn, stagedGraphLayout, 'the Scene adapter')(request, source)
   installStagedGraphLayout(standIn)
