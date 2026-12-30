@@ -429,9 +429,9 @@ read **Breaking changes** before upgrading.
   refuse a keyword spelled with a reference in the typed parse and in
   `verifyMermaid` (a plain error), where the drawing may read it. 0 of the
   656 real diagrams have a character reference on or before the header line.
-  reference. Sequence participant IDs with a colon,
-  which the SVG call draws, lay out only without `regions`, `actions` or
-  `debug`: the typed Sequence body still refuses them. Under
+  Sequence participant IDs with a colon, which the SVG call draws, lay out
+  only without `regions`, `actions` or `debug`: the typed Sequence body still
+  refuses them. Under
   `layoutSafety: 'strict'` with a sketched style the layout call still refuses
   every diagram with "Final paint certification unverified: scene: …", where
   the SVG call certifies the sketched paint and may draw. An extension family
