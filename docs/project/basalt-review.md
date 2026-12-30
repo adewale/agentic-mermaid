@@ -6822,3 +6822,43 @@ with its response.
   reversed to break cycles exactly as without the hint; on the real-diagram corpus no hinted drawing turns a link
   that is on no cycle.
 
+## Round 91 (30 December 2026, about 10:08-10:35 UTC, pre-merge)
+
+Pre-merge round on `3829afb68` (`basalt/decision-108`: owner decision 108(4), the strict sketched layout certifies
+the sketch; 108(2), `rs-renderer#152` joins the real corpus; a CHANGELOG line) against `9f643a9a8`. Reviewer A,
+over 657 real diagrams in four looks: SVG digests, certificate status and strict SVG outcomes unchanged on 2,624
+rows; layout coordinates unchanged; strict layout and strict SVG outcomes agree on 657 of 657 in every look (0 in
+the sketched looks before); report-policy layout and SVG statuses agree everywhere (about 400 per sketched look
+differed); 18 tricky cases give one certificate across SVG, certify, layout cold and warm, debug and after verify;
+a layout that asks for no certificate draws no sketch; no host policy can reach a layout request; the new fixture
+is byte-identical to the committed evidence copy. Two findings from reviewer B, the first confirmed and the
+second narrowed in cross-examination. Not merged.
+
+### R91-1. Important. Verify's layout entry still drops a sketched certificate, so a later layout read lays out and sketches again
+
+- **Where:** `src/agent/family-layouts.ts:198` (`retainVerifiedLayout` keeps verify's certificate only for the
+  `default` backend); `src/__tests__/output-cache.test.ts:120-122` (the hand-drawn receipts-read row and its comment).
+- **Claim:** the guard's reason (a sketched layout certificate differed from the SVG call's) is gone after
+  `14a6c42b7`, but the guard stays, so after `verifyMermaid` a `layoutMermaidWithReceipt` on the same source in a
+  sketched look lays out and draws the sketch again when its certificate is read (15-61 ms against 0.6-5.6 ms). With
+  the guard removed, verify's kept certificate equals a fresh late one in full on 1,971 of 1,971 rows (657 real
+  diagrams in hand-drawn, watercolor and excalidraw, every family, 660 of them verify not ok). Introduced (the guard
+  lost its reason in this change); cost only, no wrong output.
+- **Suggested change:** keep verify's certificate on its layout entry for every backend; set the test row to
+  `staged ? 1 : 2` layouts and drop its stale comment. Confirm: the row fails at `3829afb68` and passes after; no
+  `certificate-rerender` after verify in a sketched look.
+- **Response:**
+
+### R91-2. Minor. The paint-backend decision is a lazy closure, and the layout context still derives its id separately
+
+- **Where:** `src/render-contract.ts:701`, `:1944-1960` (`paintBackend` as a memoized closure), `:853-854`
+  (`resolvedFamilyRenderContextOf` derives `backend:${inferredBackend}` for layouts); `src/scene/positioned.ts:92`.
+- **Claim:** the closure defers a host `backendPolicy` call that no layout request can carry, and the layout's paint
+  backend id (read by the request key and Class `layoutReadsPaintBackend`) comes from a second expression; both agree
+  on every reachable request (the rough and hybrid backends are registered by every entry point), so nothing
+  observable is wrong, but "one decision" is two. Introduced.
+- **Suggested change:** one eager `paintBackend` field both read; derive the context's `paintBackendId` from it and
+  delete the layout fallback; `positioned.ts:92` reads it too (reviewer B's scratch version: `typecheck:core` and 311
+  tests in 8 files pass).
+- **Response:**
+
