@@ -1150,10 +1150,21 @@ class GreedySwitchHeuristic {
   }
 }
 
+/** Agentic Mermaid: a child graph joined into its parent's layout keeps no
+ * model-order maximum of its own (the importer counts model order across
+ * the whole joined hierarchy and records it on the top graph), and ELK's
+ * model-order comparators then fail on the unset value whenever the child
+ * asks for model order (`forceNodeModelOrder`, as an adjacency hint sets it;
+ * elkjs fails alike). The child reads the hierarchy's count instead. */
+function joinedMaxModelOrderNodes(graph: LayoutGraph): number | undefined {
+  let current = graph
+  while (current.maxModelOrderNodes === undefined && current.parentNode?.nestedGraph === current && current.parentNode.layoutGraph !== undefined) current = current.parentNode.layoutGraph
+  return current.maxModelOrderNodes
+}
 /** SortByInputModelProcessor at its separate, pre-crossing hierarchy slot. */
 export function prepareCrossingModelOrder(graph: LayoutGraph): void {
   if (graph.layers === undefined || graph.phaseOptions === undefined) throw new Error('Crossing model order requires prepared graph layers and phase options.')
-  const context = new ModelOrderContext(graph.phaseOptions, graph.layers, graph.maxModelOrderNodes)
+  const context = new ModelOrderContext(graph.phaseOptions, graph.layers, joinedMaxModelOrderNodes(graph))
   if (context.strategy !== 'NONE') sortByInputModel(graph.layers, context)
 }
 
@@ -1195,7 +1206,7 @@ class GraphInfoHolder {
     // LayerSweepTypeDecider.initAtLayerLevel reads the first node even when
     // an empty child layer will later be skipped by bottom-up processing.
     if (this.order.some(layer => layer.length === 0)) throw new TypeError("Cannot read properties of undefined (reading 'layer')")
-    this.context = new ModelOrderContext(this.options, graph.layers, graph.maxModelOrderNodes)
+    this.context = new ModelOrderContext(this.options, graph.layers, joinedMaxModelOrderNodes(graph))
     for (const layer of this.order) for (const node of layer) {
       if (node.nestedGraph !== undefined) this.children.push(node.nestedGraph)
       for (const port of node.ports) this.positions.set(port, 0)

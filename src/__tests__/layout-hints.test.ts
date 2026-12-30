@@ -206,6 +206,19 @@ test('adjacency remains local model order rather than a rank constraint', () => 
   expect(() => layout(source, { adjacent: [['B', 'X']] })).toThrow('LAYOUT_HINT_INVALID')
 })
 
+// A group without its own direction is a child graph of its parent's ELK
+// layout. An adjacency hint asks that child for model order, and ELK's
+// model-order comparison failed on a count only the top graph keeps: every
+// attempt that laid the group out with its parent ended in an internal
+// TypeError (mermaid-5094, reduced; the second hint also failed before the
+// layout-hint port).
+const JOINED_GROUP = 'flowchart\nsmartdns-->client\nsubgraph smartdns [SmartDNS]\nrule-->|b.Internal domains|private-group(internal server group)\nprivate-group-->|d. Measuring the speed and obtain the fastest IP address|speed-check(Measuring speed)\nprivate-group--->|c.Query internal domain|private-servers(internal DNS server)'
+test.each([{ adjacent: [['rule', 'speed-check']] }, { adjacent: [['rule', 'speed-check']], ranks: { 'private-servers': 1 } }])('adjacency in a group laid out with its parent draws: %j', layoutHints => {
+  const placed = layout(JOINED_GROUP, layoutHints)
+  expect(placed.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(['private-group->private-servers', 'private-group->speed-check', 'rule->private-group', 'smartdns->client'])
+  expect(renderMermaidSVGWithReceipt(JOINED_GROUP, { layoutHints }).receipt.layoutCertification?.status).toBe('passed')
+})
+
 test('ELK rank, order and shortness preferences retain authored reciprocal occurrences together', () => {
   const source = 'flowchart LR\n A --> B\n B --> A\n A --> X\n B --> C\n C --> D\n X --> D'
   const hints = { ranks: { C: 1, D: 2 }, adjacent: [['X', 'B']], shortEdges: ['A->X', 'B->A#0'] }

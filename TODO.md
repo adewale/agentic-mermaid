@@ -213,10 +213,13 @@ route-contract extraction preserves the existing pipeline manifest and order.
   (`src/elk-layered/kernel/cycle-breaking.ts`) computes its offset as
   `Math.max(nodes.length, undefined)`, which is NaN. Inside a group, model
   order therefore never reverses an edge at a FIRST, LAST or separate-layer
-  node; ELK reads the missing property as 0. Reading it as 0 here changes 2
-  unhinted real drawings (`pele-100`, `mermaid-4790`), so it needs its own
-  change with those drawings judged; no known failure depends on it since
-  partitioning stopped reversing links into a group's exit port.
+  node. ELK has no default here: elkjs fails on a joined child graph with
+  model-order cycle breaking, as on one asking for model-order crossing
+  minimization, which the port now gives the joined hierarchy's count.
+  Reading that count (or 0) here changes 2 unhinted real drawings
+  (`pele-100`, `mermaid-4790`), so it needs its own change with those
+  drawings judged; no known failure depends on it since partitioning
+  stopped reversing links into a group's exit port.
 
 ## Agent-usage verification backlog
 

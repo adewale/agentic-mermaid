@@ -1071,6 +1071,14 @@ read **Breaking changes** before upgrading.
   parallel long link and a self-loop
   (`N0 --> N1` in a group, `N0 ----> N2`, `N0 --> N2`, `N2 --> N2`,
   `{ ranks: { N0: 1 } }`) no attempt was left and the render failed.
+- An adjacency hint inside a group laid out with its parent no longer fails
+  the layout with an internal `TypeError` (`Cannot read properties of
+  undefined (reading 'value_0')`). The hint asks the group's child graph for
+  model order, and ELK's model-order comparison read a count only the top
+  graph keeps (elkjs fails the same way); the child now reads the joined
+  hierarchy's count. On mermaid-5094 every attempt failed for some mixed
+  hints (`{ adjacent: [['rule', 'speed-check']], ranks: { 'private-servers': 1 } }`);
+  others drew only from the fallback that lays groups out separately.
 - Layout hints that ask for nothing (`{}`, empty lists, or ranks that leave
   every node at rank zero) draw exactly as no hints. Labelled links between
   the same pair of nodes were drawn bent instead of as straight parallels, up
