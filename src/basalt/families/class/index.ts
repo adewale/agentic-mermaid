@@ -7,7 +7,7 @@ import { observeWork } from '../../../performance-observations.ts'
 import { retainedRows, retainLayout } from '../../../shared/retained-layout.ts'
 import { admitClassModel, type ClassModel } from './model.ts'
 import { assertClassMarkerInk, unfinishedMarkerInk } from './marker-ink.ts'
-import { type ClassPlacement, classMarkersAdmitted, classSketchMarkers, emptyClassPlacement, placeClass, placePass } from './place.ts'
+import { type ClassPlacement, emptyClassPlacement, placeClass, placePass } from './place.ts'
 import { positionedClassView } from './positioned.ts'
 import { HeaderRouteCapacityError } from './checks.ts'
 import { finishClass } from './route.ts'
@@ -44,11 +44,7 @@ function finishWithinLoop(model: ClassModel, work: ClassWork): ClassPlacement {
     for (;;) {
       try {
         finishClass(run.placement, work)
-        const colors = () => resolveDiagramColors(model.options, model.options.mermaidConfig ?? {})
-        if (classMarkersAdmitted(model)) run.placement.markerInk = assertClassMarkerInk(run.placement, colors(), work)
-        // Markers that are not admitted are never passed: a sketch backend's
-        // are checked, another backend's are not read.
-        else if (model.diagram.relationships.some(rel => rel.markerAt !== 'none')) run.placement.markerInk = classSketchMarkers(model) ? assertClassMarkerInk(run.placement, colors(), work, false) : 'unverified'
+        if (model.diagram.relationships.some(rel => rel.markerAt !== 'none')) run.placement.markerInk = assertClassMarkerInk(run.placement, resolveDiagramColors(model.options, model.options.mermaidConfig ?? {}), work)
         return run.placement
       } catch (error) {
         if (!run.converged || work.exhausted || !(error instanceof HeaderRouteCapacityError)) throw error
@@ -76,7 +72,8 @@ export function basaltClassLayout(ctx: FamilyLayoutContext): PositionedClassDiag
  * the marker-ink check when it did not pass, which its certificate reads. */
 export function retainedClassLayout(model: ClassModel): PositionedClassDiagram {
   const placement = layoutClassModel(model), verdict = placement.markerInk, view = positionedClassView(placement)
-  // A cover report layout safety draws is the layout's uncertified receipt.
+  // A cover is the layout's uncertified receipt; strict refuses it with the
+  // paint refusal, as the certificate it leaves unfinished cannot pass.
   if (typeof verdict === 'object') view.uncertifiedLayout = { status: 'uncertified', strategy: 'class-marker-meaning', attempts: 1, violations: [{ kind: 'markerCovers', targets: verdict.targets, detail: verdict.covered }] }
   return retainLayout(view, ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle', 'accessibilityDescription'], placement, verdict && verdict !== 'passed' ? [unfinishedMarkerInk(verdict)] : [])
 }
