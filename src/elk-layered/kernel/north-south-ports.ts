@@ -87,24 +87,28 @@ function createDummies(ports: Port[], nodes: Node[], opposing: Node[] | undefine
   for (const port of outputs) associates.push(createPorts(undefined, port, nodes, state))
   for (const port of both) associates.push(createPorts(port, port, nodes, state))
 }
-/** Agentic Mermaid: the dummies of a node's north or south ports, when one
- * carries a route to the graph's own border, keep the order their routes
- * leave in: nearest the node first, inputs (which turn west) before outputs
- * (which turn east), the input nearer the west end first and the output
- * nearer the east end first, so no route crosses another between the node
- * and its dummies. ELK leaves that order to crossing minimisation, which
- * counts no crossing between a node and its own dummies, so a turned group's
- * member could seat its exits against the order its face lists them in (the
- * member port order Basalt fixes) and cross them there. */
+/** Agentic Mermaid: a node marked `agentic.layered.northSouthPorts.boundaryOrder`
+ * (Basalt marks a turned group's member whose routes cross the group's
+ * border; they meet it on the parent's flow face, a north or south face in
+ * the group's own layout) has its port order fixed by the caller, which
+ * indexes every port. Its north and south port dummies keep that order
+ * as their routes leave: nearest the node first, inputs (which turn west)
+ * before outputs (which turn east), the input nearer the west end first and
+ * the output nearer the east end first, so no route crosses another between
+ * the node and its dummies. ELK leaves that order to crossing minimisation,
+ * which counts no crossing between a node and its own dummies, so a turned
+ * group's member could seat its exits against its face's order and cross
+ * them there (mermaid-rs-renderer#152). */
 function chainBoundaryDummies(node: Node, layer: Node[], dummies: Node[], side: 'NORTH' | 'SOUTH'): void {
   if (dummies.length < 2) return
-  const ends = (dummy: Node): Node[] => dummy.ports.flatMap(port => [...port.incoming.map(edge => edge.source.node), ...port.outgoing.map(edge => edge.target.node)])
-  if (!dummies.some(dummy => ends(dummy).some(other => other.type === 'EXTERNAL_PORT'))) return
-  // ELK lists a side's ports clockwise: the north face west to east, the
-  // south face east to west.
-  const indexOf = (port: Port): number | undefined => port.index ?? optionalIntegerOption(port.options, 'port.index')
-  const onSide = node.ports.filter(port => port.side === side)
-  const listed = onSide.every(port => indexOf(port) !== undefined) ? onSide.slice().sort((a, b) => indexOf(a)! - indexOf(b)!) : onSide
+  // The index runs clockwise, as ELK's `port.index` does: the north face west
+  // to east, the south face east to west.
+  const indexOf = (port: Port): number => {
+    const index = port.index ?? optionalIntegerOption(port.options, 'port.index')
+    if (index === undefined) throw new Error('ELK TypeScript port: agentic.layered.northSouthPorts.boundaryOrder needs every port on its node indexed')
+    return index
+  }
+  const listed = node.ports.filter(port => port.side === side).sort((a, b) => indexOf(a) - indexOf(b))
   const west = (dummy: Node): number => { const index = listed.indexOf(dummy.ports[0]!.originPort!); return side === 'NORTH' ? index : -index }
   const kind = (dummy: Node): number => { const input = dummy.ports.some(port => port.side === 'WEST'), output = dummy.ports.some(port => port.side === 'EAST'); return input && output ? 2 : input ? 0 : 1 }
   const ordered = dummies.slice().sort((a, b) => kind(a) - kind(b) || (kind(a) === 1 ? west(b) - west(a) : west(a) - west(b)))
@@ -142,7 +146,7 @@ export function preprocessNorthSouthPorts(layers: Node[][], options: Options): N
         layer.splice(++pointer, 0, dummy); dummy.rank = index; dummy.inLayerLayoutUnit = node
         if (!booleanOption(dummy.ports[0]!.originPort!.options, 'layered.allowNonFlowPortsToSwitchSides', false)) (node.inLayerSuccessors ??= []).push(dummy)
       }
-      chainBoundaryDummies(node, layer, north, 'NORTH'); chainBoundaryDummies(node, layer, south, 'SOUTH')
+      if (booleanOption(node.options, 'agentic.layered.northSouthPorts.boundaryOrder', false)) { chainBoundaryDummies(node, layer, north, 'NORTH'); chainBoundaryDummies(node, layer, south, 'SOUTH') }
       if (associates.length > 0) node.barycenterAssociates = associates
     }
   }

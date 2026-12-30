@@ -234,11 +234,12 @@ class GroupModelOrderCalculator {
 
 /** Agentic Mermaid: an external port's dummy that only sends or only
  * receives edges. ELK orders a WEST or EAST port's dummy first or last
- * through its layer constraint, but gives a NORTH or SOUTH one (a turned
- * group's side face, once transposed) model order 0, ahead of every node, so
- * model order reversed each exit to it and layered the exit's dummy before
- * the member it leaves (mermaid-rs-renderer#152's MEM --> DB left the
- * Gateway group a rank above Memory). */
+ * through its layer constraint, but gives a NORTH or SOUTH one model order 0,
+ * ahead of every node. Such a port is on a side face of any group laid out on
+ * its own, turned or not (a BT group in a BT chart as well as a turned
+ * group), so model order reversed each exit to it and layered the exit's
+ * dummy before the member it leaves (mermaid-rs-renderer#152's MEM --> DB
+ * left the Gateway group a rank above Memory). */
 function boundaryEnd(node: CycleNode<CyclePort<unknown, unknown>>): boolean {
   return node.externalPortSide !== undefined && (node.ports.every(port => port.incoming.length === 0) || node.ports.every(port => port.outgoing.length === 0))
 }

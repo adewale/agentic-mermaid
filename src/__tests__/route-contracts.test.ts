@@ -1429,15 +1429,19 @@ describe('certificates', () => {
     expect(hints.byEndpoint.has('0:target')).toBe(false)
     expect(hints.relaxations).toContainEqual({ edgeIndex: 0, routeClass: 'primary-forward', reason: 'direction-override-node' })
     expect(hints.byEndpoint.get('1:source')).toMatchObject({ nodeId: 'C', side: 'S' })
+    expect(hints.byEndpoint.get('1:source')!.boundaryOrder).toBeUndefined()
   })
 
   // frankenmermaid#14: the member end of a route crossing a turned group
-  // meets it on the parent's flow face, the face its boundary port takes.
+  // meets it on the parent's flow face, the face its boundary port takes,
+  // and carries the order Basalt fixes there (boundaryOrder, which puts
+  // agentic.layered.northSouthPorts.boundaryOrder on the member's placement
+  // input).
   it('pre-layout port hints pin a turned group member\'s crossing ends to its parent\'s flow faces', () => {
     const graph = parseMermaid('flowchart TD\n  O --> S\n  subgraph Inner\n    direction LR\n    S --> H\n  end\n  H --> D\n  Inner --> D')
     const hints = buildRoutePortHints(graph, new Set(['Inner']), turnedSubgraphs(graph, resolvedSubgraphDirections(graph)))
-    expect(hints.byEndpoint.get('0:target')).toMatchObject({ nodeId: 'S', side: 'N', constraint: 'FIXED_SIDE', routeClass: 'cross-hierarchy' })
-    expect(hints.byEndpoint.get('2:source')).toMatchObject({ nodeId: 'H', side: 'S', constraint: 'FIXED_SIDE', routeClass: 'cross-hierarchy' })
+    expect(hints.byEndpoint.get('0:target')).toMatchObject({ nodeId: 'S', side: 'N', constraint: 'FIXED_SIDE', routeClass: 'cross-hierarchy', boundaryOrder: true })
+    expect(hints.byEndpoint.get('2:source')).toMatchObject({ nodeId: 'H', side: 'S', constraint: 'FIXED_SIDE', routeClass: 'cross-hierarchy', boundaryOrder: true })
     expect(hints.byNode.get('S')).toEqual([hints.byEndpoint.get('0:target')!])
     // The outside ends keep no pin, and neither route is reported relaxed;
     // the link inside the group and the group's own link are.
