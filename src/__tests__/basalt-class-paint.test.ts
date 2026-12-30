@@ -115,15 +115,15 @@ test.each([
 // Review R77-2: on the rough and hybrid backends verify reports a failed,
 // drawable paint certificate as on the default one, so a cover the paint
 // proof finds fails verify without the Class marker-ink check. Here the
-// paint proof finds two covers of relationship 0's marker; the check finds
-// the first and names it, and verify does not repeat it as MARKER_OCCLUDED.
+// paint proof finds two covers of relationship 0's marker, by relationships
+// 1 and 2; the check finds the first and names it by relationships and ends,
+// and verify does not repeat that one as MARKER_OCCLUDED, only the other.
 test.each(['hand-drawn', 'freehand'])('verify fails a %s Class drawing whose paint certificate failed', async look => {
   const { source } = (await realDiagrams()).find(row => row.id === 'official/class:classDiagram.md#0')!
   const options = { style: [look, { roles: { edge: { lineWidth: 5, bendRadius: 0 } } }] } as RenderOptions
-  const coverWarnings = (verification: ReturnType<typeof verifyMermaid>) => verification.warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' ? [[warning.violation, warning.targets]] : [])
   const checked = verifyMermaid(`${source}\n%% checked`, { renderOptions: options })
   expect(checked.ok).toBe(false)
-  expect(coverWarnings(checked)).toEqual([['markerCovers', ['Animal->Duck', 'Animal->Fish']]])
+  expect(coverWarnings(checked)).toEqual([['markerCovers', ['Animal->Duck', 'Animal->Fish']], ['MARKER_OCCLUDED', ['marker-overlay:0', 'marker-overlay:2']]])
   const unchecked = spyOn(markerInk, 'assertClassMarkerInk').mockImplementation(() => 'passed')
   try {
     const verification = verifyMermaid(`${source}\n%% unchecked`, { renderOptions: options })
@@ -132,6 +132,18 @@ test.each(['hand-drawn', 'freehand'])('verify fails a %s Class drawing whose pai
     expect(coverWarnings(verification)).toEqual([['MARKER_OCCLUDED', ['marker-overlay:0', 'marker-overlay:1', 'marker-overlay:2']]])
   } finally { unchecked.mockRestore() }
 })
+
+// Each relationship occurrence's cover warns once: of two parallel
+// relationships whose own markers cover each other, the check names the
+// first, and the paint proof's cover of the second still warns.
+test.each([[undefined], ['hand-drawn']] as const)('verify warns once for each covered relationship occurrence, style %p', look => {
+  const edge = { lineWidth: 2.6, bendRadius: 0 }
+  const options = { style: look ? [look, { roles: { edge } }] : { roles: { edge } } } as RenderOptions
+  const verification = verifyMermaid('classDiagram\n    Animal <|--|> Zebra\n    Animal <|--|> Zebra', { renderOptions: options })
+  expect(coverWarnings(verification)).toEqual([['markerCovers', ['Animal->Zebra']], ['MARKER_OCCLUDED', ['marker-overlay:1']]])
+})
+
+const coverWarnings = (verification: ReturnType<typeof verifyMermaid>) => verification.warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' ? [[warning.violation, warning.targets]] : [])
 
 // The resolved Scene is public JSON, so its field order is output that SVG
 // bytes do not show.
