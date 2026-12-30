@@ -12,10 +12,16 @@ type Node = LayoutNode
 type Edge = LayoutEdge
 export interface PartitionState { readonly ports: Set<LayoutPort> }
 const outgoing = (node: Node): Edge[] => node.ports.flatMap(port => port.outgoing)
-const partition = (node: Node): number | undefined => optionalIntegerOption(node.options, 'partitioning.partition')
+const partition = (node: Node): number | undefined => node.partition
 
 /** PartitionPreprocessor, ELK v0.11.0, commit 54123e884b1ae743b453260f713b20c9bf5787f2. */
 export function preprocessPartitions(nodes: Node[]): void {
+  // Agentic Mermaid: each node's partition is read once, for this pass, the
+  // cycle breaker and the midprocessor.
+  for (const node of nodes) {
+    const id = optionalIntegerOption(node.options, 'partitioning.partition')
+    if (id !== undefined) node.partition = id
+  }
   const partitioned = nodes.filter(node => partition(node) !== undefined)
   const mustReverse = (edge: Edge): boolean => {
     const source = edge.source.node, target = edge.target.node, sourceId = partition(source)!, targetId = partition(target)

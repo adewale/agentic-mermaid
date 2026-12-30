@@ -1014,10 +1014,12 @@ read **Breaking changes** before upgrading.
   failed with `INTERNAL_ERROR … backward edge remains after cycle breaking`,
   or drew an arrow within one rank sideways; and a sink with a later rank
   (`{ A: 0, B: 1, C: 2, D: 2 }` on `A-->B-->C`, `A-->D`) was drawn on the
-  earlier rank's row. Hinted containers now break cycles with
-  `GREEDY_MODEL_ORDER`, which keeps the reversals partitioning makes, and skip
-  post-compaction, which ignored partitions. Ranks that leave every node in
-  rank zero still leave the drawing unchanged.
+  earlier rank's row. Model-order cycle breaking now keeps the reversals
+  partitioning makes (an edge between two ranks runs from the lower to the
+  higher; within one rank model order decides, so unranked flow keeps its
+  direction), and hinted containers skip post-compaction, which ignored
+  partitions. Ranks that leave every node in rank zero still leave the
+  drawing unchanged.
 - An invalid layout hint (an unknown node or edge, conflicting or repeated
   adjacency) is a configuration error: `verify` reports `RENDER_FAILED` with
   `origin: "config"` and `am render` exits 2. It was reported as

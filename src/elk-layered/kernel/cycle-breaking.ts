@@ -19,6 +19,9 @@ export interface CycleNode<Port> {
   modelOrder?: number
   layerConstraint?: CycleLayerConstraint
   cycleBreakingGroupId?: number
+  /** Agentic Mermaid: the node's `partitioning.partition`, read once by
+   * preprocessPartitions while partitioning is active; otherwise unset. */
+  partition?: number
 }
 
 export interface CyclePort<Node, Edge> {
@@ -221,7 +224,8 @@ class GroupModelOrderCalculator {
   }
 }
 
-/** ModelOrderCycleBreaker.process from the same pinned ELK source. */
+/** ModelOrderCycleBreaker.process from the same pinned ELK source, made
+ * partition-aware (below). */
 export function breakModelOrderCycles<Node extends CycleNode<CyclePort<Node, Edge>>, Edge extends CycleEdge<CyclePort<Node, Edge>>>(graph: ModelOrderCycleGraph<Node, Edge>): void {
   const reversedEdges: Edge[] = []
   const offset = Math.max(graph.nodes.length, graph.maxModelOrderNodes)
@@ -236,6 +240,14 @@ export function breakModelOrderCycles<Node extends CycleNode<CyclePort<Node, Edg
       if (port.outgoing.length === 0) continue
       for (const edge of port.outgoing) {
         const target = edge.target.node
+        // Agentic Mermaid: an edge between two partitions runs from the
+        // lower to the higher, as preprocessPartitions turned it; model
+        // order would reverse a ranked node's edge back, leaving the
+        // layering cyclic. Within one partition, model order decides.
+        if (source.partition !== undefined && target.partition !== undefined && source.partition !== target.partition) {
+          if (target.partition < source.partition) reversedEdges.push(edge)
+          continue
+        }
         const modelOrderTarget = enforceGroupModelOrder
           ? calculator.computeConstraintGroupModelOrder(target, bigOffset, offset)
           : calculator.computeConstraintModelOrder(target, offset)

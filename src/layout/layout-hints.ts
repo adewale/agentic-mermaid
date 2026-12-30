@@ -48,19 +48,11 @@ export function applyPlacementHints<Node, Edge>(root: Node, graph: MermaidGraph,
     const children = target.children(parent) ?? []
     for (const node of children) target.node(node).layoutOptions = { 'elk.partitioning.partition': '0', ...target.node(node).layoutOptions }
     // Ranks that leave every child in partition zero constrain nothing, so
-    // they keep the engine's own cycle breaking and compaction.
+    // they keep the engine's own compaction.
     if (children.every(node => target.node(node).layoutOptions?.['elk.partitioning.partition'] === '0')) continue
-    target.node(parent).layoutOptions = {
-      ...target.node(parent).layoutOptions,
-      // Partitioning reverses each edge from a later rank to an earlier one and
-      // raises its priority. Model-order cycle breaking ignores that priority
-      // and reverses those edges back, leaving the layering cyclic; the greedy
-      // model-order breaker honours it and still breaks ties by source order.
-      'elk.layered.cycleBreaking.strategy': 'GREEDY_MODEL_ORDER',
-      // Post-compaction slides nodes along the flow without regard to
-      // partitions, which moved a sink back into an earlier rank's band.
-      'elk.layered.compaction.postCompaction.strategy': 'NONE',
-    }
+    // Post-compaction slides nodes along the flow without regard to
+    // partitions, which moved a sink back into an earlier rank's band.
+    target.node(parent).layoutOptions = { ...target.node(parent).layoutOptions, 'elk.layered.compaction.postCompaction.strategy': 'NONE' }
   }
   const grouped = new Set<string>()
   for (const ids of hints.adjacent ?? []) {

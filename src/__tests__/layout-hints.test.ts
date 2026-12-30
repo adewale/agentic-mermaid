@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test'
 import { layoutMermaid, parseRegisteredMermaid, renderMermaidSVGWithReceipt, verifyMermaid } from '../agent/core.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import type { GraphLayoutHints, MermaidGraph } from '../types.ts'
+import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 const SOURCE = 'flowchart LR\n A --> B\n A --> C\n B --> D\n C --> D\n A --> D'
 
@@ -213,14 +214,16 @@ test('ELK rank, order and shortness preferences retain authored reciprocal occur
 })
 
 // Ranks are ordered partitions in the drawn geometry: every node of a lower
-// rank ends before any node of a higher rank begins on the flow axis, with
+// rank ends before any sibling of a higher rank begins on the flow axis, with
 // unlisted nodes in rank zero. Two engine passes used to break this. Model-order
 // cycle breaking re-reversed the edges partitioning had reversed (a ranked node
 // with an unlisted successor), leaving a backward edge that crashed layout, or
 // that a guard skipped when it left the last layer. Post-compaction slid a sink
 // node back into an earlier rank's band.
 // Each graph below is acyclic, so arrows within one rank must also run forward.
-test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: string; body: string; ranks: Record<string, number>; nested?: boolean; state?: boolean }> => [
+// A nested row draws `body` in group S (a State composite in a State row), in
+// its own direction where `within` is set, and `out` after the group.
+test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: string; body: string; ranks: Record<string, number>; nested?: boolean; state?: boolean; out?: string; within?: string }> => [
   { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 } },
   { direction, body: 'mul -->|lhs| div\n mul -->|rhs| three\n div -->|lhs| six\n div -->|rhs| two', ranks: { mul: 1 } },
   { direction, body: 'A -->|x| B\n B --> C', ranks: { A: 1 } },
@@ -229,33 +232,59 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // A container reads its own options: there the re-reversal drew arrows sideways.
   { direction, body: 'mul -->|lhs| div\n mul -->|rhs| three\n div --> six\n div --> two', ranks: { mul: 1 }, nested: true },
   { direction, body: 'A --> B\n B --> C\n A --> D', ranks: { A: 0, B: 1, C: 2, D: 2 }, nested: true },
+  // A ranked member linking out of its group: partitioning turned that link
+  // into the group's exit dummy, and every candidate failed (INTERNAL_ERROR).
+  { direction, body: 'U --> K', out: 'U --> X', ranks: { U: 1 }, nested: true },
+  { direction, body: 'U --> K', out: 'U --> X', ranks: { U: 1 }, nested: true, within: direction === 'LR' || direction === 'RL' ? 'TB' : 'LR' },
+  { direction, body: 'U --> K', out: 'U --> X', ranks: { U: 1 }, nested: true, state: true },
   // State diagrams share the hints and both defects.
   { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 }, state: true },
   { direction, body: 'A --> B\n B --> C\n A --> D', ranks: { A: 0, B: 1, C: 2, D: 2 }, state: true },
-]))('ranks order the drawn nodes along the flow: $direction $ranks $body (state: $state)', ({ direction, body, ranks, nested, state }) => {
+]))('ranks order the drawn nodes along the flow: $direction $ranks $body $out (state: $state, within: $within)', ({ direction, body, ranks, nested, state, out, within }) => {
   const header = state ? `stateDiagram-v2\n direction ${direction === 'TD' ? 'TB' : direction}` : `flowchart ${direction}`
-  const source = nested ? `${header}\n subgraph S\n ${body}\n end` : `${header}\n ${body}`
+  const group = state ? ['state S {', '}'] : ['subgraph S', 'end']
+  const source = nested ? `${header}\n ${group[0]}${within ? `\n direction ${within}` : ''}\n ${body}\n ${group[1]}${out ? `\n ${out}` : ''}` : `${header}\n ${body}`
   const placed = layout(source, { ranks })
-  const authored = body.split('\n').map(line => line.trim().replace(/ -->(\|[^|]*\|)? /, '->'))
-  expect(placed.edges.map(edge => `${edge.from}->${edge.to}`)).toEqual(authored)
-  const vertical = direction === 'TD' || direction === 'BT'
-  const sign = direction === 'BT' || direction === 'RL' ? -1 : 1
+  const authored = `${body}\n${out ?? ''}`.split('\n').filter(line => line.includes('-->')).map(line => line.trim().replace(/ -->(\|[^|]*\|)? /, '->'))
+  expect(placed.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(authored.sort())
+  // The flow axis of a container: the group's own direction where it has one.
+  const flow = (parent: string | undefined) => parent === 'S' && within ? within : direction
   // Flow-axis interval of a node, oriented so that the flow runs forward.
   const span = (node: typeof placed.nodes[number]): readonly [number, number] => {
+    const along = flow(node.parentId), vertical = along === 'TD' || along === 'TB' || along === 'BT'
+    const sign = along === 'BT' || along === 'RL' ? -1 : 1
     const [start, size] = vertical ? [node.y, node.h] : [node.x, node.w]
     return sign > 0 ? [start, start + size] : [-(start + size), -start]
   }
   const rank = (id: string) => ranks[id] ?? 0
   for (const early of placed.nodes) for (const late of placed.nodes) {
-    if (rank(early.id) >= rank(late.id)) continue
+    if (early.parentId !== late.parentId || rank(early.id) >= rank(late.id)) continue
     expect({ early: early.id, late: late.id, ends: span(early)[1] < span(late)[0] }).toEqual({ early: early.id, late: late.id, ends: true })
   }
   // Within one rank these acyclic graphs keep every authored arrow forward.
   const node = (id: string) => placed.nodes.find(candidate => candidate.id === id)!
   for (const edge of placed.edges) {
-    if (rank(edge.from) !== rank(edge.to)) continue
+    if (rank(edge.from) !== rank(edge.to) || node(edge.from).parentId !== node(edge.to).parentId) continue
     expect({ edge: `${edge.from}->${edge.to}`, forward: span(node(edge.from))[1] < span(node(edge.to))[0] }).toEqual({ edge: `${edge.from}->${edge.to}`, forward: true })
   }
+})
+
+// A rank on one state must not turn the rest of the flow around: with
+// {VOIDED: 1} the greedy breaker drew INITIAL --> SAVED and SAVED --> POSTED
+// right to left and the start mid-diagram, the certificate still passing.
+test('a rank keeps the forward links of the unranked flow forward (mermaid#3856)', async () => {
+  const { source } = (await realDiagrams()).find(row => row.id === 'fixture/mermaid-3856.mmd')!
+  const plain = layout(source), ranked = layout(source, { ranks: { VOIDED: 1 } })
+  // The diagram is LR with no composites.
+  const forward = (placed: ReturnType<typeof layout>) => {
+    const node = (id: string) => placed.nodes.find(candidate => candidate.id === id)!
+    return placed.edges.filter(edge => edge.from !== edge.to && node(edge.from).x + node(edge.from).w < node(edge.to).x).map(edge => `${edge.from}->${edge.to}`)
+  }
+  const unranked = forward(plain).filter(edge => !edge.split('->').includes('VOIDED'))
+  expect(unranked).toEqual(expect.arrayContaining(['INITIAL->SAVED', 'SAVED->POSTED']))
+  expect(forward(ranked)).toEqual(expect.arrayContaining(unranked))
+  const voided = ranked.nodes.find(node => node.id === 'VOIDED')!
+  for (const node of ranked.nodes) if (node.id !== 'VOIDED') expect({ id: node.id, before: node.x + node.w < voided.x }).toEqual({ id: node.id, before: true })
 })
 
 // An invalid hint is the caller's configuration error. It used to be thrown
