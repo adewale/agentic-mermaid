@@ -6668,7 +6668,7 @@ digest unchanged; deterministic. Both found R87-1 independently. Three findings,
   real rank sets byte-identical, 5 change (`pele-104` firstUp, lastSink, nestedFirst; `mermaid-7477-tb`,
   `mermaid-7477-lr` nestedFirst), all certify; 116 State sets unchanged; unhinted output unchanged by construction.
   Confirm: a ranks-table row of `pele-104`'s shape asserting b below a, red at head.
-- **Response:**
+- **Response:** fixed (`5240c2fef`, merged in `acc8eb686`): a lined-up group holding a nonzero rank keeps its own `elk.direction` (still without separated components and with forced model order) and skips the RL/BT source-order reversal; the docs sentence now holds without the line-up exception. Rows for `pele-104`'s shape, an LR lined-up group and an RL group (9 red at the previous head). 748 rank sets: 743 byte-identical, the 5 named change and certify; State, adjacency and Swimlane sets unchanged.
 
 ### R87-2. Minor. The direction a container is laid out in is derived in more than one place
 
@@ -6679,7 +6679,7 @@ digest unchanged; deterministic. Both found R87-1 independently. Three findings,
   R87-1's change, `drawn()`'s line-up branch is dead and the copy can go.
 - **Suggested change:** with R87-1, delete the line-up branch and have rank succession read the resolved
   directions placement reads; a shared `layoutDirections(graph)` only if a second reader still needs line-up.
-- **Response:**
+- **Response:** fixed (`c98694eed`): rank succession reads `resolvedSubgraphDirections`, the directions placement reads; the restated rule is gone; no shared helper was needed.
 
 ### R87-3. Minor. The crash fix leaves an unreachable imitation TypeError and a stale comment
 
@@ -6689,9 +6689,9 @@ digest unchanged; deterministic. Both found R87-1 independently. Three findings,
   `requiredModelOrder` (`:79-81`) still throws and is reachable from raw ELK input (as in elkjs); keep it.
 - **Suggested change:** make `ModelOrderContext.maximum` a required number, drop the getter's throw and comment,
   shorten the walk; when TODO BUILD-37 lands, record the count on joined graphs at import and delete the walk.
-- **Response:**
+- **Response:** fixed (`1190869ae`): `maxModelOrderNodes` is a required number, the imitation TypeError and its comment are gone, the walk is one loop; `requiredModelOrder` keeps its throw; TODO BUILD-37 says the walk goes when the importer records the count.
 
-## Round 88 (30 December 2026, about 07:45-08:30 UTC, pre-merge)
+## Round 88 (30 December 2026, about 07:45-08:05 UTC, pre-merge)
 
 Pre-merge round on `80a0514b0` (`basalt/cert-foreign-frame`: finding G from CI machine 2, a node drawn across or
 inside a group frame that does not hold it passed the certificate, verify and strict) against `4684ad857`. Both
