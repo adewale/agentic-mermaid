@@ -207,6 +207,16 @@ route-contract extraction preserves the existing pipeline manifest and order.
   metadata syntax) and stay syntax-compatible. Large, but a real readability
   win for agent-generated architecture diagrams; pairs naturally with typed
   `collapse`/`expand` mutation ops.
+- [ ] **BUILD-37 — Nested model-order cycle breaking has no constraint offset** (`todo`).
+  In the ELK port, `assignCompoundModelOrder` (`src/elk-layered/kernel/graph.ts`)
+  deletes `maxModelOrderNodes` from nested graphs, and `breakModelOrderCycles`
+  (`src/elk-layered/kernel/cycle-breaking.ts`) computes its offset as
+  `Math.max(nodes.length, undefined)`, which is NaN. Inside a group, model
+  order therefore never reverses an edge at a FIRST, LAST or separate-layer
+  node; ELK reads the missing property as 0. Reading it as 0 here changes 2
+  unhinted real drawings (`pele-100`, `mermaid-4790`), so it needs its own
+  change with those drawings judged; no known failure depends on it since
+  partitioning stopped reversing links into a group's exit port.
 
 ## Agent-usage verification backlog
 
