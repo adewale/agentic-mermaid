@@ -6862,3 +6862,62 @@ second narrowed in cross-examination. Not merged.
   tests in 8 files pass).
 - **Response:** Fixed in `82159d3fe`: `paintBackend` is one eager descriptor set in `resolveExecutionPlan`; the family context's `paintBackendId` reads it and the `backend:${inferredBackend}` fallback is deleted; the three readers in `positioned.ts` read the field. The request-key hash over 17,082 requests (657 diagrams, 13 looks, layout and SVG) and both digests are unchanged. A host policy is now consulted when a layout plan is built. The lane also showed the `regions`/`actions` options need no place in the layout key: they are added to a copy after the cached layout, and warm equals cold on 657 diagrams in 60 combinations.
 
+## Round 92 (30 December 2026, about 12:37-12:52 UTC, pre-merge)
+
+Pre-merge round on `f1fcb00e0` (`basalt/subgraph-sprawl`, #636, decisions 105 and 109) against `cda90f964`;
+the first six commits were reviewed in round 83. New: `11571ddbb` (a turned member's west and south port
+hints take reverse edge order) and `f1fcb00e0` (three kernel rules: model-order cycle breaking leaves alone
+edges at an external-port dummy that only sends or only receives; an exit's replacement connects to the
+border from its free end; a node's north and south port dummies that carry a border route take the member's
+port index and are chained in-layer). Claimed: over the 657 real diagrams 4 SVGs change, all better, 0
+worse, 0 certification changes (`mermaid-rs-renderer-152` crossings 8 to 1, bends 32 to 28, sharedRuns 0).
+Reviewer A: no findings; 464 generated and seeded cases over 16 direction pairs, State composites and nested
+turned groups give the same certification results as the parent, deterministic within and across processes;
+no constraint cycle; the index reads correctly in every direction. Cross-examination: the rules also reach
+separate-hierarchy groups laid out vertically that are not turned (a BT group in a BT chart); the renders are
+the same or better and no wording outside two code comments claims otherwise; the ELK differential tests
+have no north or south external ports, so they do not exercise the rules (the rules fire in
+`subgraph-direction.test.ts`); generated `cyc:RL/TB` and `cyc:RL/BT` go from 1 to 2 crossings, and
+`rowMixed:BT/BT`'s B->Z leaves its group and comes back in, 0 real diagrams, recorded as known. Three findings,
+all minor, confirmed by cross-examination (one narrowed). Not merged yet.
+
+### R92-1. Minor. A port index becomes binding on a FIXED_SIDE node through an unstated contract
+
+- **Where:** `src/elk-layered/kernel/north-south-ports.ts` (`chainBoundaryDummies`, about 90-107);
+  `src/basalt/graph/place/setup.ts` (the `along` comment, about 926-938; the node constraint, about 1034;
+  `elk.port.index`, about 1042).
+- **Claim:** Basalt declares turned-member hints FIXED_SIDE (order free) and writes `elk.port.index` for every
+  hint; the kernel previously read the index only under FIXED_ORDER and for external ports. The new chain
+  reads it on a FIXED_SIDE node, inferring that the order binds from "a dummy reaches an external port and
+  every port on the side has an index", and falls back silently to the port list when one lacks it. So two
+  places decide that the order binds, coupled through a contract neither names, and the setup comment
+  attributes the numbering to ELK. Reading the port list instead of the index changes rs-renderer#152 and
+  frankenmermaid-14; marking the members FIXED_ORDER changes 52 of 72 generated turned cases for the worse.
+  Cross-examination: confirmed; the order is correct in all 16 direction pairs, so this is coupling, not a
+  wrong drawing.
+- **Suggested change:** Basalt states the contract once: an explicit `agentic.layered.*` node option on a
+  turned member with boundary routes, which the kernel rule keys on instead of inferring it; correct the two
+  comments ("a group laid out vertically, such as a turned group").
+- **Response:**
+
+### R92-2. Minor. The new test re-implements the shared crossing predicate
+
+- **Where:** `src/__tests__/subgraph-direction.test.ts` (about 192-199).
+- **Claim:** a hand-rolled interior-crossing check duplicates `countEdgeCrossings` (`src/layout-rubric.ts`),
+  the shared visible-route predicate the file already imports from. Both give 0 at the head and 3 at the
+  parent.
+- **Suggested change:** assert `countEdgeCrossings(...)` is 0.
+- **Response:**
+
+### R92-3. Minor. Counts produced by the code under test are re-pinned on each layout commit
+
+- **Where:** `src/__tests__/basalt-route-finishing.test.ts` (frankenmermaid-14 row: clipped [1,2] to [0,0],
+  closed [2,3] to [5,3]), `basalt-balanced-candidate.test.ts` (27 to 23), `basalt-candidate.test.ts` (35 to 25).
+- **Claim:** both layout commits on the branch re-pin the same three f14 values, which the code under test
+  produces; f14's route-finishing row no longer exercises clipped repair. Cross-examination: narrowed;
+  clipped repair stays covered by mermaid-2131, cyclic-labelled-9-chains and xmiksay-397, and the pinning
+  pattern was already at the base.
+- **Suggested change:** drop f14 from the route-finishing table (or assert its contract without counts), and
+  have the candidate tests assert the relation (selected no worse than the alternative) rather than a number.
+- **Response:**
+
