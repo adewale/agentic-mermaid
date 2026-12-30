@@ -234,7 +234,7 @@ test('ELK rank, order and shortness preferences retain authored reciprocal occur
 // Each graph below is acyclic, so arrows within one rank must also run forward.
 // A nested row draws `body` in group S (a State composite in a State row), in
 // its own direction where `within` is set, and `out` after the group.
-test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: string; body: string; ranks: Record<string, number>; nested?: boolean; state?: boolean; out?: string; within?: string }> => [
+test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: string; body: string; ranks: Record<string, number>; nested?: boolean; state?: boolean; out?: string; within?: string; unmoved?: string }> => [
   { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 } },
   { direction, body: 'mul -->|lhs| div\n mul -->|rhs| three\n div -->|lhs| six\n div -->|rhs| two', ranks: { mul: 1 } },
   { direction, body: 'A -->|x| B\n B --> C', ranks: { A: 1 } },
@@ -259,6 +259,9 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // that lengthens links after placement did not carry the ranks along.
   { direction, body: 'T --> P\n T -----> Q', ranks: { P: 1 } },
   { direction, body: 'T --> P\n T -----> Q', ranks: { P: 1 }, nested: true },
+  // A later rank already clear of a long link's push stays where it is
+  // unhinted: the push carried P down by the whole length of T ---> Q.
+  { direction, body: 'T --> A\n A --> B\n B --> C\n C --> P\n T ---> Q', ranks: { P: 1 }, unmoved: 'P' },
   // A child group is a rank-zero item of its container: its box ends before
   // a later rank begins, also when a long link into it moves its members.
   { direction, body: 'T --> P\n subgraph G\n g1 --> g2\n end\n T -------> g1', ranks: { P: 1 } },
@@ -270,7 +273,7 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // State diagrams share the hints and both defects.
   { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 }, state: true },
   { direction, body: 'A --> B\n B --> C\n A --> D', ranks: { A: 0, B: 1, C: 2, D: 2 }, state: true },
-]))('ranks order the drawn nodes along the flow: $direction $ranks $body $out (state: $state, within: $within)', ({ direction, body, ranks, nested, state, out, within }) => {
+]))('ranks order the drawn nodes along the flow: $direction $ranks $body $out (state: $state, within: $within)', ({ direction, body, ranks, nested, state, out, within, unmoved }) => {
   const header = state ? `stateDiagram-v2\n direction ${direction === 'TD' ? 'TB' : direction}` : `flowchart ${direction}`
   const group = state ? ['state S {', '}'] : ['subgraph S', 'end']
   const source = nested ? `${header}\n ${group[0]}${within ? `\n direction ${within}` : ''}\n ${body}\n ${group[1]}${out ? `\n ${out}` : ''}` : `${header}\n ${body}`
@@ -299,6 +302,7 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
     if (edge.from === edge.to || rank(edge.from) !== rank(edge.to) || node(edge.from).parentId !== node(edge.to).parentId) continue
     expect({ edge: `${edge.from}->${edge.to}`, forward: span(node(edge.from))[1] < span(node(edge.to))[0] }).toEqual({ edge: `${edge.from}->${edge.to}`, forward: true })
   }
+  if (unmoved) expect(span(node(unmoved))[0]).toBe(span(layout(source).nodes.find(candidate => candidate.id === unmoved)!)[0])
 })
 
 // A rank on one state must not turn the rest of the flow around: with

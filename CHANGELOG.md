@@ -1063,8 +1063,9 @@ read **Breaking changes** before upgrading.
   post-compaction, which ignored partitions, and keep their components
   together. A long link (`T -----> Q`) pushed its target past a later rank
   (`{ ranks: { P: 1 } }` with `T --> P` drew the unlisted Q below P): the
-  pass that lengthens links now carries every later rank along with what
-  it moves. A ranked group member with a lower-ranked successor in its group
+  pass that lengthens links now pushes every later rank on by what the move
+  takes beyond the room already between them, so a rank already clear of
+  the push stays where it is drawn unhinted. A ranked group member with a lower-ranked successor in its group
   and a link leaving the group no longer fails its first layout attempts:
   partitioning reversed that link into the group's exit port. With a
   parallel long link and a self-loop
