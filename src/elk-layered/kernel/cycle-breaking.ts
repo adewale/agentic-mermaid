@@ -17,6 +17,11 @@ export interface CycleNode<Port> {
   ports: Port[]
   cycleIndex?: number
   modelOrder?: number
+  /** Agentic Mermaid: the model order cycle breaking reads, where a caller
+   * reordered the node's siblings for crossing minimization only
+   * (`agentic.layered.cycleBreaking.authoredOrder`); otherwise unset, and
+   * cycle breaking reads `modelOrder`. */
+  cycleModelOrder?: number
   layerConstraint?: CycleLayerConstraint
   cycleBreakingGroupId?: number
   /** Agentic Mermaid: the node's `partitioning.partition`, read once by
@@ -55,7 +60,7 @@ export interface ModelOrderCycleGraph<
   enforceGroupModelOrder: boolean
 }
 
-type ModelOrderNode = Pick<CycleNode<unknown>, 'layerConstraint' | 'modelOrder' | 'cycleBreakingGroupId'>
+type ModelOrderNode = Pick<CycleNode<unknown>, 'layerConstraint' | 'modelOrder' | 'cycleModelOrder' | 'cycleBreakingGroupId'>
 
 /**
  * GreedyCycleBreaker.process/updateNeighbors, ELK v0.11.0
@@ -208,13 +213,13 @@ class GroupModelOrderCalculator {
 
   computeConstraintModelOrder(node: ModelOrderNode, offset: number): number {
     let modelOrder = this.constraintOrder(node, offset)
-    if (node.modelOrder !== undefined) modelOrder += node.modelOrder
+    if (node.modelOrder !== undefined) modelOrder += node.cycleModelOrder ?? node.modelOrder
     return modelOrder
   }
 
   computeConstraintGroupModelOrder(node: ModelOrderNode, offset: number, smallOffset: number): number {
     let modelOrder = this.constraintOrder(node, offset)
-    if (node.modelOrder !== undefined) modelOrder += (node.cycleBreakingGroupId ?? 0) * smallOffset + node.modelOrder
+    if (node.modelOrder !== undefined) modelOrder += (node.cycleBreakingGroupId ?? 0) * smallOffset + (node.cycleModelOrder ?? node.modelOrder)
     return modelOrder
   }
 

@@ -1111,6 +1111,17 @@ read **Breaking changes** before upgrading.
   hierarchy's count. On mermaid-5094 every attempt failed for some mixed
   hints (`{ adjacent: [['rule', 'speed-check']], ranks: { 'private-servers': 1 } }`);
   others drew only from the fallback that lays groups out separately.
+- An adjacency hint orders siblings within a rank, and cycle breaking reverses
+  exactly the links it reverses without the hint. Its new sibling order also reached model-order cycle breaking,
+  which reversed every link running against it, cycle or not: mermaid-2793
+  with `{ adjacent: [['DB', 'Commit', 'StartTransaction']] }` drew DB above
+  the transaction that writes it, and agentflow's review example with
+  `{ adjacent: [['ok', 'analyse', 'changes']] }` drew its verdict first.
+  Cycle breaking now reads the siblings' order from before the hint, so it
+  reverses the links it reverses without the hint. Nodes on different ranks
+  stay apart: of 441 asked pairs in 336 real-diagram adjacency sets, the 76
+  that stood together only by turning a link around or laying it sideways
+  no longer do.
 - Layout hints that ask for nothing (`{}`, empty lists, or ranks that leave
   every node at rank zero) draw exactly as no hints. Labelled links between
   the same pair of nodes were drawn bent instead of as straight parallels, up
