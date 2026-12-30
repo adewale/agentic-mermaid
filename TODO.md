@@ -219,7 +219,10 @@ route-contract extraction preserves the existing pipeline manifest and order.
   Reading that count (or 0) here changes 2 unhinted real drawings
   (`pele-100`, `mermaid-4790`), so it needs its own change with those
   drawings judged; no known failure depends on it since partitioning
-  stopped reversing links into a group's exit port.
+  stopped reversing links into a group's exit port. When the importer
+  records the count on joined graphs, `joinedMaxModelOrderNodes`
+  (`src/elk-layered/kernel/crossing.ts`), the walk to the top graph that
+  crossing minimization reads it through, goes too.
 
 ## Agent-usage verification backlog
 
