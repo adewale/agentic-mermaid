@@ -696,6 +696,50 @@ describe('bounded final layout certification', () => {
     expect(() => certifyLayoutCandidates(graph, resolveRenderStyle({}), [{ strategy: 'escaped-child', produce: () => invalid }])).toThrow(/parent|contain/)
   })
 
+  // The dual of member containment: a node a group does not hold, even
+  // through a nested group, may neither cross its frame nor sit within it.
+  // Rows: drawn geometry (the RL repro; a reversed-direction group under rank
+  // hints), then edits of a drawn layout. Only roundoff is tolerated.
+  const foreignFrames = (source: string, options: RenderOptions, edit: (positioned: PositionedGraph, group: (id: string) => PositionedGroup, node: (id: string) => PositionedGraph['nodes'][number]) => void): string[][] => {
+    const graph = parseMermaid(source)
+    const positioned = structuredClone(basaltLayout(graph, options))
+    const groups = [...positioned.groups]
+    for (let cursor = 0; cursor < groups.length; cursor++) groups.push(...groups[cursor]!.children)
+    edit(positioned, id => groups.find(group => group.id === id)!, id => positioned.nodes.find(node => node.id === id)!)
+    const result = certifyCandidate(graph, resolveRenderStyle(options), { strategy: 'drawn', produce: () => positioned })
+    return result.attempt.violations.flatMap(text => {
+      const found = /^node (\S+): across or inside group (\S+),/.exec(text)
+      return found ? [[found[2]!, found[1]!]] : []
+    })
+  }
+  const besideFrame = (gap: number) => (positioned: PositionedGraph, group: (id: string) => PositionedGroup, node: (id: string) => PositionedGraph['nodes'][number]) => {
+    const frame = group('S'), b = node('B')
+    b.x = frame.x + frame.width - gap
+    b.y = frame.y + frame.height / 2 - b.height / 2
+    positioned.width = Math.max(positioned.width, b.x + b.width + 40)
+    positioned.height = Math.max(positioned.height, b.y + b.height + 40)
+  }
+  test.each<[string, string, RenderOptions, Parameters<typeof foreignFrames>[2], string[][]]>([
+    ['a drawn node across the bottom of a foreign frame', 'flowchart RL\nsubgraph G0\nM0_1 --> M0_1\nM0_0 --> M0_2\nend\nN1 --> N2\nM0_0 --> N3\nN1 --> N3', {}, () => {}, [['G0', 'N1']]],
+    ['a drawn node inside a reversed-direction group under rank hints', 'flowchart LR\nsubgraph G0\ndirection RL\nM0_2 --> M0_0\nM0_1 --> M0_1\nend\nM1_0 --> M0_0\nN4 ----> M1_0', { layoutHints: { ranks: { M0_0: 1, M0_1: 2 } } }, () => {}, [['G0', 'M1_0']]],
+    ['a node wholly inside a foreign frame', 'flowchart LR\nsubgraph S\nA\nend\nB', {}, (positioned, group, node) => {
+      const frame = group('S'), b = node('B')
+      frame.width += b.width + 40
+      b.x = frame.x + frame.width - b.width - 20
+      b.y = frame.y + frame.height - b.height - 10
+      positioned.width = Math.max(positioned.width, frame.x + frame.width + 40)
+    }, [['S', 'B']]],
+    ['a member of the outer group only, across the inner frame', 'flowchart LR\nsubgraph P\nsubgraph C\nA\nend\nB\nend', {}, (_positioned, group, node) => {
+      const inner = group('C'), b = node('B')
+      b.x = inner.x + inner.width - b.width / 2
+      b.y = inner.y + inner.height / 2 - b.height / 2
+    }, [['C', 'B']]],
+    ['a node beside the frame, touching it within roundoff', 'flowchart LR\nsubgraph S\nA\nend\nB', {}, besideFrame(5e-7), []],
+    ['a node beside the frame, overlapping it past roundoff', 'flowchart LR\nsubgraph S\nA\nend\nB', {}, besideFrame(2e-6), [['S', 'B']]],
+  ])('a node a group does not hold may not cross or enter its frame: %s', (_name, source, options, edit, expected) => {
+    expect(foreignFrames(source, options, edit)).toEqual(expected)
+  })
+
   test('exhaustion stops after four attempts and never returns the least-bad candidate', () => {
     const graph = parseMermaid('flowchart LR\nA --> B')
     const invalid = structuredClone(basaltLayout(graph))

@@ -196,6 +196,18 @@ export function layoutCorrespondenceFindings<Node, Edge, Group, Note>(graph: Lay
   }
   expected(graph.subgraphs)
   actual(read.groups)
+  let frames: [string, Rectangle][] | undefined
+  const nodeFrames = (): [string, Rectangle][] => frames ??= read.nodes.map(node => [read.nodeId(node), read.nodeFrame(node)])
+  const held = new Map<LayoutAuthoredGroup, ReadonlySet<string>>()
+  const heldNodes = (group: LayoutAuthoredGroup): ReadonlySet<string> => {
+    let ids = held.get(group)
+    if (!ids) {
+      const all = new Set(group.nodeIds)
+      for (const child of group.children) for (const nodeId of heldNodes(child)) all.add(nodeId)
+      held.set(group, ids = all)
+    }
+    return ids
+  }
   for (const [id, parent] of expectedGroups) if (actualGroups.get(id) !== parent) fail(`group ${id}: missing or changed parent`)
   for (const id of actualGroups.keys()) if (!expectedGroups.has(id)) fail(`group ${id}: unexpected identity`)
   const nodeIds = new Set<string>()
@@ -230,6 +242,17 @@ export function layoutCorrespondenceFindings<Node, Edge, Group, Note>(graph: Lay
       if (member !== undefined && !frameContains(read.groupFrame(group), read.nodeFrame(member), PRODUCER_ROUNDOFF)) {
         const text = `member ${memberId}: outside authored group ${id}`
         failures.push({ text, drawable: { kind: 'groupBreaches', targets: [id, memberId], detail: text } })
+      }
+    }
+    // The dual: a node this group does not hold, even through a nested
+    // group, may neither cross its frame nor sit within it, where it reads as
+    // a member. With the same roundoff, a node beside the frame may touch it.
+    const frame = read.groupFrame(group), holds = heldNodes(authored)
+    for (const [nodeId, box] of nodeFrames()) {
+      if (holds.has(nodeId)) continue
+      if (Math.min(box.right, frame.right) - Math.max(box.x, frame.x) > PRODUCER_ROUNDOFF && Math.min(box.bottom, frame.bottom) - Math.max(box.y, frame.y) > PRODUCER_ROUNDOFF) {
+        const text = `node ${nodeId}: across or inside group ${id}, which does not hold it`
+        failures.push({ text, drawable: { kind: 'foreignFrameOverlaps', targets: [id, nodeId], detail: text } })
       }
     }
   }
@@ -372,7 +395,7 @@ export interface UncertifiedSelection<Value = PositionedGraph> {
 /** Violation classes that can misstate structure rather than only look
  * imperfect: wrong containment, hidden nodes, an edge drawn through or away
  * from a node, a label away from its edge. */
-const MISLEADING_VIOLATIONS: ReadonlySet<string> = new Set(['groupBreaches', 'groupOverlaps', 'nodeOverlaps', 'edgeThroughNode', 'offOutlineEndpoints', 'labelOffRoute', 'indistinctOccurrences'])
+const MISLEADING_VIOLATIONS: ReadonlySet<string> = new Set(['groupBreaches', 'foreignFrameOverlaps', 'groupOverlaps', 'nodeOverlaps', 'edgeThroughNode', 'offOutlineEndpoints', 'labelOffRoute', 'indistinctOccurrences'])
 
 const rubricViolation = (violation: { metric: string; detail: string; targets?: readonly string[] }): LayoutCertificationViolation =>
   ({ kind: violation.metric, targets: violation.targets ?? [], detail: violation.detail })
