@@ -186,12 +186,19 @@ function semanticFamilyLineSource(
     // keeps its authored spelling, as on a line of its own.
     const header = decodedSplit.split('\n')[0]!
     const spaced = header + /^[^\S\r\n]*/.exec(decodedHeader.slice(header.length))![0]
+    // One walk: a reference that decodes is one token, any other character
+    // its own, so a header of n references costs O(n) (review R84-1).
+    const reference = /&(?:#(?:x[0-9a-f]+|\d+)|[a-z][a-z0-9]*);/iy
     const authoredPrefix = (decoded: string) => {
-      for (let end = 1; end <= authoredHeader.length; end++) {
-        const text = decodeXML(authoredHeader.slice(0, end))
+      let text = ''
+      for (let end = 0; end < authoredHeader.length && text.length < decoded.length;) {
+        reference.lastIndex = end
+        const matched = reference.exec(authoredHeader)?.[0]
+        const value = matched === undefined ? undefined : decodeXML(matched)
+        const token = matched !== undefined && value !== matched ? matched : authoredHeader[end]!
+        text += token === matched ? value! : token
+        end += token.length
         if (text === decoded) return authoredHeader.slice(0, end)
-        // Past the prefix by more than a reference not yet closed.
-        if (text.length > decoded.length + 40) return undefined
       }
       return undefined
     }

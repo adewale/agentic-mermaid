@@ -304,6 +304,22 @@ describe('normalizeMermaidSource', () => {
     expect({ canonical: parsed.value.canonicalSource, nodes: parsed.value.source.nodes }).toEqual({ canonical: expected.value.canonicalSource, nodes: expected.value.source.nodes })
   })
 
+  // Finding the authored header behind its references is one walk: four
+  // times the references cost about four times as long, not sixteen
+  // (review R84-1; the old walk took seconds at these sizes).
+  it.each([['&#32;', 2_000], ['&#x0000000020;', 1_000]])('a header separated by %j references parses in linear time', (reference, count) => {
+    const parse = (n: number) => {
+      const started = performance.now()
+      const parsed = parseRegisteredMermaid(`erDiagram${reference.repeat(n)}A ||--o{ B : r`)
+      const elapsed = performance.now() - started
+      expect(parsed.ok && parsed.value.kind).toBe('er')
+      return elapsed
+    }
+    parse(count)
+    const small = Math.min(parse(count), parse(count), parse(count))
+    expect(parse(4 * count)).toBeLessThan(8 * small + 25)
+  })
+
   // Mermaid rejects these, so the statement is not read off the header line.
   it.each([
     'erDiagram direction LR\n  A ||--o{ B : r',
