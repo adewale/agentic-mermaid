@@ -420,7 +420,8 @@ const options = {
 ```
 
 Ranks are ordered ELK partitions, with unlisted nodes in partition zero; they
-are not absolute pixel positions. Adjacency prefers consecutive sibling model
+are not absolute pixel positions. Hints that ask for nothing (empty lists, or
+ranks that leave every node at zero) draw exactly as no hints. Adjacency prefers consecutive sibling model
 order within one container. Short-edge preferences use authored IDs or
 `from->to` / `from->to#k` occurrence IDs. All references are checked; unknown
 identities and conflicting adjacency groups fail explicitly. A Swimlane places

@@ -23,7 +23,9 @@ function invalidHint(reason: string): never {
 
 /** The caller's hints resolved against the whole authored graph, or a
  * configuration error naming the first hint that names nothing there or
- * contradicts itself. Undefined only without hints. */
+ * contradicts itself. Undefined when the hints ask for nothing, so that
+ * placement takes exactly its unhinted path: no hints, empty lists, and ranks
+ * that leave every node at the unlisted rank zero. */
 export function resolveLayoutHints(graph: MermaidGraph, hints: GraphLayoutHints | undefined): ResolvedLayoutHints | undefined {
   if (!hints) return undefined
   const requireNode = (id: string): string => {
@@ -51,6 +53,7 @@ export function resolveLayoutHints(graph: MermaidGraph, hints: GraphLayoutHints 
     if (index === undefined) invalidHint(`unknown edge "${id}"`)
     return index
   }))
+  if (![...ranks.values()].some(rank => rank !== 0) && !adjacent.length && !shortEdges.size) return undefined
   return { ranks, adjacent, shortEdges }
 }
 

@@ -163,8 +163,17 @@ test('partition zero leaves cyclic ELK placement unconstrained', () => {
 
 // Ranks that leave every node in partition zero constrain nothing, so they
 // must not switch the engine's cycle breaking or compaction either.
-test('all-zero ranks retain the unhinted drawing', () => {
-  expect(renderMermaidSVGWithReceipt(SOURCE, { layoutHints: { ranks: { A: 0, D: 0 } } }).svg).toBe(renderMermaidSVGWithReceipt(SOURCE).svg)
+// Hints that ask for nothing take the unhinted path, including the straight
+// placement of parallel labelled links.
+const PARALLEL_LABELS = 'flowchart LR\n A -->|one| B\n A -->|two| B'
+test.each([
+  [SOURCE, { ranks: { A: 0, D: 0 } }],
+  [SOURCE, {}],
+  [PARALLEL_LABELS, {}],
+  [PARALLEL_LABELS, { ranks: { A: 0 } }],
+  [PARALLEL_LABELS, { ranks: {}, adjacent: [], shortEdges: [] }],
+] as [string, GraphLayoutHints][])('all-zero ranks retain the unhinted drawing: %j %j', (source, layoutHints) => {
+  expect(renderMermaidSVGWithReceipt(source, { layoutHints }).svg).toBe(renderMermaidSVGWithReceipt(source).svg)
 })
 
 

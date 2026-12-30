@@ -1042,8 +1042,11 @@ read **Breaking changes** before upgrading.
   decides, so unranked flow keeps its direction), partition constraints join
   before ELK sets separate layers aside, and hinted containers skip
   post-compaction, which ignored partitions, and keep their components
-  together. Ranks that leave every node in rank zero still leave the drawing
-  unchanged.
+  together.
+- Layout hints that ask for nothing (`{}`, empty lists, or ranks that leave
+  every node at rank zero) draw exactly as no hints. Labelled links between
+  the same pair of nodes were drawn bent instead of as straight parallels, up
+  to 47 px taller or 41 px wider (2 of the 656 real diagrams changed).
 - Layout hints are resolved once per render, against the whole diagram,
   before any layout attempt. An invalid hint (an unknown node or edge,
   conflicting or repeated adjacency) is a configuration error in every family
