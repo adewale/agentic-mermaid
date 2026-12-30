@@ -6206,7 +6206,7 @@ cross-examination. Not merged: the port goes back to its lane.
 - **Suggested change:** R79-2's breaker cures it (MODEL_ORDER restores the link); a guard in `mustReverse`
   never reversing an edge into a `LAST_SEPARATE` dummy is a harmless extra. Confirm: a nested row in the
   "ranks order the drawn nodes" table whose ranked member links out of its group.
-- **Response:**
+- **Response:** fixed by R79-2's breaker (`5a1a4cdc0`, merged in `c8aca14d4`); no `mustReverse` guard (with the breaker it is not needed, and it changed the 14 crash cases' drawings). 0 of the 748 real hint sets fail (14 before); rows for a ranked member linking out of its group, plain, with a subgraph `direction` and in a State composite, four directions.
 
 ### R79-2. Important. The greedy breaker draws unranked flow backwards in a container with one rank
 
@@ -6221,7 +6221,7 @@ cross-examination. Not merged: the port goes back to its lane.
   when the target's partition is lower, otherwise model order), with the partition read once per node
   into a typed field. Trialled by both reviewers: 0 errors, the 4 cases the greedy breaker fixed still
   fixed, 77 of 77 tests. Confirm: forward links of unhinted `mermaid-3856` stay forward with `{VOIDED:1}`.
-- **Response:**
+- **Response:** fixed (`5a1a4cdc0`): MODEL_ORDER kept; cross-partition edges are left as preprocessing oriented them (R81-3 removed the branch's dead inner reversal); 0 backwards same-rank links over 748 sets (6 before); `mermaid-3856` row.
 
 ### R79-3. Important (present at the base). A group member whose only links leave the group loses its rank
 
@@ -6235,7 +6235,7 @@ cross-examination. Not merged: the port goes back to its lane.
   layout cannot change (partition constraints run only with hints; 0 of 168 unhinted drawings differ).
 - **Suggested change:** call `addPartitionConstraints` before `hideSeparateLayers`. Confirm: a nested row
   whose group's members only link out of the group.
-- **Response:**
+- **Response:** fixed (`fa9455a6d`): partition constraints are added before separate layers are hidden (our order, not upstream ELK's, noted in the code). The remaining case of this class, a group whose members are linked only from outside, was R81-1. Out-of-order pairs over 748 sets: 23 → 2 after both; the 2 left are `flowchart.md#92`/`#93`, where an authored long edge conflicts with the ranks.
 
 ### R79-4. Important (present at the base). Hint names are resolved per lane and per attempt: a valid hint on a Swimlane fails, now blamed on the caller
 
@@ -6253,7 +6253,7 @@ cross-examination. Not merged: the port goes back to its lane.
   attempt loop; lanes get resolved data, not raw names (the trial that only dropped hints per lane lets
   `{Zq:1}` through). Remove the dead check, the rethrow and probably `LayoutHintError`. Confirm: a
   two-lane Swimlane with valid ranks, `adjacent` and `shortEdges` renders; a typo stays `origin: config`.
-- **Response:**
+- **Response:** fixed (`6461ba50b`, R81-4 `756580f9a`): names resolved once per request at each family's boundary against the whole authored graph (Swimlane before splitting into lanes), a plain `RenderConfigError` before any attempt; `LayoutHintError`, the rethrow in `src/layout/certification.ts` and the dead range check removed. 21 of 21 real Swimlanes draw with a valid rank; typos are origin config, CLI exit 2, in all five families.
 
 ### R79-5. Minor (narrowed). Post-compaction NONE lengthens hinted drawings already in rank order
 
@@ -6264,7 +6264,7 @@ cross-examination. Not merged: the port goes back to its lane.
 - **Narrowed:** NONE cannot simply go: with compaction kept, 22 of the port's 77 tests fail.
 - **Suggested change:** later, make post-compaction respect partitions (`src/elk-layered/kernel/compaction.ts`:
   never move a node past an adjacent partition's band), then drop NONE. Not a merge blocker.
-- **Response:**
+- **Response:** kept for now, as the finding says: compaction that respects partitions is the later fix; not started.
 
 ## Round 80 (30 December 2026, about 02:30-03:10 UTC, pre-merge)
 
@@ -6332,7 +6332,7 @@ points, narrowed in cross-examination. Not merged yet: the fixes go back to the 
   rank, beside `postCompaction NONE`. Trialled: all 8 direction cases ordered, `pele-100` 7 → 0, 102 of 102
   tests, 0 errors over 748 sets; 17 of the 748 hinted drawings change (7 grow, 6 shrink by more than 1%),
   unhinted drawings cannot change. Confirm: the row above in the "ranks order the drawn nodes" table.
-- **Response:**
+- **Response:** fixed (`81bc7bb06`): a ranked parent with a nonzero rank sets `elk.separateConnectedComponents: false`. 8 rows (Flowchart and State, four directions; 6 fail without it, BT orders by chance). Over 748 sets out-of-order pairs 9 → 2; 17 hinted drawings change (by node-box area 10 grow, largest ×1.40 on `mermaid-8066`; 4 shrink, largest ×0.56 on `xmiksay-397`); unhinted drawings cannot change (digest holds).
 
 ### R81-2. Minor (narrowed). Per-lane Swimlane ranks and short edges change nothing; per-lane adjacency only sets output order
 
@@ -6344,7 +6344,7 @@ points, narrowed in cross-examination. Not merged yet: the fixes go back to the 
 - **Suggested change:** keep only per-lane adjacency (for consistent output order across families) and
   drop the per-lane ranks and short-edge renumbering; refuse `shortEdges` for Swimlane at resolution or
   document it as ignored. Confirm: 0 box differences over the 112 sets; adjacency order unchanged.
-- **Response:**
+- **Response:** fixed (`f8d334514`): a lane gets only the adjacency groups of its own nodes; ranks and short-edge renumbering removed (0 box or SVG differences over 112 Swimlane sets). `shortEdges` documented as ignored on Swimlane in `docs/api-advanced.md` (no family refuses a well-formed hint it cannot honour; names are still checked).
 
 ### R81-3. Minor (narrowed). Dead code in the cycle breaker
 
@@ -6355,7 +6355,7 @@ points, narrowed in cross-examination. Not merged yet: the fixes go back to the 
   caller since `5a1a4cdc0`.
 - **Suggested change:** keep the condition and `continue` with a comment, delete the inner reversal;
   delete the greedy breaker, its import and dispatch.
-- **Response:**
+- **Response:** fixed (`05b2b86a6`): the condition and `continue` kept with a comment, the inner reversal and `breakGreedyModelOrderCycles` (from the ELK port) deleted; 748 sets byte-identical.
 
 ### R81-4. Minor. The adjacency container rule is checked twice, with a third copy of the node-to-group map
 
@@ -6367,7 +6367,7 @@ points, narrowed in cross-examination. Not merged yet: the fixes go back to the 
 - **Suggested change:** admission uses `buildNodeToSubgraphMap`, so both read one function; delete the
   placement re-checks (§4.5). Confirm: the invalid-hint table still reports `adjacent nodes need the same
   container` with origin config.
-- **Response:**
+- **Response:** fixed (`756580f9a`): admission reads the placement's `buildNodeToSubgraphMap`; `authoredContainers` and both placement re-checks deleted; the invalid-hint table unchanged.
 
 ## Round 82 (30 December 2026, about 03:10-03:45 UTC, pre-merge)
 

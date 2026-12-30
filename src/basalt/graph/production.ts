@@ -124,7 +124,7 @@ function createPlacements(graph: MermaidGraph, production: ReturnType<typeof gra
             // Lower-cache hits still pay this logical producer and the
             // complete route/canvas pipeline.
             placed = measureRenderStage('elk', () => {
-              if (at === 1 && !candidateOptions.layoutCost && !candidateOptions.layoutHints && !working.stateNotes?.length) {
+              if (at === 1 && !candidateOptions.layoutCost && !candidateOptions.placementHints && !working.stateNotes?.length) {
                 const straight = placeLinearRanks(attempt.dense, owners)
                 if (straight) return straight
               }

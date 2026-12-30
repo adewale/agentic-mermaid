@@ -19,6 +19,7 @@ import type { Direction, MermaidGraph, MermaidSubgraph, Point } from '../../type
 import { swimlanePartitions } from '../../swimlane/model.ts'
 import { gridPortSides, swimlaneGrid, type LaneCell } from '../../swimlane/grid.ts'
 import { BasaltInvariantError } from '../invariant-error.ts'
+import { laneLayoutHints } from '../../layout/layout-hints.ts'
 
 // The lane controller, Basalt-owned: lanes and steps from the shared grid
 // (swimlane/grid.ts), each lane's contents measured by the access's own
@@ -101,7 +102,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
   const stubGap = Math.max(12, clearance + 4)
   // Every task takes a step (rank) along the authored flow, shared by all
   // lanes, and a track across its own lane (swimlaneGrid).
-  const grid = swimlaneGrid(graph, lanes, options.layoutHints)
+  const grid = swimlaneGrid(graph, lanes, options.placementHints)
   // Two hand-offs between neighbouring tasks of one lane on one track
   // (parallel, or a pair back and forth) run directly between the faces the
   // tasks turn to each other, side by side, instead of round the outside.
@@ -141,9 +142,11 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
   }
   // Each lane's tasks and nested groups are measured, and the grid places
   // them. Only a group that holds no task needs an ordinary layout, for the
-  // size of its box.
+  // size of its box. A lane's layout takes the adjacency of its own nodes
+  // (laneLayoutHints), resolved against the whole graph before it split.
   const measured = lanes.map((lane, index) => {
-    const local = access.measure(inputs[index]!, { ...options, padding: inset, nodeSpacing: contentGap, layerSpacing: layerGap, nodeSizes: placementSizes }, style, grid.cells.some(cell => cell.lane === index && cell.group !== undefined))
+    const placementHints = laneLayoutHints(options.placementHints, inputs[index]!.nodes)
+    const local = access.measure(inputs[index]!, { ...options, padding: inset, nodeSpacing: contentGap, layerSpacing: layerGap, nodeSizes: placementSizes, placementHints }, style, grid.cells.some(cell => cell.lane === index && cell.group !== undefined))
     const title = graphTextBlock(resolveLabelContent(lane.label, lane.source?.labelContent), style, 'group')
     return { lane, local, title }
   })

@@ -19,6 +19,9 @@ export interface CycleNode<Port> {
   modelOrder?: number
   layerConstraint?: CycleLayerConstraint
   cycleBreakingGroupId?: number
+  /** Agentic Mermaid: the node's `partitioning.partition`, read once by
+   * preprocessPartitions while partitioning is active; otherwise unset. */
+  partition?: number
 }
 
 export interface CyclePort<Node, Edge> {
@@ -221,7 +224,8 @@ class GroupModelOrderCalculator {
   }
 }
 
-/** ModelOrderCycleBreaker.process from the same pinned ELK source. */
+/** ModelOrderCycleBreaker.process from the same pinned ELK source, made
+ * partition-aware (below). */
 export function breakModelOrderCycles<Node extends CycleNode<CyclePort<Node, Edge>>, Edge extends CycleEdge<CyclePort<Node, Edge>>>(graph: ModelOrderCycleGraph<Node, Edge>): void {
   const reversedEdges: Edge[] = []
   const offset = Math.max(graph.nodes.length, graph.maxModelOrderNodes)
@@ -236,6 +240,12 @@ export function breakModelOrderCycles<Node extends CycleNode<CyclePort<Node, Edg
       if (port.outgoing.length === 0) continue
       for (const edge of port.outgoing) {
         const target = edge.target.node
+        // Agentic Mermaid: preprocessPartitions has already turned every
+        // edge between two partitions to run from the lower to the higher,
+        // and model order would reverse a ranked node's edge back, leaving
+        // the layering cyclic, so such an edge stays as it is. Within one
+        // partition, model order decides.
+        if (source.partition !== undefined && target.partition !== undefined && source.partition !== target.partition) continue
         const modelOrderTarget = enforceGroupModelOrder
           ? calculator.computeConstraintGroupModelOrder(target, bigOffset, offset)
           : calculator.computeConstraintModelOrder(target, offset)
@@ -247,29 +257,4 @@ export function breakModelOrderCycles<Node extends CycleNode<CyclePort<Node, Edg
     graph.reverseEdge(edge)
     graph.cyclic = true
   }
-}
-
-/** GreedyModelOrderCycleBreaker.chooseNodeWithMaxOutflow from the same source. */
-export function breakGreedyModelOrderCycles<Node extends CycleNode<CyclePort<Node, Edge>>, Edge extends CycleEdge<CyclePort<Node, Edge>>>(graph: ModelOrderCycleGraph<Node, Edge>): void {
-  runGreedyCycleBreaker(graph, nodes => {
-    let returnNode: Node | null = null
-    let minimumModelOrder = 2147483647
-    const offset = Math.max(graph.nodes.length, graph.maxModelOrderNodes)
-    const bigOffset = offset * graph.modelOrderGroupCount
-    const calculator = new GroupModelOrderCalculator()
-    const enforceGroupModelOrder = graph.enforceGroupModelOrder
-    for (const node of nodes) {
-      if (node.modelOrder !== undefined) {
-        const modelOrder = enforceGroupModelOrder
-          ? calculator.computeConstraintGroupModelOrder(node, bigOffset, offset)
-          : calculator.computeConstraintModelOrder(node, offset)
-        if (minimumModelOrder > modelOrder) {
-          minimumModelOrder = modelOrder
-          returnNode = node
-        }
-      }
-    }
-    if (returnNode === null) return nodes[graph.random.nextInt(nodes.length)]!
-    return returnNode
-  })
 }

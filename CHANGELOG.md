@@ -1028,6 +1028,31 @@ read **Breaking changes** before upgrading.
   viewer's fallback face drew it and its certificate was `unverified`; these
   diagrams now certify as `passed`. Nothing moves, and terminal output is
   unchanged.
+- `layoutHints.ranks` order the drawn nodes as documented, in Flowchart and
+  State diagrams. A rank on a node with an unranked successor
+  (`{ ranks: { mul: 1 } }` on an expression tree) failed with
+  `INTERNAL_ERROR … backward edge remains after cycle breaking`, or drew an
+  arrow within one rank sideways; and a sink with a later rank
+  (`{ A: 0, B: 1, C: 2, D: 2 }` on `A-->B-->C`, `A-->D`) was drawn on the
+  earlier rank's row; a group member whose only links leave the group shared
+  its siblings' layer whatever its rank, and members linked only from outside
+  their group were packed side by side as separate components. Model-order
+  cycle breaking now keeps the reversals partitioning makes (an edge between
+  two ranks runs from the lower to the higher; within one rank model order
+  decides, so unranked flow keeps its direction), partition constraints join
+  before ELK sets separate layers aside, and hinted containers skip
+  post-compaction, which ignored partitions, and keep their components
+  together. Ranks that leave every node in rank zero still leave the drawing
+  unchanged.
+- Layout hints are resolved once per render, against the whole diagram,
+  before any layout attempt. An invalid hint (an unknown node or edge,
+  conflicting or repeated adjacency) is a configuration error in every family
+  that takes hints: `verify` reports `RENDER_FAILED` with `origin: "config"`
+  and `am render` exits 2. It was reported as `INTERNAL_ERROR` (exit 4) after
+  failing every layout attempt. A Swimlane hint may now name tasks and links
+  of any lane: each lane was laid out with every hint, so a name from another
+  lane failed the render as an unknown node (20 of the 21 real Swimlanes
+  failed with one valid rank).
 - Graph-family geometry leaves ELK on a 1/128 px layout grid. Sizes handed
   to ELK (cards, captions, ports) round up to a multiple of 1/64 px, never
   narrower than their measured text; every coordinate ELK returns snaps to the
