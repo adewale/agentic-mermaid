@@ -206,6 +206,19 @@ test('adjacency remains local model order rather than a rank constraint', () => 
   expect(() => layout(source, { adjacent: [['B', 'X']] })).toThrow('LAYOUT_HINT_INVALID')
 })
 
+// A group without its own direction is a child graph of its parent's ELK
+// layout. An adjacency hint asks that child for model order, and ELK's
+// model-order comparison failed on a count only the top graph keeps: every
+// attempt that laid the group out with its parent ended in an internal
+// TypeError (mermaid-5094, reduced; the second hint also failed before the
+// layout-hint port).
+const JOINED_GROUP = 'flowchart\nsmartdns-->client\nsubgraph smartdns [SmartDNS]\nrule-->|b.Internal domains|private-group(internal server group)\nprivate-group-->|d. Measuring the speed and obtain the fastest IP address|speed-check(Measuring speed)\nprivate-group--->|c.Query internal domain|private-servers(internal DNS server)'
+test.each([{ adjacent: [['rule', 'speed-check']] }, { adjacent: [['rule', 'speed-check']], ranks: { 'private-servers': 1 } }])('adjacency in a group laid out with its parent draws: %j', layoutHints => {
+  const placed = layout(JOINED_GROUP, layoutHints)
+  expect(placed.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(['private-group->private-servers', 'private-group->speed-check', 'rule->private-group', 'smartdns->client'])
+  expect(renderMermaidSVGWithReceipt(JOINED_GROUP, { layoutHints }).receipt.layoutCertification?.status).toBe('passed')
+})
+
 test('ELK rank, order and shortness preferences retain authored reciprocal occurrences together', () => {
   const source = 'flowchart LR\n A --> B\n B --> A\n A --> X\n B --> C\n C --> D\n X --> D'
   const hints = { ranks: { C: 1, D: 2 }, adjacent: [['X', 'B']], shortEdges: ['A->X', 'B->A#0'] }
@@ -262,6 +275,14 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // A later rank already clear of a long link's push stays where it is
   // unhinted: the push carried P down by the whole length of T ---> Q.
   { direction, body: 'T --> A\n A --> B\n B --> C\n C --> P\n T ---> Q', ranks: { P: 1 }, unmoved: 'P' },
+  // A group drawn against the outer flow keeps its ranks against it when a
+  // long link outside pushes its members: the push carried the later ranks
+  // forward along the outer flow, past the earlier ones.
+  { direction, body: 'M0_2 --> M0_0\n M0_1 --> M0_1', out: 'M1_0 --> M0_0\n N4 ----> M1_0', ranks: { M0_0: 1, M0_1: 2 }, nested: true, within: ({ TD: 'BT', BT: 'TB', LR: 'RL', RL: 'LR' } as Record<string, string>)[direction] },
+  // A group lining up children no link touches set them across its own
+  // direction, so ranks ran across it (pele-104's TB pair stood side by side).
+  { direction, body: 'a\n b', ranks: { b: 1 }, nested: true, within: 'TB' },
+  { direction, body: 'a\n b\n c', ranks: { a: 2, b: 1 }, nested: true, within: 'LR' },
   // A child group is a rank-zero item of its container: its box ends before
   // a later rank begins, also when a long link into it moves its members.
   { direction, body: 'T --> P\n subgraph G\n g1 --> g2\n end\n T -------> g1', ranks: { P: 1 } },
@@ -303,6 +324,14 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
     expect({ edge: `${edge.from}->${edge.to}`, forward: span(node(edge.from))[1] < span(node(edge.to))[0] }).toEqual({ edge: `${edge.from}->${edge.to}`, forward: true })
   }
   if (unmoved) expect(span(node(unmoved))[0]).toBe(span(layout(source).nodes.find(candidate => candidate.id === unmoved)!)[0])
+})
+
+// A ranked group lining up its children keeps the rank-zero children in
+// source order across its direction, also when that direction runs RL.
+test('a ranked lined-up group keeps its other children in source order', () => {
+  const placed = layout('flowchart TB\n subgraph G\n direction RL\n a\n b\n c\n end', { ranks: { a: 1 } })
+  const node = (id: string) => placed.nodes.find(candidate => candidate.id === id)!
+  expect([node('a').x + node('a').w < node('b').x, node('b').x === node('c').x, node('b').y < node('c').y]).toEqual([true, true, true])
 })
 
 // A rank on one state must not turn the rest of the flow around: with
