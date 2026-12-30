@@ -6623,7 +6623,7 @@ under R86-2. Two findings, one important. Not merged.
   long-link charts (base 217); of the 173 drawings it changes from head all shrink (median x0.96, min
   x0.26); `#92`/`#93` 274x513; the generated case 894. Confirm: a ranks-table row (the five-node chart)
   asserting P's flow position equals its unhinted one, red at head.
-- **Response:**
+- **Response:** fixed (`579f14b23`, merged in `7158a8b6f`): rank successors keep their own list with a per-pair slack measured before any move from the outermost group holding u but not v; the shove raises by delta minus slack; `moveSet` still carries them in full. A five-node row asserts P keeps its unhinted position (2 of 4 directions red at `b3cdda8b4`; BT and RL guard). Over 748 hinted sets 0 out-of-order pairs and 0 errors; the five drawings fix A grew are shorter again (`#92`/`#93` firstUp {A:1} 420 tall node boxes against 418 before the fixes and 525 at `b3cdda8b4`); against `4e2913c1c` 19 drawings change: 13 shrink (fix B), 4 grow (`#92`/`#93` longest x1.147, `mermaid-5094` x1.160, all three out of order before; `frankenmermaid-14` nestedFirst x1.114), 2 within 1%. 1,000 generated long-link charts 0 out of order (217 before).
 
 ### R86-2. Minor. Nothing tests that a child group counts as rank zero
 
@@ -6639,5 +6639,5 @@ under R86-2. Two findings, one important. Not merged.
   open divergence needing its own change; (2) a rank or short edge naming a member of a collapsed Agentflow
   flow is refused as "unknown node" (`agentflow.md#7` `validate`): refusing is consistent with the drawn
   graph, the wording is wrong for an authored name.
-- **Response:**
+- **Response:** fixed (`f9e75926a`): the order check treats each `placed.groups` entry as a rank-zero item of its parent; both group rows in four directions (8 fail with `layout-hints.ts:82` emptied; 2 BT rows fail with the slack measured from u instead of its frame). The NaN constraint offset is TODO.md BUILD-37 (no code; `?? 0` changes `pele-100` and `mermaid-4790` unhinted); the collapsed-Agentflow wording is left as noted.
 
