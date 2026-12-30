@@ -26,6 +26,12 @@ export function preprocessPartitions(nodes: Node[]): void {
   const mustReverse = (edge: Edge): boolean => {
     const source = edge.source.node, target = edge.target.node, sourceId = partition(source)!, targetId = partition(target)
     if (targetId !== undefined) return sourceId > targetId
+    // Agentic Mermaid: a group's exit port dummy takes the last separate
+    // layer, after every partition, and the edge-constraint reverser has
+    // already pointed its edges into it. Reversing one left the dummy an
+    // outgoing edge, and layering refused it unless model-order cycle
+    // breaking happened to turn the edge back.
+    if (target.layerConstraint === 'LAST_SEPARATE') return false
     const lower = partitioned.filter(node => partition(node)! < sourceId)
     const queue = [source], visited = new Set(queue)
     for (let head = 0; head < queue.length; head++) {

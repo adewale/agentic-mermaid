@@ -1045,7 +1045,12 @@ read **Breaking changes** before upgrading.
   together. A long link (`T -----> Q`) pushed its target past a later rank
   (`{ ranks: { P: 1 } }` with `T --> P` drew the unlisted Q below P): the
   pass that lengthens links now carries every later rank along with what
-  it moves.
+  it moves. A ranked group member with a lower-ranked successor in its group
+  and a link leaving the group no longer fails its first layout attempts:
+  partitioning reversed that link into the group's exit port. With a
+  parallel long link and a self-loop
+  (`N0 --> N1` in a group, `N0 ----> N2`, `N0 --> N2`, `N2 --> N2`,
+  `{ ranks: { N0: 1 } }`) no attempt was left and the render failed.
 - Layout hints that ask for nothing (`{}`, empty lists, or ranks that leave
   every node at rank zero) draw exactly as no hints. Labelled links between
   the same pair of nodes were drawn bent instead of as straight parallels, up

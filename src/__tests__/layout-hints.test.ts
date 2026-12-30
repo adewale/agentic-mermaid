@@ -259,6 +259,10 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // that lengthens links after placement did not carry the ranks along.
   { direction, body: 'T --> P\n T -----> Q', ranks: { P: 1 } },
   { direction, body: 'T --> P\n T -----> Q', ranks: { P: 1 }, nested: true },
+  // Partitioning reversed the ranked member's link into the group's exit
+  // port, which must keep only incoming links; every default attempt failed,
+  // and with a parallel long link and a self-loop no attempt was left.
+  { direction, body: 'N0 --> N1', out: 'N0 ----> N2\n N2 --> N2\n N0 --> N2', ranks: { N0: 1 }, nested: true },
   // State diagrams share the hints and both defects.
   { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 }, state: true },
   { direction, body: 'A --> B\n B --> C\n A --> D', ranks: { A: 0, B: 1, C: 2, D: 2 }, state: true },
@@ -286,7 +290,7 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // Within one rank these acyclic graphs keep every authored arrow forward.
   const node = (id: string) => placed.nodes.find(candidate => candidate.id === id)!
   for (const edge of placed.edges) {
-    if (rank(edge.from) !== rank(edge.to) || node(edge.from).parentId !== node(edge.to).parentId) continue
+    if (edge.from === edge.to || rank(edge.from) !== rank(edge.to) || node(edge.from).parentId !== node(edge.to).parentId) continue
     expect({ edge: `${edge.from}->${edge.to}`, forward: span(node(edge.from))[1] < span(node(edge.to))[0] }).toEqual({ edge: `${edge.from}->${edge.to}`, forward: true })
   }
 })
