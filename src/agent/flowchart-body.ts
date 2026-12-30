@@ -721,11 +721,12 @@ function quoteMetadataLabel(label: string, content?: LabelContent): string {
   return quoteMetadataString(writeFlowchartLabelText(label, content).replace(/%%(?=\{)/g, '%#37;'))
 }
 
-/** A `click` href: `"` and `\` backslash-escaped, the form its parser reads
- *  back. */
+/** A `click` href, as its parser reads it back: `"` backslash-escaped, and
+ * `\` only before a `"`, a `\` or the closing quote, so a target with
+ * neither is written as Mermaid reads it. */
 function quoteValue(value: string): string {
   const normalized = value.replace(/\r?\n/g, '<br>')
-  return `"${normalized.replace(/["\\]/g, '\\$&')}"`
+  return `"${normalized.replace(/"|\\(?=["\\]|$)/g, '\\$&')}"`
 }
 
 function escapeLabel(label: string, content?: LabelContent): string {

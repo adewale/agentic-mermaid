@@ -248,14 +248,21 @@ function isFlowchartInteractionDirective(line: string): boolean {
 }
 
 /** The node id and link target of a `click` that links, else null (a
- * callback or `call`). The target is kept as written: a quoted string, or an
- * unquoted http(s) or mailto URL (Mermaid reads an unquoted word as a
- * callback name; ours reads a URL as the link it plainly is). Whether it is
+ * callback or `call`). The target is kept as written: a quoted string (`\"`
+ * and `\\` escaped), or an unquoted http(s) or mailto URL (Mermaid reads an
+ * unquoted word as a callback name; ours reads a URL as the link it plainly
+ * is). `unlikeMermaid`: Mermaid rejects this spelling of the target (empty,
+ * `\"`, or unquoted after `href`) or reads it otherwise (it keeps `\\` as
+ * written), which verify reports (flowchart_link_spelling). Whether it is
  * drawn is drawableLinkTarget's decision, not the grammar's. */
-export function flowchartInteractionTarget(line: string): { id: string; href: string } | null {
-  const match = line.trim().match(/^(?:click\s+)?(\S+)\s+(?:href\s+)?(?:"((?:\\.|[^"])*)"|(https?:\/\/\S+|mailto:\S+))/i)
+export function flowchartInteractionTarget(line: string): { id: string; href: string; unlikeMermaid: boolean } | null {
+  const match = line.trim().match(/^(?:click\s+)?(\S+)\s+(href\s+)?(?:"((?:\\.|[^"])*)"|(https?:\/\/\S+|mailto:\S+))/i)
   if (!match) return null
-  return { id: match[1]!, href: (match[2] ?? match[3] ?? '').replace(/\\(["\\])/g, '$1') }
+  const quoted = match[3]
+  return {
+    id: match[1]!, href: (quoted ?? match[4] ?? '').replace(/\\(["\\])/g, '$1'),
+    unlikeMermaid: quoted === undefined ? match[2] !== undefined : quoted === '' || /\\["\\]/.test(quoted),
+  }
 }
 
 /** A `click` on a node not declared yet is held until the end of the source

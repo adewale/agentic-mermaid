@@ -586,7 +586,7 @@ export function renderClass(body: ClassBody, writeTitle = true): string {
   for (const c of body.classes) {
     if (c.style) lines.push(classStyleStatement(`  style ${quoteDirectiveTarget(c.id)} `, c.style, c.styleDeclarations))
     if (c.href !== undefined) {
-      lines.push(`  click ${quoteIfNeeded(c.id)} href "${c.href.replace(/&/g, '&amp;').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"${c.tooltip !== undefined ? ` "${c.tooltip.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}`)
+      lines.push(`  click ${quoteIfNeeded(c.id)} href "${c.href.replace(/&/g, '&amp;').replace(/"|\\(?=["\\]|$)/g, '\\$&')}"${c.tooltip !== undefined ? ` "${c.tooltip.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}`)
     }
   }
   return lines.join('\n') + '\n'
@@ -1306,12 +1306,13 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
         })
       }
       // Mermaid's class grammar reads a link as `click A href "…"` or
-      // `link A "…"`: its keywords in lower case, the URL quoted.
+      // `link A "…"`: its keywords in lower case, the URL quoted, not empty,
+      // and a backslash kept as written.
       if (value.kind === 'interaction') {
-        const form = /^(click|link)\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+(href\s+)?(")?/.exec(node.text.trim())
-        if (!form || (form[1] === 'click') !== (form[2] !== undefined) || form[3] === undefined) warnings.push({
+        const form = /^(click|link)\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+(href\s+)?(?:"((?:\\.|[^"\\])*)")?/.exec(node.text.trim())
+        if (!form || (form[1] === 'click') !== (form[2] !== undefined) || form[3] === undefined || form[3] === '' || /\\["\\]/.test(form[3])) warnings.push({
           code: 'UNSUPPORTED_SYNTAX', syntax: 'class_link_form', line: header + 1 + node.source.line,
-          message: 'This link is read as a link to its URL. Pinned Mermaid reads a link only as `click A href "…"` or `link A "…"`, its keyword in lower case and its URL quoted, and rejects this line. The writer writes `click A href "…"`.',
+          message: 'This link is read as a link to its URL. Pinned Mermaid reads a link only as `click A href "…"` or `link A "…"`, its keyword in lower case and its URL quoted and not empty, and keeps a backslash as written: it rejects this line, or reads a `\\\\` as two backslashes. The writer writes `click A href "…"`; Mermaid has no spelling for an empty URL or one holding `"`.',
         })
       }
       if (value.kind === 'relationship' && midlineAccessibilityWords(/^(?:"[^"]*"|`[^`]*`|:::|[^":`])*:?/.exec(node.text)![0].replace(/"[^"]*"|`[^`]*`/g, text => ' '.repeat(text.length)), /\w$/).length > 0) warnings.push({

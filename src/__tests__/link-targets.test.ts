@@ -29,19 +29,23 @@ type Carrier = {
    * the law covers. */
   link?: (target: string) => string
   drawn?: (svg: string) => string[]
+  /** For a Flowchart, Class or Gantt link, its target's spelling: Mermaid
+   * reads only a double-quoted target that is not empty (with no quote or
+   * backslash, as every generated plain target is) as ours does. */
+  spelling?: 'double' | 'single' | 'bare'
 }
 
 const decoded = (target: string): string => decodeXML(target)
 // Sequence spells a reference XML does not define as Mermaid's entity code.
 const sequenceDecoded = (target: string): string => decodeXML(target).replace(/&(\w+);/g, '#$1;')
 const CARRIERS: readonly Carrier[] = [
-  { family: 'flowchart', source: target => `flowchart TD\n  A --> B\n  click A href "${target}"`, link: decoded },
-  { family: 'flowchart', name: 'flowchart unquoted', source: target => `flowchart TD\n  A --> B\n  click A href ${target}` },
-  { family: 'class', source: target => `classDiagram\n  class A\n  click A href "${target}"`, link: decoded },
-  { family: 'gantt', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href "${target}"`, link: decoded },
+  { family: 'flowchart', source: target => `flowchart TD\n  A --> B\n  click A href "${target}"`, link: decoded, spelling: 'double' },
+  { family: 'flowchart', name: 'flowchart unquoted', source: target => `flowchart TD\n  A --> B\n  click A href ${target}`, spelling: 'bare' },
+  { family: 'class', source: target => `classDiagram\n  class A\n  click A href "${target}"`, link: decoded, spelling: 'double' },
+  { family: 'gantt', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href "${target}"`, link: decoded, spelling: 'double' },
   // Mermaid reads only a double-quoted Gantt target; ours reads a single-quoted one too.
-  { family: 'gantt', name: 'gantt single-quoted', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href '${target}'`, link: decoded },
-  { family: 'gantt', name: 'gantt unquoted', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href ${target}` },
+  { family: 'gantt', name: 'gantt single-quoted', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href '${target}'`, link: decoded, spelling: 'single' },
+  { family: 'gantt', name: 'gantt unquoted', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href ${target}`, spelling: 'bare' },
   { family: 'kanban', source: target => `---\nconfig:\n  kanban:\n    ticketBaseUrl: '${target}#TICKET#'\n---\nkanban\n  col[Todo]\n    t1[Task]@{ ticket: X1 }`, link: target => `${decoded(target)}X1` },
   // A numeric ticket is a ticket: the card shows it, and its link carries it.
   { family: 'kanban', name: 'kanban numeric ticket', source: target => `---\nconfig:\n  kanban:\n    ticketBaseUrl: '${target}#TICKET#'\n---\nkanban\n  col[Todo]\n    t1[Task]@{ ticket: 123 }`, link: target => `${decoded(target)}123` },
@@ -158,8 +162,77 @@ describe('one link-target check: generated targets', () => {
         expectOneReading(carrier, source)
       }), fcParameters({ numRuns: 40, seed: 0x11a4, examples: LINK_EXAMPLES }))
     })
+    const spelling = carrier.spelling
+    // verify reports a target exactly when Mermaid does not read its spelling
+    // as ours does (any unquoted one, read as a link or not). A line the
+    // writer keeps as authored keeps its report; otherwise the writer writes
+    // the link in Mermaid's spelling, reported only where Mermaid has none
+    // (an empty link) or text the writer keeps follows an unquoted target.
+    if (spelling !== undefined) test(`${carrier.name ?? carrier.family} reports a link spelling Mermaid does not read`, () => {
+      fc.assert(fc.property(plainTargetArb, target => {
+        const parsed = parseRegisteredMermaid(carrier.source(target))
+        if (!parsed.ok) return
+        const links = hrefRecords(parsed.value).map(record => record.href!)
+        const reported = spelling === 'double' ? target === '' : spelling === 'single' || target.trim() !== ''
+        expect({ target, reported: spellingWarnings(parsed.value).length }).toEqual({ target, reported: reported ? 1 : 0 })
+        const output = serializeMermaid(parsed.value), authored = carrier.source(target).split('\n').at(-1)!.trim()
+        const written = parseRegisteredMermaid(output)
+        const kept = output.split('\n').some(line => line.trim() === authored)
+        expect({ target, written: written.ok ? spellingWarnings(written.value).length : 'refused' }).toEqual({ target, written: (kept ? reported : links.length === 1 && (links[0] === '' || (spelling === 'bare' && /\S\s+\S/.test(target.trim())))) ? 1 : 0 })
+      }), fcParameters({ numRuns: 40, seed: 0x11a6, examples: LINK_EXAMPLES }))
+    })
     test(`${carrier.name ?? carrier.family} draws exactly its safe links and reports exactly its unsafe ones`, () => {
       fc.assert(fc.property(anyTargetArb, target => expectOneReading(carrier, carrier.source(target))), fcParameters({ numRuns: 40, seed: 0x11a5, examples: LAW_EXAMPLES }))
     })
   }
+})
+
+// Mermaid 12.2.0 reads a Flowchart, Class or Gantt link target only in
+// double quotes, not empty, keeping a backslash as written (Gantt: followed by
+// nothing or a `call`). Ours draws every spelling its author meant, verify
+// reports each one Mermaid rejects or reads otherwise, and the writer writes
+// the target as Mermaid reads it where Mermaid has a spelling for it. The
+// spellings and their verdicts were checked with mermaid.parse 12.2.0.
+const GANTT = 'gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n'
+const SPELLINGS: Array<[name: string, source: string, syntax: string | undefined, href: string, written: string]> = [
+  ['gantt double-quoted', `${GANTT}  click t1 href "https://example.com"`, undefined, 'https://example.com', 'click t1 href "https://example.com"'],
+  ['gantt double-quoted then call', `${GANTT}  click t1 href "https://example.com" call f()`, undefined, 'https://example.com', 'click t1 href "https://example.com" call f()'],
+  ['gantt single-quoted', `${GANTT}  click t1 href 'https://example.com'`, 'gantt_click_href_spelling', 'https://example.com', 'click t1 href "https://example.com"'],
+  ['gantt single-quoted then call', `${GANTT}  click t1 href 'https://example.com' call f()`, 'gantt_click_href_spelling', 'https://example.com', 'click t1 href "https://example.com" call f()'],
+  ['gantt unquoted', `${GANTT}  click t1 href https://example.com`, 'gantt_click_href_spelling', 'https://example.com', 'click t1 href "https://example.com"'],
+  ['gantt escaped backslash', `${GANTT}  click t1 href "/a\\\\b"`, 'gantt_click_href_spelling', '/a\\b', 'click t1 href "/a\\b"'],
+  ['gantt escaped quote', `${GANTT}  click t1 href "/a\\"b"`, 'gantt_click_href_spelling', '/a"b', 'click t1 href "/a\\"b"'],
+  ['gantt empty', `${GANTT}  click t1 href ""`, 'gantt_click_href_spelling', '', 'click t1 href ""'],
+  ['flowchart double-quoted', 'flowchart TD\n  A --> B\n  click A href "https://example.com"', undefined, 'https://example.com', 'click A href "https://example.com"'],
+  ['flowchart backslash', 'flowchart TD\n  A --> B\n  click A href "/a\\b"', undefined, '/a\\b', 'click A href "/a\\b"'],
+  ['flowchart unquoted', 'flowchart TD\n  A --> B\n  click A href https://example.com', 'flowchart_link_spelling', 'https://example.com', 'click A href "https://example.com"'],
+  ['flowchart unquoted mailto', 'flowchart TD\n  A --> B\n  click A href mailto:a@example.com', 'flowchart_link_spelling', 'mailto:a@example.com', 'click A href "mailto:a@example.com"'],
+  ['flowchart escaped backslash', 'flowchart TD\n  A --> B\n  click A href "/a\\\\b"', 'flowchart_link_spelling', '/a\\b', 'click A href "/a\\b"'],
+  ['flowchart escaped quote', 'flowchart TD\n  A --> B\n  click A href "/a\\"b"', 'flowchart_link_spelling', '/a"b', 'click A href "/a\\"b"'],
+  ['flowchart empty', 'flowchart TD\n  A --> B\n  click A href ""', 'flowchart_link_spelling', '', 'click A href ""'],
+  ['class double-quoted', 'classDiagram\n  class A\n  click A href "https://example.com"', undefined, 'https://example.com', 'click A href "https://example.com"'],
+  ['class backslash', 'classDiagram\n  class A\n  click A href "/a\\b"', undefined, '/a\\b', 'click A href "/a\\b"'],
+  ['class unquoted', 'classDiagram\n  class A\n  click A href https://example.com', 'class_link_form', 'https://example.com', 'click A href "https://example.com"'],
+  ['class link unquoted', 'classDiagram\n  class A\n  link A https://example.com', 'class_link_form', 'https://example.com', 'click A href "https://example.com"'],
+  ['class escaped quote', 'classDiagram\n  class A\n  click A href "/a\\"b"', 'class_link_form', '/a"b', 'click A href "/a\\"b"'],
+  ['class empty', 'classDiagram\n  class A\n  link A ""', 'class_link_form', '', 'click A href ""'],
+]
+const LINK_SPELLING = new Set(['gantt_click_href_spelling', 'flowchart_link_spelling', 'class_link_form'])
+const spellingWarnings = (d: ParsedDiagram): string[] => verifyMermaid(d).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' && LINK_SPELLING.has(warning.syntax) ? [warning.syntax] : [])
+
+describe('a link target spelled as Mermaid does not read it', () => {
+  for (const [name, source, syntax, href, written] of SPELLINGS) test(`${name}: ${syntax ? 'drawn, reported, and written as Mermaid reads it' : 'read as Mermaid reads it'}`, () => {
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(`${name} parse failed: ${JSON.stringify(parsed.error)}`)
+    expect(hrefRecords(parsed.value).map(record => record.href)).toEqual([href])
+    expect(spellingWarnings(parsed.value)).toEqual(syntax ? [syntax] : [])
+    const output = serializeMermaid(parsed.value)
+    expect(output.split('\n').map(line => line.trim()).filter(line => /^(?:click|link)\s/.test(line))).toEqual([written])
+    const reread = parseRegisteredMermaid(output)
+    if (!reread.ok) throw new Error(`${name} written source parse failed`)
+    expect(hrefRecords(reread.value).map(record => record.href)).toEqual([href])
+    // Only a target Mermaid has no spelling for (empty, or holding `"`) is
+    // still reported once written.
+    expect(spellingWarnings(reread.value)).toEqual(href === '' || href.includes('"') ? [syntax!] : [])
+  })
 })

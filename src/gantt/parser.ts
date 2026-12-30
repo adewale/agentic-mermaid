@@ -169,13 +169,19 @@ function ganttSemicolonEnd(line: string): number {
   return comment >= 0 && semicolon > colon + comment ? -1 : semicolon
 }
 
-/** A click's link target, read once: a double-quoted string (`\"` and
- * `\\` escaped), a single-quoted one (Mermaid reads only double quotes; the
- * author's target is plain), or else the first word. */
-function ganttClickTarget(rest: string): string {
-  const quoted = rest.match(/^"((?:\\.|[^"])*)"|^'([^']*)'/)
-  if (!quoted) return rest.split(/\s/)[0]!
-  return quoted[1] !== undefined ? quoted[1].replace(/\\(["\\])/g, '$1') : quoted[2]!
+/** A click's link target, read once, for the drawing, the actions sidecar,
+ * verify and the writer: a double-quoted string (`\"` and `\\` escaped, as
+ * Flowchart and Class read it), a single-quoted one, or else the first word.
+ * `token` is the target as spelled. `mermaid`: Mermaid reads this spelling as
+ * the same target. Its lexer takes a target only in double quotes, not
+ * empty, followed by nothing or a `call`, and keeps a backslash as written,
+ * so it rejects every other spelling or (`\\`) reads another target. */
+export function ganttClickTarget(rest: string): { href: string; token: string; mermaid: boolean } {
+  const quoted = rest.match(/^"((?:\\.|[^"\\])*)"|^'([^']*)'/)
+  const token = quoted ? quoted[0] : rest.split(/\s/)[0]!
+  const href = quoted ? (quoted[1]?.replace(/\\(["\\])/g, '$1') ?? quoted[2]!) : token
+  const plain = quoted?.[1] !== undefined && quoted[1] !== '' && !/\\["\\]/.test(quoted[1])
+  return { href, token, mermaid: plain && /^(?:\s*$|\s+call\s)/i.test(rest.slice(token.length)) }
 }
 
 /** Each task's link as read: the last `click … href` naming a task id. The
@@ -413,7 +419,7 @@ export function parseGanttModel(lines: string[]): GanttModel {
         if (statement.name !== 'excludes' && statement.name !== 'includes' && (statement.name !== 'tickInterval' || TICK_INTERVAL_RE.test(value))) observeParserMutation('gantt', `set:${field}`, model[field], { line: lineNo, unit: 'normalized' })
       }
     } else if (statement.kind === 'click') {
-      model.clicks.push({ taskId: statement.taskId, action: statement.action, rest: statement.rest, ...(statement.action === 'href' ? { href: ganttClickTarget(statement.rest) } : {}), line: lineNo })
+      model.clicks.push({ taskId: statement.taskId, action: statement.action, rest: statement.rest, ...(statement.action === 'href' ? { href: ganttClickTarget(statement.rest).href } : {}), line: lineNo })
       if (parserObservationActive('gantt')) observeParserMutation('gantt', 'addClick', model.clicks.at(-1), { line: lineNo, unit: 'normalized' })
     } else if (statement.kind === 'section') {
       model.sections.push({ label: statement.value, taskIndexes: [], line: lineNo })

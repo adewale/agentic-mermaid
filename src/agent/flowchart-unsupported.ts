@@ -57,6 +57,11 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
     if (isUnsupportedFlowchartInteraction(text)) {
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_interaction_directive', message: 'Flowchart callbacks, and links with a tooltip or target window, are preserved as source but never made executable. A plain link is modelled, and drawn as inert data-href metadata unless its target is refused (LINK_NOT_DRAWN).' })
     }
+    // Mermaid reads a target after `href` only as a string: an unquoted one,
+    // which ours may read as a link, is rejected whatever it holds.
+    if (isFlowchartInteractionDirective(text) && (flowchartInteractionTarget(text)?.unlikeMermaid || /^click\s+\S+\s+href\s+[^\s"]/i.test(text.trim()))) {
+      warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_link_spelling', message: 'This link target is read as its author wrote it. Pinned Mermaid reads a `click … href` target only in double quotes, not empty, and keeps a backslash as written: it rejects this line, or reads a `\\\\` as two backslashes. The writer writes the target quoted, escaping only a `"` or a backslash before one; Mermaid has no spelling for an empty target or one holding `"`.' })
+    }
     if (hasMarkdownString(text)) {
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_markdown_string', message: 'Flowchart markdown strings render with bold/italic styled runs, explicit breaks, and wrapping, but remain source-preserved rather than structurally mutable. The source is preserved verbatim.' })
     }
