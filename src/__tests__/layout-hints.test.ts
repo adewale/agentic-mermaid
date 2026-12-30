@@ -279,6 +279,10 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // long link outside pushes its members: the push carried the later ranks
   // forward along the outer flow, past the earlier ones.
   { direction, body: 'M0_2 --> M0_0\n M0_1 --> M0_1', out: 'M1_0 --> M0_0\n N4 ----> M1_0', ranks: { M0_0: 1, M0_1: 2 }, nested: true, within: ({ TD: 'BT', BT: 'TB', LR: 'RL', RL: 'LR' } as Record<string, string>)[direction] },
+  // A group lining up children no link touches set them across its own
+  // direction, so ranks ran across it (pele-104's TB pair stood side by side).
+  { direction, body: 'a\n b', ranks: { b: 1 }, nested: true, within: 'TB' },
+  { direction, body: 'a\n b\n c', ranks: { a: 2, b: 1 }, nested: true, within: 'LR' },
   // A child group is a rank-zero item of its container: its box ends before
   // a later rank begins, also when a long link into it moves its members.
   { direction, body: 'T --> P\n subgraph G\n g1 --> g2\n end\n T -------> g1', ranks: { P: 1 } },
@@ -320,6 +324,14 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
     expect({ edge: `${edge.from}->${edge.to}`, forward: span(node(edge.from))[1] < span(node(edge.to))[0] }).toEqual({ edge: `${edge.from}->${edge.to}`, forward: true })
   }
   if (unmoved) expect(span(node(unmoved))[0]).toBe(span(layout(source).nodes.find(candidate => candidate.id === unmoved)!)[0])
+})
+
+// A ranked group lining up its children keeps the rank-zero children in
+// source order across its direction, also when that direction runs RL.
+test('a ranked lined-up group keeps its other children in source order', () => {
+  const placed = layout('flowchart TB\n subgraph G\n direction RL\n a\n b\n c\n end', { ranks: { a: 1 } })
+  const node = (id: string) => placed.nodes.find(candidate => candidate.id === id)!
+  expect([node('a').x + node('a').w < node('b').x, node('b').x === node('c').x, node('b').y < node('c').y]).toEqual([true, true, true])
 })
 
 // A rank on one state must not turn the rest of the flow around: with

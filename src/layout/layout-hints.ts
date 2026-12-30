@@ -1,7 +1,7 @@
 import type { PlacementTarget } from '../basalt/graph/place/target.ts'
 import { buildNodeToSubgraphMap } from '../basalt/graph/place/setup.ts'
 import type { Direction, GraphLayoutHints, MermaidGraph, MermaidSubgraph } from '../types.ts'
-import { resolvedSubgraphDirections, subgraphsLiningUpChildren } from '../flowchart/subgraph-direction.ts'
+import { resolvedSubgraphDirections } from '../flowchart/subgraph-direction.ts'
 import { layoutFlow } from './geometry.ts'
 import { edgeSelectorIndices } from '../shared/edge-selectors.ts'
 import { RenderConfigError } from '../render-options-snapshot.ts'
@@ -81,15 +81,11 @@ export function laneLayoutHints(hints: ResolvedLayoutHints | undefined, nodes: R
 export function rankSuccessors(graph: MermaidGraph, ranks: ReadonlyMap<string, number>): ReadonlyMap<string, readonly string[]> {
   const successors = new Map<string, string[]>()
   const containers = buildNodeToSubgraphMap(graph.subgraphs)
-  const directions = resolvedSubgraphDirections(graph), linedUp = subgraphsLiningUpChildren(graph)
+  const directions = resolvedSubgraphDirections(graph)
   const members = (group: MermaidSubgraph): string[] => [...group.nodeIds.filter(id => graph.nodes.has(id)), ...group.children.flatMap(members)]
   // The direction a container's own layout runs in, as placement sets it: a
-  // group lining up unlinked children runs across its direction.
-  const drawn = (container: string | undefined): Direction => {
-    const own = container === undefined ? graph.direction : directions.get(container) ?? graph.direction
-    if (container === undefined || !linedUp.has(container)) return own
-    return own === 'LR' || own === 'RL' ? 'TB' : 'LR'
-  }
+  // group lining up unlinked children keeps its own once it holds a rank.
+  const drawn = (container: string | undefined): Direction => container === undefined ? graph.direction : directions.get(container) ?? graph.direction
   const flow = layoutFlow(graph.direction)
   const order = (container: string | undefined, groups: readonly MermaidSubgraph[]): void => {
     const nodes = [...graph.nodes.keys()].filter(id => containers.get(id) === container)

@@ -1072,7 +1072,12 @@ read **Breaking changes** before upgrading.
   partitioning reversed that link into the group's exit port. With a
   parallel long link and a self-loop
   (`N0 --> N1` in a group, `N0 ----> N2`, `N0 --> N2`, `N2 --> N2`,
-  `{ ranks: { N0: 1 } }`) no attempt was left and the render failed.
+  `{ ranks: { N0: 1 } }`) no attempt was left and the render failed. A
+  group whose members no link touches lines them up along its `direction`;
+  a rank on a member now orders them along that direction too, where it
+  laid the ranks across it (pele#104's `direction TB` pair with
+  `{ ranks: { b: 1 } }` stood side by side), and its unranked members keep
+  source order in a `direction RL` or `BT` group.
 - An adjacency hint inside a group laid out with its parent no longer fails
   the layout with an internal `TypeError` (`Cannot read properties of
   undefined (reading 'value_0')`). The hint asks the group's child graph for
