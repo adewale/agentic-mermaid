@@ -159,6 +159,13 @@ describe('--timeout deadline', () => {
     expect(am(['describe', '-'], 'flowchart TD\nB --> [oops\n').status).toBe(2)
   }, 30_000)
 
+  test.skipIf(process.platform === 'win32')('the supervised command can name its stdout as the output file', () => {
+    const file = temp.file('named-stdout.mmd', 'flowchart TD\nA --> B\n')
+    const result = am(['render', file, '--format', 'ascii', '--output', '/dev/stdout', '--timeout', '30'])
+    expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' })
+    expect(result.stdout).toContain('| A |')
+  }, 30_000)
+
   test('rejects malformed values, commands without layout, and --watch', () => {
     for (const argv of [
       ['render', '--timeout', 'soon', 'ignored.mmd'],
