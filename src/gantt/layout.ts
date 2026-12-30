@@ -21,7 +21,7 @@ import { resolveRenderStyle, STROKE_WIDTHS } from '../styles.ts'
 import type { RenderOptions } from '../types.ts'
 import { DAY_MS, dayOfWeek, formatGanttInstant, ganttDependencyEdges, startOfDay, WEEKDAY_INDEX } from './schedule.ts'
 import { groupGanttTasksBySection } from './task-groups.ts'
-import type { EpochMs, GanttBarLayout, GanttDependencyLayout, GanttDependencyLink, GanttDrawingLayout, GanttExcludedBand, GanttLayoutResult, GanttModel, GanttRowLayout, GanttSchedule, GanttSectionBand, GanttTick, GanttTickUnit, GanttVertLayout } from './types.ts'
+import { admitEpochMs, type EpochMs, type GanttBarLayout, type GanttDependencyLayout, type GanttDependencyLink, type GanttDrawingLayout, type GanttExcludedBand, type GanttLayoutResult, type GanttModel, type GanttRowLayout, type GanttSchedule, type GanttSectionBand, type GanttTick, type GanttTickUnit, type GanttVertLayout } from './types.ts'
 
 export const GANTT_MAX_TICKS = 120
 
@@ -205,29 +205,34 @@ function defaultFormatFor(unit: GanttTickUnit): string {
 }
 
 /** First tick instant at or before timeMin, aligned to the unit (weeks align
- *  to the model's weekStart; months to the 1st; days to midnight UTC). */
+ *  to the model's weekStart; months to the 1st; days to midnight UTC), or
+ *  timeMin where that instant is before the Date range. */
 function alignTickStart(timeMin: EpochMs, plan: TickPlan, weekStart: number): EpochMs {
-  if (plan.unit === 'week') {
-    let t = startOfDay(timeMin)
-    let steps = 0
-    while (dayOfWeek(t) !== weekStart && steps++ < 7) t -= DAY_MS
-    return t
+  const aligned = (): number => {
+    if (plan.unit === 'week') {
+      let t: number = startOfDay(timeMin)
+      let steps = 0
+      while (dayOfWeek(t) !== weekStart && steps++ < 7) t -= DAY_MS
+      return t
+    }
+    if (plan.unit === 'month') {
+      const d = new Date(timeMin)
+      return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)
+    }
+    if (plan.unit === 'day') return startOfDay(timeMin)
+    const step = TICK_UNIT_MS[plan.unit] * plan.count
+    return Math.floor(timeMin / step) * step
   }
-  if (plan.unit === 'month') {
-    const d = new Date(timeMin)
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)
-  }
-  if (plan.unit === 'day') return startOfDay(timeMin)
-  const step = TICK_UNIT_MS[plan.unit] * plan.count
-  return Math.floor(timeMin / step) * step
+  return admitEpochMs(aligned()) ?? timeMin
 }
 
-function nextTick(t: EpochMs, plan: TickPlan): EpochMs {
+/** The tick after `t`, or null past the Date range. */
+function nextTick(t: EpochMs, plan: TickPlan): EpochMs | null {
   if (plan.unit === 'month') {
     const d = new Date(t)
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + plan.count, 1)
+    return admitEpochMs(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + plan.count, 1))
   }
-  return t + TICK_UNIT_MS[plan.unit] * plan.count
+  return admitEpochMs(t + TICK_UNIT_MS[plan.unit] * plan.count)
 }
 
 /**
@@ -239,9 +244,9 @@ export function resolveTicks(schedule: GanttSchedule, model: GanttModel, targetT
   const plan = planTicks(schedule, model, targetTicks)
   const weekStart = WEEKDAY_INDEX[model.weekStart]
   const out: Array<{ time: EpochMs; label: string }> = []
-  let t = alignTickStart(schedule.timeMin, plan, weekStart)
+  let t: EpochMs | null = alignTickStart(schedule.timeMin, plan, weekStart)
   let guard = 0
-  while (t <= schedule.timeMax && guard++ <= GANTT_MAX_TICKS) {
+  while (t !== null && t <= schedule.timeMax && guard++ <= GANTT_MAX_TICKS) {
     if (t >= schedule.timeMin) out.push({ time: t, label: formatGanttInstant(t, plan.format) })
     t = nextTick(t, plan)
   }
@@ -587,7 +592,7 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
   const vertExtra = Math.max(0, ...[...vertBlocks.values()].map(block => (block.height - block.lineHeight) / 2))
   const plotY = GL.padding + titleH + topAxisH + vertExtra
 
-  const xOf = (t: EpochMs): number => plotX + ((t - schedule.timeMin) / span) * plotW
+  const xOf = (t: number): number => plotX + ((t - schedule.timeMin) / span) * plotW
 
   // ---- rows + bars (vert tasks never consume a row) --------------------------
   const bars: GanttBarLayout[] = []
@@ -744,15 +749,17 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
   // band, clipped to the visible range.
   const excludedBands: GanttExcludedBand[] = []
   if (model.excludes.length > 0 && schedule.dateOnly && (schedule.timeMax - startOfDay(schedule.timeMin)) / DAY_MS <= GANTT_MAX_SHADED_DAYS) {
-    let runStart: EpochMs | undefined
-    const flush = (runEnd: EpochMs): void => {
+    let runStart: number | undefined
+    // An instant clipped to [timeMin, timeMax] lies in the Date range.
+    const clip = (t: number): EpochMs => admitEpochMs(Math.min(Math.max(t, schedule.timeMin), schedule.timeMax))!
+    const flush = (runEnd: number): void => {
       if (runStart === undefined) return
-      const s = Math.max(runStart, schedule.timeMin)
-      const e = Math.min(runEnd, schedule.timeMax)
+      const s = clip(runStart)
+      const e = clip(runEnd)
       if (e > s) excludedBands.push({ x: xOf(s), w: xOf(e) - xOf(s), start: s, end: e })
       runStart = undefined
     }
-    for (let day = startOfDay(schedule.timeMin); day < schedule.timeMax; day += DAY_MS) {
+    for (let day: number = startOfDay(schedule.timeMin); day < schedule.timeMax; day += DAY_MS) {
       if (schedule.isExcludedDay(day)) {
         if (runStart === undefined) runStart = day
       } else {

@@ -2,7 +2,9 @@
 // Gantt calendar + dependency resolver (docs/design/families/gantt.md §3).
 //
 // Pure and deterministic: no DOM, no SVG, no wall clock. All instants are
-// integer milliseconds since the Unix epoch, UTC (EpochMs). Date-only
+// milliseconds since the Unix epoch, UTC (EpochMs), admitted within the range
+// a Date holds: a date or duration reaching past it is a GanttError on its
+// line, never an instant no calendar can show. Date-only
 // diagrams operate on midnight-UTC instants, which sidesteps DST/timezone
 // bugs (mermaid #7026) because UTC has neither.
 //
@@ -23,8 +25,8 @@
 // ============================================================================
 
 import { GANTT_DURATION_RE, ganttDuration } from './parser.ts'
-import type { EpochMs, GanttCalendar, GanttCalendarToken, GanttClock, GanttModel, GanttModelTask, GanttSchedule, GanttScheduleAnalysis, GanttWeekday, ScheduledGanttTask } from './types.ts'
-import { GanttError } from './types.ts'
+import type { GanttCalendar, GanttCalendarToken, GanttClock, GanttModel, GanttModelTask, GanttSchedule, GanttScheduleAnalysis, GanttWeekday, ScheduledGanttTask } from './types.ts'
+import { admitEpochMs, type EpochMs, GanttError, MAX_EPOCH_MS } from './types.ts'
 
 export const DAY_MS = 86_400_000
 const MAX_CALENDAR_STEPS = 10_000
@@ -32,17 +34,19 @@ const MAX_CALENDAR_STEPS = 10_000
 // ---- Pure date arithmetic ---------------------------------------------------
 
 /** Days since epoch for the UTC day containing `ms`. */
-export function epochDay(ms: EpochMs): number {
+export function epochDay(ms: number): number {
   return Math.floor(ms / DAY_MS)
 }
 
 /** Midnight UTC of the day containing `ms`. */
 export function startOfDay(ms: EpochMs): EpochMs {
-  return epochDay(ms) * DAY_MS
+  // Midnight of an instant in the Date range is in it: the range's ends are
+  // midnights.
+  return admitEpochMs(epochDay(ms) * DAY_MS)!
 }
 
 /** Day-of-week for a UTC instant: 0 = sunday … 6 = saturday. */
-export function dayOfWeek(ms: EpochMs): number {
+export function dayOfWeek(ms: number): number {
   // 1970-01-01 was a Thursday (= 4).
   return (((epochDay(ms) + 4) % 7) + 7) % 7
 }
@@ -60,7 +64,8 @@ export const WEEKDAY_INDEX: Record<GanttWeekday, number> = {
 function utcMs(year: number, month: number, day: number, hour = 0, minute = 0, second = 0, msec = 0): EpochMs | null {
   if (month < 1 || month > 12 || day < 1 || day > 31) return null
   if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) return null
-  const t = Date.UTC(year, month - 1, day, hour, minute, second, msec)
+  const t = admitEpochMs(Date.UTC(year, month - 1, day, hour, minute, second, msec))
+  if (t === null) return null
   // Reject calendar-invalid dates (e.g. Feb 30) that Date.UTC silently rolls over.
   const d = new Date(t)
   if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null
@@ -218,8 +223,8 @@ export function parseGanttDate(raw: string, format: string): EpochMs | null {
     }
   }
   if (pos !== raw.length) return null
-  if (fields.unixMs !== undefined) return fields.unixMs
-  if (fields.unix !== undefined) return fields.unix * 1000
+  if (fields.unixMs !== undefined) return admitEpochMs(fields.unixMs)
+  if (fields.unix !== undefined) return admitEpochMs(fields.unix * 1000)
   // Formats without date components (e.g. `dateFormat HH:mm` in the Mermaid
   // docs milestone example) anchor to the Unix epoch — dayjs would anchor to
   // wall-clock "today", which this pipeline forbids. Deterministic and
@@ -239,9 +244,10 @@ const DURATION_UNIT_MS: Record<string, number> = {
 /**
  * Add a Mermaid duration token to an instant. `M` (months) and `y` (years)
  * use real calendar arithmetic (clamped to the target month's last day);
- * everything else is a fixed millisecond span.
+ * everything else is a fixed millisecond span. Null for a token that is no
+ * duration; `'out-of-range'` where the end is past the Date range.
  */
-export function addGanttDuration(start: EpochMs, raw: string): EpochMs | null {
+export function addGanttDuration(start: EpochMs, raw: string): EpochMs | 'out-of-range' | null {
   const m = ganttDuration(raw)?.match(GANTT_DURATION_RE)
   if (!m) return null
   const count = Number(m[1])
@@ -252,15 +258,16 @@ export function addGanttDuration(start: EpochMs, raw: string): EpochMs | null {
     const whole = Math.trunc(months)
     const frac = months - whole
     const d = new Date(start)
-    const targetMonth = d.getUTCMonth() + whole
-    const target = new Date(Date.UTC(d.getUTCFullYear(), targetMonth, 1, d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()))
-    const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate()
-    target.setUTCDate(Math.min(d.getUTCDate(), lastDay))
-    let t = target.getTime()
+    const months0 = d.getUTCFullYear() * 12 + d.getUTCMonth() + whole
+    const year = Math.floor(months0 / 12), month = months0 - year * 12
+    // The month's length is counted, not read from a Date, so a target month
+    // at the end of the Date range clamps as any other.
+    const lastDay = month === 1 ? ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28) : [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month]!
+    let t = Date.UTC(year, month, Math.min(d.getUTCDate(), lastDay), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds())
     if (frac > 0) t += Math.round(frac * 30 * DAY_MS) // fractional months: 30-day convention
-    return t
+    return admitEpochMs(t) ?? 'out-of-range'
   }
-  return start + Math.round(count * DURATION_UNIT_MS[unit]!)
+  return admitEpochMs(start + Math.round(count * DURATION_UNIT_MS[unit]!)) ?? 'out-of-range'
 }
 
 // ---- Calendar ---------------------------------------------------------------
@@ -299,15 +306,15 @@ function resolveCalendarDays(tokens: GanttCalendarToken[], calendar: GanttCalend
 }
 
 interface ExclusionPattern { weekdays: boolean[]; exceptions: number[] }
-const exclusionPatterns = new WeakMap<(day: EpochMs) => boolean, () => ExclusionPattern>()
+const exclusionPatterns = new WeakMap<(day: number) => boolean, () => ExclusionPattern>()
 
 /** Build the day-exclusion predicate: includes override excludes for the
  * same UTC day. Long duration walks may reuse its private periodic pattern. */
-export function buildExclusionPredicate(calendar: GanttCalendar): (dayStartMs: EpochMs) => boolean {
+export function buildExclusionPredicate(calendar: GanttCalendar): (dayStartMs: number) => boolean {
   const ex = resolveCalendarDays(calendar.excludes, calendar)
   const inc = resolveCalendarDays(calendar.includes, calendar)
   const weekendDays: number[] = calendar.weekendStart === 'friday' ? [5, 6] : [6, 0]
-  const predicate = (dayStartMs: EpochMs): boolean => {
+  const predicate = (dayStartMs: number): boolean => {
     const day = epochDay(dayStartMs)
     const dow = dayOfWeek(dayStartMs)
     const included = inc.days.has(day) || inc.weekdays.has(dow) || (inc.weekends && weekendDays.includes(dow))
@@ -342,10 +349,10 @@ export function buildExclusionPredicate(calendar: GanttCalendar): (dayStartMs: E
  * Explicit (manual) end dates never pass through this. Bounded by
  * MAX_CALENDAR_STEPS.
  */
-function extendOverExcludedDays(start: EpochMs, end: EpochMs, isExcluded: (d: EpochMs) => boolean, line?: number): { end: EpochMs; renderEnd: EpochMs } {
+function extendOverExcludedDays(start: EpochMs, end: EpochMs, isExcluded: (d: number) => boolean, line?: number): { end: number; renderEnd: number } {
   let cursor = start + DAY_MS
-  let result = end
-  let renderEnd = end
+  let result: number = end
+  let renderEnd: number = end
   let invalid = false
   let steps = 0
   // Whole-day integer arithmetic must stay exact, including the legacy walk
@@ -397,6 +404,11 @@ function extendOverExcludedDays(start: EpochMs, end: EpochMs, isExcluded: (d: Ep
 }
 
 // ---- Resolver ---------------------------------------------------------------
+
+const EPOCH = admitEpochMs(0)!
+/** The earliest and the latest of (nonempty) admitted instants. */
+const earlierOf = (instants: readonly EpochMs[]): EpochMs => instants.reduce((a, b) => (b < a ? b : a))
+const laterOf = (instants: readonly EpochMs[]): EpochMs => instants.reduce((a, b) => (b > a ? b : a))
 
 interface DependencyEdge {
   from: number
@@ -477,6 +489,13 @@ export function resolveGanttSchedule(model: GanttModel, clock: GanttClock = {}):
   // The cycle check's DFS completion order matches the old source-order
   // recursive resolver, including which malformed task is diagnosed first.
   const resolved = new Array<ScheduledGanttTask | undefined>(model.tasks.length)
+  // Every instant a task holds is admitted here: one past the Date range is
+  // the task's error, on its line, on every surface.
+  const admit = (value: number, task: GanttModelTask, code: 'GANTT_BAD_DATE' | 'GANTT_BAD_DURATION', what: string): EpochMs => {
+    const admitted = admitEpochMs(value)
+    if (admitted === null) throw new GanttError(code, `Task "${task.label}" ${what} past ${new Date(value < 0 ? -MAX_EPOCH_MS : MAX_EPOCH_MS).toISOString().slice(0, 13).replace(/^\+/, '')}, the ${value < 0 ? 'earliest' : 'latest'} date a calendar can show`, task.line)
+    return admitted
+  }
   const resolveTask = (task: GanttModelTask): ScheduledGanttTask => {
     if (resolved[task.index]) return resolved[task.index]!
 
@@ -489,7 +508,7 @@ export function resolveGanttSchedule(model: GanttModel, clock: GanttClock = {}):
       }
       start = prev.end
     } else if (task.start.kind === 'after') {
-      start = Math.max(...task.start.refs.map(r => resolved[byId.get(r)!.index]!.end))
+      start = laterOf(task.start.refs.map(r => resolved[byId.get(r)!.index]!.end))
     } else {
       const parsed = taskDate(task.start.raw)
       if (parsed === null) {
@@ -502,28 +521,28 @@ export function resolveGanttSchedule(model: GanttModel, clock: GanttClock = {}):
     let end: EpochMs
     let manualEnd = false
     if (task.end.kind === 'until') {
-      end = Math.min(...task.end.refs.map(r => resolved[byId.get(r)!.index]!.start))
+      end = earlierOf(task.end.refs.map(r => resolved[byId.get(r)!.index]!.start))
       manualEnd = true
     } else if (task.end.kind === 'duration') {
       const added = addGanttDuration(start, task.end.raw)
       if (added === null) {
         throw new GanttError('GANTT_BAD_DURATION', `Invalid duration "${task.end.raw}"`, task.line)
       }
-      end = added
+      end = added === 'out-of-range' ? admit(Infinity, task, 'GANTT_BAD_DURATION', `runs for ${task.end.raw}`) : added
     } else {
       const parsed = taskDate(task.end.raw)
       if (parsed === null) {
         throw new GanttError('GANTT_BAD_DATE', `Invalid end date "${task.end.raw}" for dateFormat "${model.dateFormat}"`, task.line)
       }
-      end = calendar.inclusiveEndDates && dateOnly ? parsed + DAY_MS : parsed
+      end = calendar.inclusiveEndDates && dateOnly ? admit(parsed + DAY_MS, task, 'GANTT_BAD_DATE', `ends on "${task.end.raw}", a day`) : parsed
       manualEnd = true
     }
 
     let renderEnd = end
     if (!manualEnd && calendar.excludes.length > 0) {
       const fixed = extendOverExcludedDays(start, end, isExcludedDay, task.line)
-      end = fixed.end
-      renderEnd = fixed.renderEnd
+      end = admit(fixed.end, task, 'GANTT_BAD_DURATION', 'runs, over its excluded days,')
+      renderEnd = admit(fixed.renderEnd, task, 'GANTT_BAD_DURATION', 'runs, over its excluded days,')
     }
     if (end < start) end = start // zero-width is legal (milestones, until == start)
     if (renderEnd < start) renderEnd = start
@@ -549,18 +568,21 @@ export function resolveGanttSchedule(model: GanttModel, clock: GanttClock = {}):
 
   // An empty plan has no calendar extent. Layouts show an explicit empty
   // state rather than inventing a start date or reading the wall clock.
-  if (tasks.length === 0) return { tasks, timeMin: 0, timeMax: 0, dateOnly, isExcludedDay }
+  if (tasks.length === 0) return { tasks, timeMin: EPOCH, timeMax: EPOCH, dateOnly, isExcludedDay }
 
   // The axis range covers every DRAWN extent (renderEnd) and every start.
   // A trailing-excluded chain end that nothing starts from would only pad the
   // axis with empty days; any successor's own start re-enters the range.
-  let timeMin = Infinity
-  let timeMax = -Infinity
-  for (const t of tasks) {
-    timeMin = Math.min(timeMin, t.start)
-    timeMax = Math.max(timeMax, t.renderEnd)
+  let timeMin = earlierOf(tasks.map(t => t.start))
+  let timeMax = laterOf(tasks.map(t => t.renderEnd))
+  if (timeMax === timeMin) {
+    // A span of one day (an hour for times): forward, or back from the end
+    // of the Date range.
+    const pad = dateOnly ? DAY_MS : 3_600_000
+    const later = admitEpochMs(timeMin + pad)
+    if (later === null) timeMin = admitEpochMs(timeMax - pad)!
+    else timeMax = later
   }
-  if (timeMax === timeMin) timeMax = timeMin + (dateOnly ? DAY_MS : 3_600_000)
 
   let today: EpochMs | undefined
   if (clock.today !== undefined && !model.todayMarker?.off) {
@@ -646,8 +668,8 @@ function analyzeSchedule(model: GanttModel, tasks: ScheduledGanttTask[], byId: M
   }
   if (afterEdges.length === 0) return undefined
 
-  const projectStart = Math.min(...tasks.map(t => t.start))
-  const projectEnd = Math.max(...tasks.map(t => t.end))
+  const projectStart = earlierOf(tasks.map(t => t.start))
+  const projectEnd = laterOf(tasks.map(t => t.end))
 
   // Backward pass: latestFinish(i) = min over successors of latestStart(succ);
   // tasks with no successors finish no later than projectEnd.
@@ -657,7 +679,7 @@ function analyzeSchedule(model: GanttModel, tasks: ScheduledGanttTask[], byId: M
   for (let position = order.length - 1; position >= 0; position--) {
     const i = order[position]!
     const succ = successors[i]!
-    let lf = projectEnd
+    let lf: number = projectEnd
     for (const s of succ) {
       const duration = tasks[s]!.end - tasks[s]!.start
       lf = Math.min(lf, latestFinish[s]! - duration)

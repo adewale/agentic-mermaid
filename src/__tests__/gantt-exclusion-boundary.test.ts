@@ -16,9 +16,10 @@
 import { describe, test, expect } from 'bun:test'
 import { parseGanttModel } from '../gantt/parser.ts'
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
+import { admitEpochMs } from '../gantt/types.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 
-const UTC = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d)
+const UTC = (y: number, m: number, d: number) => admitEpochMs(Date.UTC(y, m - 1, d))!
 
 function scheduleOf(src: string) {
   return resolveGanttSchedule(parseGanttModel(normalizeMermaidSource(src).lines))
@@ -111,7 +112,7 @@ describe('exclude-boundary: (start, end] walk (upstream fixTaskDates)', () => {
       [UTC(2019, 2, 18), UTC(2019, 2, 19), UTC(2019, 2, 19)], // test7
     ]
     expected.forEach(([start, end, renderEnd], i) => {
-      expect({ i, start: s.tasks[i]!.start, end: s.tasks[i]!.end, renderEnd: s.tasks[i]!.renderEnd })
+      expect<{ i: number; start: number; end: number; renderEnd: number }>({ i, start: s.tasks[i]!.start, end: s.tasks[i]!.end, renderEnd: s.tasks[i]!.renderEnd })
         .toEqual({ i, start, end, renderEnd })
     })
   })

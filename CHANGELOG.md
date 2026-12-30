@@ -805,6 +805,14 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **A Gantt task running past the last date a calendar can show is refused on
+  its line.** A duration ending after 275760-09-13 (`999999y`,
+  `100000000d`) made verify report `INTERNAL_ERROR`, the SVG and layout throw
+  `LayoutCertificationError`, and the terminal output print `NaN-NaN`, or drew
+  later tasks with no bar. Every surface now refuses it with
+  `GANTT_BAD_DURATION` on the task's line (verify: `UNRESOLVABLE_SCHEDULE`). A
+  month or year duration ending in that last month is drawn instead of failing.
+
 - **Small ER diagrams with parallel or reciprocal relationships draw instead
   of being refused.** The placement reserved a caption's room beside its line,
   though the caption is drawn on it, so short labels could leave no room and the

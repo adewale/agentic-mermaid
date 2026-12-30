@@ -15,8 +15,25 @@
 import type { PositionedDiagram } from '../types.ts'
 import type { GanttTodayMarkerStyle } from './today-marker.ts'
 
-/** Integer milliseconds since the Unix epoch, UTC. */
-export type EpochMs = number
+declare const epochMsBrand: unique symbol
+
+/** Milliseconds since the Unix epoch, UTC, within the range a Date holds
+ *  (±8.64e15 ms, about 271,821 BC to 275,760 AD): every instant a schedule
+ *  holds can be shown as a calendar date. Only admitEpochMs makes one. */
+export type EpochMs = number & { readonly [epochMsBrand]: true }
+
+/** The latest instant a Date holds; the earliest is its negation. */
+export const MAX_EPOCH_MS = 8.64e15
+
+/** An instant, or null when it is not a number within the Date range. */
+export function admitEpochMs(value: number): EpochMs | null {
+  return Number.isFinite(value) && Math.abs(value) <= MAX_EPOCH_MS ? value as EpochMs : null
+}
+
+/** The instant halfway between two instants, which lies between them. */
+export function midpointEpochMs(a: EpochMs, b: EpochMs): EpochMs {
+  return admitEpochMs(a + (b - a) / 2)!
+}
 
 export type GanttTaskTag = 'active' | 'done' | 'crit' | 'milestone' | 'vert'
 
@@ -171,7 +188,7 @@ export interface GanttSchedule {
   today?: EpochMs
   analysis?: GanttScheduleAnalysis
   /** Day predicate for exclude shading; pure function of the calendar. */
-  isExcludedDay: (dayStart: EpochMs) => boolean
+  isExcludedDay: (dayStart: number) => boolean
 }
 
 // ---- Layout -------------------------------------------------------------------
