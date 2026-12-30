@@ -6796,3 +6796,29 @@ findings, two important. Not merged.
   form; a verify-line row for the State source.
 - **Response:** Fixed in `be1d54ff7`: one change per run of separators; the C4 case takes 560 ms against 355 ms written out (2.9-3.0 s before), and a second quadratic step before the keyword was removed (128,000 leading `&#32;` in 93 ms). A statement split off the header maps to the header's authored line: `stateDiagram-v2&#59;A --> B` warns on line 1.
 
+## Round 90 (30 December 2026, about 09:00-09:35 UTC, pre-merge)
+
+Pre-merge round on `eed2d86da` (`basalt/layout-hints-4`: an adjacency hint no longer turns a link against the
+flow; found accounting for CI machine 2's changed hinted drawings) against `ccd6951bb`. Both reviewers: about 20
+production lines, the kernel owns the order values and hands back a permutation of each container's own values
+(non-contiguous compound numbering, groups as children, `noLayout` children and nodes without a model order
+handled); nothing carries over between candidates; the option is written only when an adjacency hint applies;
+unhinted output byte-identical over the 656 real diagrams; 0 nondeterministic renders and 0 errors over 654
+generated hinted cases; the two new rows red at base; the 76 lost pairs all sit on different ranks unhinted, and
+in each the base drawing had turned a link touching the pair. One finding, confirmed in cross-examination. Merged
+with its response.
+
+### R90-1. Minor. The adjacency hint's documented promise is wider than the change
+
+- **Where:** `docs/api-advanced.md:430-431`, `CHANGELOG.md:1114`, `src/layout/layout-hints.ts:146`.
+- **Claim:** the docs said an adjacency hint "never turns a link around". The change makes cycle breaking reverse
+  exactly the links it reverses without the hint, but the hinted order still drives crossing minimization,
+  compaction and candidate selection. On a generated acyclic `flowchart BT` (9 nodes, groups G0 and empty G1)
+  with `{adjacent:[['n3','n5','n4','n1'],['n2','n0','n6']]}`, `n4 --> n7` runs down (base hinted turned three
+  other links). 1 of 415 generated cases; 0 real diagrams. Introduced (the sentence).
+- **Suggested change:** docs only (generated input does not earn layout code): narrow the sentence, the CHANGELOG
+  line and the comment to the cycle-breaking guarantee, optionally with the measured real-corpus result.
+- **Response:** Fixed in `a6e36a631` (docs and comment): adjacency orders nodes within a rank, and links are
+  reversed to break cycles exactly as without the hint; on the real-diagram corpus no hinted drawing turns a link
+  that is on no cycle.
+
