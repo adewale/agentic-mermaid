@@ -793,8 +793,10 @@ export function renderSequence(body: SequenceBody): string {
         if (p) lines.push(renderParticipant(p, mentioned.has(p.id)))
       } else if (st.kind === 'actor-links') {
         // No gap after `title:`: it would start the legacy title token.
-        // JSON keeps that spelling safe even for an empty menu label.
-        if (st.actorId.toLowerCase() === 'title') lines.push(`  links ${st.actorId}:${JSON.stringify(st.links)}`)
+        // JSON keeps that spelling safe even for an empty menu label, and
+        // for a label or target `link A: label @ target` cannot hold (it
+        // splits at the first `@` and trims both).
+        if (st.actorId.toLowerCase() === 'title' || !Object.entries(st.links).every(([label, href]) => singleLinkWritable(label, href))) lines.push(`  links ${st.actorId}:${JSON.stringify(st.links)}`)
         else for (const [label, href] of Object.entries(st.links)) lines.push(`  link ${st.actorId}: ${label} @ ${href}`)
       } else if (st.kind === 'fragment') {
         lines.push(...renderFragment(st.fragment))
@@ -965,6 +967,11 @@ const BRANCH_KEYWORD: Partial<Record<SequenceFragment['fragmentKind'], string>> 
 function rectColorError(label: string | undefined): MutationError | undefined {
   if (!label || sequenceRectColor(label)) return undefined
   return { code: 'INVALID_OP', message: `A rect fragment's label is its fill color; "${label}" is not a CSS color the renderer reads (use a color name, rgb(…) or rgba(…), or omit it)` }
+}
+
+/** Whether `link A: label @ href` reads back as this one link. */
+function singleLinkWritable(label: string, href: string): boolean {
+  return label === label.trim() && label !== '' && !/[@\n\r]/.test(label) && href === href.trim() && href !== '' && !/[\n\r]/.test(href)
 }
 
 function renderParticipant(p: SequenceParticipant, redeclared: boolean): string {
@@ -1245,7 +1252,7 @@ function mutateSequenceBody(body: SequenceBody, op: SequenceMutationOp): Result<
       break
     }
     case 'set_message_text': {
-      if (op.index < 0 || op.index >= messages.length) return err({ code: 'MESSAGE_NOT_FOUND', message: `No message at index ${op.index}` })
+      if (!Number.isInteger(op.index) || op.index < 0 || op.index >= messages.length) return err({ code: 'MESSAGE_NOT_FOUND', message: `No message at index ${op.index}` })
       const message = messages[op.index]!
       setTypedSequenceText(message, op.text)
       break

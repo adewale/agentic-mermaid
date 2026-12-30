@@ -96,7 +96,7 @@ export function routePositionedGraph(read: CertifiedRouteRead, records = finalRe
   const entries = (item: object): Fields => Object.entries(item).map(([key, value]) => [key, records.value(value)])
   const frame = (at: number): Fields => [['x', geometry.boxes.x[at]!], ['y', geometry.boxes.y[at]!], ['width', geometry.boxes.width[at]!], ['height', geometry.boxes.height[at]!]]
   const nodes = drawing.nodes.map(row => {
-    const source = graphNodeMetadata(row.source.id, row.source, row.inlineStyle, row.classNames), fields = [...entries(source.beforeGeometry), ...frame(row.box), ...entries(source.afterGeometry)]
+    const source = graphNodeMetadata(row.source.id, row.source, row.inlineStyle, row.classNames, row.link), fields = [...entries(source.beforeGeometry), ...frame(row.box), ...entries(source.afterGeometry)]
     if (!source.beforeGeometry.labelBlock) fields.push(['labelBlock', records.value(row.labelBlock)])
     if (row.iconFallbackBlock) fields.push(['iconFallbackBlock', records.value(row.iconFallbackBlock)])
     return records.record(fields)

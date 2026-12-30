@@ -375,6 +375,20 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **A Flowchart, Class or Gantt link target in double quotes is read as
+  Mermaid 12.2.0 reads it: as written, with no escapes.** `click A href
+  "a\\b"` links to `a\\b` (two backslashes) in the drawing, the actions
+  sidecar and the typed body's `href`; before, Flowchart and Class read `\\`
+  and `\"` as escapes and the body held `a\b`. A quoted target with text
+  against its closing quote (`"a\"b"`), which Mermaid rejects, reads as no
+  link, is kept as authored and is reported. The writers write a target
+  between double quotes as it is, and refuse one holding `"`, which Mermaid
+  cannot spell; `rename_node` and `rename_class` refuse to move an empty link
+  target (Gantt `set_task_id` already refuses while a click names the task). verify reports every link spelling Mermaid
+  rejects (`gantt_click_href_spelling`, `flowchart_link_spelling`,
+  `class_link_form`), and the Gantt writer writes a single-quoted or unquoted
+  target in double quotes.
+
 - **Layout calls are faster, lay out what the SVG call draws, and fail as it
   fails.** `layoutMermaidWithReceipt` given a built-in family's source no
   longer parses it into a typed diagram unless `regions`, `actions` or `debug`

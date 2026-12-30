@@ -8,22 +8,27 @@
 // ============================================================================
 
 import { parseRegisteredMermaid } from './parse.ts'
-import type { DiagramActionRecord, DiagramAnalysis, ParseError, Result, ParsedDiagram } from './types.ts'
+import { renderSourceForParsedDiagram } from './render-input.ts'
+import type { DiagramActionRecord, DiagramAnalysis, LayoutWarning, ParseError, Result, ParsedDiagram } from './types.ts'
 import { err, ok } from './types.ts'
 import { classifyRoutes } from '../route-contracts.ts'
-import { parseMermaid as parseFlowchartLegacy, splitFlowchartStatements } from '../parser.ts'
+import { flowchartInteractionTarget, parseFlowchartDrawing, parseMermaid as parseFlowchartLegacy, splitFlowchartStatements } from '../parser.ts'
 import { coalesceFlowchartLines, scanFlowchart } from '../flowchart-lexer.ts'
 import { stateBodyToGraph } from './state-body.ts'
-import { parseGanttModel, applyGanttFrontmatterConfig } from '../gantt/parser.ts'
+import { parseGanttModel, applyGanttFrontmatterConfig, ganttTaskLinks } from '../gantt/parser.ts'
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
-import { normalizeMermaidSource, toMermaidLines } from '../mermaid-source.ts'
+import { normalizeMermaidSource, type NormalizedMermaidSource } from '../mermaid-source.ts'
 import { decodeXML } from 'entities'
-import { expandInlineNamespaceStatement, parseClassDeclaration, parseClassInteractionWithAuthored, parseClassReference, splitAuthoredClassLine } from '../class/parser.ts'
+import { expandInlineNamespaceStatement, parseClassDeclaration, parseClassDrawing, parseClassInteraction, parseClassInteractionWithAuthored, parseClassReference, splitAuthoredClassLine } from '../class/parser.ts'
 import type { MermaidGraph } from '../types.ts'
-import { isSafeActionHref } from '../output-security.ts'
+import { drawableLinkTarget } from '../output-security.ts'
 import { parseActorLinks } from '../sequence/parser.ts'
+import { sequenceGrammarText } from '../sequence/family-source.ts'
+import { parseSequenceDrawing } from '../sequence/drawing-source.ts'
+import { scanSequenceStatementLines } from '../sequence/statements.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
-import { resolveKanbanConfig, kanbanTicketUrl } from '../kanban/config.ts'
+import { resolveKanbanConfig, kanbanTaskLink } from '../kanban/config.ts'
+import { parseKanbanDrawing } from '../kanban/parser.ts'
 
 export function analyzeMermaid(d: ParsedDiagram): DiagramAnalysis {
   return {
@@ -79,20 +84,46 @@ function ganttAnalysis(d: ParsedDiagram): Pick<DiagramAnalysis, 'gantt'> {
   }
 }
 
+/** One LINK_NOT_DRAWN per link the drawing reads whose target
+ * drawableLinkTarget refuses, in every family the actions sidecar reads. */
+export function linkNotDrawnWarnings(d: ParsedDiagram): LayoutWarning[] {
+  return collectActionRecords(d).flatMap(record => record.action === 'href' && record.href !== undefined && record.security === 'unsafe'
+    ? [{ code: 'LINK_NOT_DRAWN' as const, target: record.target, href: record.href, ...(record.line !== undefined ? { line: record.line } : {}),
+        message: `The link on ${record.target} is not drawn: its target ${JSON.stringify(record.href)} is empty, or has an active scheme or a control character. The link stays in the source; point it at an http(s) or mailto URL, or a relative path.` }]
+    : [])
+}
+
+/** The diagram's actions. Each link is the one its drawing reads: the
+ * family's drawing parse of the render view (parseFlowchartDrawing,
+ * parseClassDrawing, parseSequenceDrawing, parseGanttModel with
+ * ganttTaskLinks, parseKanbanDrawing with kanbanTaskLink) or C4's typed
+ * body, so its target, and drawableLinkTarget's decision on it, are the
+ * drawing's. Authored statements give only callbacks, which no model keeps,
+ * and each link's line. */
 export function collectActionRecords(d: ParsedDiagram): DiagramActionRecord[] {
   const source = d.body.kind === 'opaque' || d.body.kind === 'extension' || d.body.kind === 'preserved' ? d.body.source : d.canonicalSource
+  // The render view of the source the drawing reads (its config wrapper
+  // included), read only when the source can hold a link: a link keyword in
+  // its text, which a reference may spell.
+  let view: NormalizedMermaidSource | null | undefined
+  const drawing = (keyword: RegExp): NormalizedMermaidSource | undefined => {
+    if (!keyword.test(source) && !source.includes('&')) return undefined
+    view ??= readDrawing(() => normalizeMermaidSource(renderSourceForParsedDiagram(d), {}, 'render')) ?? null
+    return view && keyword.test(view.familyBody) ? view : undefined
+  }
   const records: DiagramActionRecord[] = []
-  if (d.kind === 'flowchart') records.push(...collectFlowchartActions(source))
-  if (d.kind === 'class') records.push(...collectClassActions(source))
-  if (d.kind === 'sequence') records.push(...collectSequenceActions(source))
-  if (d.body.kind === 'gantt') records.push(...collectGanttActions(d))
-  if (d.body.kind === 'kanban') {
-    const config = resolveKanbanConfig(d.meta.frontmatter)
-    for (const column of d.body.columns)
+  if (d.kind === 'flowchart') records.push(...collectFlowchartActions(source, drawing(/\b(?:click|href)\b/i)))
+  if (d.kind === 'class') records.push(...collectClassActions(source, drawing(/\b(?:click|link)\b/i)))
+  if (d.kind === 'sequence') records.push(...collectSequenceActions(source, drawing(/\blinks?\b/i)))
+  if (d.kind === 'gantt') records.push(...collectGanttActions(drawing(/\bclick\b/i)))
+  if (d.kind === 'kanban') {
+    const kanban = resolveKanbanConfig(d.meta.frontmatter).ticketBaseUrl ? drawing(/\S/) : undefined
+    const base = kanban ? resolveKanbanConfig(kanban.frontmatter).ticketBaseUrl : ''
+    const body = kanban && base ? readDrawing(() => parseKanbanDrawing(kanban)) : undefined
+    for (const column of body?.columns ?? [])
       for (const task of column.tasks) {
-        const ticket = task.metadata.ticket
-        const href = typeof ticket === 'string' ? kanbanTicketUrl(config.ticketBaseUrl, ticket) : undefined
-        if (href) records.push(actionRecord('kanban', task.id, 'href', href, d.source.nodes.get(task.id)?.line, href))
+        const href = kanbanTaskLink(base, task)
+        if (href !== undefined) records.push(linkRecord('kanban', task.id, href, href, d.source.nodes.get(task.id)?.line))
       }
   }
   if (d.body.kind === 'c4') {
@@ -106,7 +137,7 @@ export function collectActionRecords(d: ParsedDiagram): DiagramActionRecord[] {
         const link = item.effectiveLink ?? item.link
         if (link !== undefined)
           records.push({
-            ...actionRecord('c4', item.id, 'href', link, regions.get(item.id)?.line, link),
+            ...linkRecord('c4', item.id, link, link, regions.get(item.id)?.line),
             regionId: `${prefix}:${item.id}`,
           })
       }
@@ -121,9 +152,23 @@ export function collectActionRecords(d: ParsedDiagram): DiagramActionRecord[] {
   })
 }
 
-function collectClassActions(source: string): DiagramActionRecord[] {
+/** A drawing parse; source its renderer refuses draws no link. */
+function readDrawing<T>(parse: () => T): T | undefined {
+  try { return parse() } catch { return undefined }
+}
+
+/** Records in authored order; a link no authored statement places last. */
+function inLineOrder(records: DiagramActionRecord[]): DiagramActionRecord[] {
+  return records.map((record, index) => ({ record, index }))
+    .sort((a, b) => (a.record.line ?? Infinity) - (b.record.line ?? Infinity) || a.index - b.index)
+    .map(({ record }) => record)
+}
+
+type LinkStatement = { line: number; raw: string }
+
+function collectClassActions(source: string, view: NormalizedMermaidSource | undefined): DiagramActionRecord[] {
   const out: DiagramActionRecord[] = []
-  const effectiveTooltips = new Map<string, string>()
+  const linkStatements = new Map<string, LinkStatement>()
   let inClassBody = false
   // Decode before splitting physical lines, just as the render waist does:
   // &#10; may introduce an entire interaction statement (or split one).
@@ -146,14 +191,11 @@ function collectClassActions(source: string): DiagramActionRecord[] {
         continue
       }
       const authoredText = authoredStatements.length === semanticStatements.length && decodeXML(authoredStatements[index]!) === text ? authoredStatements[index] : undefined
-      const embedded = authoredText === undefined ? null : parseClassInteractionWithAuthored(authoredText)
-      if (embedded) {
-        if (embedded.tooltip !== undefined) effectiveTooltips.set(embedded.id, embedded.tooltip)
-        const effectiveTooltip = effectiveTooltips.get(embedded.id)
-        out.push({
-          ...actionRecord('class', embedded.id, 'href', embedded.href, authoredLine, embedded.href),
-          ...(effectiveTooltip !== undefined ? { tooltip: effectiveTooltip } : {}),
-        })
+      // The statement's link, as the parser reads it; where references
+      // spell its syntax, as decoded.
+      const link = authoredText === undefined ? parseClassInteraction(text) : parseClassInteractionWithAuthored(authoredText)
+      if (link) {
+        linkStatements.set(link.id, { line: authoredLine, raw: (authoredText ?? text).replace(/^\S+\s+\S+\s+/, '') })
         continue
       }
       // Unknown Class interaction syntax remains source-only. Do not export
@@ -165,54 +207,65 @@ function collectClassActions(source: string): DiagramActionRecord[] {
         if (ref) out.push(actionRecord('class', ref.id, 'callback', callback[3]!, authoredLine))
         continue
       }
-      const match = text.match(/^(click|link)\s+(`[^`]+`(?:~[^~]+~)?|[\w$]+(?:~[^~]+~)?)\s+(.+)$/i)
+      // A link the parser leaves unread (`link`, `href` or a quoted target)
+      // draws nothing and names no callback.
+      const match = text.match(/^click\s+(`[^`]+`(?:~[^~]+~)?|[\w$]+(?:~[^~]+~)?)\s+(.+)$/i)
       if (!match) continue
       // A decoded line break inside a quoted tooltip leaves an incomplete
       // statement. Do not manufacture an action from its first fragment.
       if ((text.match(/"/g)?.length ?? 0) % 2 !== 0) continue
-      const ref = parseClassReference(match[2]!)
+      const ref = parseClassReference(match[1]!)
       if (!ref) continue
-      const rest = match[3]!.trim()
-      const explicit = rest.match(/^(href|call|callback)\s+(.+)$/i)
-      const kind = explicit?.[1]?.toLowerCase()
-      if (kind === 'call' || kind === 'callback') {
-        out.push(actionRecord('class', ref.id, kind, explicit![2]!, authoredLine))
-      } else {
-        const raw = kind === 'href' ? explicit![2]! : rest
-        out.push(actionRecord('class', ref.id, match[1]!.toLowerCase() === 'link' || looksLikeHref(raw) ? 'href' : 'callback', raw, authoredLine))
-      }
+      const rest = match[2]!.trim()
+      const explicit = rest.match(/^(call|callback)\s+(.+)$/i)
+      if (explicit) out.push(actionRecord('class', ref.id, explicit[1]!.toLowerCase() as 'call' | 'callback', explicit[2]!, authoredLine))
+      else if (!/^(?:href\s|["'])/i.test(rest)) out.push(actionRecord('class', ref.id, 'callback', rest, authoredLine))
     }
   }
-  return out
+  const diagram = view && readDrawing(() => parseClassDrawing(view))
+  for (const cls of diagram?.classes ?? []) {
+    if (cls.href === undefined) continue
+    const statement = linkStatements.get(cls.id)
+    out.push({ ...linkRecord('class', cls.id, statement?.raw ?? cls.href, cls.href, statement?.line), ...(cls.tooltip !== undefined ? { tooltip: cls.tooltip } : {}) })
+  }
+  return inLineOrder(out)
 }
 
-function collectFlowchartActions(source: string): DiagramActionRecord[] {
+function collectFlowchartActions(source: string, view: NormalizedMermaidSource | undefined): DiagramActionRecord[] {
   const out: DiagramActionRecord[] = []
+  const linkStatements = new Map<string, LinkStatement>()
   // A label, string or link may run on across lines: read statements as the
   // parser does, so text inside one never becomes an action.
   const sourceLines = actionSourceLines(source, true)
   for (const group of coalesceFlowchartLines(sourceLines.map(sourceLine => sourceLine.text))) {
-    const sourceLine = { text: group.text, line: sourceLines[group.line]!.line }
-    for (const text of splitFlowchartStatements(sourceLine.text)) {
-      if (!text || text.startsWith('%%')) continue
-      let m = text.match(/^href\s+(\S+)\s+(.+)$/i)
-      if (m) {
-        out.push(actionRecord('flowchart', m[1]!, 'href', m[2]!, sourceLine.line))
+    const line = sourceLines[group.line]!.line
+    for (const text of splitFlowchartStatements(group.text)) {
+      const m = text.match(/^click\s+(\S+)\s+(.+)$/i)
+      if (!m) continue
+      // The parser's own reading of a link (flowchartInteractionTarget).
+      const link = flowchartInteractionTarget(text)
+      if (link) {
+        linkStatements.set(link.id, { line, raw: m[2]!.trim() })
         continue
       }
-      m = text.match(/^click\s+(\S+)\s+(.+)$/i)
-      if (!m) continue
       const target = m[1]!
       const rest = m[2]!.trim()
-      const explicit = rest.match(/^(href|call)\s+(.+)$/i)
+      const call = rest.match(/^call\s+(.+)$/i)
       const callback = rest.match(/^callback(?:\s+(.+))?$/i)
-      if (explicit?.[1]?.toLowerCase() === 'href') out.push(actionRecord('flowchart', target, 'href', explicit[2]!, sourceLine.line))
-      else if (explicit?.[1]?.toLowerCase() === 'call') out.push(actionRecord('flowchart', target, 'call', explicit[2]!, sourceLine.line))
-      else if (callback) out.push(actionRecord('flowchart', target, 'callback', callback[1] ?? '', sourceLine.line))
-      else out.push(actionRecord('flowchart', target, looksLikeHref(rest) ? 'href' : 'callback', rest, sourceLine.line))
+      if (call) out.push(actionRecord('flowchart', target, 'call', call[1]!, line))
+      else if (callback) out.push(actionRecord('flowchart', target, 'callback', callback[1] ?? '', line))
+      // A link the parser leaves unread (`href` before an unquoted path)
+      // draws nothing and names no callback; verify reports its syntax.
+      else if (!/^href\s/i.test(rest)) out.push(actionRecord('flowchart', target, 'callback', rest, line))
     }
   }
-  return out
+  const graph = view && readDrawing(() => parseFlowchartDrawing(view))
+  for (const node of graph?.nodes.values() ?? []) {
+    if (node.href === undefined) continue
+    const statement = linkStatements.get(node.id)
+    out.push(linkRecord('flowchart', node.id, statement?.raw ?? node.href, node.href, statement?.line))
+  }
+  return inLineOrder(out)
 }
 
 /** Top-level authored lines with accessibility prose removed. Block contents
@@ -245,11 +298,19 @@ function actionSourceLines(source: string, maskMarkdownStrings = false): Array<{
   return out
 }
 
-function collectSequenceActions(source: string): DiagramActionRecord[] {
-  return actionSourceLines(source).flatMap(sourceLine => {
-    const parsed = parseActorLinks(sourceLine.text)
-    return parsed ? Object.values(parsed.links).map(href => actionRecord('sequence', parsed.actorId, 'href', href, sourceLine.line)) : []
-  })
+function collectSequenceActions(source: string, view: NormalizedMermaidSource | undefined): DiagramActionRecord[] {
+  const diagram = view && readDrawing(() => parseSequenceDrawing(view))
+  if (!diagram) return []
+  // Each menu link's line: the last authored statement giving the label to
+  // the participant, read as the Sequence grammar reads it.
+  const lines = new Map<string, number>()
+  for (const sourceLine of actionSourceLines(source))
+    for (const statement of scanSequenceStatementLines([sequenceGrammarText(sourceLine.text)])) {
+      const parsed = parseActorLinks(statement.raw.trim())
+      if (parsed) for (const label of Object.keys(parsed.links)) lines.set(`${parsed.actorId}\u0000${label}`, sourceLine.line)
+    }
+  return inLineOrder(diagram.actors.flatMap(actor => Object.entries(actor.links ?? {}).map(([label, href]) =>
+    linkRecord('sequence', actor.id, href, href, lines.get(`${actor.id}\u0000${label}`)))))
 }
 
 /** Keep the statement text outside Mermaid markdown strings while masking
@@ -270,62 +331,30 @@ function maskMarkdownStringContent(line: string, initiallyOpen: boolean): { text
   return { text: characters.join('').slice(opener.length), open: scan.openAtEnd.includes('markdown') }
 }
 
-function collectGanttActions(d: ParsedDiagram): DiagramActionRecord[] {
-  if (d.body.kind !== 'gantt') return []
-  try {
-    const model = parseGanttModel(toMermaidLines(d.canonicalSource))
-    return model.clicks.map(click => actionRecord('gantt', click.taskId, click.action, click.rest, click.line))
-  } catch {
-    return []
-  }
+function collectGanttActions(view: NormalizedMermaidSource | undefined): DiagramActionRecord[] {
+  const model = view && readDrawing(() => parseGanttModel(view.familyLines))
+  if (!model) return []
+  const calls = model.clicks.flatMap(click => click.action === 'call' ? [actionRecord('gantt', click.taskId, 'call', click.rest, click.line)] : [])
+  const links = ganttTaskLinks(model).map(({ click }) => linkRecord('gantt', click.taskId, click.rest, click.href, click.line))
+  return inLineOrder([...calls, ...links])
 }
 
-function actionRecord(family: DiagramActionRecord['family'], target: string, action: DiagramActionRecord['action'], raw: string, line?: number, parsedHref?: string): DiagramActionRecord {
-  const href = action === 'href' ? (parsedHref ?? firstActionToken(raw)) : undefined
-  const unsafe = href !== undefined && !isSafeHref(href)
+function actionRecord(family: DiagramActionRecord['family'], target: string, action: 'call' | 'callback', raw: string, line?: number): DiagramActionRecord {
+  return { family, target, action, raw, line, href: undefined, executable: false, security: 'source-only', message: 'Callbacks/calls are recorded for analysis but are never executed.' }
+}
+
+/** A link as its drawing reads it; drawableLinkTarget decides its security. */
+function linkRecord(family: DiagramActionRecord['family'], target: string, raw: string, href: string, line?: number): DiagramActionRecord {
+  const unsafe = drawableLinkTarget(href) === undefined
   return {
     family,
     target,
-    action,
+    action: 'href',
     raw,
     line,
     href,
     executable: false,
-    security: action === 'href' ? (unsafe ? 'unsafe' : 'safe') : 'source-only',
-    message: action === 'href' ? (unsafe ? 'Unsafe href is source-only and must be stripped by strict renderers.' : 'Href is an action record; non-SVG renderers keep it as source-only metadata.') : 'Callbacks/calls are recorded for analysis but are never executed.',
+    security: unsafe ? 'unsafe' : 'safe',
+    message: unsafe ? 'Unsafe href is source-only and must be stripped by strict renderers.' : 'Href is an action record; non-SVG renderers keep it as source-only metadata.',
   }
-}
-
-function firstActionToken(raw: string): string {
-  const trimmed = raw.trim()
-  const quote = trimmed[0]
-  if (quote === '"' || quote === "'") {
-    let token = ''
-    for (let index = 1; index < trimmed.length; index++) {
-      const character = trimmed[index]!
-      if (character === quote) return token
-      if (character === '\\' && index + 1 < trimmed.length) {
-        const next = trimmed[index + 1]!
-        if (next === quote || next === '\\') {
-          token += next
-          index++
-          continue
-        }
-      }
-      token += character
-    }
-    return token
-  }
-  return trimmed.split(/\s+/)[0] ?? ''
-}
-
-function isSafeHref(href: string): boolean {
-  return isSafeActionHref(href)
-}
-
-function looksLikeHref(raw: string): boolean {
-  const trimmed = raw.trim()
-  const token = firstActionToken(raw)
-  const quoted = trimmed[0] === '"' || trimmed[0] === "'"
-  return quoted || (isSafeHref(token) && /^(?:https?:|mailto:|#|\/|\.\/|\.\.)/i.test(token))
 }

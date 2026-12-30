@@ -53,9 +53,9 @@ export function drawingAppearance(context: Pick<ResolvedFamilyRenderContext, 're
 
 function prepareDrawingNodes(source: RouteDrawingRows) {
   return source.nodes.map(row => {
-    const { id, label, shape, semanticShape, borders, icon, image, imageFrame, href, floatingNoteId } = row.source
+    const { id, label, shape, semanticShape, borders, icon, image, imageFrame, floatingNoteId } = row.source
     const metadata: NodePaintSource = { id, label, shape, semanticShape, borders, labelBlock: row.labelBlock, icon, iconFallbackBlock: icon === undefined ? undefined : row.iconFallbackBlock, image, imageFrame,
-      inlineStyle: row.inlineStyle, classNames: row.classNames, href, floatingNoteId }
+      inlineStyle: row.inlineStyle, classNames: row.classNames, href: row.link, floatingNoteId }
     return { owner: row.owner, box: row.box, metadata }
   })
 }

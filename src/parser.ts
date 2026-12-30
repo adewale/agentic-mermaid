@@ -72,6 +72,13 @@ export function parseFlowchartRenderSource(authoredFamilyText: string, decodedFa
   }
 }
 
+/** The flowchart a render view draws: the one reading of its source that
+ * its layout and the actions sidecar (its links, verify's LINK_NOT_DRAWN)
+ * share. */
+export function parseFlowchartDrawing(source: { readonly familyBody: string; readonly authoredFamilyBody?: string }): MermaidGraph {
+  return parseFlowchartRenderSource(source.authoredFamilyBody ?? source.familyBody, source.familyBody)
+}
+
 export function parseMermaid(text: string, options: FlowchartParseOptions = {}): MermaidGraph {
   const rawLines = text.split('\n')
   const firstStatement = rawLines.find(line => line.trim().length > 0 && !line.trim().startsWith('%%'))?.trim() ?? ''
@@ -240,12 +247,20 @@ function isFlowchartInteractionDirective(line: string): boolean {
   return /^(?:click|href)\s+/i.test(line.trim())
 }
 
-/** The node id and safe href of a `click` the parser applies, else null. */
-export function flowchartInteractionTarget(line: string): { id: string; href: string } | null {
-  const match = line.trim().match(/^(?:click\s+)?(\S+)\s+(?:href\s+)?(?:"((?:\\.|[^"])*)"|(https?:\/\/\S+|mailto:\S+))/i)
+/** The node id and link target of a `click` that links, else null (a
+ * callback or `call`). The target is kept as written: a double-quoted string
+ * read as Mermaid reads it (no escapes: it ends at the next `"`, and a `"`
+ * inside it leaves no link), or an unquoted http(s) or mailto URL (Mermaid
+ * reads an unquoted word as a callback name; ours reads a URL as the link it
+ * plainly is). `unlikeMermaid`: Mermaid rejects this spelling of the target
+ * (empty, or unquoted after `href`), which verify reports
+ * (flowchart_link_spelling). Whether it is drawn is drawableLinkTarget's
+ * decision, not the grammar's. */
+export function flowchartInteractionTarget(line: string): { id: string; href: string; unlikeMermaid: boolean } | null {
+  const match = line.trim().match(/^(?:click\s+)?(\S+)\s+(href\s+)?(?:"([^"]*)"(?=\s|$)|(https?:\/\/\S+|mailto:\S+))/i)
   if (!match) return null
-  const href = (match[2] ?? match[3] ?? '').replace(/\\(["\\])/g, '$1')
-  return /^(?:https?:|mailto:)/i.test(href) ? { id: match[1]!, href } : null
+  const quoted = match[3]
+  return { id: match[1]!, href: quoted ?? match[4]!, unlikeMermaid: quoted === undefined ? match[2] !== undefined : quoted === '' }
 }
 
 /** A `click` on a node not declared yet is held until the end of the source

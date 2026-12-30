@@ -267,8 +267,6 @@ test('Kanban ticket links use safe encoded actions and respect strict rendering'
   expect(collectActionRecords(parsed.value)).toMatchObject([{ family: 'kanban', target: 'task', action: 'href', href, security: 'safe', executable: false }])
   expect(renderMermaidSVG(source)).toContain(`data-href="${href}"`)
   expect(renderMermaidSVG(source, { security: 'strict' })).not.toContain('data-href=')
-  expect(kanbanTicketUrl('javascript:alert(#TICKET#)', '42')).toBeUndefined()
-  expect(kanbanTicketUrl('data:text/html,#TICKET#', '42')).toBeUndefined()
   expect(kanbanTicketUrl('https://tracker.example/issues/#TICKET#', 'A B')).toBe('https://tracker.example/issues/A%20B')
 })
 

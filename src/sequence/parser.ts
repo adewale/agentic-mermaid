@@ -916,18 +916,20 @@ export function parseSequenceCreateLine(line: string): ParsedSequenceCreate | nu
   return { id, label: control?.text ?? id, type: keyword, keyword, ...(control?.wrap === undefined ? {} : { wrap: control.wrap }) }
 }
 
+/** A participant's menu links, as written: `link A: Label @ target` splits at
+ * the first `@`, as Mermaid does (the target may be empty, as when a `#`
+ * comment follows the `@`), and `links A: {"Label": "target"}` keeps each
+ * string target. The grammar recognises targets and does not judge them:
+ * drawableLinkTarget decides which are drawn. */
 export function parseActorLinks(line: string): { actorId: string; links: Record<string, string> } | null {
-  const single = line.match(/^link\s+(\S+)\s*:\s*(.+?)\s*@\s*(\S+)$/i)
-  if (single) {
-    if (!/^(?:https?:|mailto:)/i.test(single[3]!)) return null
-    return { actorId: single[1]!, links: { [single[2]!.trim()]: single[3]! } }
-  }
+  const single = line.match(/^link\s+(\S+)\s*:\s*([^@]*?)\s*@\s*(.*?)\s*$/i)
+  if (single) return { actorId: single[1]!, links: { [single[2]!]: single[3]! } }
   const multiple = line.match(/^links\s+(\S+)\s*:\s*(\{.*\})$/i)
   if (!multiple) return null
   try {
     const parsed = JSON.parse(multiple[2]!) as Record<string, unknown>
     const links: Record<string, string> = {}
-    for (const [label, href] of Object.entries(parsed)) if (typeof href === 'string' && /^(?:https?:|mailto:)/i.test(href)) links[label] = href
+    for (const [label, href] of Object.entries(parsed)) if (typeof href === 'string') links[label] = href
     return Object.keys(links).length > 0 ? { actorId: multiple[1]!, links } : null
   } catch { return null }
 }

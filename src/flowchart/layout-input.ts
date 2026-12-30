@@ -4,14 +4,14 @@ import { applyFlowchartLabelWrapping } from '../flowchart-config.ts'
 import { flowchartLayoutGraph } from './subgraph-direction.ts'
 import { curvedPortSizes } from '../layout/curved-port-sizing.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import { parseFlowchartRenderSource } from '../parser.ts'
+import { parseFlowchartDrawing } from '../parser.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
 import { checkAllGraphAuthoredStyles } from '../shared/style-props.ts'
 
 /** The single source parser/preparation authority shared by the layout hook
  * and Basalt. No positioned result or second parse is retained. */
 export function prepareFlowchartLayoutGraph(ctx: FamilyLayoutContext) {
-  const parsed = withParserSource(ctx.source, () => ctx.source.familyBody.split('\n'), () => parseFlowchartRenderSource(ctx.source.authoredFamilyBody ?? ctx.source.familyBody, ctx.source.familyBody))
+  const parsed = withParserSource(ctx.source, () => ctx.source.familyBody.split('\n'), () => parseFlowchartDrawing(ctx.source))
   checkAllGraphAuthoredStyles(parsed)
   applyFlowchartLabelWrapping(parsed, ctx.renderOptions, ctx.styleFace)
   const graph = flowchartLayoutGraph(parsed)

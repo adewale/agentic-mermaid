@@ -35,12 +35,13 @@ import { classInterfaceSide, createClassInterfaceAllocator } from '../class/inte
 import { decodeXML } from 'entities'
 import { appendClassName } from '../shared/graph-classes.ts'
 import type { ClassStatementNode } from '../class/parser.ts'
-import { classCommentRejections, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
+import { CLASS_LINK_TEXT_AFTER_QUOTE, classCommentRejections, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
 import { classTextLabel, decodeClassText, hasClassDirectionToken, memberToString, writeClassText } from '../class/text.ts'
 import { toMermaidLines } from '../mermaid-source-wrapper.ts'
 import { parseAccessibilityDirective, scanAccessibilityDirectives, statementEndAt, withAccessibilityFields } from '../shared/accessibility-directives.ts'
 import { normalizeMermaidSource, preservedMermaidFamilySource, withFrontmatterTitle } from '../mermaid-source.ts'
 import { sourceLineStarts, sourcePointAt } from '../shared/source-spans.ts'
+import { mermaidLinkTargetSpelling, writeMermaidLinkTarget } from '../shared/mermaid-link-target.ts'
 import { prepareDisplayText, resolveLabelContent } from '../shared/display-text.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { compactStyleDeclarations, ownStyleDeclarations, parseMutableStyleProps, parseStyleDeclarations, projectStyleDeclarations, retainedStyleDeclarations, unsafeStylePaint, unsafeStylePaintError, type StyleDeclaration } from '../shared/style-props.ts'
@@ -585,8 +586,8 @@ export function renderClass(body: ClassBody, writeTitle = true): string {
   for (const name of classDefWritingOrder(body)) lines.push(classStyleStatement(`  classDef ${name} `, body.classDefs![name]!, ownStyleDeclarations(body.classDefDeclarations, name)))
   for (const c of body.classes) {
     if (c.style) lines.push(classStyleStatement(`  style ${quoteDirectiveTarget(c.id)} `, c.style, c.styleDeclarations))
-    if (c.href) {
-      lines.push(`  click ${quoteIfNeeded(c.id)} href "${c.href.replace(/&/g, '&amp;').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"${c.tooltip !== undefined ? ` "${c.tooltip.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}`)
+    if (c.href !== undefined) {
+      lines.push(`  click ${quoteIfNeeded(c.id)} href ${writeMermaidLinkTarget(c.href.replace(/&/g, '&amp;'))}${c.tooltip !== undefined ? ` "${c.tooltip.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}`)
     }
   }
   return lines.join('\n') + '\n'
@@ -641,7 +642,7 @@ function cloneClass(body: ClassBody): ClassBody {
       ...(c.className ? { className: c.className } : {}),
       ...(c.style ? { style: { ...c.style } } : {}),
       ...(c.styleDeclarations ? { styleDeclarations: c.styleDeclarations.map(([key, value]) => [key, value] as StyleDeclaration) } : {}),
-      ...(c.href ? { href: c.href } : {}),
+      ...(c.href !== undefined ? { href: c.href } : {}),
       ...(c.tooltip !== undefined ? { tooltip: c.tooltip } : {}),
     })),
     ...(body.classDefDeclarations ? { classDefDeclarations: structuredClone(body.classDefDeclarations) } : {}),
@@ -1048,6 +1049,7 @@ function mutateClassBody(body: ClassBody, op: ClassMutationOp): Result<ClassBody
       const invalidId = validateClassId(op.to)
       if (invalidId) return err(invalidId)
       if (c.style && !writableInlineStyleTarget(op.to)) return err({ code: 'INVALID_OP', message: `Class inline style target ${JSON.stringify(op.to)} is not an ALPHA identifier in Mermaid's style grammar` })
+      if (c.href !== undefined && mermaidLinkTargetSpelling(c.href) === undefined) return err({ code: 'INVALID_OP', message: `class ${op.from} links to ${JSON.stringify(c.href)}, which Mermaid cannot spell as a link target (empty, or holding a double quote); renaming it would write a \`click\` line Mermaid rejects. Give the link a target first.` })
       c.id = op.to
       for (const r of b.relations) {
         if (r.from === op.from) r.from = op.to
@@ -1306,12 +1308,12 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
         })
       }
       // Mermaid's class grammar reads a link as `click A href "…"` or
-      // `link A "…"`: its keywords in lower case, the URL quoted.
-      if (value.kind === 'interaction') {
-        const form = /^(click|link)\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+(href\s+)?(")?/.exec(node.text.trim())
-        if (!form || (form[1] === 'click') !== (form[2] !== undefined) || form[3] === undefined) warnings.push({
+      // `link A "…"`: its keywords in lower case, the URL quoted and not empty.
+      if (value.kind === 'interaction' || (value.kind === 'source-only' && CLASS_LINK_TEXT_AFTER_QUOTE.test(node.text.trim()))) {
+        const form = /^(click|link)\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+(href\s+)?(?:"([^"]*)")?/.exec(node.text.trim())
+        if (value.kind === 'source-only' || !form || (form[1] === 'click') !== (form[2] !== undefined) || form[3] === undefined || form[3] === '') warnings.push({
           code: 'UNSUPPORTED_SYNTAX', syntax: 'class_link_form', line: header + 1 + node.source.line,
-          message: 'This link is read as a link to its URL. Pinned Mermaid reads a link only as `click A href "…"` or `link A "…"`, its keyword in lower case and its URL quoted, and rejects this line. The writer writes `click A href "…"`.',
+          message: (value.kind === 'source-only' ? 'This line has text against the closing quote of its URL, and is read as no link and kept as authored.' : 'This link is read as a link to its URL.') + ' Pinned Mermaid reads a link only as `click A href "…"` or `link A "…"`, its keyword in lower case and its URL between double quotes, as written and not empty, and rejects this line. The writer writes `click A href "…"`; Mermaid has no spelling for an empty URL or one holding `"`.',
         })
       }
       if (value.kind === 'relationship' && midlineAccessibilityWords(/^(?:"[^"]*"|`[^`]*`|:::|[^":`])*:?/.exec(node.text)![0].replace(/"[^"]*"|`[^`]*`/g, text => ' '.repeat(text.length)), /\w$/).length > 0) warnings.push({
