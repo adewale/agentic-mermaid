@@ -6145,7 +6145,12 @@ change certificate on the real diagrams). Three minor findings, all narrowed in 
   unfinished-check issue keeps the certificate from passing and strict always asks for it, so the paint
   refusal fires on every path with one error class. Confirm: the strict line-width-4 case gives the
   base's verify code and origin; #14 under strict stays refused; digest unchanged.
-- **Response:**
+- **Response:** fixed (`e0240e36c`, merged on the integrator's check). `assertClassMarkerInk` returns a verdict and
+  never throws; under strict the cover is recorded as in report mode, so the certificate cannot pass and the
+  paint refusal fires: SVG and layout JSON give `PAINT_LAYOUT_CERTIFICATION_FAILED`, verify `RENDER_FAILED`
+  origin source, for rounded, square, width-4 and hand-drawn-with-note covers alike (receipts table rows;
+  5 of 12 fail without the fix). Over the 656 real diagrams in the default look and high contrast,
+  report certificates and strict accept/refuse are unchanged; only #14's error class changes.
 
 ### R78-2. Minor (latent). Overlapping async calls of the test-only `withLateCertificateBound` leave the bound changed
 
@@ -6172,4 +6177,5 @@ change certificate on the real diagrams). Three minor findings, all narrowed in 
 - **Suggested change:** drop the parameter, compute the sketch case inside `assertClassMarkerInk`, one
   branch in `index.ts`; record renaming the older term under "Open transitions" in `TODO.md` if it is
   deferred. Behaviour-preserving: receipts table and digest unchanged.
-- **Response:**
+- **Response:** fixed in the same commit: the `admitted` parameter is gone (the check works out the sketch
+  case itself), one branch in `index.ts`; renaming "marker admission" is TRANS-19 in `TODO.md`.
