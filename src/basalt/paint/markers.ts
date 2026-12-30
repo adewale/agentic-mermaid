@@ -5,10 +5,12 @@
 // Basalt's own edge rows; nothing here reads a positioned graph.
 import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoffFromRoute, markerIdPrefix, markerSuffix } from '../../graph-connectors.ts'
 import type { GraphEdgeDrawingFactory, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
-import type { MarkerDescriptor } from '../../scene/ir.ts'
+import type { MarkerDescriptor, MarkPaint } from '../../scene/ir.ts'
+import { writtenPoint, writtenShapeFields } from '../../scene/marks.ts'
 import type { ShapeRoutingInput } from '../../shape-outline.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
 import type { DiagramColors } from '../../theme.ts'
+import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import type { BasaltMarks } from './marks.ts'
 import { BasaltInvariantError } from '../invariant-error.ts'
 
@@ -83,4 +85,28 @@ export function edgeMarker(markers: ConnectorMarkers, edge: GraphEdgeDrawingMeta
 /** The definitions element: every marker resource, and the theme's shadow. */
 export function paintMarkerDefinitions<T>(marks: BasaltMarks<T>, markers: ConnectorMarkers, colors: DiagramColors): T {
   return marks.graphMarkerDefinitions({ id: 'defs', markerResources: markers.resources, colors })
+}
+
+const writtenMarkers = new WeakMap<MarkerDescriptor, MarkerDescriptor>()
+/** A marker resource as its definition is written: its geometry, size,
+ * reference, view box and stroke width hold the numbers the writer spells at
+ * twelve significant digits. The same descriptor gives the same written one,
+ * which is its own written form, so readers keyed on a descriptor's identity
+ * still share their work. */
+export function writtenMarker(marker: MarkerDescriptor): MarkerDescriptor {
+  const known = writtenMarkers.get(marker)
+  if (known) return known
+  const number = (value: number): number => Number(formatSvgNumber(value))
+  const geometry = marker.geometry && writtenShapeFields({ geometry: marker.geometry }).geometry
+  const size = marker.size && { ...marker.size, width: number(marker.size.width), height: number(marker.size.height) }
+  const ref = marker.ref && writtenPoint(marker.ref)
+  const viewBox = marker.viewBox && { ...marker.viewBox, ...writtenPoint(marker.viewBox), width: number(marker.viewBox.width), height: number(marker.viewBox.height) }
+  const width = marker.paint?.strokeWidth, paint: MarkPaint | undefined = width === undefined ? marker.paint : { ...marker.paint, strokeWidth: formatSvgNumericAttribute('stroke-width', width) }
+  const same = geometry === marker.geometry && ref === marker.ref && paint?.strokeWidth === marker.paint?.strokeWidth
+    && size?.width === marker.size?.width && size?.height === marker.size?.height
+    && viewBox?.x === marker.viewBox?.x && viewBox?.y === marker.viewBox?.y && viewBox?.width === marker.viewBox?.width && viewBox?.height === marker.viewBox?.height
+  const written = same ? marker : { ...marker, ...(geometry ? { geometry } : {}), ...(size ? { size } : {}), ...(ref ? { ref } : {}), ...(viewBox ? { viewBox } : {}), ...(paint ? { paint } : {}) }
+  writtenMarkers.set(marker, written)
+  writtenMarkers.set(written, written)
+  return written
 }

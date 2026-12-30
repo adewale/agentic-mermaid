@@ -88,5 +88,5 @@ export function writeConnectorPath(commands: ConnectorPathCommands) {
   }
   const path: Path = { kind: 'owned', signature, moveCount: 1, bounds: () => bounds, segments: read,
     subpaths: visit => visit(start, false, read) }
-  return { path, start, last, segments, zeroLength: left === right && top === bottom }
+  return { path, start, last, segments }
 }
