@@ -6197,8 +6197,8 @@ cross-examination. Not merged: the port goes back to its lane.
   every candidate fails with `Node '-1' has its layer constraint set to LAST_SEPARATE`.
 - **Evidence:** `flowchart LR / subgraph C / U --> K / end / U --> X` with `{ranks:{U:1}}`: base exit 0,
   head exit 4 and verify `INTERNAL_ERROR`; the same with a subgraph `direction` and in a State composite.
-  Real: 14 of A's 748 hint sets fail, 7 of them (official `flowchart.md#6`, `#7`, `#96`, `#98`, `#100`,
-  `mermaid-660`) drew at the base. Introduced by the port.
+  Real: 14 of A's 748 hint sets fail, 7 of which (5 diagrams: official `flowchart.md#6`, `#7`, `#96`,
+  `#98`, `mermaid-660`) drew at the base; B's `flowchart.md#100` with `{top2:1}` too. Introduced by the port.
 - **Suggested change:** R79-2's breaker cures it (MODEL_ORDER restores the link); a guard in `mustReverse`
   never reversing an edge into a `LAST_SEPARATE` dummy is a harmless extra. Confirm: a nested row in the
   "ranks order the drawn nodes" table whose ranked member links out of its group.
