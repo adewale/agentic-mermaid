@@ -1,7 +1,7 @@
 import { isOwnedFamily } from '../../experimental/owned-family.ts'
 import { retainGraphLayoutDecision, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../../layout/backend.ts'
 import { finishPositionedGraph, type FinalSourceValue } from '../../layout/positioned-values.ts'
-import type { PositionedGraph } from '../../types.ts'
+import type { MermaidGraph, PositionedGraph } from '../../types.ts'
 import type { NormalizedMermaidSource } from '../../mermaid-source.ts'
 import { retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
@@ -25,8 +25,8 @@ import type { StagedGraphLayout } from './selection.ts'
  * assertions); a Swimlane graph stays editable.
  */
 /** The result's view keeps the rows it was written from, for its drawing. */
-function retained(value: Required<FinalSourceValue>, data: RouteDrawingData): Required<FinalSourceValue> {
-  retainRouteDrawing(data, value.result.positioned as PositionedGraph)
+function retained(value: Required<FinalSourceValue>, data: RouteDrawingData, graph: MermaidGraph): Required<FinalSourceValue> {
+  retainRouteDrawing(data, value.result.positioned as PositionedGraph, graph)
   return value
 }
 
@@ -40,11 +40,11 @@ export function basaltGraphFinalSource(request: ResolvedRenderRequest): Required
   }, () => withResolvedRouteGraphLayoutRequest(request, scope => withRequestLayoutOptimization(request, () => {
     if (scope.layoutKind === 'swimlane') {
       swimlane = true
-      return scope.withSwimlane(drawing => retained(swimlaneFinalResult(drawing, swimlaneFinalCheck(drawing, request, strategy)), drawing))
+      return scope.withSwimlane(drawing => retained(swimlaneFinalResult(drawing, swimlaneFinalCheck(drawing, request, strategy)), drawing, scope.source()))
     }
     const search = prepareCertifiedColdRouteGraph(selected => {
       const read = selected.read()
-      return retained(routeFinalResult(read, routeFinalCheck(read, request, strategy)), { drawing: read.state.drawing, groupRoots: read.state.groupRoots, canvas: read.canvas, ...(read.title ? { title: read.title } : {}) })
+      return retained(routeFinalResult(read, routeFinalCheck(read, request, strategy)), { drawing: read.state.drawing, groupRoots: read.state.groupRoots, canvas: read.canvas, ...(read.title ? { title: read.title } : {}) }, scope.source())
     })
     return scope.withViewportCandidateSearch(search.place, search.read, search.use)
   })))

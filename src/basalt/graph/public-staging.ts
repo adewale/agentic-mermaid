@@ -5,6 +5,7 @@ import { graphicalStagingEligible } from '../../graphical-staging-policy.ts'
 import type { ResolvedGraphicalExecution } from '../../graphical-render.ts'
 import { withRouteGraphSvgContinuation, writableRouteGraphRequest, type RouteGraphSvgContinuation } from './resolved-candidate.ts'
 import type { RouteGraphRequest } from './resolved-produce.ts'
+import { graphCertificateSource } from './authored-widths.ts'
 import { stagedWriterRenderer, type StagedSvgWriter } from '../../render-options-snapshot.ts'
 import { withWrittenGraphSvgPaint } from '../svg/graph-document.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
@@ -16,6 +17,7 @@ import { measureRenderStage, withRenderStageContinuation } from '../../render-st
  * cannot write) still take Basalt's layout through the Scene adapter. */
 export const stagedGraphWriter: StagedSvgWriter<RouteGraphRequest> = {
   eligible: graphicalStagingEligible,
+  certificateSource: graphCertificateSource,
   prepare: writableRouteGraphRequest,
   draw: (request, scope, diagnostics, closeLayout) => withRouteGraphSvgContinuation(scope, value => {
     closeLayout()

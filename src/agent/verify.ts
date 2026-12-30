@@ -452,7 +452,7 @@ function withRenderParity(result: VerifyResult, opts: VerifyOptions, positioned:
 function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: ResolvedGraphicalExecution, diagnostics: OutputSecurityDiagnostic[]): void {
   const keeping = verifyKeeping()
   if ((!keeping.svg && !keeping.layout) || drawsCheckedScene(artifact.request)) return
-  retainVerifiedSvg(artifact.request, rendered, diagnostics)
+  retainVerifiedSvg(artifact.request, rendered, diagnostics, artifact.positioned)
   retainVerifiedLayout(artifact, rendered.layoutCertification)
 }
 

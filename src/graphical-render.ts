@@ -378,21 +378,21 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
  * (`outputDigest`). Where that request draws on the positioned path, as verify
  * does, it is verify's. Where an installed staged writer serves it (asked with
  * the writer's own decision), it is verify's without its emission charge:
- * the writer's emission charges nothing, and the same check on the same paint
- * records, started from nothing, counts only its own work. Where a renderer in
- * scope may draw it, nothing is known of its certificate and none is kept, so
+ * the writer's emission charges nothing, and the same check on matching paint
+ * records, started from nothing, counts only its own work. Where paint may
+ * differ or a renderer in scope may draw it, no certificate is kept, so
  * a later receipt draws again, as after an uncached render. An entry already
  * kept stays; verify's certificate is added to one that holds none (its bytes
  * are verify's, as the key is the same), and one that holds a certificate
  * keeps it.
  */
-export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): void {
+export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[], positioned: PositionedDiagram): void {
   if (!verifyKeeping().svg) return
   const staged = stagedRendererFor(request)
   const key = graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout()], sceneAssertionsEnabled())
   if (key === undefined) return
   const certification = rendered.layoutCertification
-  const drawing = certification && stagedWriterDrawing(staged, resolvedRenderExecutionPlanOf(request).family.id, request)
+  const drawing = certification && stagedWriterDrawing(staged, resolvedRenderExecutionPlanOf(request).family.id, request, positioned)
   const layoutCertification = drawing === 'writer' ? certificationWithoutEmissionCharge(certification!) : drawing === 'positioned' ? certification : undefined
   retainGraphicalOutput(key, { svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout), ...(layoutCertification ? { layoutCertification } : {}) }, true)
 }

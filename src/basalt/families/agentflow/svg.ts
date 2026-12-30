@@ -11,7 +11,7 @@ import { withTextMeasurementExecution } from '../../../text-measurement-profile.
 import { measureRenderStage, withRenderStageContinuation } from '../../../render-stages.ts'
 import { observeCache } from '../../../performance-observations.ts'
 import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
-import { authoredWidthsWritable } from '../../graph/authored-widths.ts'
+import { authoredWidthsWritable, graphCertificateSource } from '../../graph/authored-widths.ts'
 import { withPreparedRouteProducer } from '../../graph/prepared-producer.ts'
 import { withCheckedColdRouteGraph } from '../../graph/checked-route.ts'
 import { routeFinalCheck } from '../../graph/final-fields.ts'
@@ -43,6 +43,7 @@ function agentflowPlan(request: ResolvedRenderRequest): AgentflowPlan | undefine
  * write. */
 export const stagedAgentflowWriter: StagedSvgWriter<AgentflowPlan> = {
   eligible: agentflowStagingEligible,
+  certificateSource: graphCertificateSource,
   prepare: agentflowPlan,
   draw: drawAgentflowSvg,
 }
