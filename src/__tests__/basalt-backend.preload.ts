@@ -24,7 +24,8 @@ class BasaltStandInError extends Error {
 // preload adds no render modules to a test's graph. Loading
 // basalt/graph-kit.ts installs the real family layouts, drawings and Scene
 // adapter in place of these, and its staged writers after this one, which
-// declines.
+// declines. The dispatch asks a writer only for its own families, so this one
+// stands in for the families graph-kit's writers draw.
 const require = createRequire(import.meta.url)
 const load = () => { require('../basalt/graph-kit.ts') }
 // A stand-in fills a slot only while it is empty: a file that imports the
@@ -43,7 +44,7 @@ for (const id of ['agentflow', 'architecture', 'c4', 'class', 'er', 'flowchart',
   const standIn: BasaltFamily<PositionedDiagram> = { layout: ctx => real().layout(ctx), draw: (marks, ctx) => real().draw!(marks, ctx) }
   installBasaltFamily(id, standIn)
 }
-installStagedGraphicalRenderer(() => { load(); return undefined }, [])
+installStagedGraphicalRenderer(() => { load(); return undefined }, ['flowchart', 'state', 'agentflow', 'swimlane'])
 if (!stagedGraphLayout()) {
   const standIn: StagedGraphLayout = (request, source) => installedAfterLoad(standIn, stagedGraphLayout, 'the Scene adapter')(request, source)
   installStagedGraphLayout(standIn)

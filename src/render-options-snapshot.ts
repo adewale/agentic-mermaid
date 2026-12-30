@@ -99,36 +99,42 @@ export type CapturedGraphicalSelection =
 let scoped: StagedGraphicalRenderer | undefined
 ;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = scoped; return () => { scoped = held } })
 
-// The staged SVG writers, installed by the modules that own them
-// (basalt/flowchart-state.ts and the Agentflow and Swimlane families'
-// install.ts); each declines what it does not serve. A family without one
+// The staged SVG writers and the families each draws, installed by the
+// modules that own them (basalt/flowchart-state.ts and the Agentflow and
+// Swimlane families' install.ts). A writer is asked only for a request of one
+// of its families, and declines one it does not serve. A family without one
 // takes Basalt through its layout hook (basalt/families/installed.ts).
-const stagedRenderers: StagedGraphicalRenderer[] = []
-const stagedFamilies = new Set<string>()
+const stagedWriters: { readonly render: StagedGraphicalRenderer; readonly families: readonly string[] }[] = []
 const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
-  for (const render of stagedRenderers) {
-    const served = render(request, diagnostics)
+  const family = requestFamily!(request)
+  for (const writer of stagedWriters) {
+    if (!writer.families.includes(family)) continue
+    const served = writer.render(request, diagnostics)
     if (served) return served
   }
   return undefined
 }
+// The family a request was resolved for, read through the render contract,
+// which resolves every request and installs the reader: this module does not
+// import it (async admission stays independent of the rendering graph).
+let requestFamily: ((request: ResolvedRenderRequest) => string) | undefined
+export function installRequestFamilyReader(read: (request: ResolvedRenderRequest) => string): void { requestFamily = read }
 const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family ? family(request) : Promise.resolve(undefined)
 
-/** Add a staged SVG writer for `families`; it declines (undefined) every
- * other family. */
+/** Add a staged SVG writer for `families`, the only requests it is asked
+ * for. */
 export function installStagedGraphicalRenderer(renderer: StagedGraphicalRenderer, families: readonly string[]): void {
-  if (!stagedRenderers.includes(renderer)) stagedRenderers.push(renderer)
-  for (const family of families) stagedFamilies.add(family)
+  if (!stagedWriters.some(writer => writer.render === renderer)) stagedWriters.push({ render: renderer, families })
 }
 
 /** Whether a request of `family` staged on `renderer` may be drawn by a staged
- * writer rather than on the positioned path: an installed writer for the
+ * writer rather than on the positioned path: a writer installed for the
  * family, where the request is `eligible` for one (the shared staging
  * predicate each installed writer asks first), or a renderer in scope, whose
  * families and predicate are not known. */
 export function stagedWriterMayServe(renderer: StagedGraphicalRenderer | undefined, family: string, eligible: boolean): boolean {
   const serving = servingStagedRenderer(renderer)
-  return serving !== undefined && (serving !== graphKitRenderer || stagedFamilies.has(family) && eligible)
+  return serving !== undefined && (serving !== graphKitRenderer || eligible && stagedWriters.some(writer => writer.families.includes(family)))
 }
 
 /** The staging scope now in force, to restore around a later render of the
@@ -139,7 +145,7 @@ export function captureStagingScope(): <T>(run: () => T) => T {
 }
 
 export function stagedGraphicalRenderer(): StagedGraphicalRenderer | undefined {
-  return scoped ?? (stagedRenderers.length ? graphKitRenderer : undefined)
+  return scoped ?? (stagedWriters.length ? graphKitRenderer : undefined)
 }
 
 /** Capture owned operation fields once, retaining the existing getter boundary.

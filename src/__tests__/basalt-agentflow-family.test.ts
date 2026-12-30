@@ -49,8 +49,9 @@ test.each(cases)('the internal Agentflow entry draws %p byte-identically with th
   expect(actual.receipt.layoutCertification?.issues).toEqual(expected.receipt.layoutCertification?.issues)
 })
 
+// The writer is asked only for an Agentflow request (the families it is
+// installed for); of those it declines what only the original path draws.
 test.each<[string, RenderOptions]>([
-  [`flowchart LR\n  A --> B`, {}],
   [`agentflow-beta LR\n  ${flow}`, { layoutSafety: 'strict' }],
   [`agentflow-beta LR\n  ${flow}`, { style: 'hand-drawn' }],
   [`agentflow-beta LR\n  ${flow}`, { graphLayout: { viewport: { width: 400, height: 300 } } }],
