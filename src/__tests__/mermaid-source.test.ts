@@ -313,7 +313,7 @@ describe('normalizeMermaidSource', () => {
     ['---\ntitle: t\n---\nerDiagram&#32;A ||--o{ B : r', [['entity_separated_header', 4]]],
     ['erDiagram&#32;A ||--o{ B : x %% c\n  C ||--o{ D : y', [['entity_separated_header', 1], ['er_trailing_comment', 1]]],
     ['pie&#32;title Foo', [['entity_separated_header', 1]]],
-    ['stateDiagram-v2&#32;;A --> B', [['entity_separated_header', 1]]],
+    ['stateDiagram-v2&#32;;A --> B', [['entity_separated_header', 1], ['state_semicolon_separator', 1]]],
     ['quadrantChart&#32;;A: [0.3, 0.4]', [['entity_separated_header', 1]]],
   ])('verify names the authored header line of %j', (source, expected) => {
     const found = verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [[warning.syntax, warning.line] as [string, number | undefined]] : [])

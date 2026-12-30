@@ -536,20 +536,54 @@ describe('a layout call parses its source only to read it', () => {
     for (const ask of ASKS) expect({ ask, failure: failure(() => layoutMermaidWithReceipt(source, { ...options, ...ask })) }).toEqual({ ask, failure: svg })
   })
 
-  // An entity spelling the space before a header-line statement: the request
-  // reads a space, and so does the typed parse that regions, actions and
-  // debug read (review R82-1); verify says pinned Mermaid rejects it.
-  it.each([
-    ['erDiagram&#32;A ||--o{ B : r', 'er', ['A', 'B']],
-    ['pie&#32;"a": 1', 'pie', ['slice#0:a']],
-    ['gitGraph&#32;  commit\n  commit', 'gitgraph', ['c0', 'c1']],
-  ])('lays out what the SVG call draws, asked or not: %p', (source, kind, ids) => {
-    expect(() => renderMermaidSVGWithReceipt(source)).not.toThrow()
-    for (const ask of ASKS) {
-      const { layout } = layoutMermaidWithReceipt(source, ask)
-      expect({ kind: layout.kind as string, ids: layout.nodes.map(node => node.id) }).toEqual({ kind, ids })
+  // A character reference spelling a separator of the header line (the space
+  // or `;` after the header, the line break that ends the line) reads as that
+  // separator written out, on every surface: the drawing, the terminal text,
+  // the layout asked or not, and the typed parse with its own layout. The
+  // drawn text is the whole diagram, and verify says pinned Mermaid reads the
+  // reference otherwise. Source lines stay the authored ones, so they are
+  // left out of the comparison.
+  const drawnText = (svg: string) => [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => match[1]!.replace(/<[^>]*>/g, ''))
+  const read = (source: string) => {
+    const parsed = parseMermaid(source)
+    return {
+      svg: drawnText(renderMermaidSVGWithReceipt(source).svg),
+      ascii: renderMermaidASCIIWithReceipt(source).text,
+      layouts: ASKS.map(ask => JSON.parse(JSON.stringify(layoutMermaidWithReceipt(source, ask).layout, (key, value: unknown) => key === 'sourceLine' ? undefined : value)) as unknown),
+      parsed: parsed.ok ? { kind: parsed.value.kind, body: parsed.value.body, layout: layoutMermaid(parsed.value) } : parsed.error,
     }
-    expect(verifyMermaid(source).warnings).toEqual([expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'entity_separated_header', line: 1 })])
+  }
+  it.each<[string, string, string[]]>([
+    ['journey&#32;section Work\nShip: 5: Me', 'journey section Work\nShip: 5: Me', ['Work', 'Ship']],
+    ['journey&#10;section Work\nShip: 5: Me', 'journey\nsection Work\nShip: 5: Me', ['Work', 'Ship']],
+    ['journey&#32;title My day\nsection Work\nShip: 5: Me', 'journey title My day\nsection Work\nShip: 5: Me', ['My day', 'Work', 'Ship']],
+    ['journey&#32;Ship: 5: Me\nRest: 3: Me', 'journey Ship: 5: Me\nRest: 3: Me', ['Ship', 'Rest']],
+    ['kanban&#10;a', 'kanban\na', ['a']],
+    ['requirementDiagram&#10;requirement r {\nid: 1\n}', 'requirementDiagram\nrequirement r {\nid: 1\n}', ['r']],
+    ['block&#10;a', 'block\na', ['a']],
+    ['mindmap&#32;root', 'mindmap root', ['root']],
+    ['mindmap&#10;  root\n    leaf', 'mindmap\n  root\n    leaf', ['root', 'leaf']],
+    ['treeView-beta&#10;  "src/"', 'treeView-beta\n  "src/"', ['src/']],
+    ['C4Context&#10;  Person(user, "Customer")', 'C4Context\n  Person(user, "Customer")', ['Customer']],
+    ['agentflow-beta&#10; A[Plan]@{ shape: task }', 'agentflow-beta\n A[Plan]@{ shape: task }', ['Plan']],
+    ['flowchart TD&#10;  A[Start] --> B', 'flowchart TD\n  A[Start] --> B', ['Start', 'B']],
+    ['erDiagram&#32;A ||--o{ B : r', 'erDiagram A ||--o{ B : r', ['A', 'B']],
+    ['gitGraph&#32;  commit\n  commit', 'gitGraph   commit\n  commit', []],
+    ['stateDiagram-v2&#13;&#10;A --> B', 'stateDiagram-v2\r\nA --> B', ['A', 'B']],
+    ['xychart-beta&#32;horizontal\n  bar [1, 2]', 'xychart-beta horizontal\n  bar [1, 2]', []],
+    ['cynefin-beta&#32;complex\n  "Explore"', 'cynefin-beta complex\n  "Explore"', ['Explore']],
+    ['pie title Plans&#10;  "Free" : 60', 'pie title Plans\n  "Free" : 60', ['Plans', 'Free']],
+    ['stateDiagram-v2&#59;A --> B', 'stateDiagram-v2;A --> B', ['A', 'B']],
+  ])('%j reads as %j on every surface', (source, written, texts) => {
+    const reading = read(source)
+    expect(reading).toEqual(read(written))
+    for (const text of texts) {
+      expect(reading.svg.some(drawn => drawn.includes(text))).toBe(true)
+      expect(reading.ascii).toContain(text)
+    }
+    const verified = verifyMermaid(source)
+    expect(verified.ok).toBe(verifyMermaid(written).ok)
+    expect(verified.warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'entity_separated_header')).toEqual([expect.objectContaining({ line: 1 })])
   })
 
   // Colon participant IDs: the SVG call and a plain layout draw them, but the

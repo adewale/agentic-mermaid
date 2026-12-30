@@ -398,13 +398,29 @@ read **Breaking changes** before upgrading.
   hook failed:" prefix, and `pie&#32;title` with `debug` now reports the Pie
   parser's `MERMAID_SYNTAX_ERROR`, as without it. `verifyMermaid` still names
   the family whose hook failed.
-  A header whose statement an entity separates (`erDiagram&#32;A`,
-  `pie&#32;"a": 1`, `gitGraph&#32;commit`) is now read as the request reads it,
-  as a space: `parseRegisteredMermaid` returns the typed diagram instead of an
-  unknown family, the layout call draws it with `regions`, `actions` and
-  `debug` too, and `verifyMermaid` passes it with `UNSUPPORTED_SYNTAX`
-  (`entity_separated_header`, pinned Mermaid rejects it) instead of
-  `RENDER_FAILED` "UNKNOWN_HEADER". Sequence participant IDs with a colon,
+  A character reference that spells a separator of the header line (the
+  space or `;` after the header, `erDiagram&#32;A`,
+  `journey&#32;section Work`, `xychart-beta&#32;horizontal`,
+  `stateDiagram-v2&#59;A`, or the line break that ends the line,
+  `kanban&#10;a`, `C4Context&#10;  Person(…)`) is now read as that separator
+  written out by every surface: the SVG, ASCII and Unicode drawings, the
+  layout call with or without `regions`, `actions` and `debug`,
+  `parseRegisteredMermaid` and `verifyMermaid`. One reader decides it, and
+  every view of the source reads its decision. Before, the drawings of
+  `journey&#32;section Work` lost the section (and a title or task written
+  there) while `verifyMermaid` passed it; `kanban&#10;a`,
+  `requirementDiagram&#10;…` and `block&#10;…` drew but failed the layout
+  call with `regions`, `actions` or `debug` with a plain "Resolved request
+  planned family …" error; `mindmap&#10;r`, `treeView-beta&#10;…`,
+  `C4Context&#10;…` and `cynefin-beta&#32;complex` were refused while the
+  same source written out draws; `stateDiagram-v2&#59;A` failed the layout
+  call with `regions` or `debug` with that plain error. `verifyMermaid` now
+  warns `UNSUPPORTED_SYNTAX` (`entity_separated_header`) once for such a
+  header, line breaks included: pinned Mermaid rejects it, or reads the
+  reference as text of the first statement. A typed diagram, and an opaque
+  body, write the separator itself; a keyword spelled with references keeps
+  its spelling. 0 of the 656 real diagrams spell a header separator with a
+  reference. Sequence participant IDs with a colon,
   which the SVG call draws, lay out only without `regions`, `actions` or
   `debug`: the typed Sequence body still refuses them. Under
   `layoutSafety: 'strict'` with a sketched style the layout call still refuses

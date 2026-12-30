@@ -65,20 +65,6 @@ export function familySourceSpan(payload: ReturnType<typeof preservedMermaidFami
   return sourceSpan(starts, payload.sourceOffset(start, 'start', 'end'), payload.sourceOffset(end, 'end', 'start'))
 }
 
-const entitySeparatedHeaders = new WeakMap<SourceMap, number>()
-
-/** The parse read a reference as the separator after its header, on this
- *  authored line (owner decision 106(5)); pinned Mermaid rejects it. */
-export function recordEntitySeparatedHeader(sourceMap: SourceMap, authoredLine: number): void {
-  entitySeparatedHeaders.set(sourceMap, authoredLine)
-}
-
-/** The authored line of a header a reference separates from its statement,
- *  as the parse recorded it; undefined where it did not. */
-export function entitySeparatedHeaderLine(sourceMap: SourceMap): number | undefined {
-  return entitySeparatedHeaders.get(sourceMap)
-}
-
 /** Internal provenance for diagnostics; keep the public SourceMap shape stable. */
 export function authoredLineForCanonical(sourceMap: SourceMap, canonicalLine: number): number {
   return authoredLinesBySourceMap.get(sourceMap)?.get(canonicalLine)?.line ?? canonicalLine

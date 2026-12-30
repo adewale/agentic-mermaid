@@ -1,8 +1,9 @@
 import { decodeXML } from 'entities'
+import { INIT_DIRECTIVE_REGEX, matchMermaidFrontmatter, MERMAID_DIRECTIVE_REGEX, splitHeaderStatement } from '../mermaid-source-wrapper.ts'
 import { mermaidEntityPrepass } from './mermaid-entities.ts'
 
 export type MermaidCleanupView = 'text' | 'payloadText' | 'authoredPayloadText' | 'lineText' | 'upstreamText' | 'prepassedText'
-export type MermaidCleanupReason = 'line-ending' | 'xml-entity' | 'html-attribute-quotes' | 'style-semicolon' | 'grammar-accessibility'
+export type MermaidCleanupReason = 'line-ending' | 'xml-entity' | 'html-attribute-quotes' | 'style-semicolon' | 'grammar-accessibility' | 'header-separator'
 export type MermaidCleanupBias = 'start' | 'end'
 
 /** Locate a physical terminator while a source-preserving grammar scans the
@@ -233,16 +234,116 @@ function changeRecords(value: MappedText, view: MermaidCleanupView, lineStarts: 
   return changes
 }
 
+const XML_REFERENCE = /&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/y
+const SEPARATOR = /[^\S\u2028\u2029]|;/
+
+/** The separators of a source's header line that character references
+ * spell: the space or `;` after the family keyword
+ * (`xychart-beta&#32;horizontal`, `stateDiagram-v2&#59;A`), the space or `;`
+ * before a statement the request reads on the line
+ * (`journey&#32;section Work`), and the line break that ends the line
+ * (`kanban&#10;a`). The request decodes the whole source before it reads the
+ * header, so it reads these as separators; this is the one place that decides
+ * them, and every view of the source reads them written out. Everything else
+ * on the line, the keyword included, keeps its authored spelling. Pinned
+ * Mermaid reads no reference as a separator: it rejects the header, or reads
+ * the reference as text. */
+export function entitySeparatedHeader(text: string): ReadonlyArray<{ readonly start: number; readonly end: number; readonly text: string }> {
+  if (!text.includes('&')) return []
+  // The header line is the first line the request reads: after frontmatter,
+  // with directives and comment lines aside, as in mermaidFirstLine.
+  const bodyStart = matchMermaidFrontmatter(text)?.source.length ?? 0
+  const blank = (token: string) => token.replace(/[^\r\n]/g, ' ')
+  const body = text.slice(bodyStart).replace(new RegExp(INIT_DIRECTIVE_REGEX.source, 'gm'), blank).replace(MERMAID_DIRECTIVE_REGEX, blank)
+  let lineStart = 0, line = ''
+  for (const row of body.matchAll(/[^\r\n]*(?:\r\n?|\n|$)/g)) {
+    line = row[0].replace(/[\r\n]+$/, '')
+    lineStart = row.index
+    if (line.trim() && !line.trim().startsWith('%%')) break
+    line = ''
+    if (row.index + row[0].length >= body.length) break
+  }
+  if (!line.includes('&')) return []
+  lineStart += bodyStart
+  // One walk decodes the line: a reference that decodes is one token, any
+  // other character its own.
+  let decoded = ''
+  const references: Array<{ from: number; to: number; start: number; text: string }> = []
+  for (let end = 0; end < line.length;) {
+    XML_REFERENCE.lastIndex = end
+    const reference = XML_REFERENCE.exec(line)?.[0]
+    const value = reference === undefined ? undefined : decodeXML(reference)
+    if (reference !== undefined && value !== reference) {
+      references.push({ from: end, to: end + reference.length, start: decoded.length, text: value! })
+      decoded += value
+      end += reference.length
+    } else decoded += line[end++]
+  }
+  const lineBreak = decoded.search(/[\r\n]/)
+  const headerLine = lineBreak < 0 ? decoded : decoded.slice(0, lineBreak)
+  const keywordStart = headerLine.length - headerLine.trimStart().length
+  if (keywordStart === headerLine.length) return []
+  const keywordEnd = keywordStart + headerLine.slice(keywordStart).search(/[\s;]|$/)
+  const split = splitHeaderStatement(headerLine)
+  const ranges: Array<[number, number]> = []
+  for (const start of [keywordEnd, ...split !== headerLine ? [split.split('\n')[0]!.length] : [], ...lineBreak >= 0 ? [headerLine.trimEnd().length] : []]) {
+    let end = start
+    while (end < decoded.length && SEPARATOR.test(decoded[end]!)) end++
+    ranges.push([start, end])
+  }
+  // Each reference in those ranges is written out; the rest of the line,
+  // and every other character there, keeps its authored bytes. A written `&`
+  // would be decoded again in the request's view, so it stays a reference.
+  return references.filter(reference => !reference.text.includes('&') && ranges.some(([start, end]) => reference.start >= start && reference.start + reference.text.length <= end))
+    .map(reference => ({ start: lineStart + reference.from, end: lineStart + reference.to, text: reference.text }))
+}
+
+/** The authored source with the header line's separators that references
+ * spell written out, as every view of the receipt reads them
+ * (entitySeparatedHeader), for a reader of the authored bytes;
+ * `authoredOffset` maps an offset in it back to the authored source. */
+export function headerSeparatedText(receipt: MermaidCleanup): { readonly text: string; readonly separators: readonly MermaidCleanupChange[]; authoredOffset(offset: number): number } {
+  const separators = receipt.changes.filter(change => change.reason === 'header-separator')
+  if (separators.length === 0) return { text: receipt.originalText, separators, authoredOffset: offset => offset }
+  let text = '', cursor = 0
+  const edits: Array<{ start: number; end: number; authoredEnd: number }> = []
+  for (const separator of separators) {
+    text += receipt.originalText.slice(cursor, separator.originalStart)
+    const start = text.length
+    text += receipt.text.slice(separator.cleanedStart, separator.cleanedEnd)
+    edits.push({ start, end: text.length, authoredEnd: separator.originalEnd })
+    cursor = separator.originalEnd
+  }
+  text += receipt.originalText.slice(cursor)
+  return {
+    text,
+    separators,
+    // An offset inside a written-out separator maps to its authored end.
+    authoredOffset: offset => {
+      let delta = 0
+      for (const edit of edits) {
+        if (offset <= edit.start) break
+        if (offset < edit.end) return edit.authoredEnd
+        delta = edit.authoredEnd - edit.end
+      }
+      return offset + delta
+    },
+  }
+}
+
 /** One shared receipt retains both authored provenance and Mermaid's cleanup
- * quirks. It does not eagerly decode #entity; codes into grammar delimiters. */
-export function cleanupMermaidSource(originalText: string, grammarFields: readonly Replacement[] = []): MermaidCleanup {
+ * quirks. It does not eagerly decode #entity; codes into grammar delimiters,
+ * except, for a whole source (`header`), the header line's separators that
+ * references spell (entitySeparatedHeader), which every view reads decoded. */
+export function cleanupMermaidSource(originalText: string, grammarFields: readonly Replacement[] = [], header = false): MermaidCleanup {
   const hasCarriageReturn = originalText.includes('\r')
   const hasXmlEntity = originalText.includes('&')
   const hasQuotedTag = originalText.includes('<') && originalText.includes('="') && originalText.includes('>')
   const hasStyleSemicolon = originalText.includes(';') && (originalText.includes('style') || originalText.includes('classDef'))
   if (!grammarFields.length && !hasCarriageReturn && !hasXmlEntity && !hasQuotedTag && !hasStyleSemicolon) return identityCleanup(originalText)
   const original: MappedText = { text: originalText, mappings: NO_MAPPINGS, changes: NO_PENDING_CHANGES }
-  const initial = transform(original, grammarFields, 'grammar-accessibility')
+  const fields = transform(original, grammarFields, 'grammar-accessibility')
+  const initial = header && hasXmlEntity ? transform(fields, entitySeparatedHeader(fields.text), 'header-separator') : fields
   const normalized = normalizeLineEndings(initial)
   const xmlDecoded = hasXmlEntity
     ? transform(initial, matchedReplacements(initial.text, /&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g, decodeXML), 'xml-entity')

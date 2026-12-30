@@ -88,6 +88,17 @@ export function accessibilityColonWarnings(cleanup: MermaidCleanup, family: stri
   }))
 }
 
+/** The header line's separators that character references spell (a space,
+ * `;` or line break), which every view reads written out
+ * (entitySeparatedHeader): one warning for the line. */
+export function headerSeparatorWarnings(cleanup: MermaidCleanup): LayoutWarning[] {
+  const change = cleanup.changes.find(change => change.reason === 'header-separator')
+  return change ? [{
+    code: 'UNSUPPORTED_SYNTAX', syntax: 'entity_separated_header', line: change.line,
+    message: 'A character reference spells the space, `;` or line break that separates the header; ours reads it as that separator, as it reads the rest of the source decoded. Pinned Mermaid reads no reference as a separator: it rejects the header, or reads the reference as text of the statement after it. Write the separator itself.',
+  }] : []
+}
+
 /** Cleanup is universal source syntax. Report its rewrites that change what is
  * read once per authored line, independently of the family's grammar. Entity
  * protection, transport XML decoding and newline normalization are ordinary
