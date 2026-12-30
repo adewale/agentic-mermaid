@@ -135,8 +135,9 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
   try {
     result = withUnusedStyleObserver(finding => unusedStyles.push(finding), () => positionResolvedFamily(d.kind, request, request.source, options))
   } catch (error) {
-    // A work budget is the host's refusal, the same whichever call reached
-    // it, so it reaches the caller as the SVG call reports it (review R82-2).
+    // A work budget is the host's refusal, not a hook fault: unwrapped, it
+    // keeps verify's reason equal to the SVG call's message (review R84-3).
+    // The layout call unwraps every hook error itself.
     if (error instanceof DiagramWorkLimitError) throw error
     throw new FamilyLayoutError(d.kind, 'layout', error)
   }

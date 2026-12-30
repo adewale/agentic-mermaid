@@ -83,6 +83,21 @@ export function paintCertificationAtDeviceScale(certification: PaintLayoutCertif
   })
 }
 
+// What a drawing's emission charged before its check began (owner decision
+// 17), for a check that finished within the allowance. Keyed by the frozen
+// `checks`, which every certificate made from this one shares.
+const emissionCharges = new WeakMap<PaintLayoutCertification['checks'], number>()
+/** The certificate the same check gives a drawing whose emission charged
+ * nothing, as a staged writer's does (decisions 15 and 56): the check's own
+ * work in `checks.operations`, everything else the same. Undefined where the
+ * check ran out of its allowance or its charge is not known. */
+export function certificationWithoutEmissionCharge(certification: PaintLayoutCertification): PaintLayoutCertification | undefined {
+  const charged = emissionCharges.get(certification.checks)
+  if (charged === undefined) return undefined
+  if (charged === 0) return certification
+  return Object.freeze({ ...certification, checks: Object.freeze({ ...certification.checks, operations: certification.checks.operations - charged }) })
+}
+
 const renderedCertificates = new WeakMap<RenderedLayout, PaintLayoutCertification | (() => PaintLayoutCertification)>()
 /** Retain a layout's certificate, or how to compute it on its first read
  * (plan decision 45). */
@@ -697,7 +712,9 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   const clipped = (id: string, message: string): void => options.fixedViewport ? unmeasuredPaint(id, FIXED_VIEWPORT_PAINT) : unmeasuredPaint(id, message, true)
   for (const primitive of inspection.primitives) if (primitive.bounds && primitive.visibility !== 'conditional' && !contains(finalBounds, primitive.bounds, ARITHMETIC_NOISE)) clipped(primitive.id, CLIPPED_RETAINED_PAINT)
   for (const target of markerTargets) if (target.primitive.visibility !== 'conditional' && !contains(finalBounds, target.bounds, ARITHMETIC_NOISE)) clipped(target.primitive.id, CLIPPED_MARKER_PAINT)
-  return Object.freeze({ version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : unverified ? 'unverified' : 'passed', viewport, attempts: repaired ? 2 : 1, repairs: Object.freeze(repaired ? ['expand-viewport' as const] : []), coverage: Object.freeze({ measured: inspection.coverage.measured, unmeasured: inspection.coverage.unmeasured, preparedText: inspection.coverage.preparedText, fallbackText: inspection.coverage.fallbackText, conditional }), checks: Object.freeze({ primitives: inspection.primitives.length, labels, occlusionPairs: Math.min(pairs, MAX_OCCLUSION_PAIRS), maxOcclusionPairs: MAX_OCCLUSION_PAIRS, operations: budget.operations, maxOperations: MAX_OCCLUSION_OPERATIONS, markers: lastMarkers.size }), issues: Object.freeze(issues), minimumDeviceScale: MIN_DEVICE_SCALE, limitations: Object.freeze(['Prepared occupied text regions bound native geometry and the glyph ink of the bundled faces as resvg draws them; another installed face, or an italic a viewer slants, can draw ink outside them.', 'Declared transparency, intentional data-mark overlap and externally modified CSS are outside this proof.', `Stroke joins are proved for drawing at ${MIN_DEVICE_SCALE} device pixels per user unit or more; below it a renderer may skip a segment the proof counts as drawn.`]) })
+  const checks = Object.freeze({ primitives: inspection.primitives.length, labels, occlusionPairs: Math.min(pairs, MAX_OCCLUSION_PAIRS), maxOcclusionPairs: MAX_OCCLUSION_PAIRS, operations: budget.operations, maxOperations: MAX_OCCLUSION_OPERATIONS, markers: lastMarkers.size })
+  if (!budget.exhausted) emissionCharges.set(checks, emissionWork?.operations ?? 0)
+  return Object.freeze({ version: 1, unit: 'px', scope: 'builtin-scene', status: failed ? 'failed' : unverified ? 'unverified' : 'passed', viewport, attempts: repaired ? 2 : 1, repairs: Object.freeze(repaired ? ['expand-viewport' as const] : []), coverage: Object.freeze({ measured: inspection.coverage.measured, unmeasured: inspection.coverage.unmeasured, preparedText: inspection.coverage.preparedText, fallbackText: inspection.coverage.fallbackText, conditional }), checks, issues: Object.freeze(issues), minimumDeviceScale: MIN_DEVICE_SCALE, limitations: Object.freeze(['Prepared occupied text regions bound native geometry and the glyph ink of the bundled faces as resvg draws them; another installed face, or an italic a viewer slants, can draw ink outside them.', 'Declared transparency, intentional data-mark overlap and externally modified CSS are outside this proof.', `Stroke joins are proved for drawing at ${MIN_DEVICE_SCALE} device pixels per user unit or more; below it a renderer may skip a segment the proof counts as drawn.`]) })
 }
 
 /** Failed-paint issue codes whose ink is still emitted inside the final

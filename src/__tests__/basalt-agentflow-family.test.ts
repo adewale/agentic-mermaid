@@ -1,7 +1,8 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
-import { agentflowStagingEligible, renderAgentflowSvg } from '../basalt/families/agentflow/svg.ts'
+import { agentflowStagingEligible, renderStagedAgentflow } from '../basalt/families/agentflow/svg.ts'
+import * as assertions from '../scene/assertions.ts'
 import { withStagedGraphicalRenderer } from '../render-options-snapshot.ts'
 import { resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
@@ -39,11 +40,20 @@ test.each(cases)('the internal Agentflow entry draws %p byte-identically with th
   // The certificate is read, so the render asks for it (plan decision 45).
   const expected = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
   let family: string | undefined
-  const actual = withStagedGraphicalRenderer((request, diagnostics) => {
-    family = resolvedRenderExecutionPlanOf(request).family.id
-    return renderAgentflowSvg(request, diagnostics)
-  }, () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)))
-  expect(family).toBe('agentflow')
+  // The unit run's assertions switch makes the writer decline; switched off,
+  // the writer's own renderer serves the request, as in the package.
+  const switched = spyOn(assertions, 'sceneAssertionsSwitch').mockImplementation(() => false)
+  let drawn = false
+  let actual: ReturnType<typeof renderMermaidSVGWithReceipt>
+  try {
+    actual = withStagedGraphicalRenderer((request, diagnostics) => {
+      family = resolvedRenderExecutionPlanOf(request).family.id
+      const served = renderStagedAgentflow(request, diagnostics)
+      drawn = served !== undefined
+      return served
+    }, () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)))
+  } finally { switched.mockRestore() }
+  expect({ family, drawn }).toEqual({ family: 'agentflow', drawn: true })
   expect(actual.svg).toBe(expected.svg)
   expect(actual.receipt.layoutCertification?.status).toBe(expected.receipt.layoutCertification?.status)
   expect(actual.receipt.layoutCertification?.issues).toEqual(expected.receipt.layoutCertification?.issues)

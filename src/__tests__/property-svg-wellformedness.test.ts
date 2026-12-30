@@ -58,8 +58,7 @@ function outcome(render: () => unknown): SurfaceOutcome {
     render()
     return { ok: true }
   } catch (error) {
-    // Adapters name the family whose hook refused; the reason is the same.
-    return { ok: false, message: (error instanceof Error ? error.message : String(error)).replace(/^Mermaid family "[^"]+" layout hook failed: /, '') }
+    return { ok: false, message: error instanceof Error ? error.message : String(error) }
   }
 }
 

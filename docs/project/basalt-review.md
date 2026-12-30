@@ -6390,7 +6390,7 @@ one (A/A 1.006). Two minor findings, one found by both reviewers. Not merged yet
   question on aligning the layout and SVG calls' errors); for this merge, state in the CHANGELOG that these
   sources lay out only without regions, actions or debug, and add the enriched variants to the test as the
   stated remaining gap.
-- **Response:** stated, not fixed (`17020c40b`, merged in `88e89617d`): the CHANGELOG and the test say these sources lay out only without regions, actions or debug, which still read the typed parse; the test asserts today's refusal under each option, naming this finding. The fix (the typed parse detecting the header as the request does) waits on the owner's question about aligning the layout and SVG calls' errors.
+- **Response:** stated, not fixed (`17020c40b`, merged in `88e89617d`): the CHANGELOG and the test say these sources lay out only without regions, actions or debug, which still read the typed parse; the test asserts today's refusal under each option, naming this finding. Then fixed under decision 106(5) (`af1a67288`, merged in `5dcc75d69`): the typed parse decodes an entity-spelled header separator as the request does, so these sources lay out under every ask, and verify warns `UNSUPPORTED_SYNTAX` (`entity_separated_header`). Sequence colon IDs still refuse regions, actions and debug (the typed body requires a portable ID), stated in the test.
 
 ### R82-2. Minor. A flowchart over the work budgets gets the layout hook's wrapper instead of the SVG call's message
 
@@ -6515,7 +6515,7 @@ important. Not merged.
   old walk over 50,523 whitespace-ending targets of 200,000 fuzzed headers; 60 KB decimal and 168 KB hex
   forms parse in 28-108 ms; no other quadratic path on the route. Confirm at the parse boundary: 8,000
   references parse as `er` within a small factor of 2,000.
-- **Response:**
+- **Response:** fixed (`a5d62e088`, merged in `5dcc75d69`): one linear walk over the authored header. A 61 KB ER source parses in 48 ms (30.1 s before), verify 157 ms, `hostedToolNeedsIsolate` 38 ms; 55 KB padded hex 18 ms (16.6 s); State 61 KB 40 ms (36.9 s). A decimal and a padded-hex row (4x the references in under 8x the time) fail at `af1a67288` (14.2 s, 16.6 s) and pass. The typed parse is identical on all 18,190 harness sources.
 
 ### R84-2. Important. The split header statement is not matched to its authored line: a missing warning, wrong lines, and a State comment silently lost
 
@@ -6539,7 +6539,7 @@ important. Not merged.
   and position (covering the pie-title and semicolon forms) instead of decoding again. Confirm: warnings at
   authored lines 2 and 4 after a comment and front matter; `er_trailing_comment` at line 1 on the one-line
   source; the State serialisation keeps `%% c`; the pie and semicolon warnings stay.
-- **Response:**
+- **Response:** fixed (`e6715de94`): `semanticFamilyLineSource` returns the statement's authored offset and an `entitySeparatedLine` fact (covering the pie-title and `&#32;;` forms); `sourcePreservationSpans` and `authoredLineMap` split there; meta comments come from the semantic envelope; verify's warning reads the parse's recorded line, and the early exit is back. Rows: the warning at authored lines 2 and 4 after a comment and front matter, `er_trailing_comment` at line 1, the State `%% c` kept (4 red at `af1a67288`), and the pie and semicolon warnings kept.
 
 ### R84-3. Minor. The work-limit rethrow in the family hook now serves verify only, and its comment says otherwise
 
@@ -6551,5 +6551,93 @@ important. Not merged.
   purpose.
 - **Suggested change:** keep the behaviour and rewrite the comment to say it keeps verify's work-limit reason
   equal to the SVG call's message; one verify assertion on an over-limit ER source pins it.
+- **Response:** kept and commented (`4568b3140`): the rethrow keeps verify's work-limit reason equal to the SVG call's message; a verify assertion on a 65-deep ER source pins it (it fails with the rethrow removed while the R82-2 table still passes).
+
+## Round 85 (30 December 2026, about 05:15-05:35 UTC, pre-merge)
+
+Pre-merge round on `3bdcfce7e` (`basalt/staged-cert-reuse`, decision 106(3)) against `4a681af80`, and its
+merge onto `cc05d5d45`. Reviewer A: no findings. On 50 constructed inputs across the four staged families
+(hints, viewports, themes and style stacks, self-loops, nested clusters, a 400-edge graph, the writer-declines
+cases) and with parsed-diagram input, verify followed by plain and certify reads equals an uncached
+`certify: true` render byte for byte with nothing drawn again; public SVG, receipts and errors are identical
+to the base on 24 inputs (hand-drawn, strict, seven that throw); the rebased count is exact (the check reads
+its allowance only through `exhausted`); a rebuilt `checks` or an exhausted check falls back to drawing
+again; the merge is clean (763 tests pass). `serves` costs 1.6% of verify on the 254 staged real diagrams.
+Two minor findings from B, both diagnostics or cleanup. Not merged yet.
+
+### R85-1. Minor. Three old staging entry points are kept for tests only
+
+- **Where:** `src/basalt/graph/resolved-candidate.ts:110-116` (`withResolvedCertifiedRouteGraph`, its comment
+  "Internal public-render staging continuation"), `src/basalt/families/swimlane/svg.ts:53-56`
+  (`renderSwimlaneSvg`), `src/basalt/families/agentflow/svg.ts:55-58` (`renderAgentflowSvg`).
+- **Claim:** this change moved every production caller to the writers' `serves`/`draw`; the three now have
+  only test callers (`helpers/drawn-limits-child.ts`, the two family tests) and appear in no bundle or
+  package export. The installed `render` closure beside `writer` is used by the dispatch, so it is a
+  simplification, not dead code. The family tests use the two functions because the unit preload's
+  assertions switch makes `serves` decline Swimlane and Agentflow.
+- **Suggested change:** delete the three; `drawn-limits-child.ts` composes the exported
+  `writableRouteGraphRequest` and `withRouteGraphSvgContinuation`; the family tests switch assertions off
+  (the `asPackaged` spy) or call `draw` with an exported plan builder. Optional: the dispatch calls
+  `serves`/`draw` directly, and the installer is named for what it installs.
+- **Response:** fixed (`531c98bc1`, merged in `359728bcc`): the three are deleted; `drawn-limits-child.ts` composes `writableRouteGraphRequest` and `withRouteGraphSvgContinuation`; the family tests switch assertions off around the writer render, call `renderStagedSwimlane`/`renderStagedAgentflow`, and assert the writer drew (5 of 7 fail without the switch). The optional dispatch and rename changes were skipped (stage timing would be written twice; four files for a name).
+
+### R85-2. Minor. Staged families' source preparation counts toward no render stage
+
+- **Where:** `src/render-options-snapshot.ts:114-118` (`stagedWriterRenderer` calls `serves` before `draw`
+  opens the 'layout' stage); `eval/benchmark/pipeline-audit.ts:47-60`.
+- **Claim:** preparation moved into `serves`, outside every stage, so stage observers under-count layout:
+  depth-0 layout share over the 254 real staged diagrams 0.817-0.826 at base, 0.761-0.791 at head; on the
+  examples, unattributed time Agentflow 0.027 to 0.295, Swimlane 0.033 to 0.110. Diagnostics only: stages go
+  only to eval observers, and receipts carry no timings. A new 'graph-preparation' stage would fall out of
+  the pipeline audit's table (it has no such column; Other is total minus measured).
+- **Suggested change:** time `serves` as 'layout' inside `stagedWriterRenderer`, so the audit and
+  render-stage-bench totals return to base; confirm the depth-0 layout share is back to about 0.82.
+- **Response:** fixed (`ea233142d`): a writer is `eligible` / `prepare` / `draw`; `stagedWriterRenderer` asks `eligible` outside any stage and opens one 'layout' stage across `prepare` and the layout `draw` closes (a separate 'layout' sample broke the staged-writer stage-sequence agreement); the cache asks `eligible` then `prepare`, one decision. Depth-0 layout share on the 254 staged real diagrams 0.807-0.828 (base 0.809-0.835); Agentflow unattributed 0.028 (base 0.026-0.028).
+
+## Round 86 (30 December 2026, about 05:40-06:10 UTC, pre-merge)
+
+Pre-merge round on `b3cdda8b4` (`basalt/layout-hints-2`: three layout-hint defects CI machine 2 found on the
+merged PR #646 port) against `4e2913c1c`, and its merge onto `ffaa7184a`. Both reviewers: unhinted output
+cannot change (0 of 634 unhinted renders differ); fix C keeps every reference check (a typo in an otherwise
+empty hint is still refused); fix B is sound (an edge into a LAST_SEPARATE dummy is always forward; the
+guard fires 169 times over the hinted corpus, ELK's search branch never); fix A's rank order holds (48 hand
+cases: 44 broken at base, 0 at head; generated: 79 to 8, the 8 all from authored group directions); no
+measurable cost at 100-180 ranked nodes; the merge is clean. Notes on the lane's two side findings are
+under R86-2. Two findings, one important. Not merged.
+
+### R86-1. Important. Fix A carries a long link's move to the next rank in full, so drawings already in order grow
+
+- **Where:** `src/layout/passes/rank-distance.ts:137` (rank successors join `outgoing`), the shove loop
+  (about :286, `raise(next, delta)`) and `moveSet` (about :159); `src/layout/layout-hints.ts:75`
+  (`rankSuccessors`).
+- **Claim:** rank successors share the authored links' adjacency, so a long link's push of d moves every node
+  of the next rank by d even when the gap already absorbs it, down the chain of ranks. `flowchart TD / T --> A
+  --> B --> C --> P / T ---> Q` with `{P:1}`: P at y 379.6 at base (in order, as unhinted), 467.6 at head,
+  height 456.5 to 544.5; `flowchart.md#92`/`#93` `{A:1}` 274x510 in order at base, 274x618 at head;
+  `mermaid-5094` `{client:1}` 982 to 1,137; a generated LR group case 894 to 3,075 wide.
+- **Suggested change:** keep rank successors in their own list with a per-pair slack measured before any
+  move, from the outermost group holding u but not v (u itself if none) to v, minus `nodeSpacing`, floored at
+  0; raise by `delta - slack`; keep carrying them in `moveSet`. Measuring from u instead of its frame breaks
+  group order in BT (the header inset eats the gap): cross-examination caught it with R86-2's rows. Trialled
+  (frame-measured): 126/126 hint tests; 0 of 48 hand cases broken; 0 out-of-order over 400 generated
+  long-link charts (base 217); of the 173 drawings it changes from head all shrink (median x0.96, min
+  x0.26); `#92`/`#93` 274x513; the generated case 894. Confirm: a ranks-table row (the five-node chart)
+  asserting P's flow position equals its unhinted one, red at head.
+- **Response:**
+
+### R86-2. Minor. Nothing tests that a child group counts as rank zero
+
+- **Where:** `src/layout/layout-hints.ts:82` (`new Map([[0, groups.flatMap(members)]])`);
+  `src/__tests__/layout-hints.test.ts:286-289` (the order check compares only nodes sharing a `parentId`).
+- **Claim:** with line 82 emptied the suite passes (126/126) while `T --> P / subgraph G / g1 --> g2 / end /
+  T -------> g1` `{P:1}` and a nested-group variant put the group box after P in all four directions. The
+  same rows are what separates a correct R86-1 fix from one that breaks group order.
+- **Suggested change:** add those rows and have the order check treat each `placed.groups` entry as a
+  rank-zero item of its parent. Also noted, not for this change: (1) model-order cycle breaking in nested
+  graphs computes a NaN constraint offset (`assignCompoundModelOrder` deletes `maxModelOrderNodes`); ELK
+  defaults it to 0, but `?? 0` changes 2 unhinted real drawings (`pele-100`, `mermaid-4790`), so it is an
+  open divergence needing its own change; (2) a rank or short edge naming a member of a collapsed Agentflow
+  flow is refused as "unknown node" (`agentflow.md#7` `validate`): refusing is consistent with the drawn
+  graph, the wording is wrong for an authored name.
 - **Response:**
 
