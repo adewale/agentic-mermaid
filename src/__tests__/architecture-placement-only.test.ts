@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { placeArchitectureGraph } from '../basalt/families/architecture/place.ts'
 import { createArchitectureLayout } from '../basalt/families/architecture/positioned.ts'
 import type { RouteProductionOptions } from '../basalt/graph/prepared-producer.ts'
+import { resolveLayoutHints } from '../layout/layout-hints.ts'
 import { parseArchitectureDiagram, architectureToMermaidGraph } from '../architecture/parser.ts'
 import { layoutArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 import { architectureLayoutMetrics, DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
@@ -68,13 +69,12 @@ describe('Architecture placement-only ownership', () => {
     expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])
   })
 
-  test('preserves placement ownership and propagates invalid hints and endpoint defects', () => {
+  test('preserves placement ownership and propagates endpoint defects', () => {
     const source = 'architecture-beta\nservice a(server)[A]\nservice b(server)[B]\na:R-->L:b'
     const { graph, original, place } = placeArchitecture(source)
     const plain = place()
-    expect(place({ layoutHints: { ranks: { a: 0 } } })).toEqual(plain)
+    expect(place({ placementHints: resolveLayoutHints(graph, { ranks: { a: 0 } }) })).toEqual(plain)
     expect(graph).toEqual(original)
-    expect(() => place({ layoutHints: { ranks: { absent: 1 } } })).toThrow('LAYOUT_HINT_INVALID: unknown node')
     expect(() => placeArchitecture(source, broken => { broken.edges[0]!.target = 'missing' }).place()).toThrow('Referenced shape does not exist: missing')
   })
 })

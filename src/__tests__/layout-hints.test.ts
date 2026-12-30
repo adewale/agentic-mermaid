@@ -1,4 +1,5 @@
-import { prepareGraphPlacement, type LayoutEngineOptions } from '../basalt/graph/place/setup.ts'
+import { prepareGraphPlacement } from '../basalt/graph/place/setup.ts'
+import { resolveLayoutHints } from '../layout/layout-hints.ts'
 import { elkPlacementTarget } from '../basalt/graph/place/target.ts'
 import { parseMermaid as parseFlowchart } from '../parser.ts'
 import { expect, test } from 'bun:test'
@@ -9,8 +10,8 @@ import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 const SOURCE = 'flowchart LR\n A --> B\n A --> C\n B --> D\n C --> D\n A --> D'
 
-// The ELK input Basalt's placement stage builds for a graph.
-const placementInput = (graph: MermaidGraph, options: LayoutEngineOptions = {}) => prepareGraphPlacement(graph, options, elkPlacementTarget).elkGraph
+// The ELK input Basalt's placement stage builds for a graph and its hints.
+const placementInput = (graph: MermaidGraph, hints?: GraphLayoutHints) => prepareGraphPlacement(graph, { placementHints: resolveLayoutHints(graph, hints) }, elkPlacementTarget).elkGraph
 
 function layout(source: string, layoutHints?: GraphLayoutHints) {
   const parsed = parseRegisteredMermaid(source)
@@ -88,7 +89,7 @@ test.each(['flowchart LR', 'stateDiagram-v2\n direction LR'])('short-edge hints 
   const graph = parseFlowchart(source.replace(header, 'flowchart LR'))
   const plain = placementInput(graph)
   for (const [selector, index] of [['A->X', 3], ['X->D', 4]] as const) {
-    const input = placementInput(graph, { layoutHints: { shortEdges: [selector] } })
+    const input = placementInput(graph, { shortEdges: [selector] })
     expect(input.edges?.[index]?.layoutOptions).toMatchObject({ 'elk.layered.priority.shortness': '100', 'elk.layered.priority.direction': '100' })
     for (let i = 0; i < 5; i++) if (i !== index) expect(input.edges?.[i]?.layoutOptions).toEqual(plain.edges?.[i]?.layoutOptions)
   }
@@ -123,7 +124,7 @@ test.each(['TD', 'BT', 'LR', 'RL'])('ordered ELK partitions retain authored arro
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error('parse failed')
   const placed = layoutMermaid(parsed.value, { graphLayout: {}, layoutHints: hints })
-  const input = placementInput(parseFlowchart(source), { layoutHints: hints })
+  const input = placementInput(parseFlowchart(source), hints)
   const nodes = new Map(input.children!.map(node => [node.id, node]))
   expect(input.layoutOptions?.['elk.partitioning.activate']).toBe('true')
   expect(nodes.get('DB')!.layoutOptions?.['elk.partitioning.partition']).toBe('1')
@@ -136,7 +137,7 @@ test('ELK partitions are local to the authored container', () => {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error('parse failed')
   const placed = layoutMermaid(parsed.value, { graphLayout: {}, layoutHints: { ranks: { B: 1, X: 1 } } })
-  const input = placementInput(parseFlowchart(source), { layoutHints: { ranks: { B: 1, X: 1 } } })
+  const input = placementInput(parseFlowchart(source), { ranks: { B: 1, X: 1 } })
   const outer = input.children!.find(node => node.id === 'Outer')!
   expect(input.layoutOptions?.['elk.partitioning.activate']).toBe('true')
   expect(outer.layoutOptions?.['elk.partitioning.activate']).toBe('true')
@@ -188,7 +189,7 @@ test('adjacency remains local model order rather than a rank constraint', () => 
   const placed = layout(source, { adjacent: [['C', 'B']] })
   expect(placed.nodes.find(node => node.id === 'C')!.y).toBeLessThan(placed.nodes.find(node => node.id === 'B')!.y)
   const chain = layout('flowchart LR\n A --> B\n B --> C', { adjacent: [['C', 'B']] })
-  const input = placementInput(parseFlowchart('flowchart LR\n A --> B\n B --> C'), { layoutHints: { adjacent: [['C', 'B']] } })
+  const input = placementInput(parseFlowchart('flowchart LR\n A --> B\n B --> C'), { adjacent: [['C', 'B']] })
   expect(input.children!.map(node => node.id)).toEqual(['A', 'C', 'B'])
   expect(input.layoutOptions?.['elk.layered.crossingMinimization.forceNodeModelOrder']).toBe('true')
   expect(input.children!.every(node => node.layoutOptions?.['elk.partitioning.partition'] === undefined)).toBe(true)
@@ -203,7 +204,7 @@ test('ELK rank, order and shortness preferences retain authored reciprocal occur
   expect(renderMermaidSVGWithReceipt(source, { graphLayout: {}, layoutHints: hints }).svg).toBe(first.svg)
   expect(first.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
   const placed = layout(source, hints)
-  const input = placementInput(parseFlowchart(source), { layoutHints: hints })
+  const input = placementInput(parseFlowchart(source), hints)
   const nodes = new Map(input.children!.map(node => [node.id, node]))
   expect(nodes.get('C')!.layoutOptions?.['elk.partitioning.partition']).toBe('1')
   expect(nodes.get('D')!.layoutOptions?.['elk.partitioning.partition']).toBe('2')
@@ -290,16 +291,42 @@ test('a rank keeps the forward links of the unranked flow forward (mermaid#3856)
   for (const node of ranked.nodes) if (node.id !== 'VOIDED') expect({ id: node.id, before: node.x + node.w < voided.x }).toEqual({ id: node.id, before: true })
 })
 
-// An invalid hint is the caller's configuration error. It used to be thrown
-// inside every layout attempt, collected as a certification failure and so
-// reported as an engine defect (INTERNAL_ERROR, CLI exit 4).
+// Two lanes, each a chain, with a hand-off from the first to the second.
+const TWO_LANES = 'swimlane-beta LR\nsubgraph L1[One]\nA[a] --> B[b]\nB --> C[c]\nend\nsubgraph L2[Two]\nX[x] --> Y[y]\nY --> Z[z]\nend\nB --> X'
+
+// A Swimlane resolves its hints against the whole graph before it splits into
+// lanes. Each lane used to be laid out with every hint, so a name from another
+// lane was an unknown node and a valid hint failed the render.
+test('hints naming nodes and edges of different lanes draw a Swimlane', () => {
+  const hints = { ranks: { A: 1, Y: 1 }, adjacent: [['C', 'B']], shortEdges: ['X->Y', 'B->X'] }
+  expect(verifyMermaid(TWO_LANES, { renderOptions: { layoutHints: hints } }).warnings).toEqual([])
+  const parsed = parseRegisteredMermaid(TWO_LANES)
+  if (!parsed.ok) throw new Error('parse failed')
+  const placed = layoutMermaid(parsed.value, { layoutHints: hints })
+  expect(placed.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(['A->B', 'B->C', 'B->X', 'X->Y', 'Y->Z'])
+  // Y's rank takes it past C, a rank-zero task of the other lane.
+  const node = (id: string) => placed.nodes.find(candidate => candidate.id === id)!
+  expect(node('Y').x).toBeGreaterThan(node('C').x + node('C').w)
+})
+
+// An invalid hint is the caller's configuration error, in every family that
+// takes hints, named as written. It used to be thrown inside every layout
+// attempt, collected as a certification failure and so reported as an engine
+// defect (INTERNAL_ERROR, CLI exit 4); a Swimlane lane reported the first
+// name of another lane instead of the typo.
 test.each([
-  { ranks: { absent: 1 } },
-  { adjacent: [['A', 'absent']] },
-  { adjacent: [['B', 'C'], ['C', 'D']] },
-  { adjacent: [['B', 'B']] },
-  { shortEdges: ['absent'] },
-])('invalid hints are configuration errors, not engine defects: %j', layoutHints => {
-  const warnings = verifyMermaid(SOURCE, { renderOptions: { layoutHints } }).warnings
-  expect(warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'config', reason: expect.stringContaining('LAYOUT_HINT_INVALID') })])
+  ...[
+    { ranks: { absent: 1 } },
+    { adjacent: [['A', 'absent']] },
+    { adjacent: [['B', 'C'], ['C', 'D']] },
+    { adjacent: [['B', 'B']] },
+    { shortEdges: ['absent'] },
+  ].map(layoutHints => ({ source: SOURCE, layoutHints, reason: 'LAYOUT_HINT_INVALID: ' })),
+  ...['stateDiagram-v2\n A --> B', 'usecase-beta\nactor A\nB("b")\nA --> B', 'agentflow-beta TB\nA --> B', TWO_LANES].map(source => ({ source, layoutHints: { ranks: { B: 1, Zq: 1 } }, reason: 'LAYOUT_HINT_INVALID: unknown node "Zq"' })),
+  { source: TWO_LANES, layoutHints: { ranks: { Y: 1, Zq: 1 } }, reason: 'LAYOUT_HINT_INVALID: unknown node "Zq"' },
+  { source: TWO_LANES, layoutHints: { adjacent: [['B', 'X']] }, reason: 'LAYOUT_HINT_INVALID: adjacent nodes need the same container' },
+  { source: TWO_LANES, layoutHints: { shortEdges: ['X->Y', 'A->Zq'] }, reason: 'LAYOUT_HINT_INVALID: unknown edge "A->Zq"' },
+])('invalid hints are configuration errors, not engine defects: $layoutHints in $source', ({ source, layoutHints, reason }) => {
+  const warnings = verifyMermaid(source, { renderOptions: { layoutHints } }).warnings
+  expect(warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'config', reason: expect.stringContaining(reason) })])
 })

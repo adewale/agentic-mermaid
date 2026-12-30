@@ -1022,10 +1022,15 @@ read **Breaking changes** before upgrading.
   layers aside, and hinted containers skip post-compaction, which ignored
   partitions. Ranks that leave every node in rank zero still leave the drawing
   unchanged.
-- An invalid layout hint (an unknown node or edge, conflicting or repeated
-  adjacency) is a configuration error: `verify` reports `RENDER_FAILED` with
-  `origin: "config"` and `am render` exits 2. It was reported as
-  `INTERNAL_ERROR` (exit 4) after failing every layout attempt.
+- Layout hints are resolved once per render, against the whole diagram,
+  before any layout attempt. An invalid hint (an unknown node or edge,
+  conflicting or repeated adjacency) is a configuration error in every family
+  that takes hints: `verify` reports `RENDER_FAILED` with `origin: "config"`
+  and `am render` exits 2. It was reported as `INTERNAL_ERROR` (exit 4) after
+  failing every layout attempt. A Swimlane hint may now name tasks and links
+  of any lane: each lane was laid out with every hint, so a name from another
+  lane failed the render as an unknown node (20 of the 21 real Swimlanes
+  failed with one valid rank).
 - Graph-family geometry leaves ELK on a 1/128 px layout grid. Sizes handed
   to ELK (cards, captions, ports) round up to a multiple of 1/64 px, never
   narrower than their measured text; every coordinate ELK returns snaps to the

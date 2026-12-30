@@ -10,7 +10,6 @@ import { LayoutPassContractError } from './pass.ts'
 export { MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, withinLayoutPreferenceBudget } from './pass.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { DeferredDependencyError, LayoutCertificationError, type LayoutCertificationAttempt } from './certification-error.ts'
-import { RenderConfigError } from '../render-options-snapshot.ts'
 import type { LayoutCertificationViolation, UncertifiedLayoutReceipt } from './uncertified-layout.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
@@ -424,9 +423,8 @@ export function certifyLayoutCandidateValue<Value>(read: FinalCandidateAuthority
       } : {}),
     }
   } catch (error) {
-    // A successful alternative cannot hide a broken pass, an exceeded input work
-    // limit or the caller's invalid configuration, which every attempt shares.
-    if (strictProducer || read.optionalBudgetExceeded(error) || error instanceof LayoutPassContractError || error instanceof DiagramWorkLimitError || error instanceof DeferredDependencyError || error instanceof RenderConfigError) throw error
+    // A successful alternative cannot hide a broken pass or exceeded input work limit.
+    if (strictProducer || read.optionalBudgetExceeded(error) || error instanceof LayoutPassContractError || error instanceof DiagramWorkLimitError || error instanceof DeferredDependencyError) throw error
     return { attempt: { strategy: candidate.strategy, violations: [error instanceof Error ? error.message : String(error)] } }
   }
 }
