@@ -217,8 +217,16 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   // is reported as CHECK_BUDGET and never certified. Context and occurrence
   // uncertainty above remains binding either way.
   const budget = createPaintWork(MAX_OCCLUSION_OPERATIONS, emissionWork), work = budget.step
+  // The staged writer's only changes here are text bounds and turned
+  // outlines. Keep both sets of bounds through each text-dependent query.
+  // Share a traversal only if it found the same contacts, in the same
+  // order, with the same charges. Otherwise the staged writer checks its
+  // own evidence. Shape and marker geometry are identical by construction.
+  const staged = stagedPaint.get(inspection)
+  const parallel = staged && staged !== inspection ? staged.primitives : undefined
+  let agrees = true
   const surfaces = tree(solidInteriors(scene, inspection.primitives), work)
-  type TextBatch = { bounds: Rectangle; order: number; count: number; surfaces?: Surface[] | null }
+  type TextBatch = { staged?: Rectangle; bounds: Rectangle; order: number; count: number; surfaces?: Surface[] | null }
   const textBatches = new Map<readonly SceneOwner[], TextBatch>(), texts: ScenePaintPrimitive[] = [], connectors: ScenePaintPrimitive[] = []
   // Immutable sibling occurrences can share one conservative lookup without
   // sharing a visibility exemption. Exact paint order and bounds remain per text.
@@ -229,8 +237,13 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     texts.push(primitive)
     if (!primitive.ancestors.length) continue
     const batch = textBatches.get(primitive.ancestors)
-    if (batch) { batch.bounds = unionSceneBounds(batch.bounds, primitive.bounds)!; batch.order = Math.min(batch.order, primitive.order); batch.count++ }
-    else textBatches.set(primitive.ancestors, { bounds: primitive.bounds!, order: primitive.order, count: 1 })
+    const stagedBand = parallel?.[primitive.order]?.bounds
+    if (batch) {
+      if (stagedBand) batch.staged = unionSceneBounds(batch.staged, stagedBand)
+      batch.bounds = unionSceneBounds(batch.bounds, primitive.bounds)!
+      batch.order = Math.min(batch.order, primitive.order)
+      batch.count++
+    } else textBatches.set(primitive.ancestors, { staged: stagedBand, bounds: primitive.bounds!, order: primitive.order, count: 1 })
   }
   let endpointRoles: Map<string, Set<string>> | undefined
   const ambiguousEndpoint = (id: string): boolean => {
@@ -261,12 +274,17 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     }
     return ambiguous ? 'ambiguous' : 'unrelated'
   }
-  const textSurfaces = (branch: Tree | undefined, bounds: Rectangle, order: number, found: Surface[], allowance?: { remaining: number }): void => {
-    if (budget.exhausted || allowance && (allowance.remaining-- <= 0 || found.length > 16) || !work() || !branch || branch.lastOrder <= order || !overlaps(branch.bounds, bounds)) return
-    if (!branch.leaves) { textSurfaces(branch.left, bounds, order, found, allowance); textSurfaces(branch.right, bounds, order, found, allowance); return }
+  const matchingOverlap = (box: Rectangle, bounds: Rectangle, alternate: Rectangle | undefined): boolean => {
+    const hit = overlaps(box, bounds)
+    if (alternate && bounds !== alternate && overlaps(box, alternate) !== hit) agrees = false
+    return hit
+  }
+  const textSurfaces = (branch: Tree | undefined, bounds: Rectangle, order: number, found: Surface[], alternate: Rectangle | undefined, allowance?: { remaining: number }): void => {
+    if (budget.exhausted || allowance && (allowance.remaining-- <= 0 || found.length > 16) || !work() || !branch || branch.lastOrder <= order || !matchingOverlap(branch.bounds, bounds, alternate)) return
+    if (!branch.leaves) { textSurfaces(branch.left, bounds, order, found, alternate, allowance); textSurfaces(branch.right, bounds, order, found, alternate, allowance); return }
     for (const surface of branch.leaves) {
       if (allowance && allowance.remaining-- <= 0 || !work()) return
-      if (surface.primitive.order > order && overlaps(surface.bounds, bounds)) { found.push(surface); if (allowance && found.length > 16) return }
+      if (surface.primitive.order > order && matchingOverlap(surface.bounds, bounds, alternate)) { found.push(surface); if (allowance && found.length > 16) return }
     }
   }
   for (const primitive of texts) {
@@ -278,16 +296,20 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       if (!batch.surfaces) {
         found = []
         const allowance = { remaining: 64 }
-        textSurfaces(surfaces, batch.bounds, batch.order, found, allowance)
+        textSurfaces(surfaces, batch.bounds, batch.order, found, batch.staged, allowance)
         batch.surfaces = allowance.remaining >= 0 && found.length <= 16 ? found : null
       }
       found = batch.surfaces ?? undefined
     }
-    if (!found) { found = []; textSurfaces(surfaces, primitive.bounds!, primitive.order, found) }
+    const alternate = parallel?.[primitive.order]
+    if (!found) { found = []; textSurfaces(surfaces, primitive.bounds!, primitive.order, found, alternate?.bounds) }
     const textOutline = scenePrimitiveTurnedOutline(primitive)
     for (const surface of found) {
       if (!work()) break
-      if (surface.primitive.order <= primitive.order || !overlaps(surface.bounds, primitive.bounds!)) continue
+      if (surface.primitive.order <= primitive.order || !matchingOverlap(surface.bounds, primitive.bounds!, alternate?.bounds)) continue
+      // A later solid surface touching changed text needs the full
+      // outline and interior checks on its own band.
+      if (alternate && alternate !== primitive) agrees = false
       // Turned text or artwork overfills its axis-aligned box; their exact
       // convex outlines prove the pair apart where the boxes only meet.
       const surfaceOutline = scenePrimitiveTurnedOutline(surface.primitive)
@@ -412,6 +434,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   // of the text's own owner (a connector and its labels) is the owner's
   // composition, not a crossing.
   const textInk = buildInkTree(texts.map(primitive => ({ primitive, bounds: primitive.bounds! })), item => item.bounds) as InkTree<{ primitive: ScenePaintPrimitive; bounds: Rectangle }> | undefined
+  const stagedInk = parallel ? buildInkTree(texts.map(primitive => ({ primitive, bounds: parallel[primitive.order]!.bounds! })), item => item.bounds) : undefined
   const haloed = new Map<ScenePaintPrimitive, boolean>()
   const hasOpaqueHalo = (primitive: ScenePaintPrimitive): boolean => {
     if (!haloed.has(primitive)) {
@@ -424,7 +447,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     }
     return haloed.get(primitive)!
   }
-  const coveredBetween = (band: Rectangle, after: number, before: number, region: readonly Point2D[] = boxCorners(band)): boolean => {
+  const coveredBetween = (work: () => boolean, band: Rectangle, after: number, before: number, region: readonly Point2D[] = boxCorners(band)): boolean => {
     let found = false
     const walk = (branch: Tree | undefined): void => {
       if (found || budget.exhausted || !work() || !branch || branch.lastOrder <= after || !overlaps(branch.bounds, band)) return
@@ -455,7 +478,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       const world = transformedBounds(bounds, transform)
       return world && expandSceneBounds(world, extent)
     }
-    const pathSegmentsApart = (path: PaintPathRead, extent: number, nonScaling: boolean, band: Rectangle): boolean => {
+    const pathSegmentsApart = (work: () => boolean, path: PaintPathRead, extent: number, nonScaling: boolean, band: Rectangle): boolean => {
       let clear = true
       const ok = paintPathSegments(path, part => {
         if (!work()) return false
@@ -465,7 +488,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       }, work)
       return ok && clear
     }
-    let apart: (band: Rectangle) => boolean
+    let apart: (work: () => boolean, band: Rectangle) => boolean
     if (node?.kind === 'connector') {
       if (node.lineStyle === 'invisible') continue
       const width = Number.parseFloat(String(node.stroke.width)), opacity = Number(node.stroke.opacity ?? 1)
@@ -476,7 +499,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       const geometry = node.route.geometry
       const points = geometry.kind === 'line' ? [{ x: geometry.x1(), y: geometry.y1() }, { x: geometry.x2(), y: geometry.y2() }] : geometry.kind === 'polyline' ? geometry.points() : undefined
       const reach = points && extent !== undefined && Number.isFinite(width) ? openPolylineReach(points, node.route.closed === true, width, node.stroke, extent, skippableSegment(leastStretch(matrix))) : undefined
-      apart = (band: Rectangle): boolean => {
+      apart = (work: () => boolean, band: Rectangle): boolean => {
         // A ribbon's region is not proved apart from what its outline encloses.
         if (sketched === 'filled' || extent === undefined || !Number.isFinite(width) || !matrix.every(Number.isFinite)) return false
         if (points && reach) {
@@ -486,7 +509,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
           }
           return true
         }
-        return geometry.kind === 'path' && pathSegmentsApart(geometry.path(), extent, node.stroke.nonScaling, band)
+        return geometry.kind === 'path' && pathSegmentsApart(work, geometry.path(), extent, node.stroke.nonScaling, band)
       }
     } else if (node?.kind === 'shape' && sketched) {
       const paint = node.paint, geometry = node.geometry
@@ -496,32 +519,49 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
         || sceneGroupOpacity(paint.opacity) === 0 || sceneGroupOpacity(sketched === 'filled' ? paint.fillOpacity : paint.strokeOpacity) === 0) continue
       const extent = paintedStrokeExtent(paint, geometry.kind !== 'line')
       const nonScaling = paint.vectorEffect === 'non-scaling-stroke'
-      apart = (band: Rectangle): boolean => {
+      apart = (work: () => boolean, band: Rectangle): boolean => {
         if (sketched === 'filled' || extent === undefined || !matrix.every(Number.isFinite)) return false
-        if (geometry.kind === 'path') return pathSegmentsApart(geometry.path(), extent, nonScaling, band)
+        if (geometry.kind === 'path') return pathSegmentsApart(work, geometry.path(), extent, nonScaling, band)
         if (geometry.kind !== 'line') return false
         const ink = segmentInk(rectangleFromEdges(Math.min(geometry.x1(), geometry.x2()), Math.min(geometry.y1(), geometry.y2()), Math.max(geometry.x1(), geometry.x2()), Math.max(geometry.y1(), geometry.y2())), extent, nonScaling)
         return !!ink && !overlaps(ink, band)
       }
     } else continue
-    const visitText = (branch: InkTree<{ primitive: ScenePaintPrimitive; bounds: Rectangle }> | undefined): void => {
-      if (budget.exhausted || !work() || !branch || !overlaps(branch.bounds, primitive.bounds!)) return
-      if (!branch.leaves) { visitText(branch.left as typeof branch); visitText(branch.right as typeof branch); return }
+    const underText = (charge: () => boolean, text: ScenePaintPrimitive, band: Rectangle): boolean => {
+      if (apart(charge, band)) return false
+      // Only the part of the text box the line's ink can reach needs a cover.
+      const ink = primitive.bounds!
+      const reached = rectangleFromEdges(Math.max(band.x, ink.x), Math.max(band.y, ink.y), Math.min(band.right, ink.right), Math.min(band.bottom, ink.bottom))
+      return !coveredBetween(charge, reached, primitive.order, text.order, scenePrimitiveTurnedOutline(text) ?? boxCorners(reached))
+    }
+    const visitText = (branch: InkTree<{ primitive: ScenePaintPrimitive; bounds: Rectangle }> | undefined, twin: typeof stagedInk): void => {
+      // Both trees split by count at the same midpoint. Their shapes
+      // match, but a changed axis or sort key can reorder the leaves.
+      if (budget.exhausted || !work() || !branch || !matchingOverlap(primitive.bounds!, branch.bounds, twin?.bounds)) return
+      if (!branch.leaves) { visitText(branch.left as typeof branch, twin?.left); visitText(branch.right as typeof branch, twin?.right); return }
+      let index = 0
       for (const { primitive: text, bounds: band } of branch.leaves) {
+        const written = twin?.leaves?.[index++]
+        if (written && written.primitive !== text) agrees = false
         if (!work()) return
         // Sketched ink is not the owner's composition: the crisp mark it
         // replaced did not draw there.
-        if (text.order <= primitive.order || !overlaps(band, primitive.bounds!) || !sketched && ownedBy(text, primitive) || hasOpaqueHalo(text)) continue
+        if (text.order <= primitive.order || !matchingOverlap(primitive.bounds!, band, written?.bounds) || !sketched && ownedBy(text, primitive) || hasOpaqueHalo(text)) continue
         if (++pairs > MAX_OCCLUSION_PAIRS) { budget.stop(); return }
-        if (apart(band)) continue
-        // Only the part of the text box the line's ink can reach needs a cover.
-        const ink = primitive.bounds!
-        const reached = rectangleFromEdges(Math.max(band.x, ink.x), Math.max(band.y, ink.y), Math.min(band.right, ink.right), Math.min(band.bottom, ink.bottom))
-        if (coveredBetween(reached, primitive.order, text.order, scenePrimitiveTurnedOutline(text) ?? boxCorners(reached))) continue
-        potentialOcclusion(text.id, primitive.id, 'Earlier line ink runs under occupied text with no opaque cover painted between them; the text\'s legibility is unverified')
+        const changed = written && written.bounds !== band && agrees
+        const start = changed ? budget.operations : 0
+        const under = underText(work, text, band)
+        if (changed && !budget.exhausted) {
+          // Compare just this contact. Exhausting its original charge
+          // disqualifies sharing even when both tests concluded "clear".
+          let remaining = budget.operations - start
+          const other = parallel![text.order]!
+          if (underText(() => --remaining >= 0, other, written.bounds) !== under || remaining !== 0) agrees = false
+        }
+        if (under) potentialOcclusion(text.id, primitive.id, 'Earlier line ink runs under occupied text with no opaque cover painted between them; the text\'s legibility is unverified')
       }
     }
-    visitText(textInk)
+    visitText(textInk, stagedInk)
   }
   type MarkerTarget = { primitive: ScenePaintPrimitive; position: 'start' | 'mid' | 'end'; clipped?: Rectangle; pieces?: () => readonly MarkerPaintPiece[] | undefined; anchor: ScenePoint; repaint: string; bounds: Rectangle; hull?: readonly ScenePoint[]; padding?: number; symbolBand?: number; witnesses?: readonly ScenePoint[]; actualInk: boolean; strokeProof: () => MarkerPolygonProof | undefined; paintIdentity?: string; semantic: boolean; mayFill: boolean }
   const lastMarkers = new Map<string, MarkerTarget>()
@@ -622,7 +662,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     for (const primitive of texts) {
       if (!work()) break
       if (primitive.kind !== 'text' || primitive.coverage !== 'measured' || primitive.visibility === 'conditional'
-        || !primitive.bounds || !overlaps(primitive.bounds, target.bounds)) continue
+        || !primitive.bounds || !matchingOverlap(target.bounds, primitive.bounds, parallel?.[primitive.order]?.bounds)) continue
       // A marker proved to paint no fill and no stroke hides no text.
       const proof = target.strokeProof()
       if (proof?.fill === 'absent' && proof.stroke === 'absent') break
@@ -666,6 +706,9 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
           const b = primitive.bounds
           if (primitive.order <= later.primitive.order || primitive.coverage === 'non-painting') continue
           if (!b) { restored = true; break }
+          // A text band can restore a marker witness. A changed band on
+          // this path needs the staged writer's own traversal.
+          if (parallel && parallel[primitiveIndex] !== primitive) agrees = false
           if (b.x > proof.x || proof.x > b.right || b.y > proof.y || proof.y > b.bottom) continue
           const source = paintPrimitiveReadSource(primitive)
           if (source?.kind === 'connector' && Number(source.stroke.opacity) === 0) {
@@ -698,6 +741,13 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   // pairs meet. Those requests always run the staged checker themselves.
   if (!budget.exhausted && !indexedText && emissionWork?.operations !== undefined && stagedPaint.has(inspection)) {
     stagedCheckerOperations.set(inspection, budget.operations - emissionWork.operations)
+    if (parallel && agrees && staged) {
+      const { viewport: other, repaired: expanded } = paintViewport(scene.width, scene.height, staged)
+      if (expanded === repaired && other.x === viewport.x && other.y === viewport.y && other.width === viewport.width && other.height === viewport.height &&
+        parallel.every((p, i) => p === inspection.primitives[i] || contains(finalBounds, p.bounds!, ARITHMETIC_NOISE) === contains(finalBounds, inspection.primitives[i]!.bounds!, ARITHMETIC_NOISE))) {
+        stagedPaint.set(inspection, inspection)
+      }
+    }
   }
   if (budget.exhausted) issue({ code: 'CHECK_BUDGET', message: `Occlusion checking reached its ${MAX_OCCLUSION_PAIRS}-pair or ${MAX_OCCLUSION_OPERATIONS}-operation limit` })
   // Mandatory final certification of the chosen viewport, including markers.

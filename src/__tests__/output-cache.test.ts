@@ -450,6 +450,23 @@ test('the SVG after verify keeps its own receipt when admission or paint coverag
   }
 }))
 
+// The reverse edge reaches a text band whose emitted and prepared
+// extents differ. The same bounded contact check serves both receipts.
+test('a rounded text band that keeps the same contacts needs one paint check', () => asPackaged(() => {
+  const source = 'flowchart LR\n   A == text ==> B\n   B --> agent1[Refund]\n   B --> A\n'
+  const read = () => [renderMermaidSVGWithReceipt(source).receipt, layoutMermaidWithReceipt(source).receipt]
+  const fresh = withCache(false, () => json(read()))
+  let checks = 0
+  const result = withCache(true, () => withPerformanceObserver(event => {
+    if (event.kind === 'work' && event.owner === 'paint-certification') checks += event.units
+  }, () => {
+    verifyMermaid(source)
+    return json(read())
+  }))
+  expect(result).toBe(fresh)
+  expect(checks).toBe(1)
+}))
+
 // At 700 edges both checks pass but the two indexes visit different
 // branches after rounding. At 725 only the positioned draw hits its limit.
 // In both cases the staged receipt must still equal a fresh one in full.

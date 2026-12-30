@@ -18,8 +18,9 @@ export const stagedCheckerOperations = new WeakMap<object, number>()
 // The verifier uses prepared layout metrics. A staged writer uses the
 // actual cursor, fitted advances and fragment positions. Even a one-ULP
 // change can alter an index's comparison count. Collect that writer's
-// inputs during the only SVG write. A different band needs its own
-// checker traversal but none of the other marks need copying.
+// inputs during the only SVG write. Only changed bands need copying.
+// The checker can discharge both readings together when the bands give
+// the same predicate results and accounting.
 export const stagedPaint = new WeakMap<ScenePaintGeometryInspection, ScenePaintGeometryInspection>()
 const written = (n: number) => Number(formatSvgNumber(n))
 export function createStagedTextCapture(font: string) {
@@ -56,7 +57,8 @@ export function createStagedTextCapture(font: string) {
     finish(paint: ScenePaintGeometryInspection) {
       if (!valid) return
       const previous = unmeasuredPaintText(paint)
-      if (!changes && previous.length === unmeasured.length && previous.every((row, i) => row.id === unmeasured[i]!.id && row.text === unmeasured[i]!.text && row.reason === unmeasured[i]!.reason)) {
+      if (previous.length !== unmeasured.length || !previous.every((row, i) => row.id === unmeasured[i]!.id && row.text === unmeasured[i]!.text && row.reason === unmeasured[i]!.reason)) return
+      if (!changes) {
         stagedPaint.set(paint, paint)
         return
       }
