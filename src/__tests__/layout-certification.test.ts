@@ -699,45 +699,81 @@ describe('bounded final layout certification', () => {
   // The dual of member containment: a node a group does not hold, even
   // through a nested group, may neither cross its frame nor sit within it.
   // Rows: drawn geometry (the RL repro; a reversed-direction group under rank
-  // hints), then edits of a drawn layout. Only roundoff is tolerated.
-  const foreignFrames = (source: string, options: RenderOptions, edit: (positioned: PositionedGraph, group: (id: string) => PositionedGroup, node: (id: string) => PositionedGraph['nodes'][number]) => void): string[][] => {
+  // hints), then edits of a drawn layout. Only roundoff is tolerated. Each
+  // row reads the structured containment violations of a drawable candidate.
+  type Edit = (positioned: PositionedGraph, group: (id: string) => PositionedGroup, node: (id: string) => PositionedGraph['nodes'][number]) => void
+  const edited = (source: string, options: RenderOptions, edit: Edit): { graph: MermaidGraph; positioned: PositionedGraph } => {
     const graph = parseMermaid(source)
     const positioned = structuredClone(basaltLayout(graph, options))
     const groups = [...positioned.groups]
     for (let cursor = 0; cursor < groups.length; cursor++) groups.push(...groups[cursor]!.children)
     edit(positioned, id => groups.find(group => group.id === id)!, id => positioned.nodes.find(node => node.id === id)!)
-    const result = certifyCandidate(graph, resolveRenderStyle(options), { strategy: 'drawn', produce: () => positioned })
-    return result.attempt.violations.flatMap(text => {
-      const found = /^node (\S+): across or inside group (\S+),/.exec(text)
-      return found ? [[found[2]!, found[1]!]] : []
-    })
+    return { graph, positioned }
   }
-  const besideFrame = (gap: number) => (positioned: PositionedGraph, group: (id: string) => PositionedGroup, node: (id: string) => PositionedGraph['nodes'][number]) => {
+  const containment = new Set(['foreignFrameOverlaps', 'groupBreaches'])
+  const besideFrame = (gap: number): Edit => (positioned, group, node) => {
     const frame = group('S'), b = node('B')
     b.x = frame.x + frame.width - gap
     b.y = frame.y + frame.height / 2 - b.height / 2
     positioned.width = Math.max(positioned.width, b.x + b.width + 40)
     positioned.height = Math.max(positioned.height, b.y + b.height + 40)
   }
-  test.each<[string, string, RenderOptions, Parameters<typeof foreignFrames>[2], string[][]]>([
-    ['a drawn node across the bottom of a foreign frame', 'flowchart RL\nsubgraph G0\nM0_1 --> M0_1\nM0_0 --> M0_2\nend\nN1 --> N2\nM0_0 --> N3\nN1 --> N3', {}, () => {}, [['G0', 'N1']]],
-    ['a drawn node inside a reversed-direction group under rank hints', 'flowchart LR\nsubgraph G0\ndirection RL\nM0_2 --> M0_0\nM0_1 --> M0_1\nend\nM1_0 --> M0_0\nN4 ----> M1_0', { layoutHints: { ranks: { M0_0: 1, M0_1: 2 } } }, () => {}, [['G0', 'M1_0']]],
-    ['a node wholly inside a foreign frame', 'flowchart LR\nsubgraph S\nA\nend\nB', {}, (positioned, group, node) => {
-      const frame = group('S'), b = node('B')
-      frame.width += b.width + 40
-      b.x = frame.x + frame.width - b.width - 20
-      b.y = frame.y + frame.height - b.height - 10
-      positioned.width = Math.max(positioned.width, frame.x + frame.width + 40)
-    }, [['S', 'B']]],
+  const foreignInside: Edit = (positioned, group, node) => {
+    const frame = group('S'), b = node('B')
+    frame.width += b.width + 40
+    b.x = frame.x + frame.width - b.width - 20
+    b.y = frame.y + frame.height - b.height - 10
+    positioned.width = Math.max(positioned.width, frame.x + frame.width + 40)
+  }
+  const foreign = (targets: string[]) => ({ kind: 'foreignFrameOverlaps', targets })
+  test.each<[string, string, RenderOptions, Edit, Array<{ kind: string; targets: readonly string[] }>]>([
+    ['a drawn node across the bottom of a foreign frame', 'flowchart RL\nsubgraph G0\nM0_1 --> M0_1\nM0_0 --> M0_2\nend\nN1 --> N2\nM0_0 --> N3\nN1 --> N3', {}, () => {}, [foreign(['G0', 'N1'])]],
+    ['a drawn node inside a reversed-direction group under rank hints', 'flowchart LR\nsubgraph G0\ndirection RL\nM0_2 --> M0_0\nM0_1 --> M0_1\nend\nM1_0 --> M0_0\nN4 ----> M1_0', { layoutHints: { ranks: { M0_0: 1, M0_1: 2 } } }, () => {}, [foreign(['G0', 'M1_0'])]],
+    ['a node wholly inside a foreign frame', 'flowchart LR\nsubgraph S\nA\nend\nB', {}, foreignInside, [foreign(['S', 'B'])]],
     ['a member of the outer group only, across the inner frame', 'flowchart LR\nsubgraph P\nsubgraph C\nA\nend\nB\nend', {}, (_positioned, group, node) => {
+      // B, drawn below C inside P, slides up across C's bottom edge.
       const inner = group('C'), b = node('B')
-      b.x = inner.x + inner.width - b.width / 2
-      b.y = inner.y + inner.height / 2 - b.height / 2
-    }, [['C', 'B']]],
+      b.y = inner.y + inner.height - 4
+    }, [foreign(['C', 'B'])]],
     ['a node beside the frame, touching it within roundoff', 'flowchart LR\nsubgraph S\nA\nend\nB', {}, besideFrame(5e-7), []],
-    ['a node beside the frame, overlapping it past roundoff', 'flowchart LR\nsubgraph S\nA\nend\nB', {}, besideFrame(2e-6), [['S', 'B']]],
+    ['a node beside the frame, overlapping it past roundoff', 'flowchart LR\nsubgraph S\nA\nend\nB', {}, besideFrame(2e-6), [foreign(['S', 'B'])]],
   ])('a node a group does not hold may not cross or enter its frame: %s', (_name, source, options, edit, expected) => {
-    expect(foreignFrames(source, options, edit)).toEqual(expected)
+    const { graph, positioned } = edited(source, options, edit)
+    const result = certifyCandidate(graph, resolveRenderStyle(options), { strategy: 'drawn', produce: () => positioned })
+    expect(result.certified ?? result.drawable).toBeDefined()
+    expect((result.drawable?.violations ?? []).filter(violation => containment.has(violation.kind)).map(({ kind, targets }) => ({ kind, targets }))).toEqual(expected)
+  })
+
+  test('a node across a foreign frame reaches agents and strict safety', () => {
+    const source = 'flowchart RL\nsubgraph G0\nM0_1 --> M0_1\nM0_0 --> M0_2\nend\nN1 --> N2\nM0_0 --> N3\nN1 --> N3'
+    const verdict = verifyMermaid(source)
+    expect(verdict.ok).toBe(false)
+    expect(verdict.warnings).toContainEqual(expect.objectContaining({ code: 'LAYOUT_UNCERTIFIED', violation: 'foreignFrameOverlaps', targets: ['G0', 'N1'] }))
+    expect(() => renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })).toThrow(LayoutCertificationError)
+  })
+
+  test('report safety prefers one cosmetic violation to one foreign frame overlap', () => {
+    const source = 'flowchart LR\nsubgraph S\nA --> B\nend\nC'
+    // C wholly inside S, below the A-B row: one misleading violation.
+    const { graph, positioned: inside } = edited(source, {}, (positioned, group, node) => {
+      const frame = group('S'), c = node('C')
+      frame.height += c.height + 40
+      c.x = frame.x + 10
+      c.y = frame.y + frame.height - c.height - 10
+      positioned.height = Math.max(positioned.height, frame.y + frame.height + 40)
+    })
+    // A diagonal step on A->B without a straight certificate: one cosmetic violation.
+    const { positioned: detoured } = edited(source, {}, positioned => {
+      const edge = positioned.edges[0]!, [a, b] = edge.points
+      const mid = (a!.x + b!.x) / 2
+      delete edge.routeCertificate
+      edge.points = [a!, { x: mid, y: a!.y }, { x: mid + 4, y: a!.y + 4 }, { x: mid + 4, y: b!.y }, b!]
+    })
+    const drawn = (candidates: Array<[string, PositionedGraph]>) => certifyLayoutCandidates(graph, resolveRenderStyle({}),
+      candidates.map(([strategy, positioned]) => ({ strategy, produce: () => structuredClone(positioned) })), undefined, true).uncertifiedLayout!
+    expect(drawn([['inside', inside]]).violations.map(violation => violation.kind)).toEqual(['foreignFrameOverlaps'])
+    expect(drawn([['detour', detoured]]).violations.map(violation => violation.kind)).toEqual(['diagonalSegments'])
+    expect(drawn([['inside', inside], ['detour', detoured]]).strategy).toBe('detour')
   })
 
   test('exhaustion stops after four attempts and never returns the least-bad candidate', () => {

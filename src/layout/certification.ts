@@ -247,6 +247,9 @@ export function layoutCorrespondenceFindings<Node, Edge, Group, Note>(graph: Lay
     // The dual: a node this group does not hold, even through a nested
     // group, may neither cross its frame nor sit within it, where it reads as
     // a member. With the same roundoff, a node beside the frame may touch it.
+    // Where a family certifies its placement candidates through this function
+    // and then draws its own geometry (Architecture, withFamilyPlacement), the
+    // rule judges those candidates, not the final drawing.
     const frame = read.groupFrame(group), holds = heldNodes(authored)
     for (const [nodeId, box] of nodeFrames()) {
       if (holds.has(nodeId)) continue
