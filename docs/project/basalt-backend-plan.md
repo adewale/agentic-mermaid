@@ -2853,6 +2853,25 @@ shared run there, a finding §2 of `diagram-quality.md` ranks above crossings, b
 sibling row on `frankenmermaid-14`. The lane removes the shared run on `rs-renderer#152` and tries to avoid
 the split row; the fix merges only if `quality:impact` over the 657 real diagrams shows nothing worse.
 
+**110. A source is admitted once, and a character reference is content, never syntax (owner, 30 December,
+about 11:40 UTC: "Solve 1, 2 and 5 in Basalt in a principled correctness by construction way that also
+preserves performance. Check if the same problem crops up anywhere else").** Today `normalizeMermaidSource`
+makes a decoded render view (the `xml-entity` rewrite in `cleanupMermaidSource`) and an authored view; the
+drawing parses one and the typed parse another, so references act as syntax in 22 of 33 families (236 of
+354 probed positions) and the two readings already disagree on 24 positions (gitGraph, Gantt, Timeline, XY
+chart, Block) and on CI machine 2's finding H. Pinned Mermaid protects references before lexing. The
+three items, solved in Basalt before the pull request, at their cause: (1) the #636 fix (decision 109) removes
+`rs-renderer#152`'s shared run in the router or port choice, not the ranking; (2) a Sequence participant ID
+that cannot be written back is refused by the parser's one rule, for the drawing as for the editor; (5) one
+admitted reading of the source feeds every surface (drawing, ASCII, layout, typed parse, verify), and as in
+pinned Mermaid a reference is protected before any grammar reads the source and decoded only as display text
+after parsing; one standing where syntax is required is refused at admission, the same on every surface, with
+a message naming it; the header-separator write-out (decision 106(5)), the keyword-letter reading and the
+families' decode-into-syntax branches are deleted. Performance must not regress (one pass, fewer views).
+Other places where one input is admitted by two readers with different rules are audited and reported. This
+supersedes decision 106(5)'s generous reading of reference-spelled headers. The draft pull request (question
+3) is not decided. 0 of 657 real diagrams use a reference as syntax or a colon ID.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
