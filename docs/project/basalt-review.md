@@ -6716,7 +6716,7 @@ generated input. Not merged.
   and Swimlane.
 - **Suggested change:** none in this change (generated input only, no wrong drawing certified); a candidate-level
   group-overlap check would have to reuse the rubric's rule (0.5 px, containment exempt), not a second one.
-- **Response:**
+- **Response:** recorded, no code (merged in `d7a495f2f`): generated input only, the class predates the change, and no wrong drawing certifies because `flowchart:final` refuses it; a candidate-level group-overlap check would reuse the rubric's rule rather than add a second.
 
 ### R88-2. Minor. In Architecture the rule judges a placement that Architecture's later stages redraw
 
@@ -6728,7 +6728,7 @@ generated input. Not merged.
   drawn. 0 real diagrams change.
 - **Suggested change:** no code without a real diagram; say in the commit and the glossary row that for
   Architecture the rule judges placement candidates, not the drawing.
-- **Response:**
+- **Response:** fixed by wording (`8e20330a7`): the comment at the rule and the glossary row say that for Architecture, which certifies placement through `withFamilyPlacement` and draws its own geometry, the rule judges placement candidates, not the drawing. No code without a real diagram.
 
 ### R88-3. Minor. The tests read the finding text, not the kind, targets and misleading status agents and selection use
 
@@ -6742,5 +6742,5 @@ generated input. Not merged.
   `{code: 'LAYOUT_UNCERTIFIED', violation: 'foreignFrameOverlaps', targets: ['G0','N1']}`, strict throws
   `LayoutCertificationError`); one selection row where a candidate with one foreign overlap loses to one with one
   non-misleading violation.
-- **Response:**
+- **Response:** fixed (`8e20330a7`): rows assert the structured violation; a public-boundary row (verify gives LAYOUT_UNCERTIFIED foreignFrameOverlaps G0,N1; strict throws LayoutCertificationError); a selection row where a candidate with one foreign overlap loses to one with one diagonal segment. The reversed-kind mutant fails 7 of 8, the non-misleading mutant fails the selection row.
 
