@@ -19,6 +19,7 @@ import { measureRenderedText, renderedTextReady } from './helpers/rendered-text.
 import { joinLayoutSegments } from '../layout/passes/elk-edges.ts'
 import { createPlacementTopology } from '../basalt/graph/place/topology.ts'
 import { prepareGraphPlacement, type LayoutEngineOptions } from '../basalt/graph/place/setup.ts'
+import { resolveLayoutHints } from '../layout/layout-hints.ts'
 import type { MermaidGraph } from '../types.ts'
 import { graphLayout } from './helpers/placed-routes.ts'
 
@@ -494,14 +495,15 @@ describe('hierarchy parameter compatibility', () => {
       end`
     const graph = parseMermaid(source)
     const layoutHints = { adjacent: [['Y', 'X']], shortEdges: ['Z->A'] }
-    const elk = convertToElkFormat(graph, { layoutHints }), outer = hierarchyScope(elk, 'Outer')
+    const placementHints = resolveLayoutHints(graph, layoutHints)
+    const elk = convertToElkFormat(graph, { placementHints }), outer = hierarchyScope(elk, 'Outer')
     expect(outer.children!.slice(0, 2).map(node => node.id)).toEqual(['Y', 'X'])
     expect(outer.layoutOptions!['elk.layered.crossingMinimization.forceNodeModelOrder']).toBe('false')
     expect(outer.layoutOptions!['elk.layered.considerModelOrder.strategy']).toBe('NODES_AND_EDGES')
     expect(outer.edges!.find(edge => edge.id === 'e3')!.layoutOptions!['elk.layered.priority.shortness']).toBe('100')
     expect(elk.layoutOptions!['elk.layered.crossingMinimization.forceNodeModelOrder']).toBe('true')
 
-    expectSharedHierarchyPorts(graph, { layoutHints }, 1)
+    expectSharedHierarchyPorts(graph, { placementHints }, 1)
     const positioned = graphLayout(source, { layoutHints }).layout.positioned
     const node = (id: string) => positioned.nodes.find(candidate => candidate.id === id)!
     // This connected same-rank fan-in is a feasible preference witness, not an

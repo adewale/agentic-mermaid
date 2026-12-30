@@ -1,9 +1,8 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { asFlowchart, mutate, parseRegisteredMermaid, verifyMermaid } from '../agent/index.ts'
-import { applyLayoutHints } from '../layout/layout-hints.ts'
+import { resolveLayoutHints } from '../layout/layout-hints.ts'
 import { findEdgeIndexById } from '../agent/flowchart-body.ts'
-import type { ElkNode } from 'elkjs'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { edgePublicIds, edgeSelectorIndices } from '../shared/edge-selectors.ts'
 
@@ -16,9 +15,7 @@ function diagram(source = 'flowchart LR\n X --> Y\n A -->|first| B\n A -->|secon
 }
 
 function priorities(flow: ReturnType<typeof diagram>, id: string): number[] {
-  const root: ElkNode = { id: 'root', edges: flow.body.graph.edges.map((edge, index) => ({ id: `e${index}`, sources: [edge.source], targets: [edge.target] })) }
-  applyLayoutHints(root, flow.body.graph, { shortEdges: [id] })
-  return root.edges!.flatMap((edge, index) => edge.layoutOptions?.['elk.layered.priority.shortness'] === '100' ? [index] : [])
+  return [...resolveLayoutHints(flow.body.graph, { shortEdges: [id] })!.shortEdges]
 }
 
 test.each(['A->B', 'A->B#0', 'A->B#1'])('mutation and hints resolve the same exact edge occurrence: %s', id => {

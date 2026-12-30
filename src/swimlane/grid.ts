@@ -1,5 +1,6 @@
 import type { RouterDirection } from '../layout/orthogonal-router.ts'
-import type { Direction, GraphLayoutHints, MermaidEdge, MermaidGraph, MermaidSubgraph } from '../types.ts'
+import type { Direction, MermaidEdge, MermaidGraph, MermaidSubgraph } from '../types.ts'
+import type { ResolvedLayoutHints } from '../layout/layout-hints.ts'
 import type { SwimlanePartition } from './model.ts'
 
 /** What Swimlane places along the flow: a task, or a group nested in a lane
@@ -124,7 +125,7 @@ function nestTracks(tree: readonly GroupTree[], holding: ReadonlySet<string>, ce
  * reserves. A lane holds one task per rank, so independent tasks follow each
  * other along it, except a task that continues its own lane's flow from the
  * previous rank: it may share that rank on a further track, as a branch. */
-export function swimlaneGrid(graph: MermaidGraph, lanes: readonly SwimlanePartition[], hints?: GraphLayoutHints): LaneGrid {
+export function swimlaneGrid(graph: MermaidGraph, lanes: readonly SwimlanePartition[], hints?: ResolvedLayoutHints): LaneGrid {
   const { tree, holding } = laneGroups(graph, lanes)
   const { cells, cellOf } = laneCells(graph, lanes, tree, holding)
   // Links between distinct cells, in authored order.
@@ -181,7 +182,7 @@ export function swimlaneGrid(graph: MermaidGraph, lanes: readonly SwimlanePartit
   // Layout hints: a hinted partition places a cell after every cell of a
   // lower partition, and an adjacent list takes consecutive places in the
   // authored order.
-  const partition = new Map(cells.map(cell => [cell, Math.max(0, ...[cell.id, ...cell.nodes].map(id => hints?.ranks?.[id] ?? 0))]))
+  const partition = new Map(cells.map(cell => [cell, Math.max(0, ...[cell.id, ...cell.nodes].map(id => hints?.ranks.get(id) ?? 0))]))
   const order = [...cells]
   for (const list of hints?.adjacent ?? []) {
     const listed = [...new Set(list.flatMap(id => cellOf.get(id) ?? []))]

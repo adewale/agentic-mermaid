@@ -1,15 +1,17 @@
-import { prepareGraphPlacement, type LayoutEngineOptions } from '../basalt/graph/place/setup.ts'
+import { prepareGraphPlacement } from '../basalt/graph/place/setup.ts'
+import { resolveLayoutHints } from '../layout/layout-hints.ts'
 import { elkPlacementTarget } from '../basalt/graph/place/target.ts'
 import { parseMermaid as parseFlowchart } from '../parser.ts'
 import { expect, test } from 'bun:test'
-import { layoutMermaid, parseRegisteredMermaid, renderMermaidSVGWithReceipt } from '../agent/core.ts'
+import { layoutMermaid, parseRegisteredMermaid, renderMermaidSVGWithReceipt, verifyMermaid } from '../agent/core.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import type { GraphLayoutHints, MermaidGraph } from '../types.ts'
+import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 const SOURCE = 'flowchart LR\n A --> B\n A --> C\n B --> D\n C --> D\n A --> D'
 
-// The ELK input Basalt's placement stage builds for a graph.
-const placementInput = (graph: MermaidGraph, options: LayoutEngineOptions = {}) => prepareGraphPlacement(graph, options, elkPlacementTarget).elkGraph
+// The ELK input Basalt's placement stage builds for a graph and its hints.
+const placementInput = (graph: MermaidGraph, hints?: GraphLayoutHints) => prepareGraphPlacement(graph, { placementHints: resolveLayoutHints(graph, hints) }, elkPlacementTarget).elkGraph
 
 function layout(source: string, layoutHints?: GraphLayoutHints) {
   const parsed = parseRegisteredMermaid(source)
@@ -87,7 +89,7 @@ test.each(['flowchart LR', 'stateDiagram-v2\n direction LR'])('short-edge hints 
   const graph = parseFlowchart(source.replace(header, 'flowchart LR'))
   const plain = placementInput(graph)
   for (const [selector, index] of [['A->X', 3], ['X->D', 4]] as const) {
-    const input = placementInput(graph, { layoutHints: { shortEdges: [selector] } })
+    const input = placementInput(graph, { shortEdges: [selector] })
     expect(input.edges?.[index]?.layoutOptions).toMatchObject({ 'elk.layered.priority.shortness': '100', 'elk.layered.priority.direction': '100' })
     for (let i = 0; i < 5; i++) if (i !== index) expect(input.edges?.[i]?.layoutOptions).toEqual(plain.edges?.[i]?.layoutOptions)
   }
@@ -122,7 +124,7 @@ test.each(['TD', 'BT', 'LR', 'RL'])('ordered ELK partitions retain authored arro
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error('parse failed')
   const placed = layoutMermaid(parsed.value, { graphLayout: {}, layoutHints: hints })
-  const input = placementInput(parseFlowchart(source), { layoutHints: hints })
+  const input = placementInput(parseFlowchart(source), hints)
   const nodes = new Map(input.children!.map(node => [node.id, node]))
   expect(input.layoutOptions?.['elk.partitioning.activate']).toBe('true')
   expect(nodes.get('DB')!.layoutOptions?.['elk.partitioning.partition']).toBe('1')
@@ -135,7 +137,7 @@ test('ELK partitions are local to the authored container', () => {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error('parse failed')
   const placed = layoutMermaid(parsed.value, { graphLayout: {}, layoutHints: { ranks: { B: 1, X: 1 } } })
-  const input = placementInput(parseFlowchart(source), { layoutHints: { ranks: { B: 1, X: 1 } } })
+  const input = placementInput(parseFlowchart(source), { ranks: { B: 1, X: 1 } })
   const outer = input.children!.find(node => node.id === 'Outer')!
   expect(input.layoutOptions?.['elk.partitioning.activate']).toBe('true')
   expect(outer.layoutOptions?.['elk.partitioning.activate']).toBe('true')
@@ -157,6 +159,12 @@ test('partition zero leaves cyclic ELK placement unconstrained', () => {
   const ranked = renderMermaidSVGWithReceipt(source, { graphLayout: {}, layoutHints: { ranks: { A: 0 } } })
   expect(ranked.svg).toBe(plain.svg)
   expect(ranked.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
+})
+
+// Ranks that leave every node in partition zero constrain nothing, so they
+// must not switch the engine's cycle breaking or compaction either.
+test('all-zero ranks retain the unhinted drawing', () => {
+  expect(renderMermaidSVGWithReceipt(SOURCE, { layoutHints: { ranks: { A: 0, D: 0 } } }).svg).toBe(renderMermaidSVGWithReceipt(SOURCE).svg)
 })
 
 
@@ -181,7 +189,7 @@ test('adjacency remains local model order rather than a rank constraint', () => 
   const placed = layout(source, { adjacent: [['C', 'B']] })
   expect(placed.nodes.find(node => node.id === 'C')!.y).toBeLessThan(placed.nodes.find(node => node.id === 'B')!.y)
   const chain = layout('flowchart LR\n A --> B\n B --> C', { adjacent: [['C', 'B']] })
-  const input = placementInput(parseFlowchart('flowchart LR\n A --> B\n B --> C'), { layoutHints: { adjacent: [['C', 'B']] } })
+  const input = placementInput(parseFlowchart('flowchart LR\n A --> B\n B --> C'), { adjacent: [['C', 'B']] })
   expect(input.children!.map(node => node.id)).toEqual(['A', 'C', 'B'])
   expect(input.layoutOptions?.['elk.layered.crossingMinimization.forceNodeModelOrder']).toBe('true')
   expect(input.children!.every(node => node.layoutOptions?.['elk.partitioning.partition'] === undefined)).toBe(true)
@@ -196,7 +204,7 @@ test('ELK rank, order and shortness preferences retain authored reciprocal occur
   expect(renderMermaidSVGWithReceipt(source, { graphLayout: {}, layoutHints: hints }).svg).toBe(first.svg)
   expect(first.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
   const placed = layout(source, hints)
-  const input = placementInput(parseFlowchart(source), { layoutHints: hints })
+  const input = placementInput(parseFlowchart(source), hints)
   const nodes = new Map(input.children!.map(node => [node.id, node]))
   expect(nodes.get('C')!.layoutOptions?.['elk.partitioning.partition']).toBe('1')
   expect(nodes.get('D')!.layoutOptions?.['elk.partitioning.partition']).toBe('2')
@@ -204,4 +212,125 @@ test('ELK rank, order and shortness preferences retain authored reciprocal occur
   expect(input.children!.map(node => node.id).slice(1, 3)).toEqual(['X', 'B'])
   for (const index of [1, 2]) expect(input.edges?.[index]?.layoutOptions).toMatchObject({ 'elk.layered.priority.shortness': '100', 'elk.layered.priority.direction': '100' })
   expect(placed.edges.map(edge => `${edge.from}->${edge.to}`)).toEqual(['A->B', 'B->A', 'A->X', 'B->C', 'C->D', 'X->D'])
+})
+
+// Ranks are ordered partitions in the drawn geometry: every node of a lower
+// rank ends before any sibling of a higher rank begins on the flow axis, with
+// unlisted nodes in rank zero. Two engine passes used to break this. Model-order
+// cycle breaking re-reversed the edges partitioning had reversed (a ranked node
+// with an unlisted successor), leaving a backward edge that crashed layout, or
+// that a guard skipped when it left the last layer. Post-compaction slid a sink
+// node back into an earlier rank's band.
+// Each graph below is acyclic, so arrows within one rank must also run forward.
+// A nested row draws `body` in group S (a State composite in a State row), in
+// its own direction where `within` is set, and `out` after the group.
+test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: string; body: string; ranks: Record<string, number>; nested?: boolean; state?: boolean; out?: string; within?: string }> => [
+  { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 } },
+  { direction, body: 'mul -->|lhs| div\n mul -->|rhs| three\n div -->|lhs| six\n div -->|rhs| two', ranks: { mul: 1 } },
+  { direction, body: 'A -->|x| B\n B --> C', ranks: { A: 1 } },
+  { direction, body: 'A --> B\n B --> C\n A --> D\n D --> E', ranks: { A: 0, B: 1, C: 2, D: 2 } },
+  { direction, body: 'A --> B\n B --> C\n A --> D', ranks: { A: 0, B: 1, C: 2, D: 2 } },
+  // A container reads its own options: there the re-reversal drew arrows sideways.
+  { direction, body: 'mul -->|lhs| div\n mul -->|rhs| three\n div --> six\n div --> two', ranks: { mul: 1 }, nested: true },
+  { direction, body: 'A --> B\n B --> C\n A --> D', ranks: { A: 0, B: 1, C: 2, D: 2 }, nested: true },
+  // A ranked member linking out of its group: partitioning turned that link
+  // into the group's exit dummy, and every candidate failed (INTERNAL_ERROR).
+  { direction, body: 'U --> K', out: 'U --> X', ranks: { U: 1 }, nested: true },
+  { direction, body: 'U --> K', out: 'U --> X', ranks: { U: 1 }, nested: true, within: direction === 'LR' || direction === 'RL' ? 'TB' : 'LR' },
+  { direction, body: 'U --> K', out: 'U --> X', ranks: { U: 1 }, nested: true, state: true },
+  // Members whose only links leave the group kept no link for the rank
+  // constraint, so A shared C's layer whatever its rank.
+  { direction, body: 'A\n C', out: 'A --> B\n C --> B', ranks: { A: 1 }, nested: true },
+  // Members linked only from outside the group were each a connected
+  // component of the group's own layout, packed side by side whatever their rank.
+  { direction, body: 'A\n R\n Z\n B', out: 'Y --> B\n X --> A', ranks: { R: 1 }, nested: true },
+  { direction, body: 'A\n R\n Z\n B', out: 'Y --> B\n X --> A', ranks: { R: 1 }, nested: true, state: true },
+  // State diagrams share the hints and both defects.
+  { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 }, state: true },
+  { direction, body: 'A --> B\n B --> C\n A --> D', ranks: { A: 0, B: 1, C: 2, D: 2 }, state: true },
+]))('ranks order the drawn nodes along the flow: $direction $ranks $body $out (state: $state, within: $within)', ({ direction, body, ranks, nested, state, out, within }) => {
+  const header = state ? `stateDiagram-v2\n direction ${direction === 'TD' ? 'TB' : direction}` : `flowchart ${direction}`
+  const group = state ? ['state S {', '}'] : ['subgraph S', 'end']
+  const source = nested ? `${header}\n ${group[0]}${within ? `\n direction ${within}` : ''}\n ${body}\n ${group[1]}${out ? `\n ${out}` : ''}` : `${header}\n ${body}`
+  const placed = layout(source, { ranks })
+  const authored = `${body}\n${out ?? ''}`.split('\n').filter(line => line.includes('-->')).map(line => line.trim().replace(/ -->(\|[^|]*\|)? /, '->'))
+  expect(placed.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(authored.sort())
+  // The flow axis of a container: the group's own direction where it has one.
+  const flow = (parent: string | undefined) => parent === 'S' && within ? within : direction
+  // Flow-axis interval of a node, oriented so that the flow runs forward.
+  const span = (node: typeof placed.nodes[number]): readonly [number, number] => {
+    const along = flow(node.parentId), vertical = along === 'TD' || along === 'TB' || along === 'BT'
+    const sign = along === 'BT' || along === 'RL' ? -1 : 1
+    const [start, size] = vertical ? [node.y, node.h] : [node.x, node.w]
+    return sign > 0 ? [start, start + size] : [-(start + size), -start]
+  }
+  const rank = (id: string) => ranks[id] ?? 0
+  for (const early of placed.nodes) for (const late of placed.nodes) {
+    if (early.parentId !== late.parentId || rank(early.id) >= rank(late.id)) continue
+    expect({ early: early.id, late: late.id, ends: span(early)[1] < span(late)[0] }).toEqual({ early: early.id, late: late.id, ends: true })
+  }
+  // Within one rank these acyclic graphs keep every authored arrow forward.
+  const node = (id: string) => placed.nodes.find(candidate => candidate.id === id)!
+  for (const edge of placed.edges) {
+    if (rank(edge.from) !== rank(edge.to) || node(edge.from).parentId !== node(edge.to).parentId) continue
+    expect({ edge: `${edge.from}->${edge.to}`, forward: span(node(edge.from))[1] < span(node(edge.to))[0] }).toEqual({ edge: `${edge.from}->${edge.to}`, forward: true })
+  }
+})
+
+// A rank on one state must not turn the rest of the flow around: with
+// {VOIDED: 1} the greedy breaker drew INITIAL --> SAVED and SAVED --> POSTED
+// right to left and the start mid-diagram, the certificate still passing.
+test('a rank keeps the forward links of the unranked flow forward (mermaid#3856)', async () => {
+  const { source } = (await realDiagrams()).find(row => row.id === 'fixture/mermaid-3856.mmd')!
+  const plain = layout(source), ranked = layout(source, { ranks: { VOIDED: 1 } })
+  // The diagram is LR with no composites.
+  const forward = (placed: ReturnType<typeof layout>) => {
+    const node = (id: string) => placed.nodes.find(candidate => candidate.id === id)!
+    return placed.edges.filter(edge => edge.from !== edge.to && node(edge.from).x + node(edge.from).w < node(edge.to).x).map(edge => `${edge.from}->${edge.to}`)
+  }
+  const unranked = forward(plain).filter(edge => !edge.split('->').includes('VOIDED'))
+  expect(unranked).toEqual(expect.arrayContaining(['INITIAL->SAVED', 'SAVED->POSTED']))
+  expect(forward(ranked)).toEqual(expect.arrayContaining(unranked))
+  const voided = ranked.nodes.find(node => node.id === 'VOIDED')!
+  for (const node of ranked.nodes) if (node.id !== 'VOIDED') expect({ id: node.id, before: node.x + node.w < voided.x }).toEqual({ id: node.id, before: true })
+})
+
+// Two lanes, each a chain, with a hand-off from the first to the second.
+const TWO_LANES = 'swimlane-beta LR\nsubgraph L1[One]\nA[a] --> B[b]\nB --> C[c]\nend\nsubgraph L2[Two]\nX[x] --> Y[y]\nY --> Z[z]\nend\nB --> X'
+
+// A Swimlane resolves its hints against the whole graph before it splits into
+// lanes. Each lane used to be laid out with every hint, so a name from another
+// lane was an unknown node and a valid hint failed the render.
+test('hints naming nodes and edges of different lanes draw a Swimlane', () => {
+  const hints = { ranks: { A: 1, Y: 1 }, adjacent: [['C', 'B']], shortEdges: ['X->Y', 'B->X'] }
+  expect(verifyMermaid(TWO_LANES, { renderOptions: { layoutHints: hints } }).warnings).toEqual([])
+  const parsed = parseRegisteredMermaid(TWO_LANES)
+  if (!parsed.ok) throw new Error('parse failed')
+  const placed = layoutMermaid(parsed.value, { layoutHints: hints })
+  expect(placed.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(['A->B', 'B->C', 'B->X', 'X->Y', 'Y->Z'])
+  // Y's rank takes it past C, a rank-zero task of the other lane.
+  const node = (id: string) => placed.nodes.find(candidate => candidate.id === id)!
+  expect(node('Y').x).toBeGreaterThan(node('C').x + node('C').w)
+})
+
+// An invalid hint is the caller's configuration error, in every family that
+// takes hints, named as written. It used to be thrown inside every layout
+// attempt, collected as a certification failure and so reported as an engine
+// defect (INTERNAL_ERROR, CLI exit 4); a Swimlane lane reported the first
+// name of another lane instead of the typo.
+test.each([
+  ...[
+    { ranks: { absent: 1 } },
+    { adjacent: [['A', 'absent']] },
+    { adjacent: [['B', 'C'], ['C', 'D']] },
+    { adjacent: [['B', 'B']] },
+    { shortEdges: ['absent'] },
+  ].map(layoutHints => ({ source: SOURCE, layoutHints, reason: 'LAYOUT_HINT_INVALID: ' })),
+  ...['stateDiagram-v2\n A --> B', 'usecase-beta\nactor A\nB("b")\nA --> B', 'agentflow-beta TB\nA --> B', TWO_LANES].map(source => ({ source, layoutHints: { ranks: { B: 1, Zq: 1 } }, reason: 'LAYOUT_HINT_INVALID: unknown node "Zq"' })),
+  { source: TWO_LANES, layoutHints: { ranks: { Y: 1, Zq: 1 } }, reason: 'LAYOUT_HINT_INVALID: unknown node "Zq"' },
+  { source: TWO_LANES, layoutHints: { adjacent: [['B', 'X']] }, reason: 'LAYOUT_HINT_INVALID: adjacent nodes need the same container' },
+  { source: TWO_LANES, layoutHints: { shortEdges: ['X->Y', 'A->Zq'] }, reason: 'LAYOUT_HINT_INVALID: unknown edge "A->Zq"' },
+])('invalid hints are configuration errors, not engine defects: $layoutHints in $source', ({ source, layoutHints, reason }) => {
+  const warnings = verifyMermaid(source, { renderOptions: { layoutHints } }).warnings
+  expect(warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'config', reason: expect.stringContaining(reason) })])
 })

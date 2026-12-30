@@ -4,7 +4,7 @@ import { reservePlacementRankCorridors, type ParallelTracks } from '../../../lay
 import { customTextMeasurementActive } from '../../../text-measurement-profile.ts'
 import { graphTextBlock } from '../../../graph-text.ts'
 import type { LayoutCostReceipt } from '../../../layout/layout-cost.ts'
-import { applyPlacementHints } from '../../../layout/layout-hints.ts'
+import { applyPlacementHints, type ResolvedLayoutHints } from '../../../layout/layout-hints.ts'
 import { forwardLinkFlags } from '../../../layout/forward-links.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
 import type { ElkExtendedEdge, LayoutOptions } from 'elkjs'
@@ -58,13 +58,17 @@ export interface LayoutEngineOptions extends RenderOptions {
    * proven: refuse the candidate (default), or leave the placement unmoved.
    * Only the last bounded candidate leaves it unmoved. */
   linkRankFallback?: LinkRankFallback
+  /** @internal The request's `layoutHints`, resolved by the family against
+   * its whole authored graph (resolveLayoutHints). Placement reads these,
+   * never the raw names. */
+  placementHints?: ResolvedLayoutHints
 }
 
 type MarkerPortDemand = { count: number; span: number }
 type PlacementSize = { width: number; height: number; centrePorts?: boolean; centreFaces?: ReadonlyArray<'N' | 'E' | 'S' | 'W'>; portSpacing?: number }
 const ELK_FACE = { N: 'north', E: 'east', S: 'south', W: 'west' } as const
 export type ElkConversionOptions = Required<Pick<RenderOptions, 'font' | 'padding' | 'nodeSpacing' | 'layerSpacing'>> &
-  Pick<LayoutEngineOptions, 'preserveSubgraphChildOrder' | 'separateHierarchy' | 'disableCorankFanIn' | 'layoutHints' | 'nodeSizes' | 'preferModelOrder' | 'layoutCost'> & { stateVisual?: ResolvedStateVisualConfig; markerPortExtents?: ReadonlyMap<string, MarkerPortDemand> }
+  Pick<LayoutEngineOptions, 'preserveSubgraphChildOrder' | 'separateHierarchy' | 'disableCorankFanIn' | 'placementHints' | 'nodeSizes' | 'preferModelOrder' | 'layoutCost'> & { stateVisual?: ResolvedStateVisualConfig; markerPortExtents?: ReadonlyMap<string, MarkerPortDemand> }
 
 // ============================================================================
 // Layout options
@@ -605,11 +609,11 @@ export function mermaidToPlacement<Node, Edge>(
     target.addEdge(elkGraph, target.createEdge(edge, (edge as ElkHierarchySegment).hierarchySegment.edgeIndex))
   }
 
-  if (useSourceAwareChildOrder && !opts.layoutHints && !opts.stateVisual && withinLayoutPreferenceBudget(graph)) orderCompleteGroupPaths(elkGraph, graph, target)
-  applyPlacementHints(elkGraph, graph, opts.layoutHints, target)
+  if (useSourceAwareChildOrder && !opts.placementHints && !opts.stateVisual && withinLayoutPreferenceBudget(graph)) orderCompleteGroupPaths(elkGraph, graph, target)
+  applyPlacementHints(elkGraph, opts.placementHints, target)
   if (separateHierarchy && subgraphPorts.size > 0) preserveHierarchyPortConstraints(elkGraph, subgraphPorts, target)
   runParallelFeedbackBetweenLayers(elkGraph, graph, target)
-  const tracks = opts.nodeSizes?.size || opts.layoutHints || opts.preserveSubgraphChildOrder || opts.stateVisual || customTextMeasurementActive()
+  const tracks = opts.nodeSizes?.size || opts.placementHints || opts.preserveSubgraphChildOrder || opts.stateVisual || customTextMeasurementActive()
     ? undefined : reservePlacementRankCorridors(elkGraph, graph, style, i => routePortHints.byEndpoint.get(endpointKey(i, 'source'))?.routeClass === 'primary-forward', target)
   return { elkGraph, tracks }
 }
@@ -1250,9 +1254,10 @@ function collectSubgraphNodeIds(sg: MermaidSubgraph, nodeIds: Set<string>, subgr
 /**
  * Build a mapping from node ID to its containing subgraph ID.
  * For nested subgraphs, maps to the innermost containing subgraph.
- * Nodes not in any subgraph are not included in the map.
+ * Nodes not in any subgraph are not included in the map. Layout-hint
+ * admission reads the same map for its sibling rule (resolveLayoutHints).
  */
-function buildNodeToSubgraphMap(subgraphs: MermaidSubgraph[]): Map<string, string> {
+export function buildNodeToSubgraphMap(subgraphs: MermaidSubgraph[]): Map<string, string> {
   const map = new Map<string, string>()
 
   function traverse(sg: MermaidSubgraph): void {

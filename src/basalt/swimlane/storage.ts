@@ -18,6 +18,7 @@ import { layoutHeaderRouteFindings } from '../../layout/final-geometry-read.ts'
 import { positionedGraphEdgePublicIds } from '../../shared/edge-selectors.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
 import type { RouteDrawingInputs } from '../graph/route/model.ts'
+import { resolveLayoutHints } from '../../layout/layout-hints.ts'
 import { transferConstructedBundleRoute } from '../../layout/bundle-routes.ts'
 import type { RouteTitle } from '../graph/route/title.ts'
 import type { MermaidGraph, Point } from '../../types.ts'
@@ -302,9 +303,12 @@ class SwimlaneGeometry {
 
 /** Every source retry owns its actual geometry and plain semantic records.
  * The caller names the lane controller: a flowchart with `layout: swimlane`
- * reaches it on demand in the lazy browser build, a swimlane diagram directly. */
+ * reaches it on demand in the lazy browser build, a swimlane diagram directly.
+ * Layout hints are resolved here, against the whole graph, before it splits
+ * into lanes and before any retry. */
 export function createSwimlaneStorage(lanes: typeof layoutSwimlaneGeometry, graph: MermaidGraph, options: SwimlaneOptions = {}, diagramTitle?: string, source = '') {
-  return produceSwimlane(graph, (channelled, gaps) => lanes<Node, Group, Edge, SwimlaneGeometry>(graph, options, diagramTitle, channelled, gaps, style => new SwimlaneGeometry(style, source).access()).result())
+  const resolved = options.layoutHints ? { ...options, placementHints: resolveLayoutHints(graph, options.layoutHints) } : options
+  return produceSwimlane(graph, (channelled, gaps) => lanes<Node, Group, Edge, SwimlaneGeometry>(graph, resolved, diagramTitle, channelled, gaps, style => new SwimlaneGeometry(style, source).access()).result())
 }
 
 /** Original uniform title translation, without a positioned graph facade. */

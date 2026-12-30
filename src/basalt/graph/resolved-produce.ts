@@ -20,6 +20,7 @@ import type { ParallelTracks } from '../../layout/rank-reservations.ts'
 import type { ProducedRouteGeometry } from './production.ts'
 import { createSwimlaneStorage } from '../swimlane/storage.ts'
 import { withPreparedRouteProducer, type RouteProductionOptions } from './prepared-producer.ts'
+import { resolveLayoutHints, type ResolvedLayoutHints } from '../../layout/layout-hints.ts'
 
 /** A production's request: the resolved render request, or none for a
  * layout made from a family layout context alone. */
@@ -91,10 +92,16 @@ function routeGraphScope<Request extends ScopeRequest>(family: 'flowchart' | 'st
   type UseProducer = <Value>(source: MermaidGraph, familyOptions: RouteProductionOptions, use: (producer: RouteGraphProducer<Request>) => Value) => Value
   let prepared: MermaidGraph | undefined
   const source = (): MermaidGraph => prepared ??= measured(() => flowchart ? prepareFlowchartLayoutGraph(context) : prepareStateLayoutGraph(context))
+  // The request's layout hints, resolved once against the whole prepared
+  // graph before any production; every production (each viewport candidate
+  // included) places with the same resolved hints.
+  let hints: { readonly value: ResolvedLayoutHints | undefined } | undefined
+  const placementHints = (): ResolvedLayoutHints | undefined => (hints ??= { value: resolveLayoutHints(source(), context.renderOptions.layoutHints) }).value
   const withSources = <T>(use: (source: MermaidGraph, produce: UseProducer) => T): T => {
     if (swimlane) unsupported()
     return measured(() => {
-      const withProducer: UseProducer = (source, familyOptions, use) => withPreparedRouteProducer(source, familyOptions, request, use)
+      const resolved = placementHints()
+      const withProducer: UseProducer = (source, familyOptions, use) => withPreparedRouteProducer(source, resolved ? { ...familyOptions, placementHints: resolved } : familyOptions, request, use)
       return use(source(), withProducer)
     })
   }

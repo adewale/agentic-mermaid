@@ -11,7 +11,7 @@ import { compactGraph } from './compaction.ts'
 import { prepareEndLabels, selectEndLabelSides, sortEndLabels, finishEndLabels } from './end-labels.ts'
 import { preprocessSelfLoops, restoreSelfLoopPorts, routeSelfLoops, postprocessSelfLoops } from './self-loops.ts'
 import { insertLabelDummies, switchLabelDummies, selectLabelSides, removeLabelDummies } from './edge-labels.ts'
-import { breakGreedyCycles, breakModelOrderCycles, breakGreedyModelOrderCycles } from './cycle-breaking.ts'
+import { breakGreedyCycles, breakModelOrderCycles } from './cycle-breaking.ts'
 import { Random } from './random.ts'
 import { applyHighDegreeLayers } from './high-degree.ts'
 import { assignNetworkSimplexLayers } from './network-simplex.ts'
@@ -339,12 +339,16 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   const cycle = enumOption(state.options, 'layered.cycleBreaking.strategy', ['GREEDY', 'DEPTH_FIRST', 'INTERACTIVE', 'MODEL_ORDER', 'GREEDY_MODEL_ORDER', 'SCC_CONNECTIVITY', 'SCC_NODE_TYPE', 'DFS_NODE_ORDER', 'BFS_NODE_ORDER'] as const, 'GREEDY')
   if (cycle === 'GREEDY') breakGreedyCycles(cycleGraph)
   else if (cycle === 'MODEL_ORDER') breakModelOrderCycles(cycleGraph)
-  else if (cycle === 'GREEDY_MODEL_ORDER') breakGreedyModelOrderCycles(cycleGraph)
   else throw new Error('ELK TypeScript port: cycle strategy ' + cycle + ' is not implemented yet')
   const centerLabels = nodes.some(node => node.ports.some(port => port.outgoing.some(edge => edge.source.node !== edge.target.node && edge.labels.some(label => enumOption(label.options, 'edgeLabels.placement', ['CENTER', 'HEAD', 'TAIL'] as const, 'CENTER') === 'CENTER')))) ? insertLabelDummies(nodes, state.options) : undefined
   const layererNodes = nodes.slice()
-  const hiddenLayers = hideSeparateLayers(layererNodes)
+  // Agentic Mermaid: ELK runs the partition midprocessor after the layer
+  // constraint preprocessor, which hides the separate layers and pins a node
+  // left without edges to the last (or first) layer: a group member whose
+  // only links leave the group lost its rank. The partition constraints join
+  // first, so such a member keeps them.
   const partitions = partitioning ? addPartitionConstraints(layererNodes) : undefined
+  const hiddenLayers = hideSeparateLayers(layererNodes)
   const besideParent = booleanOption(state.options, 'agentic.layered.layering.freeChildBesideParent', false) ? (node: LayoutNode) => node.type === 'NORMAL' : undefined
   const layers = assignNetworkSimplexLayers(layererNodes, integerOption(state.options, 'layered.thoroughness', 7), besideParent)
   if (booleanOption(state.options, 'layered.highDegreeNodes.treatment', false)) applyHighDegreeLayers(layers, state.options)

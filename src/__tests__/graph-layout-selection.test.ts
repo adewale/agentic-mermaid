@@ -12,6 +12,7 @@ import { measureQuality } from '../agent/quality.ts'
 import { countOpposingRouteOverlaps } from '../layout-rubric.ts'
 import { prepareGraphPlacement } from '../basalt/graph/place/setup.ts'
 import { elkPlacementTarget } from '../basalt/graph/place/target.ts'
+import { resolveLayoutHints } from '../layout/layout-hints.ts'
 import { parseMermaid as parseFlowchart } from '../parser.ts'
 import { renderMermaidSVGWithReceipt, GraphLayoutUnsupportedError } from '../index.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
@@ -54,7 +55,7 @@ describe('checked graph layout selection', () => {
     if (mode === 'cycle') source += '\nC0 --> A1'
     if (mode === 'scope-cycle') source = source.replace('A0 --> B4', 'B4 --> A0').replace('B4 --> C2', 'A0 --> C2')
     const graph = parseFlowchart(source), before = structuredClone(graph)
-    const options = mode === 'preserve-order' ? { preserveSubgraphChildOrder: true } : mode === 'hints' ? { layoutHints: { adjacent: [['B3', 'B2']] } } : {}
+    const options = mode === 'preserve-order' ? { preserveSubgraphChildOrder: true } : mode === 'hints' ? { placementHints: resolveLayoutHints(graph, { adjacent: [['B3', 'B2']] }) } : {}
     const result = prepareGraphPlacement(graph, options, elkPlacementTarget).elkGraph
     expect(result.children!.find(node => node.id === 'GroupB')!.children!.map(node => node.id)).toEqual(mode === 'hints' ? ['B0', 'B1', 'B3', 'B2', 'B4'] : ['B0', 'B1', 'B2', 'B3', 'B4'])
     expect(graph).toEqual(before)
