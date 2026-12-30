@@ -3,7 +3,7 @@ import type { FamilySourceMapContext } from './family-registry.ts'
 import { type FlowchartLineGroup, type FlowchartScan, type FlowchartTextRange, flowchartTextArrowLabelRanges, scanFlowchart } from '../flowchart-lexer.ts'
 import { INIT_DIRECTIVE_REGEX, MERMAID_DIRECTIVE_REGEX, splitHeaderStatement } from '../mermaid-source-wrapper.ts'
 import type { PreservedSourceSpans, SourceLocation, SourceMap, SourceMapSpans, SourceSpan } from './types.ts'
-import type { MermaidCleanup } from '../shared/mermaid-cleanup.ts'
+import { entitySeparatedHeader, type MermaidCleanup } from '../shared/mermaid-cleanup.ts'
 import { sourceLineStarts, sourcePointAt, sourceSpan } from '../family-detection.ts'
 import { preservedMermaidFamilySource } from '../mermaid-source.ts'
 
@@ -109,9 +109,15 @@ function authoredLineMap(canonicalSource: string, authoredSource: string, preser
     authored.splice(cursor, 1, { text: split[0]!, start: header.start }, { text: split[1]!, start: header.start + header.text.indexOf(split[1]!, split[0]!.length) })
   } else if (header && statementStart !== undefined && statementStart > header.start && statementStart <= header.start + header.text.length) {
     // A reference spelled the separator (`erDiagram&#32;A`): the statement
-    // starts where the parse read it, and the header is read decoded.
+    // starts where the parse read it, and the header is read decoded. A
+    // separator the statement starts with (`stateDiagram-v2&#59;A`) is read
+    // written out, as entitySeparatedHeader decided.
     const at = statementStart - header.start
-    authored.splice(cursor, 1, { text: decodeXML(header.text.slice(0, at)), start: header.start }, { text: header.text.slice(at), start: statementStart })
+    let statement = header.text.slice(at)
+    for (const separator of entitySeparatedHeader(header.text).toReversed()) {
+      if (separator.start >= at) statement = statement.slice(0, separator.start - at) + separator.text + statement.slice(separator.end - at)
+    }
+    authored.splice(cursor, 1, { text: decodeXML(header.text.slice(0, at)), start: header.start }, { text: statement, start: statementStart })
   }
   for (let index = 0; index < canonical.length; index++) {
     const wanted = canonical[index]!.text.trim()

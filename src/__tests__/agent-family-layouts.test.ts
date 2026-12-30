@@ -12,7 +12,7 @@
 
 import { describe, expect, it, spyOn } from 'bun:test'
 import type { RenderedLayout } from '../agent/index.ts'
-import { layoutCertificateProof, layoutMermaid, layoutMermaidWithReceipt, measureQuality, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithReceipt, renderMermaidSVGWithReceipt, verifyMermaid } from '../agent/index.ts'
+import { layoutCertificateProof, layoutMermaid, layoutMermaidWithReceipt, measureQuality, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithReceipt, renderMermaidSVGWithReceipt, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
@@ -536,9 +536,9 @@ describe('a layout call parses its source only to read it', () => {
     for (const ask of ASKS) expect({ ask, failure: failure(() => layoutMermaidWithReceipt(source, { ...options, ...ask })) }).toEqual({ ask, failure: svg })
   })
 
-  // A character reference spelling a separator of the header line (the space
-  // or `;` after the header, the line break that ends the line) reads as that
-  // separator written out, on every surface: the drawing, the terminal text,
+  // A character reference spelling a separator around the header (whitespace
+  // or a line break before it, the space or `;` after it, the line break that
+  // ends its line) reads as that separator written out, on every surface: the drawing, the terminal text,
   // the layout asked or not, and the typed parse with its own layout. The
   // drawn text is the whole diagram, and verify says pinned Mermaid reads the
   // reference otherwise. Source lines stay the authored ones, so they are
@@ -553,37 +553,56 @@ describe('a layout call parses its source only to read it', () => {
       parsed: parsed.ok ? { kind: parsed.value.kind, body: parsed.value.body, layout: layoutMermaid(parsed.value) } : parsed.error,
     }
   }
-  it.each<[string, string, string[]]>([
-    ['journey&#32;section Work\nShip: 5: Me', 'journey section Work\nShip: 5: Me', ['Work', 'Ship']],
-    ['journey&#10;section Work\nShip: 5: Me', 'journey\nsection Work\nShip: 5: Me', ['Work', 'Ship']],
-    ['journey&#32;title My day\nsection Work\nShip: 5: Me', 'journey title My day\nsection Work\nShip: 5: Me', ['My day', 'Work', 'Ship']],
-    ['journey&#32;Ship: 5: Me\nRest: 3: Me', 'journey Ship: 5: Me\nRest: 3: Me', ['Ship', 'Rest']],
-    ['kanban&#10;a', 'kanban\na', ['a']],
-    ['requirementDiagram&#10;requirement r {\nid: 1\n}', 'requirementDiagram\nrequirement r {\nid: 1\n}', ['r']],
-    ['block&#10;a', 'block\na', ['a']],
-    ['mindmap&#32;root', 'mindmap root', ['root']],
-    ['mindmap&#10;  root\n    leaf', 'mindmap\n  root\n    leaf', ['root', 'leaf']],
-    ['treeView-beta&#10;  "src/"', 'treeView-beta\n  "src/"', ['src/']],
-    ['C4Context&#10;  Person(user, "Customer")', 'C4Context\n  Person(user, "Customer")', ['Customer']],
-    ['agentflow-beta&#10; A[Plan]@{ shape: task }', 'agentflow-beta\n A[Plan]@{ shape: task }', ['Plan']],
-    ['flowchart TD&#10;  A[Start] --> B', 'flowchart TD\n  A[Start] --> B', ['Start', 'B']],
-    ['erDiagram&#32;A ||--o{ B : r', 'erDiagram A ||--o{ B : r', ['A', 'B']],
-    ['gitGraph&#32;  commit\n  commit', 'gitGraph   commit\n  commit', []],
-    ['stateDiagram-v2&#13;&#10;A --> B', 'stateDiagram-v2\r\nA --> B', ['A', 'B']],
-    ['xychart-beta&#32;horizontal\n  bar [1, 2]', 'xychart-beta horizontal\n  bar [1, 2]', []],
-    ['cynefin-beta&#32;complex\n  "Explore"', 'cynefin-beta complex\n  "Explore"', ['Explore']],
-    ['pie title Plans&#10;  "Free" : 60', 'pie title Plans\n  "Free" : 60', ['Plans', 'Free']],
-    ['stateDiagram-v2&#59;A --> B', 'stateDiagram-v2;A --> B', ['A', 'B']],
-  ])('%j reads as %j on every surface', (source, written, texts) => {
+  it.each<[string, string, string[], number | undefined]>([
+    ['journey&#32;section Work\nShip: 5: Me', 'journey section Work\nShip: 5: Me', ['Work', 'Ship'], 1],
+    ['journey&#10;section Work\nShip: 5: Me', 'journey\nsection Work\nShip: 5: Me', ['Work', 'Ship'], 1],
+    ['journey&#32;title My day\nsection Work\nShip: 5: Me', 'journey title My day\nsection Work\nShip: 5: Me', ['My day', 'Work', 'Ship'], 1],
+    ['journey&#32;Ship: 5: Me\nRest: 3: Me', 'journey Ship: 5: Me\nRest: 3: Me', ['Ship', 'Rest'], 1],
+    ['kanban&#10;a', 'kanban\na', ['a'], 1],
+    ['requirementDiagram&#10;requirement r {\nid: 1\n}', 'requirementDiagram\nrequirement r {\nid: 1\n}', ['r'], 1],
+    ['block&#10;a', 'block\na', ['a'], 1],
+    ['mindmap&#32;root', 'mindmap root', ['root'], 1],
+    ['mindmap&#10;  root\n    leaf', 'mindmap\n  root\n    leaf', ['root', 'leaf'], 1],
+    ['treeView-beta&#10;  "src/"', 'treeView-beta\n  "src/"', ['src/'], 1],
+    ['C4Context&#10;  Person(user, "Customer")', 'C4Context\n  Person(user, "Customer")', ['Customer'], 1],
+    ['agentflow-beta&#10; A[Plan]@{ shape: task }', 'agentflow-beta\n A[Plan]@{ shape: task }', ['Plan'], 1],
+    ['flowchart TD&#10;  A[Start] --> B', 'flowchart TD\n  A[Start] --> B', ['Start', 'B'], 1],
+    ['erDiagram&#32;A ||--o{ B : r', 'erDiagram A ||--o{ B : r', ['A', 'B'], 1],
+    ['gitGraph&#32;  commit\n  commit', 'gitGraph   commit\n  commit', [], 1],
+    ['stateDiagram-v2&#13;&#10;A --> B', 'stateDiagram-v2\r\nA --> B', ['A', 'B'], 1],
+    ['xychart-beta&#32;horizontal\n  bar [1, 2]', 'xychart-beta horizontal\n  bar [1, 2]', [], 1],
+    ['cynefin-beta&#32;complex\n  "Explore"', 'cynefin-beta complex\n  "Explore"', ['Explore'], 1],
+    ['pie title Plans&#10;  "Free" : 60', 'pie title Plans\n  "Free" : 60', ['Plans', 'Free'], 1],
+    ['stateDiagram-v2&#59;A --> B', 'stateDiagram-v2;A --> B', ['A', 'B'], 1],
+    // A keyword spelled with a reference is read decoded, with the statement
+    // its header line holds (review R89-1); its spelling is no separator.
+    ['&#101;rDiagram A ||--o{ B : r', 'erDiagram A ||--o{ B : r', ['A', 'B'], undefined],
+    ['&#101;rDiagram&#32;A ||--o{ B : r', 'erDiagram A ||--o{ B : r', ['A', 'B'], 1],
+    ['&#103;itGraph   commit\n  commit', 'gitGraph   commit\n  commit', [], undefined],
+    ['&#106;ourney section Work\nShip: 5: Me', 'journey section Work\nShip: 5: Me', ['Work', 'Ship'], undefined],
+    // Whitespace and line breaks references spell before the keyword, after
+    // frontmatter too (review R89-2).
+    ['&#10;journey&#32;section Work\nShip: 5: Me', '\njourney section Work\nShip: 5: Me', ['Work', 'Ship'], 1],
+    ['&#32;erDiagram&#32;A ||--o{ B : r', ' erDiagram A ||--o{ B : r', ['A', 'B'], 1],
+    ['&#13;&#10;kanban&#10;a', '\r\nkanban\na', ['a'], 1],
+    ['---\ntitle: T\n---\n&#10;kanban&#10;a', '---\ntitle: T\n---\n\nkanban\na', ['T', 'a'], 4],
+    ['&#10;block\na', '\nblock\na', ['a'], 1],
+    ['%% c&#10;treeView-beta&#10;  "src/"', '%% c\ntreeView-beta\n  "src/"', ['src/'], 1],
+    ['%%{init: {"theme": "dark"}}%%&#10;kanban&#10;a', '%%{init: {"theme": "dark"}}%%\nkanban\na', ['a'], 1],
+    ['&#10;C4Context&#10;  Person(user, "Customer")', '\nC4Context\n  Person(user, "Customer")', ['Customer'], 1],
+  ])('%j reads as %j on every surface', (source, written, texts, line) => {
     const reading = read(source)
     expect(reading).toEqual(read(written))
+    // The writer writes the separators themselves, as the written form does.
+    const [parsed, expected] = [parseMermaid(source), parseMermaid(written)]
+    if (parsed.ok && expected.ok) expect(serializeMermaid(parsed.value)).toBe(serializeMermaid(expected.value))
     for (const text of texts) {
       expect(reading.svg.some(drawn => drawn.includes(text))).toBe(true)
       expect(reading.ascii).toContain(text)
     }
     const verified = verifyMermaid(source)
     expect(verified.ok).toBe(verifyMermaid(written).ok)
-    expect(verified.warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'entity_separated_header')).toEqual([expect.objectContaining({ line: 1 })])
+    expect(verified.warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'entity_separated_header')).toEqual(line === undefined ? [] : [expect.objectContaining({ line })])
   })
 
   // Colon participant IDs: the SVG call and a plain layout draw them, but the

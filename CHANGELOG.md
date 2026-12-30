@@ -398,28 +398,37 @@ read **Breaking changes** before upgrading.
   hook failed:" prefix, and `pie&#32;title` with `debug` now reports the Pie
   parser's `MERMAID_SYNTAX_ERROR`, as without it. `verifyMermaid` still names
   the family whose hook failed.
-  A character reference that spells a separator of the header line (the
-  space or `;` after the header, `erDiagram&#32;A`,
+  A character reference that spells a separator around the header
+  (whitespace or a line break before it, `&#10;kanban`, also after
+  frontmatter; the space or `;` after it, `erDiagram&#32;A`,
   `journey&#32;section Work`, `xychart-beta&#32;horizontal`,
-  `stateDiagram-v2&#59;A`, or the line break that ends the line,
+  `stateDiagram-v2&#59;A`; or the line break that ends its line,
   `kanban&#10;a`, `C4Context&#10;  Person(…)`) is now read as that separator
   written out by every surface: the SVG, ASCII and Unicode drawings, the
   layout call with or without `regions`, `actions` and `debug`,
-  `parseRegisteredMermaid` and `verifyMermaid`. One reader decides it, and
-  every view of the source reads its decision. Before, the drawings of
-  `journey&#32;section Work` lost the section (and a title or task written
-  there) while `verifyMermaid` passed it; `kanban&#10;a`,
-  `requirementDiagram&#10;…` and `block&#10;…` drew but failed the layout
-  call with `regions`, `actions` or `debug` with a plain "Resolved request
-  planned family …" error; `mindmap&#10;r`, `treeView-beta&#10;…`,
-  `C4Context&#10;…` and `cynefin-beta&#32;complex` were refused while the
-  same source written out draws; `stateDiagram-v2&#59;A` failed the layout
-  call with `regions` or `debug` with that plain error. `verifyMermaid` now
-  warns `UNSUPPORTED_SYNTAX` (`entity_separated_header`) once for such a
-  header, line breaks included: pinned Mermaid rejects it, or reads the
-  reference as text of the first statement. A typed diagram, and an opaque
-  body, write the separator itself; a keyword spelled with references keeps
-  its spelling. 0 of the 656 real diagrams spell a header separator with a
+  `parseRegisteredMermaid` and `verifyMermaid`. One reader decides it, finding
+  the header where the request does, and every view of the source reads its
+  decision. A keyword spelled with a numeric reference is read decoded with
+  the statement its header line holds (`&#106;ourney section Work`,
+  `&#101;rDiagram A ||--o{ B : r`). Before, the drawings of
+  `journey&#32;section Work` and `&#106;ourney section Work` lost the section
+  (and a title or task written there) while `verifyMermaid` passed it;
+  `kanban&#10;a`, `requirementDiagram&#10;…`, `block&#10;…`,
+  `stateDiagram-v2&#59;A`, `&#10;journey…` and `&#101;rDiagram A …` drew but
+  failed the layout call with `regions`, `actions` or `debug` with a plain
+  "Resolved request planned family …" error; `mindmap&#10;r`,
+  `treeView-beta&#10;…`, `C4Context&#10;…`, `&#10;C4Context…` and
+  `cynefin-beta&#32;complex` were refused while the same source written out
+  draws; `verifyMermaid('&#10;block\na')` threw. `verifyMermaid` now warns
+  `UNSUPPORTED_SYNTAX` (`entity_separated_header`) once for such a header,
+  on its authored line: pinned Mermaid rejects it, or reads the reference as
+  text of the first statement. A typed diagram, an opaque body and the
+  wrapper before the header write the separator itself; a keyword spelled
+  with references keeps its spelling in an opaque body, and verify gives it
+  no warning. TreeView, Event Modeling, Railroad, Use Case and Block still
+  refuse a keyword spelled with a reference in the typed parse and in
+  `verifyMermaid` (a plain error), where the drawing may read it. 0 of the
+  656 real diagrams have a character reference on or before the header line.
   reference. Sequence participant IDs with a colon,
   which the SVG call draws, lay out only without `regions`, `actions` or
   `debug`: the typed Sequence body still refuses them. Under

@@ -21,20 +21,21 @@ export const C4_SVG_HOOKS = {
     // The authored bytes, with the header line's separators that
     // references spell written out, as every view reads it; spans stay authored.
     const separated = ctx.source.cleanup ? headerSeparatedText(ctx.source.cleanup) : undefined
-    const body = parseC4Diagram((separated?.text ?? ctx.source.originalText).slice(wrapperLength))
+    const bodyStart = separated ? separated.separatedOffset(wrapperLength) : wrapperLength
+    const body = parseC4Diagram((separated?.text ?? ctx.source.originalText).slice(bodyStart))
     const lineOffset = wrapper.split(/\r\n?|\n/).length - 1
     const lineStarts = separated?.separators.length ? sourceLineStarts(ctx.source.originalText) : undefined
     for (const statement of body.statements) {
-      statement.span.start += wrapper.length
-      statement.span.end += wrapper.length
+      statement.span.start += bodyStart
+      statement.span.end += bodyStart
       statement.span.line += lineOffset
       if (separated && lineStarts) {
         statement.span.start = separated.authoredOffset(statement.span.start)
         statement.span.end = separated.authoredOffset(statement.span.end)
         const point = sourcePointAt(lineStarts, statement.span.start)
-        // A written-out line break moves only the header line's statement to
-        // another column.
-        if (point.line === separated.separators[0]!.line) statement.span.column = point.col
+        // A written-out separator moves only a statement on its own authored
+        // line to another column.
+        if (separated.separators.some(separator => separator.line === point.line)) statement.span.column = point.col
         statement.span.line = point.line
       }
     }

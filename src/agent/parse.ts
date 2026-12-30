@@ -241,11 +241,12 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   // reads the line with them written out, and keeps the authored header and
   // where a statement it reads on the authored header line starts.
   const separated = authoredEnvelope.cleanup && headerSeparatedText(authoredEnvelope.cleanup)
-  const familyLine = semanticFamilyLineSource(separated?.text ?? source, familyLineBoundary, capturedFamily)
+  const separatedBoundary = separated ? separated.separatedOffset(familyLineBoundary) : familyLineBoundary
+  const familyLine = semanticFamilyLineSource(separated?.text ?? source, separatedBoundary, capturedFamily)
   let authoredHeader = familyLine.authoredHeader
   let statementStart: number | undefined
   if (separated?.separators.length && authoredHeader) {
-    const at = separated.text.indexOf(authoredHeader, familyLineBoundary), end = at + authoredHeader.length
+    const at = separated.text.indexOf(authoredHeader, separatedBoundary), end = at + authoredHeader.length
     const start = separated.authoredOffset(at)
     authoredHeader = source.slice(start, separated.authoredOffset(end))
     const statement = /\S/g
@@ -268,8 +269,10 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
     : {
         ...normalizedSemanticSource,
         originalText: source,
+        // The wrapper as the semantic source spells it, whose cleanup this is:
+        // a separator a reference spells there is written out.
         ...(authoredEnvelope.wrapperSource !== undefined
-          ? { wrapperSource: authoredEnvelope.wrapperSource }
+          ? { wrapperSource: separated ? separated.text.slice(0, separatedBoundary) : authoredEnvelope.wrapperSource }
           : { wrapperSource: undefined }),
       }
   // A parsed diagram always has an authored wrapper boundary, even when that
@@ -282,7 +285,7 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   // this exact published body.
   // The envelope remains the single owner of init configuration layers.
   const canonicalSource = capturedFamily?.canonicalSource === 'preserved'
-    ? withAccessibilityColonsIn(stripMermaidInitDirectives(familyLine.source.slice(familyLineBoundary)), capturedFamily)
+    ? withAccessibilityColonsIn(stripMermaidInitDirectives(familyLine.source.slice(separatedBoundary)), capturedFamily)
     : capturedFamily && INDENTED_GRAMMARS.has(capturedFamily.id)
     ? indentedCanonicalText(authoredEnvelope.body)
     : authoredEnvelope.text
@@ -307,7 +310,7 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   // registered family without descriptor-specific cleanup. The header line's
   // separators that references spell are the one exception: they are read,
   // and so written, as the separators they spell.
-  const opaqueSource = (separated?.text ?? source).slice(familyLineBoundary)
+  const opaqueSource = (separated?.text ?? source).slice(separatedBoundary)
 
   if (normalized.lines.length === 0) {
     errors.push({ code: 'EMPTY', message: 'Empty diagram' })
