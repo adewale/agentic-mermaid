@@ -430,9 +430,12 @@ read **Breaking changes** before upgrading.
   refuse a keyword spelled with a reference in the typed parse and in
   `verifyMermaid` (a plain error), where the drawing may read it. 0 of the
   656 real diagrams have a character reference on or before the header line.
-  Sequence participant IDs with a colon, which the SVG call draws, lay out
-  only without `regions`, `actions` or `debug`: the typed Sequence body still
-  refuses them. Under `layoutSafety: 'strict'` with a sketched style the
+  A Sequence participant declared with an ID that cannot be written back
+  (`participant B:start`, a colon pinned Mermaid rejects) is now refused by
+  the drawing, the layout call and verify as the typed body refuses it, by
+  one rule, with the message to rename it and put the punctuation in an
+  alias; the SVG call and a plain layout used to draw it. 0 of the 657 real
+  diagrams declare one. Under `layoutSafety: 'strict'` with a sketched style the
   layout call now certifies the sketched paint the SVG call draws, as that
   call does: it returns the layout where the SVG call draws and refuses with
   its error otherwise. It used to refuse every such diagram with "Final paint

@@ -613,13 +613,4 @@ describe('a layout call parses its source only to read it', () => {
     expect(verified.ok).toBe(verifyMermaid(written).ok)
     expect(verified.warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'entity_separated_header')).toEqual(line === undefined ? [] : [expect.objectContaining({ line })])
   })
-
-  // Colon participant IDs: the SVG call and a plain layout draw them, but the
-  // typed Sequence body refuses them, so regions, actions and debug do: a
-  // remaining gap.
-  it.each(['sequenceDiagram\nparticipant B:start\nA->>C: hi'])('regions, actions and debug still refuse colon participant IDs: %p', source => {
-    expect(() => renderMermaidSVGWithReceipt(source)).not.toThrow()
-    expect(layoutMermaidWithReceipt(source).layout.nodes.map(node => node.id)).toEqual(['B:start', 'A', 'C'])
-    for (const ask of ASKS.slice(1)) expect(() => layoutMermaidWithReceipt(source, ask)).toThrow('pinned Mermaid rejects colons in declaration IDs')
-  })
 })
