@@ -73,10 +73,12 @@ export function basaltClassLayout(ctx: FamilyLayoutContext): PositionedClassDiag
   return retainedClassLayout(admitClassModel(ctx))
 }
 /** The positioned view of a model's placement, retained for the drawing with
- * the marker-ink check when it did not finish, which its certificate reads. */
+ * the marker-ink check when it did not pass, which its certificate reads. */
 export function retainedClassLayout(model: ClassModel): PositionedClassDiagram {
-  const placement = layoutClassModel(model)
-  return retainLayout(positionedClassView(placement), ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle', 'accessibilityDescription'], placement, placement.markerInk && placement.markerInk !== 'passed' ? [unfinishedMarkerInk(placement.markerInk)] : [])
+  const placement = layoutClassModel(model), verdict = placement.markerInk, view = positionedClassView(placement)
+  // A cover report layout safety draws is the layout's uncertified receipt.
+  if (typeof verdict === 'object') view.uncertifiedLayout = { status: 'uncertified', strategy: 'class-marker-meaning', attempts: 1, violations: [{ kind: 'markerCovers', targets: verdict.targets, detail: verdict.covered }] }
+  return retainLayout(view, ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle', 'accessibilityDescription'], placement, verdict && verdict !== 'passed' ? [unfinishedMarkerInk(verdict)] : [])
 }
 /** The Basalt placement a positioned class view was made from. A host may
  * return the view with another canvas, which is drawn; the drawing reads

@@ -630,7 +630,9 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     const laterMarkers = markerQuery ? markerQuery(earlier.bounds).map(item => item.target) : markerTargets
     for (const later of laterMarkers) {
       if (!work()) break
-      if (!later.semantic || later.primitive.visibility === 'conditional' || later.primitive.order <= earlier.primitive.order || !overlaps(earlier.bounds, later.bounds)) continue
+      // One connector paints its start marker before its end marker.
+      const afterwards = later.primitive === earlier.primitive ? earlier.position === 'start' && later.position === 'end' : later.primitive.order > earlier.primitive.order
+      if (!later.semantic || later.primitive.visibility === 'conditional' || !afterwards || !overlaps(earlier.bounds, later.bounds)) continue
       // The same paint repainted at the same place is one marker.
       if (earlier.paintIdentity !== undefined && earlier.paintIdentity === later.paintIdentity) {
         if (earlier.anchor.x === later.anchor.x && earlier.anchor.y === later.anchor.y && earlier.repaint === later.repaint) continue
@@ -710,7 +712,7 @@ export class PaintLayoutCertificationError extends Error {
   readonly certification: PaintLayoutCertification
   readonly code = 'PAINT_LAYOUT_CERTIFICATION_FAILED'
   constructor(certification: PaintLayoutCertification) {
-    super(`Final paint certification failed: ${certification.issues.map(issue => `${issue.id ?? 'scene'}: ${issue.message}`).join('; ')}`)
+    super(`Final paint certification ${certification.status}: ${certification.issues.map(issue => `${issue.id ?? 'scene'}: ${issue.message}`).join('; ')}`)
     this.certification = certification
     this.name = 'PaintLayoutCertificationError'
   }

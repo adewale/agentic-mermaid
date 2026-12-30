@@ -190,7 +190,11 @@ describe('family-owned endpoint and visible-marker contact (#258)', () => {
           expect([0, Number(marker.attrs.markerWidth)]).toContain(Number(marker.attrs.refX))
         }
         expect(result.receipt.layoutCertification?.scope).toBe('builtin-scene')
-        expect(result.receipt.layoutCertification?.status).toBe('passed')
+        // Leaving from L or T the edge is 36px long, so its two 24px
+        // arrowheads overlap by half their length and the proof leaves their
+        // separation unverified; from R or B it is 64px long.
+        if (from === 'L' || from === 'T') expect(result.receipt.layoutCertification).toMatchObject({ status: 'unverified', issues: [{ code: 'POTENTIAL_OCCLUSION', id: 'edge:j->b#0', by: 'edge:j->b#0' }] })
+        else expect(result.receipt.layoutCertification?.status).toBe('passed')
       })
     }
   }

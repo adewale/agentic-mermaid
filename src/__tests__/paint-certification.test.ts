@@ -784,10 +784,10 @@ test('built-in families expose request-bound graphical, verification, layout and
   }
 })
 
-test('strict layout safety rejects unverified graphical states and certifies every built-in terminal family', () => {
+test('strict layout safety rejects unverified graphical states, naming the status, and certifies every built-in terminal family', () => {
   const source = 'pie\n"A": 4\n"B": 6'
   expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { interactive: true })).receipt.layoutCertification?.status).toBe('unverified')
-  expect(() => renderMermaidSVGWithReceipt(source, { interactive: true, layoutSafety: 'strict' })).toThrow('Final paint certification failed')
+  expect(() => renderMermaidSVGWithReceipt(source, { interactive: true, layoutSafety: 'strict' })).toThrow(/^Final paint certification unverified: /)
   for (const family of knownBuiltinFamilies()) expect(renderMermaidASCIIWithReceipt(getFamily(family)!.example, { layoutSafety: 'strict' }).receipt.layoutCertification?.status, family).toBe('passed')
 })
 
@@ -2236,6 +2236,30 @@ test.each((['covered', 'separate', 'aabb-corner', 'coincident', 'rounded-tangent
     if (status === 'failed') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'MARKER_OCCLUDED', id: mode === 'overlay-repaint' ? 'overlay:earlier' : 'earlier', by: mode === 'overlay-repaint' ? 'overlay:later' : 'later' }))
     else if (status === 'unverified') expect(proof.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'earlier', by: 'later' }))
     else expect(proof.issues).toEqual([])
+  }
+})
+
+// One connector paints its start marker, then its end marker: on a short
+// connector the end marker's fill can cover the start marker's stroke
+// (official/class:classDiagram.md#14 at line width 2.6).
+test.each([
+  ['covers the start marker', 21, '#fff', 'failed', 'MARKER_OCCLUDED'],
+  ['stands apart', 40, '#fff', 'passed', undefined],
+  ['merges in one colour', 21, '#111', 'unverified', 'POTENTIAL_OCCLUSION'],
+] as const)('an end marker over its own connector\'s start marker: %s', (_, length, fill, status, code) => {
+  const marker: MarkerDescriptor = { id: 'arrow-resource', shape: 'arrow', units: 'userSpaceOnUse', orient: 'auto-start-reverse', overflow: 'visible',
+    size: { width: 12, height: 10 }, ref: { x: 12, y: 5 }, geometry: { kind: 'polygon', points: [{ x: 0, y: 0 }, { x: 12, y: 5 }, { x: 0, y: 10 }] },
+    paint: { fill, stroke: '#111', strokeWidth: '1.5' } }
+  const context = { positioned: { width: 100, height: 80 }, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } }
+  const producer: DrawingProducer = factory => ({ ...scene([]), parts: [
+    factory.documentOpen({ id: 'root', width: 100, height: 80, colors: context.colors, transparent: false, font: 'Inter', hasMonoFont: false }, '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80">'),
+    factory.definitions({ id: 'resources' }, `<defs>${serializeMarkerResource(marker)}</defs>`),
+    factory.connector({ id: 'relation', role: 'edge', lineStyle: 'solid', endpoints: { from: 'A', to: 'B' }, geometry: { kind: 'line', x1: 20, y1: 40, x2: 20 + length, y2: 40 }, paint: { stroke: '#111', strokeWidth: '1' }, markers: { start: marker, end: marker } }),
+    factory.documentClose(),
+  ] })
+  const drawing = drawDirect(producer, context, 'flowchart')
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
+    expect({ status: proof.status, issues: proof.issues.map(issue => [issue.code, issue.id, issue.by]) }).toEqual({ status, issues: code ? [[code, 'relation', 'relation']] : [] })
   }
 })
 

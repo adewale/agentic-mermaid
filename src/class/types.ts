@@ -154,6 +154,9 @@ export interface PositionedClassDiagram extends PositionedDiagram {
   notes: PositionedClassNote[]
   /** Namespace boxes, flattened parent-first, in absolute coordinates. */
   namespaces: PositionedClassNamespace[]
+  /** Report layout safety drew this layout although a later endpoint marker
+   * covers an earlier one's stroke; strict layout safety refuses it. */
+  uncertifiedLayout?: import('../layout/uncertified-layout.ts').UncertifiedLayoutReceipt
 }
 
 /** A laid-out namespace box (ELK compound node), absolute coordinates. */
