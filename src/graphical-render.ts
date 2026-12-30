@@ -52,7 +52,7 @@ import { withRequestLocalCaches } from './shared/request-local.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
-import { servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
+import { positionedGraphicalWriter, servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
 import { graphicalStagingOutput } from './graphical-staging-policy.ts'
 
 export interface ResolvedGraphicalExecution {
@@ -369,16 +369,19 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
  * resolved inputs, so a request with other inputs never reads the entry. The
  * drawing is the one the ordinary pipeline writes (the staged writer and the
  * Scene drawing agree, and Scene checks and an asked certificate change no
- * byte). Its certificate is not kept: verify's counts the work of its own
- * positioned path (`checks.operations`), which for the families Basalt's
- * writer draws differs from an ordinary render's, so a later receipt reads
- * its own, as it would after an uncached render. An entry already kept,
- * which may hold a certificate, stays.
+ * byte). Only an ordinary drawing served by the same positioned path
+ * can take its certificate. A staged writer charges its own paint work.
  */
-export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): void {
+export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[], positioned?: PaintLayoutCertification): void {
   if (!verifyKeeping().svg) return
-  const key = graphicalOutputKey(request, [servingStagedRenderer(stagedRendererFor(request)), stagedGraphLayout()], sceneAssertionsEnabled())
-  if (key !== undefined) retainGraphicalOutput(key, { svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout) }, true)
+  const writer = servingStagedRenderer(stagedRendererFor(request))
+  const key = graphicalOutputKey(request, [writer, stagedGraphLayout()], sceneAssertionsEnabled())
+  if (key === undefined) return
+  const layoutCertification = positionedGraphicalWriter(writer, resolvedRenderExecutionPlanOf(request).family.id) ? positioned : undefined
+  retainGraphicalOutput(key, {
+    svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout),
+    ...(layoutCertification ? { layoutCertification } : {}),
+  }, true)
 }
 
 function retainRenderedOutput(request: ResolvedRenderRequest, key: string, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): GraphicalOutput {

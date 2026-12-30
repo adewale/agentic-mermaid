@@ -106,13 +106,12 @@ const agentSteps: { shape: string, layouts: number, entries: number, families?: 
     const verify = json(verifyMermaid(source)), svg = renderMermaidSVGWithReceipt(source), layout = layoutMermaidWithReceipt(source)
     return { verify, svg: svg.svg, layout: json(layout.layout), receipts: () => json([svg.receipt, layout.receipt]) }
   } },
-  // Verify's certificate records its own path's work, not a render's, and a
-  // layout's is its Scene's: the entries hold neither, and reading each
-  // certificate lays the source out again, as an uncached read does.
-  { shape: 'library, receipts read', layouts: 3, entries: 2, step: source => ({ verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source)), layout: json(layoutMermaidWithReceipt(source)) }) },
-  // Every strict request asks for its certificate, which no kept entry
-  // holds, so verify under strict layout safety keeps nothing; the SVG keeps
-  // its own, certificate included.
+  // The positioned proof serves the layout. Both this test's Scene
+  // override and the preload's extra writer prevent proving that the SVG
+  // is served by a known writer, so its read draws again.
+  { shape: 'library, receipts read', layouts: 2, entries: 2, step: source => ({ verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source)), layout: json(layoutMermaidWithReceipt(source)) }) },
+  // Strict verification keeps nothing. The SVG keeps its own
+  // certificate and the strict layout asks for its own.
   { shape: 'library, strict', layouts: 3, entries: 1, step: source => {
     const options: RenderOptions = { layoutSafety: 'strict' }
     const verify = json(verifyMermaid(source, { renderOptions: options })), svg = renderMermaidSVGWithReceipt(source, options), layout = layoutMermaidWithReceipt(source, options)
@@ -216,6 +215,36 @@ function scribble(value: unknown, seen = new Set<object>()): void {
   try { if (Array.isArray(value)) value.push('scribbled') } catch {}
   try { (value as Record<string, unknown>).scribbled = true } catch {}
 }
+
+// A previous unread layout leaves a weaker entry. Verify may upgrade it
+// only if its paint proof belongs to the layout's producer. The Class
+// sketch covers a marker but its layout does not inspect sketched ink.
+test('a warm layout after verify keeps its own proof even if the verifier result is edited', () => asPackaged(() => {
+  for (const [source, options, status, layouts] of [
+    ['sequenceDiagram\nA->>B: 木星', {}, 'unverified', 1],
+    ['classDiagram\n direction LR\n Animal <|--|> Zebra\n note "hi"', { style: ['hand-drawn', 'accessible-high-contrast'] }, 'failed', 2],
+  ] satisfies Array<[string, RenderOptions, string, number]>) {
+    const layout = () => layoutMermaidWithReceipt(source, options)
+    const cold = withCache(false, () => json(layout().receipt))
+    withCache(true, () => {
+      layout()
+      let count = 0
+      const warm = withPerformanceObserver(event => {
+        if (event.kind === 'work' && event.owner === 'request-layout') count += event.units
+      }, () => {
+        const verified = verifyMermaid(source, { renderOptions: options })
+        expect(verified.layoutCertification?.status).toBe(status)
+        scribble(verified)
+        const result = layout()
+        scribble(result.layout)
+        expect(result.receipt.layoutCertification?.status).toBe('unverified')
+        return json(result.receipt)
+      })
+      expect(warm).toEqual(cold)
+      expect(count).toBe(layouts)
+    })
+  }
+}))
 
 /** Which records and arrays reachable from a receipt are frozen, by path. */
 function frozenness(value: unknown, path = 'receipt', out: Record<string, boolean> = {}): Record<string, boolean> {

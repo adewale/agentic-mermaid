@@ -20,7 +20,9 @@ import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts
 import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
-import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
+import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
+import { isOwnedFamily } from '../experimental/owned-family.ts'
+import { isOriginalEnrolledDefaultBackend } from '../scene/backend.ts'
 import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf, drawsCheckedScene } from '../scene/assertions.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
@@ -442,17 +444,24 @@ function withRenderParity(result: VerifyResult, opts: VerifyOptions, positioned:
  * is the one an ordinary request makes, charged every budget it is (plan
  * decision 95), so a source that request refuses fails verify before this
  * and nothing is kept. Not where the request draws a checked Scene: under
- * strict layout safety, which is in the key, every strict request asks for
- * its certificate, which the entries do not hold, so it draws and lays out
- * again and never reads them; under the assertions switch, verify's Scene is
+ * strict layout safety each request checks its own Scene; under the
+ * assertions switch, verify's Scene is
  * not charged the byte budgets Basalt's writer charges an ordinary SVG
  * (review R61-2). (`certify: true` is a control option outside the key: a
  * following request without it reads the entries.) */
 function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: ResolvedGraphicalExecution, diagnostics: OutputSecurityDiagnostic[]): void {
   const keeping = verifyKeeping()
   if ((!keeping.svg && !keeping.layout) || drawsCheckedScene(artifact.request)) return
-  retainVerifiedSvg(artifact.request, rendered, diagnostics)
-  retainVerifiedLayout(artifact)
+  // The default positioned producer certifies the same drawing for SVG
+  // and layout. A sketch verifies its rendered ink but layout JSON has no
+  // sketch backend, so even identical verdicts can carry different issues.
+  const { request } = artifact
+  const plan = resolvedRenderExecutionPlanOf(request)
+  const positioned = plan.mode === 'scene' && isOwnedFamily(plan.family)
+    && plan.backend?.inputName === 'default' && isOriginalEnrolledDefaultBackend(plan.backend.backend)
+    && request.appearance.inferredBackend === 'default' ? rendered.layoutCertification : undefined
+  retainVerifiedSvg(request, rendered, diagnostics, positioned)
+  retainVerifiedLayout(artifact, positioned)
 }
 
 /**

@@ -103,9 +103,13 @@ let scoped: StagedGraphicalRenderer | undefined
 // (basalt/flowchart-state.ts and the Agentflow and Swimlane families'
 // install.ts); each declines what it does not serve. A family without one
 // takes Basalt through its layout hook (basalt/families/installed.ts).
-const stagedRenderers: StagedGraphicalRenderer[] = []
+interface InstalledWriter {
+  readonly render: StagedGraphicalRenderer
+  readonly families?: readonly string[]
+}
+const stagedRenderers: InstalledWriter[] = []
 const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
-  for (const render of stagedRenderers) {
+  for (const { render } of stagedRenderers) {
     const served = render(request, diagnostics)
     if (served) return served
   }
@@ -114,8 +118,14 @@ const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
 const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family ? family(request) : Promise.resolve(undefined)
 
 /** Add a family's staged SVG writer; it declines (undefined) every other family. */
-export function installStagedGraphicalRenderer(renderer: StagedGraphicalRenderer): void {
-  if (!stagedRenderers.includes(renderer)) stagedRenderers.push(renderer)
+export function installStagedGraphicalRenderer(render: StagedGraphicalRenderer, families?: readonly string[]): void {
+  if (!stagedRenderers.some(writer => writer.render === render)) stagedRenderers.push({ render, families })
+}
+
+/** Whether the ordinary drawing is known to take the same positioned path
+ * as verify. Unknown or scoped writers might serve even an unrelated family. */
+export function positionedGraphicalWriter(renderer: StagedGraphicalRenderer | undefined, family: string): boolean {
+  return !renderer || renderer === graphKitRenderer && stagedRenderers.every(writer => writer.families && !writer.families.includes(family))
 }
 
 /** The staging scope now in force, to restore around a later render of the
