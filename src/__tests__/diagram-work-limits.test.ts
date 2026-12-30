@@ -248,6 +248,32 @@ describe('graph work admission', () => {
     } finally { measurement.mockRestore(); terminalMeasurement.mockRestore() }
   })
 
+  // A work limit is the host's refusal whichever call reaches it: the layout
+  // call reports it as the SVG call does, never inside the family hook's
+  // wrapper (review R82-2).
+  const nested = (depth: number, open: (i: number) => string, leaf: string, close: string) => `${Array.from({ length: depth }, (_, i) => open(i)).join('\n')}\n${leaf}\n${`${close}\n`.repeat(depth)}`
+  const indented = (depth: number, line: (i: number) => string) => Array.from({ length: depth }, (_, i) => `${' '.repeat(i)}${line(i)}`).join('\n')
+  test.each([
+    ['Flowchart nodes', `flowchart TD\n${Array.from({ length: 5001 }, (_, i) => `n${i}`).join('\n')}`],
+    ['Flowchart nesting', `flowchart TD\n${nested(65, i => `subgraph g${i}`, 'A', 'end')}`],
+    ['State edges', `stateDiagram-v2\n${'A --> B\n'.repeat(5001)}`],
+    ['Kanban nodes', `kanban\n  todo[Todo]\n${Array.from({ length: 5000 }, (_, i) => `    t${i}[Task]`).join('\n')}`],
+    ['Class nesting', `classDiagram\n${nested(65, i => `namespace N${i} {`, 'class C', '}')}`],
+    ['ER nesting', `erDiagram\n${nested(65, i => `subgraph G${i}`, 'A', 'end')}`],
+    ['Block nesting', `block\n${nested(65, () => 'block', 'A', 'end')}`],
+    ['Requirement relations', `requirementDiagram\nrequirement A {\n}\n${'A - traces -> A\n'.repeat(5001)}`],
+    ['Architecture nodes', `architecture-beta\n${Array.from({ length: 5001 }, (_, i) => `service S${i}[Service]`).join('\n')}`],
+    ['Treemap nesting', `treemap\n${indented(65, () => '"Group"')}`],
+    ['Treeview nesting', `treeView-beta\n${indented(65, i => `n${i}`)}`],
+    ['Packet nodes', `packet\n${'+1: "x"\n'.repeat(5001)}`],
+    ['Ishikawa nesting', `ishikawa\nEffect\n${indented(65, () => 'Cause')}`],
+  ])('the layout call reports a %s limit as the SVG call does', (_name, source) => {
+    const failure = (run: () => unknown) => { try { run() } catch (error) { return { name: (error as Error).name, message: (error as Error).message } } return 'drawn' }
+    const svg = failure(() => renderMermaidSVG(source))
+    expect(svg).toMatchObject({ name: 'DiagramWorkLimitError', message: expect.stringMatching(/^DIAGRAM_WORK_LIMIT: /) })
+    expect(failure(() => layoutMermaidWithReceipt(source))).toEqual(svg)
+  })
+
   test('built-in programmatic bodies are admitted before preparing text and count container depth without the leaf', () => {
     const block = readBlockDiagram('block\nA'), requirement = readRequirementDiagram('requirementDiagram\nrequirement A {\n}'),
       treemap = parseTreemapDiagram('treemap\n"A": 1'), ishikawa = parseIshikawaDiagram('ishikawa\nEffect')

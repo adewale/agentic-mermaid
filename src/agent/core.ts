@@ -434,10 +434,14 @@ export { resolveTerminalOutputPolicy, TERMINAL_BOUNDED_PADDING_X, TERMINAL_DEFAU
 
 import { renderMermaidASCII as _ascii, renderMermaidASCIIWithReceipt as _asciiWithReceipt } from '../ascii/index.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
-import { receiptOf as _receiptOf, resolveRenderRequestForExecution as _resolveRenderRequest } from '../render-contract.ts'
+import { receiptOf as _receiptOf, resolvedRenderExecutionPlanOf, resolveRenderRequestForExecution as _resolveRenderRequest } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
 import { collectActionRecords as collectRenderedActionRecords } from './analyze.ts'
-import { finishedFamilyLayout } from './family-layouts.ts'
+import { isBuiltinFamilyId } from './family-registry.ts'
+import { finishedFamilyLayout, FamilyLayoutError } from './family-layouts.ts'
+import { GanttError } from '../gantt/types.ts'
+import { MermaidFamilyDetectionError } from '../family-detection.ts'
+import { LocatedParserError } from '../shared/syntax-error.ts'
 import { frozenUncertifiedLayout } from '../layout/uncertified-layout.ts'
 import { parseRegisteredMermaid as _parse } from './parse.ts'
 import { prepareRenderInput } from './render-input.ts'
@@ -486,16 +490,28 @@ function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOpti
   // Flowchart and State draw their admitted canonical source, so regions and
   // actions come from that source's own parse, never the caller's object.
   const kind = preparedInput.resolutionOptions.expectedFamilyId
-  const fromSource = typeof input === 'string' || ((kind === 'flowchart' || kind === 'state') && (debug || regions || actions))
-  let diagram = input as ParsedDiagram
-  if (fromSource) {
-    const parsed = _parse(source)
-    if (!parsed.ok) throw new Error(parsed.error.map(error => error.message).join('; '))
-    diagram = parsed.value
+  const enriched = debug || regions || actions
+  // A plain layout of a built-in family's source reads nothing from the typed
+  // parse but the family the request already resolved (owner decision 104),
+  // so it parses only to diagnose a layout that failed. Regions, actions and
+  // debug read the parsed diagram, and an extension family's own parser
+  // admits its source, so those parse first.
+  const planned = resolvedRenderExecutionPlanOf(request).family.id
+  const skipsParse = typeof input === 'string' && !enriched && isBuiltinFamilyId(planned)
+  const fromSource = typeof input === 'string' ? !skipsParse : (kind === 'flowchart' || kind === 'state') && enriched
+  const diagram = fromSource ? parsedSource(source) : typeof input === 'string' ? undefined : input
+  const family = kind ?? diagram?.kind ?? planned as ParsedDiagram['kind']
+  let finished: ReturnType<typeof finishedFamilyLayout>
+  try {
+    finished = finishedFamilyLayout({ kind: family }, request, { debug })
+  } catch (error) {
+    if (skipsParse && syntaxDiagnosable(error)) parsedSource(source)
+    throw error
   }
-  const family = kind ?? diagram.kind
-  const finished = finishedFamilyLayout({ kind: family }, request, { debug })
-  if (!finished) throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
+  if (!finished) {
+    if (skipsParse) parsedSource(source)
+    throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
+  }
   const familyLayout = finished.layout
   // The layout's evidence, as the request that laid it out recorded it: the
   // same as this request's own when it laid the layout out.
@@ -510,7 +526,7 @@ function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOpti
   const uncertified = finished.uncertifiedLayout
   const receipt: import('../render-contract.ts').RenderRequestReceipt = uncertified ? Object.freeze({ ...evidence, uncertifiedLayout: frozenUncertifiedLayout(uncertified) }) : evidence
   return {
-    layout: enrichRenderedLayout(diagram, familyLayout, layoutOptions),
+    layout: diagram ? enrichRenderedLayout(diagram, familyLayout, layoutOptions) : familyLayout,
     // The certificate is read when the receipt's field is (plan decision 45),
     // from what Basalt retained, never from the returned layout's writable
     // `paintCertification` (review R28-2).
@@ -518,6 +534,27 @@ function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOpti
       ? withLazyReceiptCertification(receipt, () => retainedPaintCertification(familyLayout))
       : receipt,
   }
+}
+
+/** The typed parse of a layout's source: a source it rejects throws its
+ * syntax errors, as the SVG call reports them. */
+function parsedSource(source: string): ParsedDiagram {
+  const parsed = _parse(source)
+  if (!parsed.ok) throw new Error(parsed.error.map(error => error.message).join('; '))
+  return parsed.value
+}
+
+/** Whether a failed layout may be reported as its source's syntax errors:
+ * every link of its cause chain is a parser's rejection, an untyped Error or
+ * the family hook's wrapper. A typed refusal (configuration, a work budget,
+ * paint or layout certification, an engine invariant) passes unchanged. */
+function syntaxDiagnosable(error: unknown): boolean {
+  const seen = new Set<Error>()
+  for (let link = error; link instanceof Error && !seen.has(link); link = link.cause) {
+    seen.add(link)
+    if (!(link instanceof FamilyLayoutError || link instanceof LocatedParserError || link instanceof GanttError || link instanceof MermaidFamilyDetectionError || Object.getPrototypeOf(link) === Error.prototype)) return false
+  }
+  return true
 }
 
 export function layoutMermaid(d: ParsedDiagram, opts: LayoutMermaidOptions = {}): RenderedLayout {

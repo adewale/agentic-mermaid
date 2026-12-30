@@ -1,4 +1,5 @@
 import { rectangleFromSize } from '../shared/rectangle.ts'
+import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { certificationAsked, withCertificationAsked } from '../shared/certification-ask.ts'
 import { captureRenderScope } from '../shared/render-scope.ts'
 import { observeWork } from '../performance-observations.ts'
@@ -134,6 +135,9 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
   try {
     result = withUnusedStyleObserver(finding => unusedStyles.push(finding), () => positionResolvedFamily(d.kind, request, request.source, options))
   } catch (error) {
+    // A work budget is the host's refusal, the same whichever call reached
+    // it, so it reaches the caller as the SVG call reports it (review R82-2).
+    if (error instanceof DiagramWorkLimitError) throw error
     throw new FamilyLayoutError(d.kind, 'layout', error)
   }
   let view: FamilyPositionedView

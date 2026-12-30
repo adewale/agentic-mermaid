@@ -375,6 +375,26 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **Layout calls are faster, and lay out what the SVG call draws.**
+  `layoutMermaidWithReceipt` given a built-in family's source no longer
+  parses it into a typed diagram first unless `regions`, `actions` or `debug`
+  is asked; it parses only to report a failed layout, so a broken source fails
+  with the message it gave before, the SVG call's. A refusal of the layout
+  itself (configuration, a work limit, certification, an engine check) is
+  reported unchanged even when the source also fails that parse. Over the 656
+  real diagrams a layout call takes about 18% less time (13% with the
+  receipt's certificate read), and layout JSON and receipts are byte-identical.
+  A header separated by an entity (`erDiagram&#32;A`, `pie&#32;"a": 1`) and
+  Sequence participant IDs with a colon, which the SVG call draws, now lay out
+  instead of being refused, but only without `regions`, `actions` or `debug`:
+  those still read the typed parse, which still refuses them. `pie&#32;title`
+  fails with the Pie parser's message instead of "Resolved request planned
+  family pie, not family:unknown". A diagram over a work limit now fails the
+  layout call with the SVG call's `DiagramWorkLimitError` and message, without
+  the "Mermaid family … layout hook failed:" prefix, in every family; `verify`
+  reports it with the same code and origin, its reason losing that prefix.
+  Extension families, and parsed diagrams, are laid out as before.
+
 - **Drawing is faster.** Building and writing the drawn marks costs less:
   mark fields are set directly, identity attributes are read with fixed
   expressions, derived chart palettes and contrast answers are kept in small
