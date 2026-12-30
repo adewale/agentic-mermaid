@@ -1,6 +1,6 @@
 import type { PlacementTarget } from '../basalt/graph/place/target.ts'
 import { buildNodeToSubgraphMap } from '../basalt/graph/place/setup.ts'
-import type { Direction, GraphLayoutHints, MermaidGraph, MermaidSubgraph } from '../types.ts'
+import type { GraphLayoutHints, MermaidGraph, MermaidSubgraph } from '../types.ts'
 import { resolvedSubgraphDirections } from '../flowchart/subgraph-direction.ts'
 import { layoutFlow } from './geometry.ts'
 import { edgeSelectorIndices } from '../shared/edge-selectors.ts'
@@ -81,15 +81,14 @@ export function laneLayoutHints(hints: ResolvedLayoutHints | undefined, nodes: R
 export function rankSuccessors(graph: MermaidGraph, ranks: ReadonlyMap<string, number>): ReadonlyMap<string, readonly string[]> {
   const successors = new Map<string, string[]>()
   const containers = buildNodeToSubgraphMap(graph.subgraphs)
+  // The directions placement lays each container out in, as it reads them;
+  // a group lining up unlinked children keeps its own once it holds a rank.
   const directions = resolvedSubgraphDirections(graph)
   const members = (group: MermaidSubgraph): string[] => [...group.nodeIds.filter(id => graph.nodes.has(id)), ...group.children.flatMap(members)]
-  // The direction a container's own layout runs in, as placement sets it: a
-  // group lining up unlinked children keeps its own once it holds a rank.
-  const drawn = (container: string | undefined): Direction => container === undefined ? graph.direction : directions.get(container) ?? graph.direction
   const flow = layoutFlow(graph.direction)
   const order = (container: string | undefined, groups: readonly MermaidSubgraph[]): void => {
     const nodes = [...graph.nodes.keys()].filter(id => containers.get(id) === container)
-    const along = layoutFlow(drawn(container))
+    const along = layoutFlow(container === undefined ? graph.direction : directions.get(container) ?? graph.direction)
     if (along.main === flow.main && nodes.some(id => (ranks.get(id) ?? 0) !== 0)) {
       const byRank = new Map<number, string[]>([[0, groups.flatMap(members)]])
       for (const id of nodes) { const rank = ranks.get(id) ?? 0; byRank.set(rank, [...byRank.get(rank) ?? [], id]) }
