@@ -1042,7 +1042,10 @@ read **Breaking changes** before upgrading.
   decides, so unranked flow keeps its direction), partition constraints join
   before ELK sets separate layers aside, and hinted containers skip
   post-compaction, which ignored partitions, and keep their components
-  together.
+  together. A long link (`T -----> Q`) pushed its target past a later rank
+  (`{ ranks: { P: 1 } }` with `T --> P` drew the unlisted Q below P): the
+  pass that lengthens links now carries every later rank along with what
+  it moves.
 - Layout hints that ask for nothing (`{}`, empty lists, or ranks that leave
   every node at rank zero) draw exactly as no hints. Labelled links between
   the same pair of nodes were drawn bent instead of as straight parallels, up

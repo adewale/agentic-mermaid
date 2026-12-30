@@ -33,8 +33,10 @@ export interface RankGeometryAccess<Node, Edge, Group> extends Pick<PortLaneAcce
   indistinct(): Array<{ a: Edge; b: Edge; reason: 'twin' | 'arrowhead' }>
 }
 
-/** The established rank-distance controller over owned numeric geometry. */
-export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<Node, Edge, Group>, graph: MermaidGraph, terminals: TerminalAssignment<Edge>, style: LabelMetricsStyle, fallback: LinkRankFallback): void {
+/** The established rank-distance controller over owned numeric geometry.
+ * `ranked` names, for a node, the nodes that hinted ranks keep ahead of it:
+ * a move carries them forward like a link's target. */
+export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<Node, Edge, Group>, graph: MermaidGraph, terminals: TerminalAssignment<Edge>, style: LabelMetricsStyle, fallback: LinkRankFallback, ranked?: ReadonlyMap<string, readonly string[]>): void {
   const { nodes, edges, groups } = access
   if (!graph.edges.some(e => (e.length ?? 1) > 1)) return
   const classes = classifyRoutes(graph)
@@ -132,6 +134,7 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
       outgoing.get(u)!.push(v)
     }
   }
+  for (const [u, ahead] of ranked ?? []) for (const v of ahead) if (isForwardish(u, v)) (outgoing.get(u) ?? outgoing.set(u, []).get(u)!).push(v)
 
   const mainDelta = new Map<string, number>() // net main-axis shift applied per node
   // Pre-move main-axis starts, exact: subtracting a net shift back off a

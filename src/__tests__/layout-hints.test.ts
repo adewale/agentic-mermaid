@@ -229,7 +229,8 @@ test('ELK rank, order and shortness preferences retain authored reciprocal occur
 // cycle breaking re-reversed the edges partitioning had reversed (a ranked node
 // with an unlisted successor), leaving a backward edge that crashed layout, or
 // that a guard skipped when it left the last layer. Post-compaction slid a sink
-// node back into an earlier rank's band.
+// node back into an earlier rank's band, and lengthening a link after
+// placement pushed its target past a later rank.
 // Each graph below is acyclic, so arrows within one rank must also run forward.
 // A nested row draws `body` in group S (a State composite in a State row), in
 // its own direction where `within` is set, and `out` after the group.
@@ -254,6 +255,10 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // component of the group's own layout, packed side by side whatever their rank.
   { direction, body: 'A\n R\n Z\n B', out: 'Y --> B\n X --> A', ranks: { R: 1 }, nested: true },
   { direction, body: 'A\n R\n Z\n B', out: 'Y --> B\n X --> A', ranks: { R: 1 }, nested: true, state: true },
+  // A link's length pushed its unlisted target past a later rank: the pass
+  // that lengthens links after placement did not carry the ranks along.
+  { direction, body: 'T --> P\n T -----> Q', ranks: { P: 1 } },
+  { direction, body: 'T --> P\n T -----> Q', ranks: { P: 1 }, nested: true },
   // State diagrams share the hints and both defects.
   { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 }, state: true },
   { direction, body: 'A --> B\n B --> C\n A --> D', ranks: { A: 0, B: 1, C: 2, D: 2 }, state: true },
@@ -262,7 +267,7 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   const group = state ? ['state S {', '}'] : ['subgraph S', 'end']
   const source = nested ? `${header}\n ${group[0]}${within ? `\n direction ${within}` : ''}\n ${body}\n ${group[1]}${out ? `\n ${out}` : ''}` : `${header}\n ${body}`
   const placed = layout(source, { ranks })
-  const authored = `${body}\n${out ?? ''}`.split('\n').filter(line => line.includes('-->')).map(line => line.trim().replace(/ -->(\|[^|]*\|)? /, '->'))
+  const authored = `${body}\n${out ?? ''}`.split('\n').filter(line => line.includes('-->')).map(line => line.trim().replace(/ -+->(\|[^|]*\|)? /, '->'))
   expect(placed.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(authored.sort())
   // The flow axis of a container: the group's own direction where it has one.
   const flow = (parent: string | undefined) => parent === 'S' && within ? within : direction
