@@ -6767,7 +6767,7 @@ findings, two important. Not merged.
 - **Suggested change:** in `semanticFamilyLineSource`, decode the keyword's authored prefix for classification
   (linear, header only) while the preserved header keeps the authored bytes; Journey's header-line statement then
   draws. Rows for the four sources compared to the drawing and `verify.ok`.
-- **Response:**
+- **Response:** Fixed in `be1d54ff7`: `splitHeaderStatement` reads a numeric reference to a keyword character as that character when matching and maps the match back to the authored line, so the typed parse and the authored family readers share one decision; the header keeps its authored spelling. The four sources read as written out on every surface with `verify.ok`, and Journey's header-line section draws. Still refused, as at base and stated in the CHANGELOG: a reference-spelled keyword for TreeView, Event Modeling, Railroad and Use Case, and for Block without a header-line statement, whose parsers check the header bytes.
 
 ### R89-2. Important. References before the header keyword still split the surfaces
 
@@ -6781,7 +6781,7 @@ findings, two important. Not merged.
   the same decision (reviewer B's prototype, about 20 lines: 60 to 6 disagreements, 36 to 0 plain errors; the 6
   left are treeView and C4 raw-byte readers slicing by wrapper length, to be fixed or stated). Prefixed rows in the
   table.
-- **Response:**
+- **Response:** Fixed in `be1d54ff7`: `entitySeparatedHeader` decodes the source in one walk and finds the header in the decoded text the request reads; it writes out references before the keyword that spell a line break or line-leading whitespace outside a directive. The typed parse, the semantic envelope, the C4 hook and the serializer's wrapper use the separated offsets. Reviewer B's sweep: 0 of 84 prefixed variants disagree (60 before), 0 plain errors (36). 12 table rows, each also serializing as its written-out form.
 
 ### R89-3. Minor. Header separators are one change per reference, making the C4 hook quadratic; a split State statement names line 2
 
@@ -6794,5 +6794,5 @@ findings, two important. Not merged.
 - **Suggested change:** one change per contiguous separator run (at most 3 per source); map a statement split off
   the header line to the header's authored line. Confirm: the C4 case within a small factor of its written-out
   form; a verify-line row for the State source.
-- **Response:**
+- **Response:** Fixed in `be1d54ff7`: one change per run of separators; the C4 case takes 560 ms against 355 ms written out (2.9-3.0 s before), and a second quadratic step before the keyword was removed (128,000 leading `&#32;` in 93 ms). A statement split off the header maps to the header's authored line: `stateDiagram-v2&#59;A --> B` warns on line 1.
 
