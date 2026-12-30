@@ -274,6 +274,16 @@ describe('graph work admission', () => {
     expect(failure(() => layoutMermaidWithReceipt(source))).toEqual(svg)
   })
 
+  // Verify reports the work limit with the SVG call's message, not as a
+  // fault of the family's layout hook (review R84-3).
+  test('verify reports an ER work limit with the SVG call\'s message', () => {
+    const source = `erDiagram\n${nested(65, i => `subgraph G${i}`, 'A', 'end')}`
+    let message = ''
+    try { renderMermaidSVG(source) } catch (error) { message = (error as Error).message }
+    expect(message).toStartWith('DIAGRAM_WORK_LIMIT: ')
+    expect(verifyMermaid(source).warnings).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: message }))
+  })
+
   test('built-in programmatic bodies are admitted before preparing text and count container depth without the leaf', () => {
     const block = readBlockDiagram('block\nA'), requirement = readRequirementDiagram('requirementDiagram\nrequirement A {\n}'),
       treemap = parseTreemapDiagram('treemap\n"A": 1'), ishikawa = parseIshikawaDiagram('ishikawa\nEffect')
