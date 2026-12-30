@@ -286,13 +286,14 @@ function normalizedHostedPngRequest(args: Record<string, unknown>): NormalizedHo
 }
 
 /** Result-shape arguments change the response but not the render. Their
- * defaults (receipt summary, image delivery) add nothing, so an explicit
- * default shares the default call's cache identity; the cache version is the
- * deploy, so no entry from an earlier default survives a release. */
+ * defaults (receipt summary, image delivery, no certificate) add nothing, so an
+ * explicit default shares the default call's cache identity; the cache version
+ * is the deploy, so no entry from an earlier default survives a release. */
 function resultShapeKey(args: Record<string, unknown>): Record<string, unknown> {
   return {
     ...(args.receipt === 'full' ? { receipt: 'full' } : {}),
     ...(args.output === 'base64' ? { delivery: 'base64' } : {}),
+    ...(args.certify === true ? { certify: true } : {}),
   }
 }
 

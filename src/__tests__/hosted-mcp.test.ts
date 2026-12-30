@@ -993,6 +993,17 @@ describe('cacheKeyFor (validated, normalized, output-affecting arguments)', () =
     expect(cacheKeyFor('execute', { code: 'Date.now()' })).toBeNull()
   })
 
+  test('certify: true keys apart from a call that did not ask for the certificate', () => {
+    for (const tool of ['render_svg', 'render_ascii', 'render_png']) {
+      for (const receipt of [{}, { receipt: 'full' }]) {
+        const plain = cacheKeyFor(tool, { source: FLOW, ...receipt })
+        expect(plain).not.toBeNull()
+        expect(cacheKeyFor(tool, { source: FLOW, ...receipt, certify: false })).toEqual(plain)
+        expect(cacheKeyFor(tool, { source: FLOW, ...receipt, certify: true })).not.toEqual(plain)
+      }
+    }
+  })
+
   test('render_png keys on the exact requested portable scale', () => {
     expect(cacheKeyFor('render_png', { source: FLOW, scale: 100 }))
       .not.toEqual(cacheKeyFor('render_png', { source: FLOW, scale: 999 }))
