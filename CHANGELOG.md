@@ -1065,12 +1065,27 @@ read **Breaking changes** before upgrading.
   (`{ ranks: { P: 1 } }` with `T --> P` drew the unlisted Q below P): the
   pass that lengthens links now pushes every later rank on by what the move
   takes beyond the room already between them, so a rank already clear of
-  the push stays where it is drawn unhinted. A ranked group member with a lower-ranked successor in its group
+  the push stays where it is drawn unhinted, and in a group drawn against the
+  diagram's flow (`direction RL` in an LR chart) it pushes the earlier ranks,
+  which lie ahead there. A ranked group member with a lower-ranked successor in its group
   and a link leaving the group no longer fails its first layout attempts:
   partitioning reversed that link into the group's exit port. With a
   parallel long link and a self-loop
   (`N0 --> N1` in a group, `N0 ----> N2`, `N0 --> N2`, `N2 --> N2`,
-  `{ ranks: { N0: 1 } }`) no attempt was left and the render failed.
+  `{ ranks: { N0: 1 } }`) no attempt was left and the render failed. A
+  group whose members no link touches lines them up along its `direction`;
+  a rank on a member now orders them along that direction too, where it
+  laid the ranks across it (pele#104's `direction TB` pair with
+  `{ ranks: { b: 1 } }` stood side by side), and its unranked members keep
+  source order in a `direction RL` or `BT` group.
+- An adjacency hint inside a group laid out with its parent no longer fails
+  the layout with an internal `TypeError` (`Cannot read properties of
+  undefined (reading 'value_0')`). The hint asks the group's child graph for
+  model order, and ELK's model-order comparison read a count only the top
+  graph keeps (elkjs fails the same way); the child now reads the joined
+  hierarchy's count. On mermaid-5094 every attempt failed for some mixed
+  hints (`{ adjacent: [['rule', 'speed-check']], ranks: { 'private-servers': 1 } }`);
+  others drew only from the fallback that lays groups out separately.
 - Layout hints that ask for nothing (`{}`, empty lists, or ranks that leave
   every node at rank zero) draw exactly as no hints. Labelled links between
   the same pair of nodes were drawn bent instead of as straight parallels, up

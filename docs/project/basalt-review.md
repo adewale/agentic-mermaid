@@ -6641,3 +6641,158 @@ under R86-2. Two findings, one important. Not merged.
   graph, the wording is wrong for an authored name.
 - **Response:** fixed (`f9e75926a`): the order check treats each `placed.groups` entry as a rank-zero item of its parent; both group rows in four directions (8 fail with `layout-hints.ts:82` emptied; 2 BT rows fail with the slack measured from u instead of its frame). The NaN constraint offset is TODO.md BUILD-37 (no code; `?? 0` changes `pele-100` and `mermaid-4790` unhinted); the collapsed-Agentflow wording is left as noted.
 
+## Round 87 (30 December 2026, about 07:05-07:50 UTC, pre-merge)
+
+Pre-merge round on `47d99d688` (`basalt/layout-hints-3`: finding D, a TypeError reading `value_0` when an
+adjacency hint asks a joined child graph for model order, real on `mermaid-5094`; finding A2, ranks out of order
+in a group drawn against the flow) against `4684ad857`. Both reviewers judged the code sound: D red at base and
+green at head, the recovered count only offsets ENFORCED group model order, which nothing in Mermaid sets; the
+lane's third crash path is not reachable from Mermaid input (forced 8 times, 336 cases, 0 errors); the 9 changed
+adjacency drawings certify and mostly place the asked pair together; A2 0 out of order over 1,100 generated
+two-level charts (800 merged with `basalt/subgraph-sprawl`), 5 of 1,100 layouts change, none grows; unhinted
+digest unchanged; deterministic. Both found R87-1 independently. Three findings, one important. Not merged.
+
+### R87-1. Important. Ranks in a group that lines up its children run across its direction, and the new docs say otherwise
+
+- **Where:** `docs/api-advanced.md:424-428`; `src/basalt/graph/place/setup.ts:1133-1135` (a group whose
+  children no link touches is laid out across its direction); `src/layout/layout-hints.ts:86-92` (`drawn()`
+  copies that rule).
+- **Claim:** the new sentence says ranks follow a container's own `direction`. A lined-up group ranks across it:
+  `fixture/pele-104.mmd` `{b:1}` moves b beside a in its TB group; `mermaid-7477-tb` `{B:1}` beside the column;
+  `mermaid-7477-lr` `{B:1}` below the row; `flowchart TB / subgraph G / direction LR / a / b / c / end` with
+  `{a:2,b:1}` stacks a column. The reason to line children up (they share no rank) stops holding once the caller
+  ranks them. Behaviour present at `4684ad857`; the sentence and `drawn()`'s copy are new.
+- **Suggested change:** a group holding a nonzero rank keeps its own direction (still with
+  `separateConnectedComponents=false` and `forceNodeModelOrder`, else rank-0 members reverse), and skips the
+  RL/BT source-order reversal at `setup.ts:1199` with it; delete `drawn()`'s line-up branch. Trialled: 743 of 748
+  real rank sets byte-identical, 5 change (`pele-104` firstUp, lastSink, nestedFirst; `mermaid-7477-tb`,
+  `mermaid-7477-lr` nestedFirst), all certify; 116 State sets unchanged; unhinted output unchanged by construction.
+  Confirm: a ranks-table row of `pele-104`'s shape asserting b below a, red at head.
+- **Response:** fixed (`5240c2fef`, merged in `acc8eb686`): a lined-up group holding a nonzero rank keeps its own `elk.direction` (still without separated components and with forced model order) and skips the RL/BT source-order reversal; the docs sentence now holds without the line-up exception. Rows for `pele-104`'s shape, an LR lined-up group and an RL group (9 red at the previous head). 748 rank sets: 743 byte-identical, the 5 named change and certify; State, adjacency and Swimlane sets unchanged.
+
+### R87-2. Minor. The direction a container is laid out in is derived in more than one place
+
+- **Where:** `src/layout/layout-hints.ts:84-91` (`drawn()`) restates `src/basalt/graph/place/setup.ts:1091`,
+  `:1133-1135`; `basalt/subgraph-sprawl` adds `turnedSubgraphs`, which ignores line-up.
+- **Claim:** the copies agree today; a change to placement's rule would leave rank succession behind silently.
+  Cross-examination: sprawl's copy cannot change a drawing (a lined-up group has no member-crossing route). With
+  R87-1's change, `drawn()`'s line-up branch is dead and the copy can go.
+- **Suggested change:** with R87-1, delete the line-up branch and have rank succession read the resolved
+  directions placement reads; a shared `layoutDirections(graph)` only if a second reader still needs line-up.
+- **Response:** fixed (`c98694eed`): rank succession reads `resolvedSubgraphDirections`, the directions placement reads; the restated rule is gone; no shared helper was needed.
+
+### R87-3. Minor. The crash fix leaves an unreachable imitation TypeError and a stale comment
+
+- **Where:** `src/elk-layered/kernel/crossing.ts:60-64`, `:1159-1162`.
+- **Claim:** both `LayoutGraph` builders set the count; only `assignCompoundModelOrder` deletes it, on joined
+  graphs, whose walk ends at the root it sets; so the getter's throw and the walk's two loop guards cannot fire.
+  `requiredModelOrder` (`:79-81`) still throws and is reachable from raw ELK input (as in elkjs); keep it.
+- **Suggested change:** make `ModelOrderContext.maximum` a required number, drop the getter's throw and comment,
+  shorten the walk; when TODO BUILD-37 lands, record the count on joined graphs at import and delete the walk.
+- **Response:** fixed (`1190869ae`): `maxModelOrderNodes` is a required number, the imitation TypeError and its comment are gone, the walk is one loop; `requiredModelOrder` keeps its throw; TODO BUILD-37 says the walk goes when the importer records the count.
+
+## Round 88 (30 December 2026, about 07:45-08:05 UTC, pre-merge)
+
+Pre-merge round on `80a0514b0` (`basalt/cert-foreign-frame`: finding G from CI machine 2, a node drawn across or
+inside a group frame that does not hold it passed the certificate, verify and strict) against `4684ad857`. Both
+reviewers: the rule is right (every newly uncertified generated flowchart opened really has a node across a foreign
+frame); 260 real graph-family diagrams byte-identical in all 15 looks and under strict; all 217 real Flowchart and
+State diagrams certify; nested holding, State composites and notes, duplicate membership and group-endpoint links
+handled; deterministic; cost negligible (largest real case 2,366 pair tests). Three findings, all minor, all on
+generated input. Not merged.
+
+### R88-1. Minor. Rejecting a candidate can move selection onto one that flowchart:final refuses
+
+- **Where:** `src/layout/certification.ts` `selectLayoutCandidateValues` (keeps the first certified candidate and
+  compares it with the next) with `src/layout/final-family-policy.ts` (group-on-group overlap checked only after
+  selection).
+- **Claim:** `case231-min` (reviewer A's probes): at `4684ad857` `default` certifies and loses to
+  `separate-hierarchy` on area, certified, strict draws; at `80a0514b0` `default` is refused, the window moves to
+  `separate-hierarchy` vs `without-corank`, which wins on crossings and is refused by `flowchart:final` for
+  `groupOverlaps G2,G1`; strict refuses. 1 of 1,600 generated. Cross-examination narrowed it: the class is already
+  present (base case 128 of 300 likewise); no wrong drawing passes, since the final check refuses; most of the
+  34-to-0 final refusals with a candidate-level check are the same drawings reported earlier (uncertified 130 to
+  126 of 1,200). The final check cannot be deleted: it is the only group-overlap check for every projected family
+  and Swimlane.
+- **Suggested change:** none in this change (generated input only, no wrong drawing certified); a candidate-level
+  group-overlap check would have to reuse the rubric's rule (0.5 px, containment exempt), not a second one.
+- **Response:** recorded, no code (merged in `d7a495f2f`): generated input only, the class predates the change, and no wrong drawing certifies because `flowchart:final` refuses it; a candidate-level group-overlap check would reuse the rubric's rule rather than add a second.
+
+### R88-2. Minor. In Architecture the rule judges a placement that Architecture's later stages redraw
+
+- **Where:** `src/basalt/graph/place-families.ts:46` (purpose `placement`) and `src/layout/certification.ts`
+  (correspondence runs for both purposes).
+- **Claim:** found by both reviewers. Placement candidates are refused (10 times over 300 generated Architecture
+  diagrams), changing 2 of 300 drawings (1 of 200 in the other sample), while no final Architecture drawing, at
+  base or head, has a node across a foreign frame; e.g. a junction inside g0 in placement is nowhere near G0 when
+  drawn. 0 real diagrams change.
+- **Suggested change:** no code without a real diagram; say in the commit and the glossary row that for
+  Architecture the rule judges placement candidates, not the drawing.
+- **Response:** fixed by wording (`8e20330a7`): the comment at the rule and the glossary row say that for Architecture, which certifies placement through `withFamilyPlacement` and draws its own geometry, the rule judges placement candidates, not the drawing. No code without a real diagram.
+
+### R88-3. Minor. The tests read the finding text, not the kind, targets and misleading status agents and selection use
+
+- **Where:** `src/__tests__/layout-certification.test.ts:703-741` (text regex); `src/layout/certification.ts:255`,
+  `MISLEADING_VIOLATIONS` (read by `bestDrawableCandidate`).
+- **Claim:** with the kind changed to `groupBreaches` and targets reversed, 104 of 104 tests pass and verify reports
+  `GROUP_BREACH group N1 member G0` on the repro. Dropping the kind from the misleading set also passes, yet changes
+  which uncertified candidate is drawn in 2 of 1,200 generated flowcharts (case 141 draws 2 foreign overlaps
+  instead of 1).
+- **Suggested change:** assert the structured violation; one public-boundary row (verify on the repro gives
+  `{code: 'LAYOUT_UNCERTIFIED', violation: 'foreignFrameOverlaps', targets: ['G0','N1']}`, strict throws
+  `LayoutCertificationError`); one selection row where a candidate with one foreign overlap loses to one with one
+  non-misleading violation.
+- **Response:** fixed (`8e20330a7`): rows assert the structured violation; a public-boundary row (verify gives LAYOUT_UNCERTIFIED foreignFrameOverlaps G0,N1; strict throws LayoutCertificationError); a selection row where a candidate with one foreign overlap loses to one with one diagonal segment. The reversed-kind mutant fails 7 of 8, the non-misleading mutant fails the selection row.
+
+## Round 89 (30 December 2026, about 08:10-08:45 UTC, pre-merge)
+
+Pre-merge round on `fd1214b7f` (`basalt/entity-header`: findings E and F from CI machine 2, a character reference
+spelling a header separator read differently by different surfaces) against `4684ad857`. Both reviewers: the
+differential machine's `stateDiagram-v2&#59;A-->B`, `quadrantChart&#59;...` and `gitGraph &#32;commit` now read as
+written out on every surface with one warning; byte-identical SVG and ASCII over 102 sources; 16,000 references
+parse in under 0.3 s; serializers for 33 families write the separator itself; `mutatePreservingSource` now works
+for State, Kanban and C4; no reference decoded where it is content; 0.3-0.5 ms over the 656 real diagrams. Three
+findings, two important. Not merged.
+
+### R89-1. Important. A keyword spelled with a reference, then a statement on the header line, is refused again
+
+- **Where:** `src/agent/parse.ts:173-184` (`semanticHeader` falls back to the undecoded authored line when the
+  decoded line splits and the raw one does not).
+- **Claim:** `&#101;rDiagram A ||--o{ B : r`, `&#101;rDiagram&#32;A ...`, `&#103;itGraph   commit\n  commit` and
+  `&#106;ourney section Work\n...` draw as SVG, but at `fd1214b7f` layout with regions, actions or debug throws
+  `Resolved request planned family er|gitgraph|journey, not family:unknown` and verify gives RENDER_FAILED; at
+  `4684ad857` all four laid out and verified with one warning (the deleted decode walk covered them). The Journey
+  source also loses "Work" from the drawing at both revisions. Introduced (the refusal); confirmed in
+  cross-examination; the next finding's prototype does not fix it.
+- **Suggested change:** in `semanticFamilyLineSource`, decode the keyword's authored prefix for classification
+  (linear, header only) while the preserved header keeps the authored bytes; Journey's header-line statement then
+  draws. Rows for the four sources compared to the drawing and `verify.ok`.
+- **Response:**
+
+### R89-2. Important. References before the header keyword still split the surfaces
+
+- **Where:** `src/shared/mermaid-cleanup.ts:251-296` (`entitySeparatedHeader` finds the header in raw bytes with its
+  own copy of `mermaidFirstLine` and writes out only separators after the keyword).
+- **Claim:** found by both reviewers. With `&#10;`, `&#13;&#10;`, `&#32;`, `&#9;` or `&#32;&#10;` before the keyword
+  (also after frontmatter), 60 of 84 variants of the change's own rows disagree with the written-out form and 36
+  throw `Resolved request planned family ...` (69 and 42 at base); `&#10;journey&#32;section Work` loses "Work";
+  `verifyMermaid('&#10;block\na')` throws. Present before; the change's 64-to-0 claim does not cover it.
+- **Suggested change:** write out every reference before the keyword that decodes to whitespace or a line break in
+  the same decision (reviewer B's prototype, about 20 lines: 60 to 6 disagreements, 36 to 0 plain errors; the 6
+  left are treeView and C4 raw-byte readers slicing by wrapper length, to be fixed or stated). Prefixed rows in the
+  table.
+- **Response:**
+
+### R89-3. Minor. Header separators are one change per reference, making the C4 hook quadratic; a split State statement names line 2
+
+- **Where:** `src/shared/mermaid-cleanup.ts:322-330` (`authoredOffset` walks every edit; one change per reference),
+  `src/svg-family-hooks/c4.ts:32-33`; `src/agent/parse.ts:251-264` (`statementStart`).
+- **Claim:** `'C4Context' + '&#10;'.repeat(128000)` with 1,000 statements: 2.9-3.0 s against 0.35 s written out (about
+  +0.2 s at the hosted 64 KB cap; only the C4 hook, the typed parse stays linear). `stateDiagram-v2&#59;A --> B`
+  reports `state_semicolon_separator` on line 2 of a one-line source (written form: line 1); new, as the source was
+  refused before. (The Kanban sourceLine part was refuted: the label is on authored line 1.)
+- **Suggested change:** one change per contiguous separator run (at most 3 per source); map a statement split off
+  the header line to the header's authored line. Confirm: the C4 case within a small factor of its written-out
+  form; a verify-line row for the State source.
+- **Response:**
+

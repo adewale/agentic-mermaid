@@ -134,15 +134,18 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
       outgoing.get(u)!.push(v)
     }
   }
-  // A later rank moves only by what a move takes beyond the room already
-  // ahead of it: the gap, measured before any move, from the outermost group
-  // holding u but not v (whose frame, not u, must stay behind v; u itself if
-  // none) to v, less the node spacing.
+  // A node a rank keeps ahead moves only by what a move takes beyond the
+  // room already between them: the gap, measured before any move, between
+  // the frames that must stay in order (for each end, the outermost group
+  // holding it but not the other end, or the node itself if none), less the
+  // node spacing.
   const rankAhead = new Map<string, Array<{ v: string; slack: number }>>()
+  const frame = (id: string, other: string): string => {
+    const otherScopes = new Set(scopeChainOf.get(other) ?? [])
+    return (scopeChainOf.get(id) ?? []).find(scope => !otherScopes.has(scope) && groupMap.has(scope)) ?? id
+  }
   for (const [u, ahead] of ranked ?? []) for (const v of ahead) if (isForwardish(u, v)) {
-    const vScopes = new Set(scopeChainOf.get(v) ?? [])
-    const frame = (scopeChainOf.get(u) ?? []).find(id => !vScopes.has(id) && groupMap.has(id)) ?? u
-    const slack = Math.max(0, (endpointEntry(v)! - endpointExit(frame)!) * f.sign - DEFAULTS.nodeSpacing)
+    const slack = Math.max(0, (endpointEntry(frame(v, u))! - endpointExit(frame(u, v))!) * f.sign - DEFAULTS.nodeSpacing)
     const list = rankAhead.get(u) ?? []
     list.push({ v, slack })
     rankAhead.set(u, list)

@@ -43,25 +43,19 @@ type ModelElement = Node | Port | Edge
 class ModelOrderContext {
   readonly options: Options
   readonly order: Order
-  private maximum?: number
+  readonly maxModelOrderNodes: number
   readonly strategy: OrderingStrategy
   readonly groupStrategy: GroupOrderStrategy
   readonly portModelOrder: boolean
   readonly longEdgeStrategy: LongEdgeOrderingStrategy
-  constructor(options: Options, order: Order, maximum?: number) {
+  constructor(options: Options, order: Order, maxModelOrderNodes: number) {
     this.options = options
     this.order = order
-    this.maximum = maximum
+    this.maxModelOrderNodes = maxModelOrderNodes
     this.strategy = enumOption(options, 'layered.considerModelOrder.strategy', ['NONE', 'NODES_AND_EDGES', 'PREFER_EDGES', 'PREFER_NODES'] as const, 'NONE')
     this.groupStrategy = enumOption(options, 'layered.considerModelOrder.groupModelOrder.cmGroupOrderStrategy', ['ONLY_WITHIN_GROUP', 'MODEL_ORDER', 'ENFORCED'] as const, 'ONLY_WITHIN_GROUP')
     this.portModelOrder = booleanOption(options, 'layered.considerModelOrder.portModelOrder', false)
     this.longEdgeStrategy = enumOption(options, 'layered.considerModelOrder.longEdgeStrategy', ['DUMMY_NODE_OVER', 'DUMMY_NODE_UNDER', 'EQUAL'] as const, 'DUMMY_NODE_OVER')
-  }
-  get maxModelOrderNodes(): number {
-    // The source unboxes this optional graph property only when a comparator
-    // actually needs it. Joined child graphs do not acquire a local default.
-    if (this.maximum === undefined) throw new TypeError("Cannot read properties of undefined (reading 'value_0')")
-    return this.maximum
   }
   groupId(element: ModelElement): number {
     return 'ports' in element ? element.crossingMinimizationGroupId : integerOption(element.options, 'layered.considerModelOrder.groupModelOrder.crossingMinimizationId', 0)
@@ -1150,10 +1144,21 @@ class GreedySwitchHeuristic {
   }
 }
 
+/** Agentic Mermaid: a child graph joined into its parent's layout keeps no
+ * model-order maximum of its own (the importer counts model order across
+ * the whole joined hierarchy and records it on the top graph), and ELK's
+ * model-order comparators then fail on the unset value whenever the child
+ * asks for model order (`forceNodeModelOrder`, as an adjacency hint sets it;
+ * elkjs fails alike). The child reads the hierarchy's count instead. */
+function joinedMaxModelOrderNodes(graph: LayoutGraph): number {
+  let current = graph
+  while (current.maxModelOrderNodes === undefined) current = current.parentNode!.layoutGraph!
+  return current.maxModelOrderNodes
+}
 /** SortByInputModelProcessor at its separate, pre-crossing hierarchy slot. */
 export function prepareCrossingModelOrder(graph: LayoutGraph): void {
   if (graph.layers === undefined || graph.phaseOptions === undefined) throw new Error('Crossing model order requires prepared graph layers and phase options.')
-  const context = new ModelOrderContext(graph.phaseOptions, graph.layers, graph.maxModelOrderNodes)
+  const context = new ModelOrderContext(graph.phaseOptions, graph.layers, joinedMaxModelOrderNodes(graph))
   if (context.strategy !== 'NONE') sortByInputModel(graph.layers, context)
 }
 
@@ -1195,7 +1200,7 @@ class GraphInfoHolder {
     // LayerSweepTypeDecider.initAtLayerLevel reads the first node even when
     // an empty child layer will later be skipped by bottom-up processing.
     if (this.order.some(layer => layer.length === 0)) throw new TypeError("Cannot read properties of undefined (reading 'layer')")
-    this.context = new ModelOrderContext(this.options, graph.layers, graph.maxModelOrderNodes)
+    this.context = new ModelOrderContext(this.options, graph.layers, joinedMaxModelOrderNodes(graph))
     for (const layer of this.order) for (const node of layer) {
       if (node.nestedGraph !== undefined) this.children.push(node.nestedGraph)
       for (const port of node.ports) this.positions.set(port, 0)
