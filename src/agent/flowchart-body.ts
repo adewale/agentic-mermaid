@@ -16,6 +16,7 @@
 // ============================================================================
 
 import { parseMermaid as parseFlowchartLegacy } from '../parser.ts'
+import { flowchartIdsMermaidRejects } from './flowchart-unsupported.ts'
 import { MermaidSyntaxError } from '../shared/syntax-error.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { cleanupMermaidSource } from '../shared/mermaid-cleanup.ts'
@@ -92,20 +93,11 @@ function portableGraphStyles(graph: MermaidGraph): boolean {
     && [...graph.nodeStyles.values(), ...graph.linkStyles.values()].every(props => portableStyle(props))
 }
 
-const nonportableId = (id: string): boolean => NONPORTABLE_NODE_ID.test(id) || flowchartIdCharMermaidRejects(id) !== undefined
-
-/** An id the typed body cannot write: a reserved token, or a character
- * pinned Mermaid does not read in an id (flowchartIdCharMermaidRejects). */
-export function nonportableNodeId(graph: MermaidGraph): string | undefined {
-  for (const id of graph.nodes.keys()) if (nonportableId(id)) return id
+function nonportableNodeId(graph: MermaidGraph): string | undefined {
+  for (const id of graph.nodes.keys()) if (NONPORTABLE_NODE_ID.test(id)) return id
   for (const edge of graph.edges) {
-    if (nonportableId(edge.source)) return edge.source
-    if (nonportableId(edge.target)) return edge.target
-  }
-  const subgraphs = [...graph.subgraphs]
-  for (const subgraph of subgraphs) {
-    if (flowchartIdCharMermaidRejects(subgraph.id) !== undefined) return subgraph.id
-    subgraphs.push(...subgraph.children)
+    if (NONPORTABLE_NODE_ID.test(edge.source)) return edge.source
+    if (NONPORTABLE_NODE_ID.test(edge.target)) return edge.target
   }
   return undefined
 }
@@ -144,7 +136,9 @@ function readsBackAs(id: string, source: string, same: (graph: MermaidGraph) => 
 export function parseFlowchartBody(canonicalSource: string, opaqueSource = canonicalSource): Result<FlowchartBody | Extract<DiagramBody, { kind: 'opaque' }>, ParseError[]> {
   try {
     const graph = parseFlowchartLegacy(canonicalSource)
-    if (nonportableNodeId(graph) !== undefined || !portableGraphStyles(graph)) return ok({ kind: 'opaque', family: 'flowchart', source: opaqueSource })
+    // An id pinned Mermaid cannot read is drawn and kept as written
+    // (flowchartIdsMermaidRejects, the walk verify warns from).
+    if (nonportableNodeId(graph) !== undefined || !portableGraphStyles(graph) || flowchartIdsMermaidRejects(canonicalSource).length > 0) return ok({ kind: 'opaque', family: 'flowchart', source: opaqueSource })
     return ok({ kind: 'flowchart', graph })
   } catch (e) {
     if (e instanceof DiagramWorkLimitError && e.resource === 'sourceCharacters') throw e

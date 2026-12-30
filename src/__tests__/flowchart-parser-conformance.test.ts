@@ -68,14 +68,18 @@ describe('flowchart parser conformance safety floor (issue #36)', () => {
     } finally { upstream.close() }
   })
 
-  // Our reader takes a non-ASCII digit in an id; pinned Mermaid reads a
-  // non-ASCII id character only when it is a letter. The one rule
-  // (flowchartIdCharMermaidRejects) decides drawing, verify and editing alike.
+  // Our reader takes any letter or digit in an id; pinned Mermaid reads a
+  // non-ASCII id character only from its fixed UNICODE_TEXT letter table
+  // (not `¹`, `٣`, or `\u0528`, a letter newer than the table). The one
+  // rule (flowchartIdCharMermaidRejects) decides drawing, verify and editing
+  // alike, and verify names the line the id stands on.
   test.each([
-    ['flowchart TD\n  A¹ --> B', 'A¹'],
-    ['flowchart TD\n  a٣ --> B', 'a٣'],
-    ['flowchart TD\n  subgraph s¹\n  A\n  end', 's¹'],
-  ])('an id Mermaid cannot read draws, warns and stays as written: %j', async (source, id) => {
+    ['flowchart TD\n  A¹ --> B', 'A¹', 2],
+    ['flowchart TD\n  a٣ --> B', 'a٣', 2],
+    ['flowchart TD\n  subgraph s¹\n  A\n  end', 's¹', 2],
+    ['flowchart TD\n  A\u0528 --> B', 'A\u0528', 2],
+    ['flowchart TD\n  A["x²"] --> B\n  x² --> C', 'x²', 3],
+  ])('an id Mermaid cannot read draws, warns and stays as written: %j', async (source, id, line) => {
     const upstream = startUpstreamMermaid()
     try {
       expect(await upstream.accepts(source)).toBe(false)
@@ -86,7 +90,7 @@ describe('flowchart parser conformance safety floor (issue #36)', () => {
       expect(renderMermaidASCII(diagram)).toBe(renderMermaidASCII(source))
       const verified = verifyMermaid(source)
       expect(verified.ok).toBe(true)
-      expect(verified.warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'flowchart_non_letter_id').map(warning => 'message' in warning && Boolean(warning.message?.startsWith(`Flowchart id ${JSON.stringify(id)} holds `)))).toEqual([true])
+      expect(verified.warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'flowchart_non_letter_id').map(warning => 'message' in warning && Boolean(warning.message?.startsWith(`Flowchart id ${JSON.stringify(id)} holds `)) && 'line' in warning && warning.line)).toEqual([line])
       for (const op of [{ kind: 'set_label', id: 'A', label: 'Aa' }, { kind: 'add_node', id: 'C', label: 'C' }] as const) {
         const edited = mutate(diagram, op)
         expect(edited.ok).toBe(false)
@@ -94,7 +98,7 @@ describe('flowchart parser conformance safety floor (issue #36)', () => {
     } finally { upstream.close() }
   })
 
-  test.each(['A¹', 'a٣', 'B٣'])('an edit does not write an id Mermaid cannot read: %j', id => {
+  test.each(['A¹', 'a٣', 'B٣', 'X\u0528'])('an edit does not write an id Mermaid cannot read: %j', id => {
     const diagram = parseAgent('flowchart TD\n  A --> B')
     for (const op of [{ kind: 'add_node', id, label: 'N' }, { kind: 'add_edge', from: 'A', to: id }, { kind: 'rename_node', from: 'B', to: id }, { kind: 'add_subgraph', id }] as const) {
       const edited = mutate(diagram, op)

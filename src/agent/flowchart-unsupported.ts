@@ -65,27 +65,40 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: malformed.syntax, message: malformed.message })
     }
   }
-  warnings.push(...nonMermaidIdWarnings(source, statements))
+  warnings.push(...nonMermaidIdWarnings(source))
   return warnings
 }
 
 /** An id holding a character our reader takes and pinned Mermaid does not
- * (flowchartIdCharMermaidRejects: a non-ASCII digit such as `¹`) draws; the
- * typed body keeps the source as written. Only such a character costs a
- * parse here. */
-function nonMermaidIdWarnings(source: string, statements: FlowchartStatement[]): LayoutWarning[] {
-  if (!/[^\x00-\x7F]/.test(source) || flowchartIdCharMermaidRejects(source.replace(/[^\p{N}]/gu, '')) === undefined) return []
-  let graph: ReturnType<typeof parseMermaid>
-  try { graph = parseMermaid(source) } catch { return [] }
-  const ids = new Set([...graph.nodes.keys(), ...graph.edges.flatMap(edge => [edge.source, edge.target])])
-  const subgraphs = [...graph.subgraphs]
-  for (const subgraph of subgraphs) { ids.add(subgraph.id); subgraphs.push(...subgraph.children) }
-  return [...ids].flatMap(id => {
-    const char = flowchartIdCharMermaidRejects(id)
-    if (char === undefined) return []
-    const line = statements.find(statement => statement.text.includes(id))?.line
-    return [{ code: 'UNSUPPORTED_SYNTAX' as const, ...(line !== undefined ? { line } : {}), syntax: 'flowchart_non_letter_id', message: `Flowchart id ${JSON.stringify(id)} holds ${JSON.stringify(char)}, which pinned Mermaid reads in an id only when it is a letter, so it rejects the diagram. We draw it, and keep the source as written; rename the id with letters or ASCII digits.` }]
-  })
+ * (flowchartIdCharMermaidRejects: a non-ASCII digit such as `¹`, or a letter
+ * outside Mermaid's UNICODE_TEXT table) draws; the typed body keeps the
+ * source as written. */
+function nonMermaidIdWarnings(source: string): LayoutWarning[] {
+  return flowchartIdsMermaidRejects(source).map(({ id, char, line }) => ({ code: 'UNSUPPORTED_SYNTAX' as const, line, syntax: 'flowchart_non_letter_id', message: `Flowchart id ${JSON.stringify(id)} holds ${JSON.stringify(char)}, which pinned Mermaid does not read in an id, so it rejects the diagram. We draw it, and keep the source as written; rename the id with ASCII letters and digits or letters Mermaid reads.` }))
+}
+
+/** The one walk for the identifier rule: each statement-level id token our
+ * reader takes (flowchartNodeIdLength) that holds a character pinned Mermaid
+ * does not read in an id (flowchartIdCharMermaidRejects), with the authored
+ * line of the statement it stands in, first occurrence of each id only. The
+ * typed body is opaque when there is one, and verify warns for each. */
+export function flowchartIdsMermaidRejects(source: string): Array<{ readonly id: string; readonly char: string; readonly line: number }> {
+  if (!/[^\x00-\x7F]/.test(source)) return []
+  const found = new Map<string, { id: string; char: string; line: number }>()
+  for (const { text, line } of flowchartStatements(source, coalesceFlowchartLines)) {
+    if (!/[^\x00-\x7F]/.test(text)) continue
+    const { topLevel } = scanFlowchart(text)
+    for (let index = 0; index < text.length; index++) {
+      if (!topLevel[index]) continue
+      const length = flowchartNodeIdLength(text, index)
+      if (length === 0) continue
+      const id = text.slice(index, index + length)
+      const char = flowchartIdCharMermaidRejects(id)
+      if (char !== undefined && !found.has(id)) found.set(id, { id, char, line })
+      index += length - 1
+    }
+  }
+  return [...found.values()]
 }
 
 // ---- Source ours reads where pinned Mermaid rejects it -----------------------

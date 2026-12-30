@@ -31,6 +31,7 @@
  *   - A `;` at statement level ends a statement.
  */
 
+import FLOWCHART_UNICODE_TEXT from './flowchart-unicode-text.json' with { type: 'json' }
 import { decodeXML } from 'entities'
 import { parseAccessibilityDirective } from './shared/accessibility-directives.ts'
 import { scanMetadataBlock } from './shared/metadata-block-scan.ts'
@@ -141,11 +142,14 @@ function stickyMatch(expression: RegExp, text: string, at: number): RegExpExecAr
 
 /** A character our reader takes in a node id other than `-`: a letter or
  * digit of any script, `_`, or one of `!"#$%&'*+.`?\/`. Pinned Mermaid's
- * node string (`flow.jison` NODE_STRING) is narrower: it reads a non-ASCII
- * character only when it is a letter, not a digit such as `¹` or `٣`
- * (MERMAID_NODE_STRING_CHAR_RE). We read the wider set and say so. */
+ * lexer is narrower: an ASCII letter or digit or one of those (`flow.jison`
+ * NODE_STRING), or a non-ASCII character of its fixed UNICODE_TEXT table,
+ * which holds letters as an older Unicode had them and no digit such as `¹`
+ * or `٣` (MERMAID_NODE_STRING_CHAR_RE, from ./flowchart-unicode-text.json,
+ * which scripts/generate-flowchart-unicode-text.ts writes from the pinned
+ * grammar). We read the wider set and say so. */
 const NODE_STRING_CHAR_RE = /[\p{L}\p{N}_!"#$%&'*+.`?\\/]/u
-const MERMAID_NODE_STRING_CHAR_RE = /[\p{L}0-9_!"#$%&'*+.`?\\/]/u
+const MERMAID_NODE_STRING_CHAR_RE = new RegExp(`[A-Za-z0-9_!"#$%&'*+.\`?\\\\/]|${FLOWCHART_UNICODE_TEXT.characterClass}`, 'u')
 
 /** The first character of `id` that our reader takes in an id and pinned
  * Mermaid does not, if any: an id holding one draws, verify warns, and
