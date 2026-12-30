@@ -27,6 +27,9 @@ export interface CycleNode<Port> {
   /** Agentic Mermaid: the node's `partitioning.partition`, read once by
    * preprocessPartitions while partitioning is active; otherwise unset. */
   partition?: number
+  /** Set on the dummy that stands for an external port of a graph laid
+   * out on its own (read by boundaryEnd). */
+  externalPortSide?: string
 }
 
 export interface CyclePort<Node, Edge> {
@@ -229,8 +232,19 @@ class GroupModelOrderCalculator {
   }
 }
 
+/** Agentic Mermaid: an external port's dummy that only sends or only
+ * receives edges. ELK orders a WEST or EAST port's dummy first or last
+ * through its layer constraint, but gives a NORTH or SOUTH one (a turned
+ * group's side face, once transposed) model order 0, ahead of every node, so
+ * model order reversed each exit to it and layered the exit's dummy before
+ * the member it leaves (mermaid-rs-renderer#152's MEM --> DB left the
+ * Gateway group a rank above Memory). */
+function boundaryEnd(node: CycleNode<CyclePort<unknown, unknown>>): boolean {
+  return node.externalPortSide !== undefined && (node.ports.every(port => port.incoming.length === 0) || node.ports.every(port => port.outgoing.length === 0))
+}
+
 /** ModelOrderCycleBreaker.process from the same pinned ELK source, made
- * partition-aware (below). */
+ * partition-aware and boundary-aware (below). */
 export function breakModelOrderCycles<Node extends CycleNode<CyclePort<Node, Edge>>, Edge extends CycleEdge<CyclePort<Node, Edge>>>(graph: ModelOrderCycleGraph<Node, Edge>): void {
   const reversedEdges: Edge[] = []
   const offset = Math.max(graph.nodes.length, graph.maxModelOrderNodes)
@@ -251,6 +265,10 @@ export function breakModelOrderCycles<Node extends CycleNode<CyclePort<Node, Edg
         // the layering cyclic, so such an edge stays as it is. Within one
         // partition, model order decides.
         if (source.partition !== undefined && target.partition !== undefined && source.partition !== target.partition) continue
+        // Agentic Mermaid: an edge at a boundary end is on no cycle, and its
+        // direction is the port's (an exit leaves after the node it comes
+        // from), so model order does not reverse it (boundaryEnd).
+        if (boundaryEnd(source) || boundaryEnd(target)) continue
         const modelOrderTarget = enforceGroupModelOrder
           ? calculator.computeConstraintGroupModelOrder(target, bigOffset, offset)
           : calculator.computeConstraintModelOrder(target, offset)

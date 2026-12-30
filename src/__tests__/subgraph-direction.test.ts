@@ -174,6 +174,31 @@ Y`
     expect(node(layout, first)[axis]).toBeLessThan(node(layout, second)[axis])
   })
 
+  // rs-renderer#152: exits from a turned group's member row left a rank
+  // above the members (Memory's route to SQL Server rose past Agent Loop) and
+  // crossed one another on their way to the face.
+  test('routes leaving a turned group\'s member row leave beside their members and cross nothing', () => {
+    const layout = layoutOf(`flowchart LR
+  subgraph G[Gateway]
+    direction TB
+    L[Loop] --> A[Alpha] & B[Beta] & C[Gamma]
+  end
+  A --> X[Ex]
+  B --> Y[Why]
+  C --> Z[Zed]`)
+    for (const [member, target] of [['A', 'X'], ['B', 'Y'], ['C', 'Z']] as const) {
+      const route = layout.edges.find(edge => edge.from === member && edge.to === target)!.path
+      expect(Math.min(...route.map(([, y]) => y))).toBeGreaterThanOrEqual(node(layout, member).y)
+    }
+    const segments = layout.edges.flatMap(edge => edge.path.slice(1).map((point, at) => ({ edge: edge.id, a: edge.path[at]!, b: point })))
+    const crosses = (s: typeof segments[number], t: typeof segments[number]): boolean => {
+      const [h, v] = s.a[1] === s.b[1] ? [s, t] : [t, s]
+      if (h.a[1] !== h.b[1] || v.a[0] !== v.b[0]) return false
+      return v.a[0] > Math.min(h.a[0], h.b[0]) && v.a[0] < Math.max(h.a[0], h.b[0]) && h.a[1] > Math.min(v.a[1], v.b[1]) && h.a[1] < Math.max(v.a[1], v.b[1])
+    }
+    expect(segments.flatMap((s, i) => segments.slice(i + 1).filter(t => t.edge !== s.edge && crosses(s, t)).map(t => `${s.edge} x ${t.edge}`))).toEqual([])
+  })
+
   test('nested subgraph-id edges under direction overrides attach to the container', () => {
     const source = `flowchart LR
   X --> Pipeline

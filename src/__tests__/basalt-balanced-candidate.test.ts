@@ -30,7 +30,7 @@ function nonRegressingAlternative(first: PositionedGraph, other: PositionedGraph
 }
 
 test('actual balanced source preserves paid unselected work and clear real-input skips', () => {
-  for (const [name, extra, crossings] of [['frankenmermaid-14', 1, 27], ['pele-3-grouped-fan-in', 0, 0], ['mermaid-2131', 0, 0]] as const) {
+  for (const [name, extra, crossings] of [['frankenmermaid-14', 1, 23], ['pele-3-grouped-fan-in', 0, 0], ['mermaid-2131', 0, 0]] as const) {
     const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8'), options = { graphLayout: { quality: 'balanced' as const } }
     const result = graphLayout(source, options, source.includes('stateDiagram') ? 'state' : 'flowchart').layout.positioned, budget = onBasalt(() => renderMermaidSVGWithReceipt(source, options)).receipt.layoutOptimization
     expect(result.certification?.preference.selectedScore.edgeCrossings).toBe(crossings)

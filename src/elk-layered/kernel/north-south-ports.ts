@@ -8,7 +8,7 @@
 import { providePort, isSideFixed, type LayoutNode, type LayoutPort, type LayoutEdge } from './graph.ts'
 import { createDummy } from './long-edges.ts'
 import { sort } from './sort.ts'
-import { booleanOption, enumOption, type Options } from './options.ts'
+import { booleanOption, enumOption, optionalIntegerOption, type Options } from './options.ts'
 
 type Node = LayoutNode
 type Port = LayoutPort
@@ -87,6 +87,33 @@ function createDummies(ports: Port[], nodes: Node[], opposing: Node[] | undefine
   for (const port of outputs) associates.push(createPorts(undefined, port, nodes, state))
   for (const port of both) associates.push(createPorts(port, port, nodes, state))
 }
+/** Agentic Mermaid: the dummies of a node's north or south ports, when one
+ * carries a route to the graph's own border, keep the order their routes
+ * leave in: nearest the node first, inputs (which turn west) before outputs
+ * (which turn east), the input nearer the west end first and the output
+ * nearer the east end first, so no route crosses another between the node
+ * and its dummies. ELK leaves that order to crossing minimisation, which
+ * counts no crossing between a node and its own dummies, so a turned group's
+ * member could seat its exits against the order its face lists them in (the
+ * member port order Basalt fixes) and cross them there. */
+function chainBoundaryDummies(node: Node, layer: Node[], dummies: Node[], side: 'NORTH' | 'SOUTH'): void {
+  if (dummies.length < 2) return
+  const ends = (dummy: Node): Node[] => dummy.ports.flatMap(port => [...port.incoming.map(edge => edge.source.node), ...port.outgoing.map(edge => edge.target.node)])
+  if (!dummies.some(dummy => ends(dummy).some(other => other.type === 'EXTERNAL_PORT'))) return
+  // ELK lists a side's ports clockwise: the north face west to east, the
+  // south face east to west.
+  const indexOf = (port: Port): number | undefined => port.index ?? optionalIntegerOption(port.options, 'port.index')
+  const onSide = node.ports.filter(port => port.side === side)
+  const listed = onSide.every(port => indexOf(port) !== undefined) ? onSide.slice().sort((a, b) => indexOf(a)! - indexOf(b)!) : onSide
+  const west = (dummy: Node): number => { const index = listed.indexOf(dummy.ports[0]!.originPort!); return side === 'NORTH' ? index : -index }
+  const kind = (dummy: Node): number => { const input = dummy.ports.some(port => port.side === 'WEST'), output = dummy.ports.some(port => port.side === 'EAST'); return input && output ? 2 : input ? 0 : 1 }
+  const ordered = dummies.slice().sort((a, b) => kind(a) - kind(b) || (kind(a) === 1 ? west(b) - west(a) : west(a) - west(b)))
+  const slots = ordered.map(dummy => layer.indexOf(dummy)).sort((a, b) => a - b)
+  // Nearest the node first: above it the order runs upwards.
+  const placed = side === 'NORTH' ? ordered.toReversed() : ordered
+  slots.forEach((slot, index) => { layer[slot] = placed[index]! })
+  for (let index = 1; index < placed.length; index++) (placed[index - 1]!.inLayerSuccessors ??= []).push(placed[index]!)
+}
 /** NorthSouthPortPreprocessor, after SortByInputModelProcessor and before crossing. */
 export function preprocessNorthSouthPorts(layers: Node[][], options: Options): NorthSouthPortState {
   const state: NorthSouthPortState = { detachedLoops: new Map(), crossingHints: new Map() }
@@ -115,6 +142,7 @@ export function preprocessNorthSouthPorts(layers: Node[][], options: Options): N
         layer.splice(++pointer, 0, dummy); dummy.rank = index; dummy.inLayerLayoutUnit = node
         if (!booleanOption(dummy.ports[0]!.originPort!.options, 'layered.allowNonFlowPortsToSwitchSides', false)) (node.inLayerSuccessors ??= []).push(dummy)
       }
+      chainBoundaryDummies(node, layer, north, 'NORTH'); chainBoundaryDummies(node, layer, south, 'SOUTH')
       if (associates.length > 0) node.barycenterAssociates = associates
     }
   }
