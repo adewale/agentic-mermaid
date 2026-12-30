@@ -2859,16 +2859,18 @@ preserves performance. Check if the same problem crops up anywhere else").** Tod
 makes a decoded render view (the `xml-entity` rewrite in `cleanupMermaidSource`) and an authored view; the
 drawing parses one and the typed parse another, so references act as syntax in 22 of 33 families (236 of
 354 probed positions) and the two readings already disagree on 24 positions (gitGraph, Gantt, Timeline, XY
-chart, Block) and on CI machine 2's finding H. Pinned Mermaid protects references before lexing. In
-Basalt, before the pull request: (1) one admitted reading of the source feeds every surface (drawing, ASCII,
-layout, typed parse, verify); (2) as in pinned Mermaid, a reference is protected before any grammar reads
-the source and decoded only as display text after parsing; one standing where syntax is required is refused
-at admission, the same on every surface, with a message naming it; the header-separator write-out (decision
-106(5)), the keyword-letter reading and the families' decode-into-syntax branches are deleted; (5) a
-Sequence participant ID that cannot be written back is refused by the parser's one rule, for the drawing as
-for the editor. Performance must not regress (one pass, fewer views). Other places where one input is admitted
-by two readers with different rules are audited and reported. This supersedes decision 106(5)'s generous
-reading of reference-spelled headers. 0 of 657 real diagrams use a reference as syntax or a colon ID.
+chart, Block) and on CI machine 2's finding H. Pinned Mermaid protects references before lexing. The
+three items, solved in Basalt before the pull request, at their cause: (1) the #636 fix (decision 109) removes
+`rs-renderer#152`'s shared run in the router or port choice, not the ranking; (2) a Sequence participant ID
+that cannot be written back is refused by the parser's one rule, for the drawing as for the editor; (5) one
+admitted reading of the source feeds every surface (drawing, ASCII, layout, typed parse, verify), and as in
+pinned Mermaid a reference is protected before any grammar reads the source and decoded only as display text
+after parsing; one standing where syntax is required is refused at admission, the same on every surface, with
+a message naming it; the header-separator write-out (decision 106(5)), the keyword-letter reading and the
+families' decode-into-syntax branches are deleted. Performance must not regress (one pass, fewer views).
+Other places where one input is admitted by two readers with different rules are audited and reported. This
+supersedes decision 106(5)'s generous reading of reference-spelled headers. The draft pull request (question
+3) is not decided. 0 of 657 real diagrams use a reference as syntax or a colon ID.
 
 ## 11. Sources
 
