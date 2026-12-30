@@ -418,8 +418,10 @@ export function retainUnmeasuredPaintText(inspection: ScenePaintGeometryInspecti
   if (texts.length) unmeasuredTexts.set(inspection, texts)
 }
 
-/** A leaf occurrence's paint bounds, as its primitive records them. */
-function leafPaintBounds(node: Exclude<SceneNode, { kind: 'group' }>, parent: AffineMatrix | undefined, groupOpacity: number, documentFont: string | undefined) {
+/** A leaf occurrence's paint bounds, as its primitive records them. Basalt's
+ * writer records its text through this, so a written text primitive is the
+ * Scene's by construction. */
+export function leafPaintBounds(node: Exclude<SceneNode, { kind: 'group' }>, parent: AffineMatrix | undefined, groupOpacity: number, documentFont: string | undefined) {
   const hidden = groupOpacity === 0 || nonPainting(node)
   const parentTransform = directPaintParentTransform(parent, () => node.transform)
   const bounds = hidden ? undefined : nodePaintBounds(node, parentTransform, documentFont)

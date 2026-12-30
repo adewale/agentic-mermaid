@@ -3,7 +3,7 @@ import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import type { ConnectorLabelDescriptor, ConnectorMark, Geometry, MarkPaint, MarkerDescriptor, SceneBox, SceneNode, ScenePoint, SceneTransform } from './ir.ts'
 import { connectorEndpointAnchors, connectorMidpoints, type ConnectorGeometryRead } from './connector-contours.ts'
-import { preparePixelText, type PixelTextBlock, type PixelTextLine, type PixelTextFragment } from '../shared/prepared-text.ts'
+import { preparePixelText, type PixelTextBlock, type PixelTextLine } from '../shared/prepared-text.ts'
 import { resolveLabelContent } from '../shared/display-text-reading.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { measureFittedTextWidth, measureMonospaceTextWidth } from '../text-metrics.ts'
@@ -769,8 +769,8 @@ function textInkAllowance(node: Extract<SceneNode, { kind: 'text' }>, documentFo
 
 /** The current bundled-face allowance arithmetic, shared with observed text.
  * Omitted emitted metrics preserve the existing Scene caller exactly. */
-export function preparedTextInkAllowance(block: PixelTextBlock, em: number, written: boolean, documentFont: string | undefined, emittedAdvance?: number, metricFontSize?: number, metricFontWeight?: number, emitted?: Readonly<{ line: PixelTextLine; fragment?: PixelTextFragment; text: string; fontFamily: string }>): { left: number; right: number; below: number } {
-  const face = bundledTextFace(emitted?.fontFamily ?? block.fontFamily ?? documentFont)
+export function preparedTextInkAllowance(block: PixelTextBlock, em: number, written: boolean, documentFont: string | undefined, emittedAdvance?: number, metricFontSize?: number, metricFontWeight?: number): { left: number; right: number; below: number } {
+  const face = bundledTextFace(block.fontFamily ?? documentFont)
   // Monospace class text names families we do not bundle, so it falls back
   // to the default face; text set in a bundled monospace face keeps it.
   const inter = TEXT_INK_OVERHANG.inter!
@@ -778,8 +778,7 @@ export function preparedTextInkAllowance(block: PixelTextBlock, em: number, writ
   const shaped = viewerShapedBlock(block)
   let left = 0, right = 0
   for (const line of block.lineBlocks) {
-    if (emitted && line !== emitted.line) continue
-    const text = emitted?.text ?? preparedLineText(line)
+    const text = preparedLineText(line)
     if (text === '') continue
     if (drawnUnfitted(line, text, written, shaped)) {
       left = Math.max(left, face.natural[0] * em)
@@ -790,11 +789,7 @@ export function preparedTextInkAllowance(block: PixelTextBlock, em: number, writ
     const reachLeft = edgeReaches(face.edges[0], text[0]) || (block.monospace && edgeReaches(inter.edges[0], text[0]))
     const reachRight = edgeReaches(face.edges[1], text.at(-1)) || (block.monospace && edgeReaches(inter.edges[1], text.at(-1)))
     if (!reachLeft && !reachRight) continue
-    const fragment = emitted?.fragment
-    const bold = fragment && (line.runs[fragment.runIndex]?.bold ?? false)
-    const stretch = fragment
-      ? fittedStretch(block, text, emittedAdvance ?? fragment.glyphWidth ?? fragment.width, !!bold, metricFontSize, bold ? block.fontWeight : metricFontWeight)
-      : line.fragments
+    const stretch = line.fragments
       ? line.fragments.reduce((max, fragment) => Math.max(max, fittedStretch(block, fragment.text, fragment.glyphWidth ?? fragment.width, line.runs[fragment.runIndex]?.bold ?? false, metricFontSize, metricFontWeight)), 1)
       : fittedStretch(block, text, emittedAdvance ?? line.glyphWidth ?? line.width, false, metricFontSize, metricFontWeight)
     if (reachLeft) left = Math.max(left, extent[0] * em * stretch)

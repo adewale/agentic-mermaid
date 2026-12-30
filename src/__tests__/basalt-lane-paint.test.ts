@@ -156,15 +156,20 @@ test.each([
 ])('%s bind every mark, written transform and viewport', (_name, source) => { expectBoundEvidence(source, { embedFontImport: false }) })
 
 /** Every mark the checker is given is bound to the written document: no paint
- * gap, each turned text's matrix is the rotation written for it, in order,
- * and the certificate's viewport is the written viewBox. Returns that viewBox. */
+ * gap, each turned text's matrix is the rotation written for it, in order, to
+ * the twelve significant digits that rotation is written with (text records
+ * the Scene's own mark, plan decision 106(3)), and the certificate's viewport
+ * is the written viewBox. Returns that viewBox. */
 function expectBoundEvidence(source: string, options: RenderOptions): string {
   const { output, paint: actual } = renderOnBasalt(source, options)
   expect(output.paint!.gaps).toEqual([])
   const turns = [...output.svg.matchAll(/ transform="(rotate[^"]*)"/g)].map(match => parseSvgTransform(match[1]!)!)
   let turned = 0
   for (const primitive of output.paint!.inspection.primitives) {
-    if (primitive.kind === 'text' && !scenePrimitiveUntransformed(primitive)) expect(scenePrimitiveMatrix(primitive)).toEqual(turns[turned++]!)
+    if (primitive.kind === 'text' && !scenePrimitiveUntransformed(primitive)) {
+      const written = turns[turned++]!
+      expect(scenePrimitiveMatrix(primitive)!.every((value, at) => Math.abs(value - written[at]!) <= 1e-11 * Math.max(1, Math.abs(written[at]!)))).toBe(true)
+    }
   }
   expect(turned).toBe(turns.length)
   const root = scanSvgStartTags(output.svg).find(tag => tag.name === 'svg')!
