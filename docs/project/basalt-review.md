@@ -6117,3 +6117,59 @@ second, older gap. Merged as `cd4a11683` on the integrator's own check.
 - **Suggested change:** an owner decision first: whether verify reports a failed drawable paint proof
   on the built-in sketch backends as it does on the default one.
 - **Response:**
+
+## Round 78 (30 December 2026, about 01:35-02:00 UTC, scheduled)
+
+Scheduled round on `basalt-backend` `417ad8858` against `ff0f38ae5`: the Class marker-ink work
+(TRANS-11 and its decision 103(3) follow-ups) combined with lazy certification, and the test-only
+`withLateCertificateBound` change. Both reviewers checked receipts, late reads, caches, verify and PNG
+against the base (SVG digest `ea5180c20df5db26` holds; only `classDiagram.md#14` and `mermaid-6024`
+change certificate on the real diagrams). Three minor findings, all narrowed in cross-examination.
+
+### R78-1. Minor. Under strict safety a Class marker cover on a rounded route is refused as an engine defect, where the base refused it as a paint refusal
+
+- **Where:** `src/basalt/families/class/marker-ink.ts:231` (the strict `LayoutCertificationError`,
+  strategy `class-marker-meaning`); `src/agent/error-origin.ts:93` and `:112-113`.
+- **Claim:** since the decision 103(3) follow-ups the Class check throws under strict on every cover,
+  before the paint proof runs, so render gives `LAYOUT_CERTIFICATION_FAILED` and verify
+  `INTERNAL_ERROR` (origin engine) instead of `PAINT_LAYOUT_CERTIFICATION_FAILED` / `RENDER_FAILED`
+  (origin source). The refusal itself is right; which error a cover gets depends on which check sees
+  it first.
+- **Evidence:** run by both reviewers: `classDiagram\nAnimal <|--|> Zebra` at line width 4, bend
+  radius 8, strict: base verify `RENDER_FAILED`, head `INTERNAL_ERROR`. `classDiagram.md#14` under
+  `accessible-high-contrast` + strict: base passed (a false pass), head `INTERNAL_ERROR`; a hand-drawn
+  drawing with a note at line width 3: base ok, head `INTERNAL_ERROR`.
+- **Narrowed:** square-bend covers already gave `INTERNAL_ERROR` at the base in both modes; engine is
+  the existing class of every strict final family check (decision 63). The defect is the inconsistency.
+- **Suggested change:** under strict, record the cover as in report mode and do not throw: the
+  unfinished-check issue keeps the certificate from passing and strict always asks for it, so the paint
+  refusal fires on every path with one error class. Confirm: the strict line-width-4 case gives the
+  base's verify code and origin; #14 under strict stays refused; digest unchanged.
+- **Response:**
+
+### R78-2. Minor (latent). Overlapping async calls of the test-only `withLateCertificateBound` leave the bound changed
+
+- **Where:** `src/shared/late-certificate.ts:45-53`.
+- **Claim:** two overlapping async calls that settle first-in, first-out restore in the wrong order and
+  leave the bound at the first call's value; while one is pending, code outside its callback is judged
+  under it. A throw and a rejection restore correctly. Introduced by `cd6204b78`.
+- **Narrowed:** no current impact: the only callers are tests, the output-cache calls are synchronous,
+  the one async call runs alone in a child process, and no test runs concurrently.
+- **Suggested change:** refuse a call while an async one is pending, or document "not for overlapping
+  use". Confirm: after the two-call sequence, `keepsLateCertificate` keeps a tiny render.
+- **Response:**
+
+### R78-3. Minor (narrowed). The Class marker-check dispatch passes a redundant boolean named with an overloaded term
+
+- **Where:** `src/basalt/families/class/index.ts:47-51`, `place.ts:437-447`
+  (`classMarkersAdmitted`, `classSketchMarkers`), `marker-ink.ts:147` and `:209` (`admitted`).
+- **Claim:** the `admitted` parameter only skips the note loop and always equals
+  `!classSketchMarkers(model)` (checked over 420 placements: 0 differences); `index.ts:51` repeats a
+  clause of `classMarkersAdmitted`. "Admitted" here means "notes restore covered ink", not the glossary's
+  admission.
+- **Narrowed:** "marker admission" predates this change (`bede34328`) and is not in the glossary; this
+  change adds the parameter and two comments.
+- **Suggested change:** drop the parameter, compute the sketch case inside `assertClassMarkerInk`, one
+  branch in `index.ts`; record renaming the older term under "Open transitions" in `TODO.md` if it is
+  deferred. Behaviour-preserving: receipts table and digest unchanged.
+- **Response:**

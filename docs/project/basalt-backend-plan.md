@@ -2793,6 +2793,21 @@ misses a marker fill covering another marker's stroke at line width 2.6; square 
 2.6 or more refuse `classDiagram.md#14` even under report layout safety; the strict refusal says
 "failed" for an unverified certificate.
 
+**104. Verify on the sketch backends, verify's certificate on its cache entries, option B and PR
+#646 (owner, 30 December, about 01:45 UTC: "1- yes", "2- yes", "3- yes", "6- yes").** (1) R77-2:
+verify reports a failed, drawable paint certificate on the built-in rough and hybrid backends as it
+does on the default one; first count the real diagrams under the sketch looks it turns from ok to
+failed. The duplicate LAYOUT_UNCERTIFIED warning for one Class marker cover goes in the same change.
+(2) An output-cache entry that verify writes carries verify's finished certificate, so a later
+receipt read reuses it instead of laying the diagram out again; it stores a certificate, not
+geometry (decision 21 holds). Only where the certificate equals what the read would compute (1,056
+of the 1,310 repeated layouts in the verify-first workflow; the staged writers' SVG certificates
+differ). (3) Option B as "parse only after the layout fails": the layout call skips its own typed
+parse unless regions, actions or debug are asked, and parses only to report a failure, so every
+message stays the SVG call's; the layout call then also draws the five test sources the SVG call
+draws and it refused. (4) Port PR #646 (layout-hint ranks) onto basalt-backend with its tests, and
+check its three bugs are fixed on Basalt.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
