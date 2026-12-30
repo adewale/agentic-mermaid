@@ -104,8 +104,10 @@ class CompoundRead {
 }
 export function compoundRead(children: readonly PaintGeometryRead[], fields: readonly (readonly string[])[], paints: readonly MarkPaint[]): PaintGeometryRead { return new CompoundRead(children, fields, paints) as unknown as PaintGeometryRead }
 
-/** A connector as written: its stroke, its markers as their definitions were
- * written, and the join and marker-region facts the checker asks for. */
+/** A connector's paint read: its stroke, markers and endpoints as its Scene
+ * mark holds them (the written numbers, in the document's spelling of colours
+ * and marker ids), its route as written, and the join and marker-region facts
+ * the checker asks for. */
 class ConnectorRead {
   readonly kind = 'connector'
   constructor(readonly lineStyle: ConnectorPaintRead['lineStyle'], readonly endpoints: ConnectorPaintRead['endpoints'], readonly stroke: ConnectorPaintRead['stroke'], readonly markers: ConnectorPaintRead['markers'],

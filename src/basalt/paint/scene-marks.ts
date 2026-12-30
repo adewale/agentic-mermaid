@@ -5,10 +5,13 @@
 // constructors take as text; only the marks differ.
 import { graphMarkerDefinitions } from '../../graph-edge-drawing.ts'
 import { connectorPolylineGeometry, projectConnectorPath } from '../../scene/connector-path-projection.ts'
+import { connectorPathContours, type ConnectorPathCommands, type ConnectorPathProjectionSegment } from '../../scene/connector-geometry.ts'
+import { writtenPoint } from '../../scene/marks.ts'
+import { formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { serializeConnectorPathCommands } from '../../scene/rounded-connector-path.ts'
 import { calculatePathMidpoint } from '../../layout/geometry.ts'
-import type { DrawingDocument, DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, GraphEdgeDrawingMetadata, GraphGroupDrawingFactory, GraphHeaderBandRecipe, GraphImageNodeFactory, GraphKnownIconNodeFactory } from '../../scene/drawing.ts'
-import type { ConnectorLabelDescriptor, Geometry, MarkAttributes } from '../../scene/ir.ts'
+import type { DrawingDocument, DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, GraphEdgeDrawingMetadata, GraphGroupDrawingFactory, GraphHeaderBandRecipe, GraphImageNodeFactory, GraphKnownIconNodeFactory, GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
+import type { ConnectorContourSemantics, ConnectorLabelDescriptor, Geometry, MarkAttributes, MarkPaint } from '../../scene/ir.ts'
 import { prepareDisplayText, resolveLabelContent } from '../../shared/display-text.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
 import { collectNodePathLiteral, imageLandscapePathLiteral, rawNodePathNumber } from '../../scene/node-path-literals.ts'
@@ -25,6 +28,7 @@ import { connectorLabelId, type ConnectorSource } from './connectors.ts'
 import { refuse, type BasaltMarks } from './marks.ts'
 import { sceneAttribute } from '../svg/written-attributes.ts'
 import { noteLeaderFields } from './notes.ts'
+import { writtenMarker } from './markers.ts'
 
 /** The typed graph calls over the plain mark constructors. */
 function sceneMarks<T>(marks: DrawingFactory<T>): BasaltMarks<T> {
@@ -73,8 +77,8 @@ function sceneConnectorFields(recipe: GraphConnectorRecipe, edge: GraphEdgeDrawi
     labels: labels(),
   } as const)
   if (!recipe.stroke) return geometry => ({ id: recipe.id, role: 'edge', geometry, lineStyle: 'invisible', paint: {}, ...semantics() })
-  const { color, width, dash } = recipe.stroke, start = recipe.markers?.start, end = recipe.markers?.end
-  const paint = { stroke: color, strokeWidth: width, ...(dash ? { strokeDasharray: dash } : {}) }
+  const { color, width, dash } = recipe.stroke, start = recipe.markers?.start && writtenMarker(recipe.markers.start), end = recipe.markers?.end && writtenMarker(recipe.markers.end)
+  const paint = writtenStroke({ stroke: color, strokeWidth: width, ...(dash ? { strokeDasharray: dash } : {}) })
   const attributes: MarkAttributes = {
     className: ['edge', ...classNames].join(' '),
     data: {
@@ -92,6 +96,47 @@ function sceneConnectorFields(recipe: GraphConnectorRecipe, edge: GraphEdgeDrawi
       markers: { ...(start ? { start } : {}), mid: [], ...(end ? { end } : {}) },
       ...fields, ...(contours ? { route: { ...fields.route, contours } } : {}), attributes }
   }
+}
+
+/** A stroke's width and dash as the writer spells them. */
+function writtenStroke(paint: MarkPaint): MarkPaint {
+  const { strokeWidth, strokeDasharray } = paint
+  return { ...paint, ...(strokeWidth !== undefined ? { strokeWidth: formatSvgNumericAttribute('stroke-width', strokeWidth) } : {}),
+    ...(strokeDasharray !== undefined ? { strokeDasharray: formatSvgNumericAttribute('stroke-dasharray', strokeDasharray) } : {}) }
+}
+/** A written route's endpoint directions, from its written operands: SVG
+ * turns a marker along the path it draws, which is the source's only when
+ * the spelled operands agree. A written route of zero length is turned along
+ * positive x (https://www.w3.org/TR/SVG2/paths.html#PathDirectionality); one
+ * whose source had no direction either keeps none, as an unknown orientation. */
+function writtenContours(commands: ConnectorPathCommands, source: readonly ConnectorContourSemantics[]): readonly ConnectorContourSemantics[] {
+  const segments = commands.segments.map((segment): ConnectorPathProjectionSegment => segment.kind === 'line' ? { kind: 'line', end: writtenPoint(segment.end) }
+    : segment.kind === 'quadratic' ? { kind: 'quadratic', control: writtenPoint(segment.control), end: writtenPoint(segment.end) }
+      : { kind: 'cubic', control1: writtenPoint(segment.control1), control2: writtenPoint(segment.control2), end: writtenPoint(segment.end) })
+  return connectorPathContours(writtenPoint(commands.start), segments).map((contour, index) => {
+    const was = source[index]
+    if (!was || contour.startTangent || contour.endTangent || !was.startTangent && !was.endTangent) return contour
+    return { ...contour, ...(was.startTangent ? { startTangent: { x: 1, y: 0 } } : {}), ...(was.endTangent ? { endTangent: { x: 1, y: 0 } } : {}) }
+  })
+}
+
+/** One edge's connector as the Scene draws it: its stroke, markers and
+ * marker directions are the SVG's written ones. The SVG writer draws its
+ * record of the connector with this function too, through a factory that
+ * spells the colours and marker ids as its document does, so verify's Scene
+ * and the writer hold one connector. */
+export function routeSceneConnector<T>(marks: Pick<DrawingFactory<T>, 'connector'>, edges: ReturnType<typeof routeDrawingReads>['edges'], style: ResolvedRenderStyle, reference: number, recipe: GraphConnectorRecipe): T {
+  const fields = sceneConnectorFields(recipe, edges.metadata(reference), edges.points(reference), edges.anchor(reference), style)
+  const { geometry } = recipe
+  if (geometry.kind === 'polyline') return marks.connector(fields(connectorPolylineGeometry(geometry.points)))
+  const { commands } = geometry, projected = projectConnectorPath(serializeConnectorPathCommands(commands), commands.start, commands.segments)
+  return marks.connector(fields(projected.geometry, writtenContours(commands, projected.contours)))
+}
+
+/** A State note's leader as the Scene draws it, for the Scene and the writer alike. */
+export function routeSceneLeader<T>(marks: Pick<DrawingFactory<T>, 'connector'>, recipe: GraphStateNoteLeaderRecipe): T {
+  const fields = noteLeaderFields(recipe, connectorPolylineGeometry(recipe.points))
+  return marks.connector({ ...fields, paint: writtenStroke(fields.paint) })
 }
 
 /** Draw prepared rows with the Scene's marks. */
@@ -120,13 +165,7 @@ export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectang
   const groups: GraphGroupDrawingFactory<T, number> = { ...reads.groups, shape: (marks, _at, fields) => marks.shape(fields), text: (marks, _at, fields) => marks.text(fields), band: (marks, _at, recipe) => band(marks, recipe) }
   const style = native.appearance.style
   const edges: ConnectorSource<T> = { ...reads.edges, text: (marks, _at, fields) => marks.text(fields),
-    connector(reference, recipe) {
-      const fields = sceneConnectorFields(recipe, reads.edges.metadata(reference), reads.edges.points(reference), reads.edges.anchor(reference), style)
-      const { geometry } = recipe
-      if (geometry.kind === 'polyline') return marks.connector(fields(connectorPolylineGeometry(geometry.points)))
-      const { commands } = geometry, projected = projectConnectorPath(serializeConnectorPathCommands(commands), commands.start, commands.segments)
-      return marks.connector(fields(projected.geometry, projected.contours))
-    } }
+    connector: (reference, recipe) => routeSceneConnector(marks, reads.edges, style, reference, recipe) }
   const factories: RouteDrawingFactories<T> = {
     rectangles: { frame, rectangle: (marks, _at, { id, role, paint }, geometry) => marks.shape({ id, role, geometry: geometryOf<Extract<Geometry, { kind: 'rect' }>>(geometry), paint }) },
     diamonds: { frame, diamond: (marks, _at, { id, role, paint }, geometry) => marks.shape({ id, role, geometry: geometryOf<Extract<Geometry, { kind: 'polygon' }>>(geometry), paint }) },
@@ -134,7 +173,7 @@ export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectang
     icons: { frame, body, path, fallback: (marks, _at, fields) => marks.text(fields) }, knownIcons: { frame, body, path, artwork },
     groups, edges,
     notes: { ...reads.notes, shape: (marks, _at, fields) => marks.shape(fields), text: (marks, _at, fields) => marks.text(fields),
-      leader: (marks, _at, recipe) => marks.connector(noteLeaderFields(recipe, connectorPolylineGeometry(recipe.points))) }, title: fields => marks.text(fields),
+      leader: (marks, _at, recipe) => routeSceneLeader(marks, recipe) }, title: fields => marks.text(fields),
   }
   const { width, height, colors, transparent } = native.header
   return { family: 'flowchart', width, height, colors, transparent, parts: lowerRouteRectangleDrawing(sceneMarks(marks), factories, native) }
