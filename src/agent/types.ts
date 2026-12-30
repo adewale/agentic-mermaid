@@ -1930,7 +1930,7 @@ export type LayoutWarning =
   | { code: 'EVENT_SOURCE_TYPE'; node: NodeId; source: NodeId; message: string }
   | { code: 'INEFFECTIVE_CONFIG'; field: string; message: string }
   /** An authored link the drawing leaves out because drawableLinkTarget
-   * refuses its target (an unsafe scheme or a control character). The link
+   * refuses its target (empty, an unsafe scheme or a control character). The link
    * stays in the source and the typed body; `target` is the element it is on.
    * Lint, never flips verify.ok. */
   | { code: 'LINK_NOT_DRAWN'; target: string; href: string; line?: number; message: string }

@@ -22,6 +22,8 @@ import { expandInlineNamespaceStatement, parseClassDeclaration, parseClassIntera
 import type { MermaidGraph } from '../types.ts'
 import { drawableLinkTarget } from '../output-security.ts'
 import { parseActorLinks } from '../sequence/parser.ts'
+import { sequenceGrammarText } from '../sequence/family-source.ts'
+import { scanSequenceStatementLines } from '../sequence/statements.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { resolveKanbanConfig, kanbanTicketUrl } from '../kanban/config.ts'
 
@@ -84,7 +86,7 @@ function ganttAnalysis(d: ParsedDiagram): Pick<DiagramAnalysis, 'gantt'> {
 export function linkNotDrawnWarnings(d: ParsedDiagram): LayoutWarning[] {
   return collectActionRecords(d).flatMap(record => record.action === 'href' && record.href !== undefined && record.security === 'unsafe'
     ? [{ code: 'LINK_NOT_DRAWN' as const, target: record.target, href: record.href, ...(record.line !== undefined ? { line: record.line } : {}),
-        message: `The link on ${record.target} is not drawn: its target ${JSON.stringify(record.href)} has an active scheme or a control character. The link stays in the source; point it at an http(s) or mailto URL, or a relative path.` }]
+        message: `The link on ${record.target} is not drawn: its target ${JSON.stringify(record.href)} is empty, or has an active scheme or a control character. The link stays in the source; point it at an http(s) or mailto URL, or a relative path.` }]
     : [])
 }
 
@@ -255,10 +257,13 @@ function actionSourceLines(source: string, maskMarkdownStrings = false): Array<{
 }
 
 function collectSequenceActions(source: string): DiagramActionRecord[] {
-  return actionSourceLines(source).flatMap(sourceLine => {
-    const parsed = parseActorLinks(sourceLine.text)
-    return parsed ? Object.values(parsed.links).map(href => actionRecord('sequence', parsed.actorId, 'href', href, sourceLine.line)) : []
-  })
+  // The statements the Sequence grammar reads, as the typed body and the
+  // drawing read them: references decoded (sequenceGrammarText), a line split
+  // at `;` and ended by a `#` comment (scanSequenceStatementLines).
+  return actionSourceLines(source).flatMap(sourceLine => scanSequenceStatementLines([sequenceGrammarText(sourceLine.text)]).flatMap(statement => {
+    const parsed = parseActorLinks(statement.raw.trim())
+    return parsed ? Object.values(parsed.links).map(href => actionRecord('sequence', parsed.actorId, 'href', href, sourceLine.line, href)) : []
+  }))
 }
 
 /** Keep the statement text outside Mermaid markdown strings while masking

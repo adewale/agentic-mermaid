@@ -9,7 +9,6 @@
 // ============================================================================
 
 import { asciiXmlNameEnd, asciiXmlNamePartEnd } from './shared/xml-name.ts'
-import { decodeMermaidEntities } from './shared/mermaid-entity-display.ts'
 
 export const OUTPUT_SECURITY_POLICY_VERSION = 2 as const
 export type OutputSecurityMode = 'default' | 'strict'
@@ -511,20 +510,19 @@ export function isSafeActionHref(value: string): boolean {
 /** The one link-target check. Parsers keep every link target as they
  * read it; each family's drawing, the actions sidecar and verify ask this
  * whether a link is drawn. Its target must pass isSafeActionHref both as
- * written (XML references decoded) and as Mermaid's entity codes read it
- * (`java#115;cript:` is `javascript:` once decoded), and strict security
- * draws no link at all. Verify reports a refused target (LINK_NOT_DRAWN);
- * strict security's omission is the mode, not a refusal.
- * The entity reading uses decodeMermaidEntities until the shared reference
- * tokenizer (basalt/reference-content) replaces it. */
+ * written (XML references decoded) and with Mermaid's entity codes read as
+ * the references Mermaid's prepass turns them into (`java#115;cript:` is
+ * `javascript:`), and strict security draws no link at all. Verify reports a
+ * refused target (LINK_NOT_DRAWN); strict security's omission is the mode,
+ * not a refusal. Pointer: the shared reference tokenizer
+ * (basalt/reference-content) is to give every reader one decoding. */
 export function drawableLinkTarget(href: string | undefined, security?: OutputSecurityMode): string | undefined {
-  return href !== undefined && security !== 'strict' && isSafeActionHref(href) && isSafeActionHref(mermaidEntityReading(href)) ? href : undefined
+  return href !== undefined && security !== 'strict' && isSafeActionHref(href) && isSafeActionHref(mermaidCodesAsReferences(href)) ? href : undefined
 }
 
-function mermaidEntityReading(href: string): string {
-  // An entity that decodes to a control character is refused by the decoder;
-  // the control would be refused here too.
-  try { return decodeMermaidEntities(href) } catch { return '\u0000' }
+/** Mermaid's prepass reads `#123;` as `&#123;` and `#name;` as `&name;`. */
+function mermaidCodesAsReferences(href: string): string {
+  return href.includes('#') ? href.replace(/#(\w+);/g, (_code, body: string) => /^\d+$/.test(body) ? `&#${body};` : `&${body};`) : href
 }
 
 function unsafeCssReferences(value: string): string[] {
