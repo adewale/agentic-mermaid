@@ -187,7 +187,6 @@ const descriptorData = Object.freeze({
   "example": "usecase-beta\nactor Customer\nCheckout(\"Checkout\")\nCustomer --> Checkout"
 } as const),
   detect: familyDetection.detectsUsecaseFamily,
-  detectLoose: familyDetection.detectsUsecaseFamily,
 })
 
 export default descriptorData

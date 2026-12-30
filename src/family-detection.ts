@@ -31,12 +31,9 @@ type MermaidFamilyDescriptorClassification =
 
 /** Internal descriptor-bearing classification captures one immutable registry
  * snapshot across detection and dispatch. */
-export function classifyMermaidFamilyDescriptorFromFirstLine(
-  firstLine: string,
-  mode: 'strict' | 'loose' = 'strict',
-): MermaidFamilyDescriptorClassification {
+export function classifyMermaidFamilyDescriptorFromFirstLine(firstLine: string): MermaidFamilyDescriptorClassification {
   const semanticFirstLine = normalizeFamilyDetectionLine(firstLine)
-  const family = detectInstalledFamilyDescriptorFromFirstLine(semanticFirstLine, mode)
+  const family = detectInstalledFamilyDescriptorFromFirstLine(semanticFirstLine)
   if (family) return { kind: 'registered', family }
   const upstream = findUpstreamFamilyByHeader(semanticFirstLine)
   if (upstream) return { kind: 'upstream', match: upstream }
@@ -224,11 +221,8 @@ export function sourcePreservationSpans(
   })
 }
 
-export function classifyMermaidFamilyFromFirstLine(
-  firstLine: string,
-  mode: 'strict' | 'loose' = 'strict',
-): MermaidFamilyClassification {
-  const classification = classifyMermaidFamilyDescriptorFromFirstLine(firstLine, mode)
+export function classifyMermaidFamilyFromFirstLine(firstLine: string): MermaidFamilyClassification {
+  const classification = classifyMermaidFamilyDescriptorFromFirstLine(firstLine)
   return classification.kind === 'registered'
     ? { kind: 'registered', familyId: classification.family.id }
     : classification
@@ -324,20 +318,18 @@ export class MermaidFamilyDetectionError extends Error {
 export function requireRegisteredMermaidFamily(
   firstLine: string,
   source: string,
-  mode: 'strict' | 'loose' = 'strict',
   familyLineBoundary?: number,
 ): FamilyId {
-  return requireRegisteredMermaidFamilyDescriptor(firstLine, source, mode, familyLineBoundary).id
+  return requireRegisteredMermaidFamilyDescriptor(firstLine, source, familyLineBoundary).id
 }
 
 export function requireRegisteredMermaidFamilyDescriptor(
   firstLine: string,
   source: string,
-  mode: 'strict' | 'loose' = 'strict',
   familyLineBoundary?: number,
   authoredHeader?: string,
 ): FamilyDescriptor {
-  const classification = classifyMermaidFamilyDescriptorFromFirstLine(firstLine, mode)
+  const classification = classifyMermaidFamilyDescriptorFromFirstLine(firstLine)
   if (classification.kind === 'registered') return classification.family
   throw new MermaidFamilyDetectionError(
     familyDetectionDiagnostic(classification, source, familyLineBoundary, authoredHeader, null),

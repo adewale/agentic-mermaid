@@ -22,7 +22,7 @@ import { readGanttStatements } from '../gantt/parser.ts'
 import { statementText, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { parseAccessibilityDirective, statementEndAt } from '../shared/accessibility-directives.ts'
 import { splitAuthoredPieTitleLine } from '../pie/source-title.ts'
-import { MermaidReferenceSyntaxError, MermaidSyntaxError } from '../shared/syntax-error.ts'
+import { MermaidHeaderWordsError, MermaidReferenceSyntaxError, MermaidSyntaxError } from '../shared/syntax-error.ts'
 import {
   classifyMermaidFamilyDescriptorFromFirstLine,
   familyDetectionDiagnostic,
@@ -213,7 +213,7 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   let capturedDetection: ReturnType<typeof classifyMermaidFamilyDescriptorFromFirstLine> | undefined
   const captureFamily = (firstLine: string): FamilyDescriptor | null => {
     const header = semanticFamilyLineSource(firstLine, 0, null).source
-    capturedDetection = classifyMermaidFamilyDescriptorFromFirstLine(header, 'loose')
+    capturedDetection = classifyMermaidFamilyDescriptorFromFirstLine(header)
     return capturedDetection.kind === 'registered' ? capturedDetection.family : null
   }
   // Normalize once and reuse its frontmatter in extractMeta, rather than
@@ -228,7 +228,7 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
     // with origin config.
     if (error instanceof MermaidFrontmatterError) return err([{ code: 'INVALID_FRONTMATTER', message: error.message }])
     if (error instanceof JsonConfigAdmissionError) return err([{ code: 'CONFIG_REJECTED', message: error.message }])
-    if (error instanceof MermaidReferenceSyntaxError) return err([{ code: 'REFERENCE_AS_SYNTAX', message: error.message, line: error.line }])
+    if (error instanceof MermaidReferenceSyntaxError || error instanceof MermaidHeaderWordsError) return err([{ code: error.parseCode, message: error.message, line: error.line }])
     throw error
   }
   const capturedFamily = capturedDetection!.kind === 'registered' ? capturedDetection!.family : null

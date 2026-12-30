@@ -597,6 +597,33 @@ describe('a layout call parses its source only to read it', () => {
     expect(verified.warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: message })])
   })
 
+  // Every surface detects a family with its one detector (owner decision
+  // 111): words after a family's header that it does not take on that line
+  // are refused with one message, where the drawing used to report a
+  // descriptor mismatch and the typed parse read the header loosely (and
+  // wrote `classDiagram foo` back as `classDiagram`).
+  it.each<[string, string, string, number]>([
+    ['classDiagram foo\n  class A', 'classDiagram', 'foo', 1],
+    ['classDiagram-v2 direction RL\n  class A', 'classDiagram-v2', 'direction RL', 1],
+    ['stateDiagram-v2 direction LR\n  A --> B', 'stateDiagram-v2', 'direction LR', 1],
+    ['gantt foo\n  title T', 'gantt', 'foo', 1],
+    ['sankey-beta foo\nA,B,1', 'sankey-beta', 'foo', 1],
+    ['gitGraph LR foo\n  commit', 'gitGraph LR', 'foo', 1],
+    ['kanban foo\n  a', 'kanban', 'foo', 1],
+    ['packet-beta foo\n  0-1: "a"', 'packet-beta', 'foo', 1],
+    ['---\ntitle: T\n---\n%% c\nclassDiagram   foo bar %% z\n  class A', 'classDiagram', 'foo bar', 5],
+  ])('%j is refused on every surface for the words after its header', (source, header, words, line) => {
+    const message = `The ${header} header on line ${line} is followed by ${JSON.stringify(words)}, which that header does not take; remove it or write it on a line of its own`
+    const refused = { name: 'MermaidHeaderWordsError', message }
+    expect(failure(() => renderMermaidSVGWithReceipt(source))).toEqual(refused)
+    expect(failure(() => renderMermaidASCIIWithReceipt(source))).toEqual(refused)
+    for (const ask of ASKS) expect({ ask, failure: failure(() => layoutMermaidWithReceipt(source, ask)) }).toEqual({ ask, failure: refused })
+    expect(parseMermaid(source)).toEqual({ ok: false, error: [{ code: 'HEADER_WORDS_NOT_TAKEN', message, line }] })
+    const verified = verifyMermaid(source)
+    expect(verified.ok).toBe(false)
+    expect(verified.warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: message })])
+  })
+
   // A reference after the header is the family's content, on every surface.
   it.each([
     ['sequenceDiagram\n  A->>B: x&#59;y', 'x;y'],

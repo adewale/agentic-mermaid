@@ -41,7 +41,7 @@ import { parseDirectiveYaml, parseMermaidYaml } from './shared/mermaid-yaml.ts'
 import { syntaxError } from './shared/syntax-error.ts'
 import { authoredMermaidSlice, cleanedMermaidOffset, cleanupMermaidSource, originalMermaidOffset, type MermaidCleanup, type MermaidCleanupBias } from './shared/mermaid-cleanup.ts'
 import { matchMermaidFrontmatter, mermaidFirstLine, INIT_DIRECTIVE_REGEX, stripMermaidDirectives, splitHeaderStatement, toMermaidLines } from './mermaid-source-wrapper.ts'
-import { assertHeaderWithoutReference } from './header-admission.ts'
+import { assertHeaderPlaced, assertHeaderWithoutReference } from './header-admission.ts'
 import { joinStatementLines } from './shared/statement-lines.ts'
 
 export { toMermaidLines }
@@ -669,7 +669,10 @@ export function normalizeMermaidSource(
   // Detection is executable extension code. Capture its descriptor once, then
   // retain that same owner through cleanup, config and both grammar views.
   const firstLine = mermaidFirstLine(initialCleanup.lineText)
-  const family = resolveFamily ? resolveFamily(firstLine, 'loose') : detectInstalledFamilyDescriptorFromFirstLine(firstLine, 'loose')
+  const family = resolveFamily ? resolveFamily(firstLine) : detectInstalledFamilyDescriptorFromFirstLine(firstLine)
+  // Words after a family's header that it does not take are refused here,
+  // the same for every surface, rather than read by a looser detector.
+  if (family === null) assertHeaderPlaced(initialCleanup.lineText, line => detectInstalledFamilyDescriptorFromFirstLine(line) !== null)
   const grammarFields = grammarAccessibilityEdits(text, family)
   const cleanup = discoveryFields.length > 0 || grammarFields.length > 0 ? cleanupMermaidSource(text, grammarFields) : initialCleanup
   return normalizeSource(text, baseConfig, view, cleanup, family)
@@ -895,7 +898,7 @@ function sourceComments(text: string, frontmatter: ReturnType<typeof matchMermai
 export function preprocessMermaidSource(
   text: string,
   baseFrontmatter: MermaidFrontmatterMap = {},
-  family: FamilyDescriptor | null = detectInstalledFamilyDescriptorFromFirstLine(mermaidFirstLine(text), 'loose'),
+  family: FamilyDescriptor | null = detectInstalledFamilyDescriptorFromFirstLine(mermaidFirstLine(text)),
 ): ProcessedMermaidSource {
   const protectedFields = grammarAccessibilityEdits(text, family)
   for (const edit of protectedFields.toReversed()) text = text.slice(0, edit.start) + edit.text + text.slice(edit.end)
@@ -1451,15 +1454,7 @@ export function preprocessMermaidLines(text: string): string[] {
  * Returns null for headers that are known not to be routed by this renderer.
  */
 export function detectDiagramTypeFromFirstLine(firstLine: string): FamilyId | null {
-  return detectInstalledFamilyFromFirstLine(firstLine, 'strict')
-}
-
-/**
- * Looser family recognition for agent parsing: malformed known-family headers
- * should become opaque round-trip bodies instead of UNKNOWN_HEADER errors.
- */
-export function detectLooseDiagramTypeFromFirstLine(firstLine: string): FamilyId | null {
-  return detectInstalledFamilyFromFirstLine(firstLine, 'loose')
+  return detectInstalledFamilyFromFirstLine(firstLine)
 }
 
 /**
@@ -1468,7 +1463,7 @@ export function detectLooseDiagramTypeFromFirstLine(firstLine: string): FamilyId
  * never coerced to Flowchart.
  */
 export function detectDiagramType(text: string): FamilyId | null {
-  const family = detectInstalledFamilyDescriptorFromFirstLine(mermaidFirstLine(text), 'strict')
+  const family = detectInstalledFamilyDescriptorFromFirstLine(mermaidFirstLine(text))
   preprocessMermaidSource(text, {}, family)
   return family?.id ?? null
 }

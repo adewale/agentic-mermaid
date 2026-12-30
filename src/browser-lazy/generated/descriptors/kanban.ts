@@ -133,7 +133,6 @@ const descriptorData = Object.freeze({
   "example": "kanban\n  todo[To do]\n    parser[Build parser]\n  done[Done]\n    research[Research]"
 } as const),
   detect: familyDetection.detectsKanbanFamily,
-  detectLoose: familyDetection.detectsKanbanFamily,
 })
 
 export default descriptorData

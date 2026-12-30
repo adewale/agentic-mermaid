@@ -220,7 +220,6 @@ const descriptorData = Object.freeze({
   "example": "swimlane-beta LR\n  subgraph customer[Customer]\n    request[Place order]\n  end\n  subgraph team[Team]\n    fulfill[Fulfil order]\n  end\n  request --> fulfill"
 } as const),
   detect: familyDetection.detectsSwimlaneFamily,
-  detectLoose: familyDetection.detectsSwimlaneFamily,
 })
 
 export default descriptorData

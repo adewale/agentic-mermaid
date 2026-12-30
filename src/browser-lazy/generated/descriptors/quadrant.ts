@@ -166,7 +166,6 @@ const descriptorData = Object.freeze({
   "example": "quadrantChart\n  title Prioritize\n  x-axis Low Effort --> High Effort\n  y-axis Low Value --> High Value\n  Quick win: [0.2, 0.8]\n  Money pit: [0.8, 0.2]"
 } as const),
   detect: familyDetection.detectsQuadrantFamily,
-  detectLoose: familyDetection.detectsQuadrantFamilyLoose,
 })
 
 export default descriptorData

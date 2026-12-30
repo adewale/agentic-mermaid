@@ -67,10 +67,12 @@ export class BrowserFamilyDetectionError extends Error {
 const loadRenderCore = () => import('./browser-lazy/render-core.ts')
 
 /** A header no family claims is admitted before it is reported, so a
- * reference in it is refused as every surface refuses it. A named one may
- * first need the HTML entity table, as the family's render does. */
+ * reference in it, or words after a family's header that the family does
+ * not take, are refused as every surface refuses them: the catalog's
+ * detectors are the families' own. A named reference may first need the
+ * HTML entity table, as the family's render does. */
 async function refuseUnclaimedHeader(source: string): Promise<never> {
-  const { assertHeaderWithoutReference } = await loadRenderCore()
+  const { assertHeaderPlaced, assertHeaderWithoutReference } = await loadRenderCore()
   try {
     assertHeaderWithoutReference(source)
   } catch (error) {
@@ -79,6 +81,7 @@ async function refuseUnclaimedHeader(source: string): Promise<never> {
     await load()
     assertHeaderWithoutReference(source)
   }
+  assertHeaderPlaced(source, line => detectBrowserBuiltinFamilyFromFirstLine(line) !== null)
   throw new BrowserFamilyDetectionError(mermaidFirstLine(source))
 }
 

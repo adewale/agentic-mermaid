@@ -315,7 +315,7 @@ describe('normalizeMermaidSource', () => {
     ['journey title Day&#32;one\nsection W', null, 0],
     ['%% c&#10;\nflowchart LR\nA[x&#59;y]', null, 0],
     ['flowchart LR\n&#10;A', null, 0],
-    ['kanban &foo;\na', null, 0],
+    ['erDiagram &foo;\nA', null, 0],
   ])('admission reads the header of %j', (source, reference, line) => {
     for (const read of [(text: string) => normalizeMermaidSource(text), (text: string) => normalizeMermaidSource(text, {}, 'render')]) {
       if (reference === null) read(source)

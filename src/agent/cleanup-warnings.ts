@@ -97,8 +97,8 @@ export function mermaidCleanupWarnings(input: string | MermaidCleanup): LayoutWa
   if (!source.includes('<') && !source.includes('style') && !source.includes('classDef')) return []
   const cleanup = typeof input === 'string' ? cleanupMermaidSource(source) : input
   if (!cleanup.changes.some(change => change.reason === 'html-attribute-quotes' || change.reason === 'style-semicolon')) return []
-  // Route encoded headers as rendering does; scan authored rows for locations.
-  const family = detectInstalledFamilyDescriptorFromFirstLine(mermaidFirstLine(cleanup.text), 'loose')
+  // Route the header as rendering does; scan authored rows for locations.
+  const family = detectInstalledFamilyDescriptorFromFirstLine(mermaidFirstLine(cleanup.text))
   const frontmatterEnd = matchMermaidFrontmatter(source)?.source.length ?? 0
   const directives = [...source.matchAll(new RegExp(INIT_DIRECTIVE_REGEX.source, 'gm'))]
   const physicalLines = source.split(/\r\n?|\n/)

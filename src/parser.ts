@@ -92,7 +92,7 @@ export function parseMermaid(text: string, options: FlowchartParseOptions = {}):
   // Detect diagram type from header
   const header = lines[0]!
 
-  const detection = classifyMermaidFamilyFromFirstLine(header, 'strict')
+  const detection = classifyMermaidFamilyFromFirstLine(header)
   const familyId = detection.kind === 'registered'
     ? detection.familyId
     : detectCompatibilityGraphFamilyFromFirstLine(header)

@@ -115,14 +115,6 @@ describe('registered family public layout and verify APIs', () => {
     expect(detectRegisteredFamilyFromFirstLine('flowchart-elk')).toBeNull()
     unregisterStrict()
 
-    const hiddenLoose = extensionDescriptor('hidden-loose', 'hiddenLooseDiagram')
-    const unregisterLoose = registerFamily({
-      ...hiddenLoose,
-      detectLoose: line => line === 'hiddenloosediagram' || line === 'flowchart-elk',
-    })
-    expect(detectRegisteredFamilyFromFirstLine('flowchart-elk', 'loose')).toBeNull()
-    unregisterLoose()
-
     const multiFamily = extensionDescriptor('multi-upstream', 'flowchart-elk')
     expect(() =>
       registerFamily({

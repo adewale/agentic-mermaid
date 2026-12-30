@@ -8,7 +8,7 @@ import { captureRenderOptions, capturedRenderBackend, resolveRenderRequestForExe
 import { deferredDependency } from '../layout/certification-error.ts'
 import { measureRenderStage } from '../render-stages.ts'
 // The entry admits a header no family claims with the core it loads anyway.
-export { assertHeaderWithoutReference } from '../header-admission.ts'
+export { assertHeaderPlaced, assertHeaderWithoutReference } from '../header-admission.ts'
 import { captureGraphicalSelection, forwardingStagedRenderer, type CapturedGraphicalSelection, type FamilyStagedGraphicalResolver, type StagedGraphicalRenderer } from '../render-options-snapshot.ts'
 
 export async function renderLoadedFamilySvg(

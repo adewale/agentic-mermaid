@@ -239,8 +239,9 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
     // Suppressing the finding cannot make a source that does not parse verify.
     const code = parsed.error[0]?.code
     // A source the normalizer refused (frontmatter, config, a reference in
-    // the header) has no body for these lints to read.
-    const admitted = typeof input === 'string' && code !== 'INVALID_FRONTMATTER' && code !== 'CONFIG_REJECTED' && code !== 'REFERENCE_AS_SYNTAX'
+    // the header, words a header does not take) has no body for these lints
+    // to read.
+    const admitted = typeof input === 'string' && code !== 'INVALID_FRONTMATTER' && code !== 'CONFIG_REJECTED' && code !== 'REFERENCE_AS_SYNTAX' && code !== 'HEADER_WORDS_NOT_TAKEN'
     const flowchart = admitted && detectsFlowchartFamily(normalizeMermaidSource(input).firstLine)
     const sourceWarnings = [
       ...(flowchart ? flowchartUnsupportedSyntaxWarnings(input) : []),

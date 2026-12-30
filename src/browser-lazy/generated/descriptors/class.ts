@@ -240,7 +240,6 @@ const descriptorData = Object.freeze({
   "example": "classDiagram\n  class Account {\n    +id: string\n    +close() void\n  }\n  Account <|-- Savings\n  Account \"1\" o-- \"*\" Transaction : logs"
 } as const),
   detect: familyDetection.detectsClassFamily,
-  detectLoose: familyDetection.detectsClassFamilyLoose,
 })
 
 export default descriptorData

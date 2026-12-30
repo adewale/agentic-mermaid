@@ -122,7 +122,23 @@ read **Breaking changes** before upgrading.
   `layoutCertification` are unchanged. Extension families still receive the
   admitted Scene connector projection. A fully consumed terminal render of
   the real diagrams takes 0.40× the time cold and 0.49× warm.
-
+- **A family has one header detector, `detect`, for every surface.** The
+  `detectLoose` field of a family descriptor is gone (`registerFamily` no
+  longer reads it), and so is the `mode` argument of
+  `detectRegisteredFamilyFromFirstLine`. Words after a family's header
+  that the family does not take on that line (`classDiagram foo`,
+  `classDiagram-v2 direction RL`, `stateDiagram-v2 direction LR`,
+  `gitGraph LR foo`, `gantt foo`, `sankey-beta foo`, `kanban foo`) are now
+  refused at admission, the same on every surface (the SVG, ASCII and async
+  browser drawings, the layout call, `parseRegisteredMermaid` with the error
+  code `HEADER_WORDS_NOT_TAKEN`, and `verifyMermaid`), with one message:
+  "The classDiagram header on line 1 is followed by "foo", which that header
+  does not take; remove it or write it on a line of its own". Before, the
+  drawing reported a misleading `FAMILY_DESCRIPTOR_MISMATCH`, while the typed
+  parse read `classDiagram foo` as a Class diagram and wrote it back as
+  `classDiagram`, or kept the source as an opaque or preserved body. A
+  statement a family reads on its header line (`erDiagram A ||--o{ B : r`,
+  `journey title Day`) is read as before. 0 of the 657 real diagrams change.
 ### Added
 
 - The `certify: true` render option computes the paint certificate during the
