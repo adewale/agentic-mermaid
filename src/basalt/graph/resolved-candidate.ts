@@ -107,14 +107,6 @@ export function writableRouteGraphRequest(request: ResolvedRenderRequest): Route
   return withResolvedRouteGraphRequest(request, scope => authoredWidthsWritable(scope.source()) ? scope : undefined)
 }
 
-/** Internal public-render staging continuation: the selected, checked layout
- * and its deferred emission, or undefined, before any layout, for a source
- * the writer cannot write. */
-export function withResolvedCertifiedRouteGraph<T>(request: ResolvedRenderRequest, use: (value: RouteGraphSvgContinuation) => T): T | undefined {
-  const scope = writableRouteGraphRequest(request)
-  return scope && withRouteGraphSvgContinuation(scope, use)
-}
-
 /** The selected, checked layout of a writable scope and its deferred
  * emission. */
 export function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value: RouteGraphSvgContinuation) => T): T {

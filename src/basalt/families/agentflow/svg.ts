@@ -47,16 +47,10 @@ export const stagedAgentflowWriter: StagedSvgWriter<AgentflowPlan> = {
 }
 export const renderStagedAgentflow = stagedWriterRenderer(stagedAgentflowWriter)
 
-/** One cold Agentflow render of an eligible request: the family's source
- * graph on Basalt's route production and default candidate selection, the
- * final family check as `agentflow`, the single writer and its paint
- * certification. No cache is read or written. Undefined for a source the
- * writer cannot write. */
-export function renderAgentflowSvg(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {
-  const plan = agentflowPlan(request)
-  return plan && drawAgentflowSvg(request, plan, diagnostics)
-}
-
+/** One cold Agentflow drawing of a request the writer serves: the family's
+ * source graph on Basalt's route production and default candidate selection,
+ * the final family check as `agentflow`, the single writer and its paint
+ * certification. No cache is read or written. */
 function drawAgentflowSvg(request: ResolvedRenderRequest, { graph, options }: AgentflowPlan, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
   const plan = resolvedRenderExecutionPlanOf(request)
   return withRenderStageContinuation('layout', closeLayout => withRequestLayoutOptimization(request, () =>

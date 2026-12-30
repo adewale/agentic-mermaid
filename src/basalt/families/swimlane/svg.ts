@@ -46,15 +46,10 @@ export const stagedSwimlaneWriter: StagedSvgWriter<SwimlanePlan> = {
 }
 export const renderStagedSwimlane = stagedWriterRenderer(stagedSwimlaneWriter)
 
-/** One cold Swimlane render of an eligible request: the family's own source
- * preparation, Basalt's lane storage, the final family check under the
- * family's own strategy, the single writer and its paint certification. No
- * cache is read or written. Undefined for a source the writer cannot write. */
-export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {
-  const plan = swimlanePlan(request)
-  return plan && drawSwimlaneSvg(request, plan, diagnostics)
-}
-
+/** One cold Swimlane drawing of a request the writer serves: the family's
+ * own source preparation, Basalt's lane storage, the final family check under
+ * the family's own strategy, the single writer and its paint certification.
+ * No cache is read or written. */
 function drawSwimlaneSvg(request: ResolvedRenderRequest, { context, graph }: SwimlanePlan, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
   const plan = resolvedRenderExecutionPlanOf(request)
   const strategy = familyLayoutPolicy('swimlane', request, true).strategy
