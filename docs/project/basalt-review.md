@@ -6553,3 +6553,44 @@ important. Not merged.
   equal to the SVG call's message; one verify assertion on an over-limit ER source pins it.
 - **Response:** kept and commented (`4568b3140`): the rethrow keeps verify's work-limit reason equal to the SVG call's message; a verify assertion on a 65-deep ER source pins it (it fails with the rethrow removed while the R82-2 table still passes).
 
+## Round 85 (30 December 2026, about 05:15-05:35 UTC, pre-merge)
+
+Pre-merge round on `3bdcfce7e` (`basalt/staged-cert-reuse`, decision 106(3)) against `4a681af80`, and its
+merge onto `cc05d5d45`. Reviewer A: no findings. On 50 constructed inputs across the four staged families
+(hints, viewports, themes and style stacks, self-loops, nested clusters, a 400-edge graph, the writer-declines
+cases) and with parsed-diagram input, verify followed by plain and certify reads equals an uncached
+`certify: true` render byte for byte with nothing drawn again; public SVG, receipts and errors are identical
+to the base on 24 inputs (hand-drawn, strict, seven that throw); the rebased count is exact (the check reads
+its allowance only through `exhausted`); a rebuilt `checks` or an exhausted check falls back to drawing
+again; the merge is clean (763 tests pass). `serves` costs 1.6% of verify on the 254 staged real diagrams.
+Two minor findings from B, both diagnostics or cleanup. Not merged yet.
+
+### R85-1. Minor. Three old staging entry points are kept for tests only
+
+- **Where:** `src/basalt/graph/resolved-candidate.ts:110-116` (`withResolvedCertifiedRouteGraph`, its comment
+  "Internal public-render staging continuation"), `src/basalt/families/swimlane/svg.ts:53-56`
+  (`renderSwimlaneSvg`), `src/basalt/families/agentflow/svg.ts:55-58` (`renderAgentflowSvg`).
+- **Claim:** this change moved every production caller to the writers' `serves`/`draw`; the three now have
+  only test callers (`helpers/drawn-limits-child.ts`, the two family tests) and appear in no bundle or
+  package export. The installed `render` closure beside `writer` is used by the dispatch, so it is a
+  simplification, not dead code. The family tests use the two functions because the unit preload's
+  assertions switch makes `serves` decline Swimlane and Agentflow.
+- **Suggested change:** delete the three; `drawn-limits-child.ts` composes the exported
+  `writableRouteGraphRequest` and `withRouteGraphSvgContinuation`; the family tests switch assertions off
+  (the `asPackaged` spy) or call `draw` with an exported plan builder. Optional: the dispatch calls
+  `serves`/`draw` directly, and the installer is named for what it installs.
+- **Response:**
+
+### R85-2. Minor. Staged families' source preparation counts toward no render stage
+
+- **Where:** `src/render-options-snapshot.ts:114-118` (`stagedWriterRenderer` calls `serves` before `draw`
+  opens the 'layout' stage); `eval/benchmark/pipeline-audit.ts:47-60`.
+- **Claim:** preparation moved into `serves`, outside every stage, so stage observers under-count layout:
+  depth-0 layout share over the 254 real staged diagrams 0.817-0.826 at base, 0.761-0.791 at head; on the
+  examples, unattributed time Agentflow 0.027 to 0.295, Swimlane 0.033 to 0.110. Diagnostics only: stages go
+  only to eval observers, and receipts carry no timings. A new 'graph-preparation' stage would fall out of
+  the pipeline audit's table (it has no such column; Other is total minus measured).
+- **Suggested change:** time `serves` as 'layout' inside `stagedWriterRenderer`, so the audit and
+  render-stage-bench totals return to base; confirm the depth-0 layout share is back to about 0.82.
+- **Response:**
+
