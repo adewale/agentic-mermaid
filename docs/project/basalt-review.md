@@ -6594,3 +6594,50 @@ Two minor findings from B, both diagnostics or cleanup. Not merged yet.
   render-stage-bench totals return to base; confirm the depth-0 layout share is back to about 0.82.
 - **Response:** fixed (`ea233142d`): a writer is `eligible` / `prepare` / `draw`; `stagedWriterRenderer` asks `eligible` outside any stage and opens one 'layout' stage across `prepare` and the layout `draw` closes (a separate 'layout' sample broke the staged-writer stage-sequence agreement); the cache asks `eligible` then `prepare`, one decision. Depth-0 layout share on the 254 staged real diagrams 0.807-0.828 (base 0.809-0.835); Agentflow unattributed 0.028 (base 0.026-0.028).
 
+## Round 86 (30 December 2026, about 05:40-06:10 UTC, pre-merge)
+
+Pre-merge round on `b3cdda8b4` (`basalt/layout-hints-2`: three layout-hint defects CI machine 2 found on the
+merged PR #646 port) against `4e2913c1c`, and its merge onto `ffaa7184a`. Both reviewers: unhinted output
+cannot change (0 of 634 unhinted renders differ); fix C keeps every reference check (a typo in an otherwise
+empty hint is still refused); fix B is sound (an edge into a LAST_SEPARATE dummy is always forward; the
+guard fires 169 times over the hinted corpus, ELK's search branch never); fix A's rank order holds (48 hand
+cases: 44 broken at base, 0 at head; generated: 79 to 8, the 8 all from authored group directions); no
+measurable cost at 100-180 ranked nodes; the merge is clean. Notes on the lane's two side findings are
+under R86-2. Two findings, one important. Not merged.
+
+### R86-1. Important. Fix A carries a long link's move to the next rank in full, so drawings already in order grow
+
+- **Where:** `src/layout/passes/rank-distance.ts:137` (rank successors join `outgoing`), the shove loop
+  (about :286, `raise(next, delta)`) and `moveSet` (about :159); `src/layout/layout-hints.ts:75`
+  (`rankSuccessors`).
+- **Claim:** rank successors share the authored links' adjacency, so a long link's push of d moves every node
+  of the next rank by d even when the gap already absorbs it, down the chain of ranks. `flowchart TD / T --> A
+  --> B --> C --> P / T ---> Q` with `{P:1}`: P at y 379.6 at base (in order, as unhinted), 467.6 at head,
+  height 456.5 to 544.5; `flowchart.md#92`/`#93` `{A:1}` 274x510 in order at base, 274x618 at head;
+  `mermaid-5094` `{client:1}` 982 to 1,137; a generated LR group case 894 to 3,075 wide.
+- **Suggested change:** keep rank successors in their own list with a per-pair slack measured before any
+  move, from the outermost group holding u but not v (u itself if none) to v, minus `nodeSpacing`, floored at
+  0; raise by `delta - slack`; keep carrying them in `moveSet`. Measuring from u instead of its frame breaks
+  group order in BT (the header inset eats the gap): cross-examination caught it with R86-2's rows. Trialled
+  (frame-measured): 126/126 hint tests; 0 of 48 hand cases broken; 0 out-of-order over 400 generated
+  long-link charts (base 217); of the 173 drawings it changes from head all shrink (median x0.96, min
+  x0.26); `#92`/`#93` 274x513; the generated case 894. Confirm: a ranks-table row (the five-node chart)
+  asserting P's flow position equals its unhinted one, red at head.
+- **Response:**
+
+### R86-2. Minor. Nothing tests that a child group counts as rank zero
+
+- **Where:** `src/layout/layout-hints.ts:82` (`new Map([[0, groups.flatMap(members)]])`);
+  `src/__tests__/layout-hints.test.ts:286-289` (the order check compares only nodes sharing a `parentId`).
+- **Claim:** with line 82 emptied the suite passes (126/126) while `T --> P / subgraph G / g1 --> g2 / end /
+  T -------> g1` `{P:1}` and a nested-group variant put the group box after P in all four directions. The
+  same rows are what separates a correct R86-1 fix from one that breaks group order.
+- **Suggested change:** add those rows and have the order check treat each `placed.groups` entry as a
+  rank-zero item of its parent. Also noted, not for this change: (1) model-order cycle breaking in nested
+  graphs computes a NaN constraint offset (`assignCompoundModelOrder` deletes `maxModelOrderNodes`); ELK
+  defaults it to 0, but `?? 0` changes 2 unhinted real drawings (`pele-100`, `mermaid-4790`), so it is an
+  open divergence needing its own change; (2) a rank or short edge naming a member of a collapsed Agentflow
+  flow is refused as "unknown node" (`agentflow.md#7` `validate`): refusing is consistent with the drawn
+  graph, the wording is wrong for an authored name.
+- **Response:**
+
