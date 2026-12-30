@@ -404,6 +404,21 @@ test('what a render keeps for a late read is judged by what it keeps, drawn or n
   expect(asPackaged(() => drawnAgain(sketched, { style: 'hand-drawn' }, renderMermaidSVGWithReceipt, LATE_CERTIFICATE_BYTES))).toBe(1)
 }, 60_000)
 
+// Review R78-2: a call overlapping a pending asynchronous one is refused, so
+// two that would settle first-in, first-out cannot leave the bound changed.
+test('the late-certificate bound refuses a call while an asynchronous one is pending', async () => {
+  let settleFirst!: () => void, settleSecond: (() => void) | undefined, second: Promise<void> | undefined
+  const first = withLateCertificateBound(0, () => new Promise<void>(resolve => { settleFirst = resolve }))
+  let refused = false
+  try { second = withLateCertificateBound(0, () => new Promise<void>(resolve => { settleSecond = resolve })) } catch { refused = true }
+  settleFirst(); await first
+  settleSecond?.(); await second
+  const unread = renderMermaidSVGWithReceipt(`${example('flowchart')}\n%% after overlap`)
+  let drawn = 0
+  withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'certificate-rerender') drawn += event.units }, () => unread.receipt.layoutCertification)
+  expect({ refused, drawn }).toEqual({ refused: true, drawn: 0 })
+})
+
 // Review R26-1: the key does not hold the ask, so a certificate stored by a
 // `report` ask must still refuse a later `refuse` ask (the CLI's
 // --certificates, MCP certify), as a cold render refuses it.

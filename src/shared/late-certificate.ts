@@ -17,6 +17,7 @@ export function lateCertificateRead<C>(certify: () => C): () => C {
 export const LATE_CERTIFICATE_BYTES = 1 << 20
 
 let bound = LATE_CERTIFICATE_BYTES
+let pending = 0
 ;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = bound; return () => { bound = held } })
 
 /** Whether a render keeps its geometry for a late certificate read, judged
@@ -48,13 +49,17 @@ export function keepsLateCertificate(request: ResolvedRenderRequest, elements: n
 }
 
 /** Run with another bound: measurement and tests only. A promise keeps the
- * bound until it settles, so an asynchronous render is judged under it. */
+ * bound until it settles, so an asynchronous render is judged under it, and
+ * so is anything else run meanwhile. A call while an asynchronous one is
+ * pending is refused: the two could settle in either order, and the first to
+ * start would put its bound back last (review R78-2). */
 export function withLateCertificateBound<T>(bytes: number, run: () => T): T {
+  if (pending) throw new Error('withLateCertificateBound: an earlier asynchronous call is still pending')
   const held = bound
   bound = bytes
   let result: T
   try { result = run() } catch (error) { bound = held; throw error }
-  if (result instanceof Promise) return result.finally(() => { bound = held }) as T
-  bound = held
-  return result
+  if (!(result instanceof Promise)) { bound = held; return result }
+  pending++
+  return result.finally(() => { pending--; bound = held }) as T
 }
