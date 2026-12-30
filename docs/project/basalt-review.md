@@ -6406,3 +6406,85 @@ one (A/A 1.006). Two minor findings, one found by both reviewers. Not merged yet
   the other families' diagnostic messages lose the "layout hook failed:" prefix). Confirm: a table of
   over-budget sources asserting the layout call's `{name, message}` equals the SVG call's.
 - **Response:** fixed (`17020c40b`): the layout hook's catch rethrows a `DiagramWorkLimitError` unwrapped, so the layout call's class and message equal the SVG call's in every family; 13-row table (red at `2c70a83c8`). Verify, CLI and MCP codes, origins and exit statuses unchanged; 10 families' verify and CLI/MCP messages lose the "layout hook failed:" prefix. Same gap found for invalid layout hints (the hook wraps a `RenderConfigError`); not fixed here.
+
+## Round 83 (30 December 2026, about 03:45-04:05 UTC, pre-merge)
+
+Pre-merge round on `4b5e2169e` (`basalt/subgraph-sprawl`, #636, decision 105) against `36187075a`, and
+its merge onto `1b2d5c19b`. Both reviewers: no correctness or safety blocker. Only `flowchart.md#100`,
+`frankenmermaid-14` and `mermaid-6066` change over the 656 real diagrams (SVG, ASCII, Unicode, warm
+re-renders, no nondeterminism); the merge with the layout-hint port is clean and its 288 turned-group hint
+cases certify; 304 generated turned-group cases certify before and after; crossing routes entering a
+turned group off the pinned face drop from 39 to 4 of 60 on the five real diagrams it reaches (the commit
+says four; `mermaid-8066` and `pele-82` get member ports but draw identically, `mermaid-6337` gets none).
+The `frankenmermaid-14` trade (2 fewer crossings, 46 more bends, sprawl cleared, a sibling row split) is
+admissible under diagram-quality §2. Five findings, one important. Not merged yet.
+
+### R83-1. Important. Node port decisions have two owners, and the first one's stated rule is now false
+
+- **Where:** `src/basalt/graph/place/setup.ts` (`memberPort`, about 436-479; `buildRoutePortHints`,
+  about 814-925, its relax of cross-hierarchy routes as `unsupported-route-class`; `turned` decided at
+  about 441 from `subgraphToParent` and at about 1218 from a new positional `parentDirection`).
+- **Claim:** `buildRoutePortHints` still records every cross-hierarchy route as relaxed, while the edge
+  loop later appends FIXED_SIDE member ports into `byNode` (not `byEndpoint`) with its own numbering and a
+  third `classifyRoutes` call; leaf construction must read `byNode` after the edge loop, an order stated
+  nowhere; `route-contracts.test.ts` "pre-layout port hints skip nodes inside direction-override
+  subgraphs" no longer describes placement input. Cross-examination: the two "turned" decisions agree on
+  every pair (304 generated, 656 real, both hierarchy modes); the relax record has no non-test consumer;
+  so design, not correctness.
+- **Suggested change:** `buildRoutePortHints` owns the member hints (turned groups decided once, hints in
+  `byEndpoint` and `byNode` before the relax, ids through `allocateId`), `memberPort` and the extra
+  `classifyRoutes` go, `subgraphToPlacement` takes the same turned-group map. A trial refactor kept SVG,
+  ASCII and Unicode byte-identical on all real diagrams. Confirm at the owning boundary in
+  `route-contracts.test.ts`: `byEndpoint` holds the member hints and no relaxation for those endpoints.
+- **Response:**
+
+### R83-2. Minor. A third copy of the foreign-frame rule, attributed to a check that does not run it
+
+- **Where:** `src/layout/passes/rank-distance.ts` (`foreignFramesClear`, about 403-420) beside
+  `src/layout/route-lanes.ts` (about 272-300) and `src/family-rubric.ts` (`foreignGroupPass`, about 240).
+- **Claim:** each decides "holds an end" differently (authored membership; endpoint centre inside the box
+  plus clearance; occupants); the comment says final admission reads it, but `foreignGroupPass` is an
+  `audit:ugly` and rubric finding, not certification; the per-edge membership is recomputed per candidate.
+  Cross-examination: the definitions agree wherever no node already intrudes into a group, and never
+  disagree on real input (0 `foreignGroupPass` at base and head); but the head creates 4 certified
+  `foreignGroupPass` drawings on generated input (base 0; `flowchart LR` with RL groups, a route straight
+  through one), so no copy guards the placement path. 0 real diagrams.
+- **Suggested change:** correct the comment; compute the per-edge foreign set once outside the candidate
+  loop. One shared predicate in `src/shared/frame-containment.ts` is the cleaner home; it is not required
+  for this merge.
+- **Response:**
+
+### R83-3. Minor. A re-pinned test keeps a name whose contract it no longer exercises
+
+- **Where:** `src/__tests__/basalt-route.test.ts` (about 386-408), "official flowchart100 regrows the
+  moved container and preserves fractional hierarchy contacts with journal rollback".
+- **Claim:** on the new geometry the route has no fractional contact (every coordinate is a multiple of
+  1/128); the fractional assertion moved to the group box. `mermaid-5094` `tproxy->ProxyServer#1` keeps a
+  non-dyadic bend through a rank stretch at base and head.
+- **Suggested change:** rename to what it checks; if the fractional rank-stretch contract is wanted,
+  assert it on `mermaid-5094`.
+- **Response:**
+
+### R83-4. Minor. A turned group with a title wider than its content can still be entered by a side face
+
+- **Where:** `src/basalt/graph/place/setup.ts` (the port block's comment, about 1205-1216); the commit
+  message ("with or without a title band").
+- **Claim:** the face is pinned, but when the reached member sits under a title wider than the group's
+  content, route finishing brings the route round to a side face (`flowchart TB`, `subgraph G[Turned
+  group with a long title]`, `direction LR`: 8 bends against 3, `underGroupTitle` 0 to 1). Short titles
+  and `[" "]` keep the pinned faces. 0 real diagrams (including `frankenmermaid-14`'s long-titled groups).
+- **Suggested change:** narrow the comment and commit wording to "the face is pinned; under a title wider
+  than the content, route finishing can still enter by a side face", naming this case. No code.
+- **Response:**
+
+### R83-5. Minor. A link back against the parent's flow is pinned to the flow face
+
+- **Where:** the same port rule.
+- **Claim:** a back link can lie along a forward route (`flowchart LR`, a BT group, reciprocal links: a
+  shared run that reads as a branch, against 4 crossings at base); on generated input misleading findings
+  are 11 worse and 8 better. On real input the cause shows only on `frankenmermaid-14`, as 3 more bends
+  over four back links (`REM->V2` loses its straight run); no real shared run. `rs-renderer#152`'s new
+  shared run is a different case (two forward arrivals into one target).
+- **Suggested change:** none without a real diagram; recorded.
+- **Response:**
+
