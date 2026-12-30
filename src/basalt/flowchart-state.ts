@@ -10,7 +10,7 @@ import { basaltGraphLayout } from './scene/layout.ts'
 import { renderStagedGraph } from './graph/public-staging.ts'
 import './flowchart-state-layout.ts'
 
-installStagedGraphicalRenderer(renderStagedGraph)
+installStagedGraphicalRenderer(renderStagedGraph, ['flowchart', 'state'])
 installStagedGraphLayout(basaltGraphLayout)
 
 export { renderStagedGraph }

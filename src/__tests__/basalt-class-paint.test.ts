@@ -5,6 +5,7 @@ import { renderResolvedScene } from '../index.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
 import { layoutClassModel } from '../basalt/families/class/index.ts'
+import * as markerInk from '../basalt/families/class/marker-ink.ts'
 import { assertClassMarkerInk } from '../basalt/families/class/marker-ink.ts'
 import { classModel } from '../basalt/families/class/model.ts'
 import { createClassWork } from '../basalt/families/class/surfaces.ts'
@@ -93,6 +94,11 @@ test.each([
   const drawn = covered ? ['markerCovers'] : []
   const expected = (path: string): unknown[] => typeof certified === 'string' ? [certified, issued] : [...certified[path.startsWith('svg') ? 'svg' : 'layout']]
   expect(reads).toEqual([true, false].flatMap(scene => ['svg', 'layout', 'svg late', 'layout late'].map(path => [path, scene, ...expected(path), drawn] as unknown[])))
+  // Verify names a cover once, by the relationships the marker-ink check
+  // names, not again by the marks that paint it (plan decision 104(1)).
+  const verification = verifyMermaid(`${source}\n%% verify`, { renderOptions: options })
+  expect(verification.warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' ? [warning.violation] : [])).toEqual(drawn)
+  expect(verification.ok).toBe(!covered && certified !== 'failed')
   // Strict layout safety refuses whatever report records as uncertified,
   // with the paint refusal on every path: the source, not the engine.
   const strict = { ...options, layoutSafety: 'strict' } as const
@@ -105,6 +111,39 @@ test.each([
   const refused = covered || certified !== 'passed'
   expect(refusals).toEqual(refused ? ['PAINT_LAYOUT_CERTIFICATION_FAILED', 'PAINT_LAYOUT_CERTIFICATION_FAILED', [['RENDER_FAILED', 'source']]] : ['drawn', 'drawn', []])
 })
+
+// Review R77-2: on the rough and hybrid backends verify reports a failed,
+// drawable paint certificate as on the default one, so a cover the paint
+// proof finds fails verify without the Class marker-ink check. Here the
+// paint proof finds two covers of relationship 0's marker, by relationships
+// 1 and 2; the check finds the first and names it by relationships and ends,
+// and verify does not repeat that one as MARKER_OCCLUDED, only the other.
+test.each(['hand-drawn', 'freehand'])('verify fails a %s Class drawing whose paint certificate failed', async look => {
+  const { source } = (await realDiagrams()).find(row => row.id === 'official/class:classDiagram.md#0')!
+  const options = { style: [look, { roles: { edge: { lineWidth: 5, bendRadius: 0 } } }] } as RenderOptions
+  const checked = verifyMermaid(`${source}\n%% checked`, { renderOptions: options })
+  expect(checked.ok).toBe(false)
+  expect(coverWarnings(checked)).toEqual([['markerCovers', ['Animal->Duck', 'Animal->Fish']], ['MARKER_OCCLUDED', ['marker-overlay:0', 'marker-overlay:2']]])
+  const unchecked = spyOn(markerInk, 'assertClassMarkerInk').mockImplementation(() => 'passed')
+  try {
+    const verification = verifyMermaid(`${source}\n%% unchecked`, { renderOptions: options })
+    expect(verification.layoutCertification?.status).toBe('failed')
+    expect(verification.ok).toBe(false)
+    expect(coverWarnings(verification)).toEqual([['MARKER_OCCLUDED', ['marker-overlay:0', 'marker-overlay:1', 'marker-overlay:2']]])
+  } finally { unchecked.mockRestore() }
+})
+
+// Each relationship occurrence's cover warns once: of two parallel
+// relationships whose own markers cover each other, the check names the
+// first, and the paint proof's cover of the second still warns.
+test.each([[undefined], ['hand-drawn']] as const)('verify warns once for each covered relationship occurrence, style %p', look => {
+  const edge = { lineWidth: 2.6, bendRadius: 0 }
+  const options = { style: look ? [look, { roles: { edge } }] : { roles: { edge } } } as RenderOptions
+  const verification = verifyMermaid('classDiagram\n    Animal <|--|> Zebra\n    Animal <|--|> Zebra', { renderOptions: options })
+  expect(coverWarnings(verification)).toEqual([['markerCovers', ['Animal->Zebra']], ['MARKER_OCCLUDED', ['marker-overlay:1']]])
+})
+
+const coverWarnings = (verification: ReturnType<typeof verifyMermaid>) => verification.warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' ? [[warning.violation, warning.targets]] : [])
 
 // The resolved Scene is public JSON, so its field order is output that SVG
 // bytes do not show.

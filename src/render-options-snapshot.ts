@@ -104,6 +104,7 @@ let scoped: StagedGraphicalRenderer | undefined
 // install.ts); each declines what it does not serve. A family without one
 // takes Basalt through its layout hook (basalt/families/installed.ts).
 const stagedRenderers: StagedGraphicalRenderer[] = []
+const stagedFamilies = new Set<string>()
 const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
   for (const render of stagedRenderers) {
     const served = render(request, diagnostics)
@@ -113,9 +114,21 @@ const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
 }
 const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family ? family(request) : Promise.resolve(undefined)
 
-/** Add a family's staged SVG writer; it declines (undefined) every other family. */
-export function installStagedGraphicalRenderer(renderer: StagedGraphicalRenderer): void {
+/** Add a staged SVG writer for `families`; it declines (undefined) every
+ * other family. */
+export function installStagedGraphicalRenderer(renderer: StagedGraphicalRenderer, families: readonly string[]): void {
   if (!stagedRenderers.includes(renderer)) stagedRenderers.push(renderer)
+  for (const family of families) stagedFamilies.add(family)
+}
+
+/** Whether a request of `family` staged on `renderer` may be drawn by a staged
+ * writer rather than on the positioned path: an installed writer for the
+ * family, where the request is `eligible` for one (the shared staging
+ * predicate each installed writer asks first), or a renderer in scope, whose
+ * families and predicate are not known. */
+export function stagedWriterMayServe(renderer: StagedGraphicalRenderer | undefined, family: string, eligible: boolean): boolean {
+  const serving = servingStagedRenderer(renderer)
+  return serving !== undefined && (serving !== graphKitRenderer || stagedFamilies.has(family) && eligible)
 }
 
 /** The staging scope now in force, to restore around a later render of the

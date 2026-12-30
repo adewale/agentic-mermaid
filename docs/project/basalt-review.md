@@ -6116,7 +6116,11 @@ second, older gap. Merged as `cd4a11683` on the integrator's own check.
   every family on the sketch backends.
 - **Suggested change:** an owner decision first: whether verify reports a failed drawable paint proof
   on the built-in sketch backends as it does on the default one.
-- **Response:**
+- **Response:** fixed (decision 104(1), merged in `f3c0510e4`, review round 80). Before the change: over the 656
+  real diagrams under all 11 built-in sketch looks (7,216 verifies) no verify answer flips, because no
+  real certificate fails there. Verify now reports a failed, drawable paint certificate on every built-in
+  backend; the duplicate LAYOUT_UNCERTIFIED for one Class cover is dropped per covering pair of
+  relationships, so parallel and self covers still warn.
 
 ## Round 78 (30 December 2026, about 01:35-02:00 UTC, scheduled)
 
@@ -6260,4 +6264,107 @@ cross-examination. Not merged: the port goes back to its lane.
 - **Narrowed:** NONE cannot simply go: with compaction kept, 22 of the port's 77 tests fail.
 - **Suggested change:** later, make post-compaction respect partitions (`src/elk-layered/kernel/compaction.ts`:
   never move a node past an adjacent partition's band), then drop NONE. Not a merge blocker.
+- **Response:**
+
+## Round 80 (30 December 2026, about 02:30-03:10 UTC, pre-merge)
+
+Pre-merge round on `basalt/verify-cached-certificate` `c2fee9eb0` (decision 104(1)-(2); it contains
+`basalt/verify-sketch-paint` `38f85389c`) against `e42b7ae97`. Reviewer A: no findings (5,248
+diagram-and-option pairs in two orders, every cached certificate equal to a fresh uncached request,
+2,985 re-renders for 10,496 reads; 7,216 sketch-look verifies identical to the base; digest
+`ea5180c20df5db26`). Reviewer B: two minor findings, both upheld in cross-examination, one narrowed.
+Merged as `f3c0510e4` on the integrator's check.
+
+### R80-1. Minor (narrowed). A hit on an entry verify wrote copies its certificate even when the receipt is never read
+
+- **Where:** `src/output-cache.ts` (`cachedGraphicalOutput`, store, `evidenceCopy`); the upgrade path
+  (`retainLayoutOutput`); `src/scene/paint-certification.ts:62` (`leaveUnverified`) and its callers.
+- **Claim:** each hit deep-copies the certificate: 4-8 µs a hit against an A/A gap of at most 1 µs
+  (about 0.05% of the render the certificate saves). The upgrade path re-copies and re-weighs the whole
+  held layout to attach about 0.9 KB.
+- **Narrowed:** not new: the base already pays it for any entry whose certificate was read once. The
+  copy is needed today: 2 of 401 real certificates (from `leaveUnverified`, e.g. `mindmap.md#14`) are
+  not deep-frozen, and sharing them would let one caller's `issues.push` reach every later receipt.
+- **Suggested change:** freeze every certificate where it is made first, then share it by reference;
+  in upgrades add only the certificate and its weight. Confirm: hit medians equal for plain and verify
+  entries; a deep frozen walk over every real certificate finds nothing unfrozen; receipts and digest
+  unchanged.
+- **Response:**
+
+### R80-2. Minor. The staged-writer guard keeps a second copy of each writer's family list
+
+- **Where:** `src/render-options-snapshot.ts:107-131` (`stagedFamilies`, `stagedWriterMayServe`); the
+  install calls in `src/basalt/flowchart-state.ts:13`, `families/agentflow/install.ts:8`,
+  `families/swimlane/install.ts:8`; `src/graphical-render.ts:391`; `src/__tests__/output-cache.test.ts:107`;
+  `src/graphical-staging-policy.ts:15`.
+- **Claim:** the install lists repeat each writer's own eligibility (they agree today); if they drifted,
+  a receipt would carry verify's operation count instead of the writer's. The family clause at
+  `graphical-render.ts:391` is always true; the policy comment "Verify never asks it" now misleads.
+- **Evidence:** over all 254 real staged-family diagrams (Flowchart 180, State 37, Swimlane 21,
+  Agentflow 16) verify's certificate and the writer's differ only in `checks.operations`; status, issues
+  and their order are identical.
+- **Suggested change:** let `installStagedGraphicalRenderer(renderer, families)` own the list, the
+  writers drop their own family clause, the test derives it; fix the comment. Behaviour-preserving.
+- **Response:**
+
+## Round 81 (30 December 2026, about 03:00-03:35 UTC, pre-merge)
+
+Pre-merge round on `basalt/layout-hints` `6461ba50b` (the fixes of R79-1..R79-4) against `cb38a26f9`.
+Reviewer A found nothing the fixes introduced (all 656 real diagrams byte-identical unhinted; over 748
+real rank-hint sets 0 errors, 0 backwards same-rank links, 9 out-of-order pairs against 23; 6,000
+generated hinted Flowchart and State diagrams with no non-configuration error; 21 real Swimlanes under 82
+hint sets) and one minor older gap, which B isolated in cross-examination. B found three minor design
+points, narrowed in cross-examination. Not merged yet: the fixes go back to the lane.
+
+### R81-1. Minor (present at the base). A ranked group whose members are linked only from outside packs them by component and ignores ranks
+
+- **Where:** `src/elk-layered/kernel/layout.ts:79-82` (`splitComponents`, `layoutComponent`,
+  `packComponents`), reached from `src/basalt/graph/production.ts:126` through
+  `layoutIndependentDescendants`; `src/layout/layout-hints.ts` (~:106, the ranked parent's options).
+- **Claim:** a group laid out on its own graph is split into connected components; members linked only
+  from outside are single-node components, laid out separately and packed by aspect ratio, so partition
+  order is lost and the certificate passes.
+- **Evidence:** `flowchart LR / subgraph G / A / R / Z / B / end / Y --> B / X --> A` with `{R:1}`: R and Z in
+  one column in LR, RL and TD, Flowchart and a State composite (BT happens to order). `pele-100` `{t03:1}`:
+  7 of the 9 remaining out-of-order pairs. The raw kernel path orders it because `INCLUDE_CHILDREN` never
+  splits components.
+- **Suggested change:** set `elk.separateConnectedComponents: false` on a ranked parent with a nonzero
+  rank, beside `postCompaction NONE`. Trialled: all 8 direction cases ordered, `pele-100` 7 → 0, 102 of 102
+  tests, 0 errors over 748 sets; 17 of the 748 hinted drawings change (7 grow, 6 shrink by more than 1%),
+  unhinted drawings cannot change. Confirm: the row above in the "ranks order the drawn nodes" table.
+- **Response:**
+
+### R81-2. Minor (narrowed). Per-lane Swimlane ranks and short edges change nothing; per-lane adjacency only sets output order
+
+- **Where:** `src/basalt/swimlane/lanes.ts:22`, `:67-72`, `:147-151`; `src/layout/layout-hints.ts:68-77`
+  (`partLayoutHints`).
+- **Claim:** lane measures supply sizes; `swimlaneGrid` places cells from the whole graph's ranks and
+  adjacency. Over 112 hint sets no box moves without per-lane hints. Per-lane adjacency only orders nodes
+  in layout JSON and paint, as Flowchart and State do. Short edges change nothing on a Swimlane (older).
+- **Suggested change:** keep only per-lane adjacency (for consistent output order across families) and
+  drop the per-lane ranks and short-edge renumbering; refuse `shortEdges` for Swimlane at resolution or
+  document it as ignored. Confirm: 0 box differences over the 112 sets; adjacency order unchanged.
+- **Response:**
+
+### R81-3. Minor (narrowed). Dead code in the cycle breaker
+
+- **Where:** `src/elk-layered/kernel/cycle-breaking.ts:247-250` and `:264-287`; `layout.ts:14`, `:342`.
+- **Claim:** the reversal inside the new cross-partition branch never fires (0 times over 748 real sets
+  and 3,000 generated diagrams): preprocessing has already oriented those edges. The branch's `continue`
+  is load-bearing (without it ranks are lost or layout fails). `breakGreedyModelOrderCycles` has no
+  caller since `5a1a4cdc0`.
+- **Suggested change:** keep the condition and `continue` with a comment, delete the inner reversal;
+  delete the greedy breaker, its import and dispatch.
+- **Response:**
+
+### R81-4. Minor. The adjacency container rule is checked twice, with a third copy of the node-to-group map
+
+- **Where:** `src/layout/layout-hints.ts:26-36`, `:52`, `:93`, `:113`; `src/layout/junction-contraction.ts:56`;
+  `buildNodeToSubgraphMap` in the placement setup.
+- **Claim:** admission checks the rule against `authoredContainers`; placement re-checks admitted data and
+  would throw `BasaltInvariantError`; neither reviewer could reach it. `authoredContainers` repeats
+  `buildNodeToSubgraphMap` (which placement uses) and `parentScopes`.
+- **Suggested change:** admission uses `buildNodeToSubgraphMap`, so both read one function; delete the
+  placement re-checks (§4.5). Confirm: the invalid-hint table still reports `adjacent nodes need the same
+  container` with origin config.
 - **Response:**

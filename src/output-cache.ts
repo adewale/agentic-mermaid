@@ -55,12 +55,15 @@ export interface GraphicalOutput extends OutputEvidence {
 }
 
 /** A finished layout JSON answer: the public layout and the evidence its
- * receipt reports. Its certificate is never kept: a layout's certificate is
- * its Scene's, which a kept layout does not hold, so a receipt reads it late,
- * by laying the request out again, as an uncached layout's receipt does past
- * its byte bound (plan decision 98). */
+ * receipt reports. A layout's certificate is its Scene's, which a kept layout
+ * does not hold, so a receipt reads it late, by laying the request out again,
+ * as an uncached layout's receipt does past its byte bound (plan decision
+ * 98); unless verify kept the answer with its own certificate, which is the
+ * layout's where verify drew the layout as layout JSON certifies it (plan
+ * decision 104(2)). */
 export interface LayoutOutput extends OutputEvidence {
   readonly layout: RenderedLayout
+  readonly layoutCertification?: PaintLayoutCertification
 }
 
 /** Which of its finished outputs verify keeps for later calls. */
@@ -157,11 +160,19 @@ export function cachedGraphicalOutput(key: string): GraphicalOutput | undefined 
 }
 
 /** Keep the cache's own copy of a finished render's output and evidence.
- * With `ifAbsent`, an entry already kept (which may hold a certificate) stays. */
+ * With `ifAbsent`, an entry already kept stays, given `output`'s certificate
+ * when it holds none and its bytes are `output`'s; a certificate it holds
+ * stays. */
 export function retainGraphicalOutput(key: string, output: GraphicalOutput, ifAbsent = false): void {
   const kept = outputs.has(key)
-  if (ifAbsent && kept) return
-  const weight = key.length * 2 + output.svg.length * 2 + 4096
+  if (ifAbsent && kept) {
+    const held = outputs.get(key) as GraphicalOutput
+    if (held.layoutCertification || !output.layoutCertification || held.svg !== output.svg) return
+    output = { ...held, layoutCertification: output.layoutCertification }
+  }
+  // A certificate is weighed as layout JSON is; the rest of the evidence is
+  // within the fixed allowance.
+  const weight = key.length * 2 + output.svg.length * 2 + 4096 + (output.layoutCertification ? residency(output.layoutCertification) : 0)
   if (weight > MAX_WEIGHT) return observeCache('graphical-output', 'store-skipped', 'weight-limit')
   outputs.set(key, evidenceCopy(output) as GraphicalOutput, weight)
   observeCache('graphical-output', 'store', kept ? 'replace' : undefined)
@@ -175,13 +186,18 @@ export function cachedLayoutOutput(key: string): LayoutOutput | undefined {
 }
 
 /** Keep the cache's own copy of a finished layout JSON answer, unless one is
- * already kept. */
+ * already kept; one kept without a certificate is given `output`'s. */
 export function retainLayoutOutput(key: string, output: LayoutOutput): void {
-  if (outputs.has(key)) return
+  const kept = outputs.has(key)
+  if (kept) {
+    const held = outputs.get(key) as LayoutOutput
+    if (held.layoutCertification || !output.layoutCertification) return
+    output = { ...held, layoutCertification: output.layoutCertification }
+  }
   const copy = evidenceCopy(output) as LayoutOutput, weight = key.length * 2 + 4096 + residency(copy)
   if (weight > MAX_WEIGHT) return observeCache('layout-output', 'store-skipped', 'weight-limit')
   outputs.set(key, copy, weight)
-  observeCache('layout-output', 'store')
+  observeCache('layout-output', 'store', kept ? 'replace' : undefined)
 }
 
 /** Receipt evidence and layout JSON are records, arrays and primitives. A

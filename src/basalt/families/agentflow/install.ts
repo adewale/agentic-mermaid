@@ -5,6 +5,6 @@ import { layoutAgentflowOnBasalt } from './layout.ts'
 import { renderStagedAgentflow } from './svg.ts'
 
 installBasaltFamily('agentflow', { layout: layoutAgentflowOnBasalt, draw: drawRetainedRoute })
-installStagedGraphicalRenderer(renderStagedAgentflow)
+installStagedGraphicalRenderer(renderStagedAgentflow, ['agentflow'])
 
 export { renderStagedAgentflow }
