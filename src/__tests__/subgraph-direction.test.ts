@@ -12,7 +12,7 @@ import { describe, test, expect } from 'bun:test'
 import { parseRegisteredMermaid as parseMermaid, layoutMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { renderMermaidASCII, renderMermaidASCIIWithReceipt } from '../index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
-import { assessLayout, hardViolations, onShapeOutline } from '../layout-rubric.ts'
+import { assessLayout, countEdgeCrossings, hardViolations, onShapeOutline } from '../layout-rubric.ts'
 import { parseMermaid as parseGraph } from '../parser.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -190,13 +190,7 @@ Y`
       const route = layout.edges.find(edge => edge.from === member && edge.to === target)!.path
       expect(Math.min(...route.map(([, y]) => y))).toBeGreaterThanOrEqual(node(layout, member).y)
     }
-    const segments = layout.edges.flatMap(edge => edge.path.slice(1).map((point, at) => ({ edge: edge.id, a: edge.path[at]!, b: point })))
-    const crosses = (s: typeof segments[number], t: typeof segments[number]): boolean => {
-      const [h, v] = s.a[1] === s.b[1] ? [s, t] : [t, s]
-      if (h.a[1] !== h.b[1] || v.a[0] !== v.b[0]) return false
-      return v.a[0] > Math.min(h.a[0], h.b[0]) && v.a[0] < Math.max(h.a[0], h.b[0]) && h.a[1] > Math.min(v.a[1], v.b[1]) && h.a[1] < Math.max(v.a[1], v.b[1])
-    }
-    expect(segments.flatMap((s, i) => segments.slice(i + 1).filter(t => t.edge !== s.edge && crosses(s, t)).map(t => `${s.edge} x ${t.edge}`))).toEqual([])
+    expect(countEdgeCrossings(layout.edges.map(edge => ({ style: 'solid' as const, points: edge.path.map(([x, y]) => ({ x, y })) })))).toBe(0)
   })
 
   test('nested subgraph-id edges under direction overrides attach to the container', () => {
