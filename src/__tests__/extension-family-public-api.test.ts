@@ -651,8 +651,8 @@ descriptorUpgradeDiagram
       scoped: true,
     },
     {
-      name: 'leading Agentic metadata text and an encoded header',
-      source: `---\ntitle: Wrapper title\n---\n%%{init: {"themeVariables":{"primaryColor":"#c0ffee"}}}%%\n%% agentic-mermaid accDescr: ${JSON.stringify('  Exact&#10;accTitle: inside description  ')}\n&#100;etectorSnapshotDiagram\npayload {\naccTitle: Owned payload\n&amp;amp;\n}\naccTitle: Visible title`,
+      name: 'leading Agentic metadata text',
+      source: `---\ntitle: Wrapper title\n---\n%%{init: {"themeVariables":{"primaryColor":"#c0ffee"}}}%%\n%% agentic-mermaid accDescr: ${JSON.stringify('  Exact&#10;accTitle: inside description  ')}\ndetectorSnapshotDiagram\npayload {\naccTitle: Owned payload\n&amp;amp;\n}\naccTitle: Visible title`,
       scoped: true,
     },
   ].flatMap(row => (row.scoped ? ['render', 'parse'] as const : ['render', 'parse', 'detect'] as const)
@@ -719,7 +719,7 @@ descriptorUpgradeDiagram
         if (source.includes('%% agentic-mermaid accDescr:')) {
           expect(normalized[0]!.accessibility.descr).toBe(route === 'render' ? '  Exact\naccTitle: inside description  ' : '  Exact&#10;accTitle: inside description  ')
           expect(normalized[0]!.wrapperSource).toStartWith('---\ntitle: Wrapper title\n---\n')
-          if (route === 'render') expect(normalized[0]!.authoredHeader).toBe('&#100;etectorSnapshotDiagram')
+          if (route === 'render') expect(normalized[0]!.authoredHeader).toBe('detectorSnapshotDiagram')
         }
       }
     } finally {
@@ -727,18 +727,13 @@ descriptorUpgradeDiagram
     }
   })
 
-  test('capturing a parse owner does not decode a header twice', () => {
+  test('a double-encoded header is refused, not decoded, before any owner is captured', () => {
     const unregister = registerFamily(extensionDescriptor('encoded-header', 'detectorSnapshotDiagram'))
     try {
       const source = '&amp;#100;etectorSnapshotDiagram\n  payload'
-      const parsed = parseRegisteredMermaid(source)
-      expect(parsed.ok).toBe(true)
-      if (!parsed.ok) throw new Error('Expected an unknown header to be preserved')
-      expect(parsed.value.kind).toBe('family:unknown')
-      expect(parsed.value.body).toMatchObject({ kind: 'preserved', source })
-      const span = parsed.value.source.spans!.preserved.source
-      expect(source.slice(span.start.offset, span.end.offset)).toBe(source)
-      expect(() => renderMermaidSVG(source)).toThrow(/Unrecognized Mermaid header/)
+      const message = 'Character reference &amp; on line 1 stands where Mermaid syntax is required; write the character itself'
+      expect(parseRegisteredMermaid(source)).toEqual({ ok: false, error: [{ code: 'REFERENCE_AS_SYNTAX', message, line: 1 }] })
+      expect(() => renderMermaidSVG(source)).toThrow(message)
     } finally { unregister() }
   })
 

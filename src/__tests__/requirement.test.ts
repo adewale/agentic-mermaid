@@ -227,7 +227,7 @@ describe('built-in requirement', () => {
         expect(span).toBeDefined()
         expect(source.slice(span!.start.offset, span!.end.offset)).toBe(authoredNames[index]!)
       }
-      for (const renderedSource of [source, source.replace('requirementDiagram', 'requirement&#68;iagram'), source.replace(/^---/, '&#45;&#45;&#45;')]) {
+      for (const renderedSource of [source]) {
         const tags = scanSvgStartTags(renderMermaidSVG(renderedSource, { embedFontImport: false }))
         const ids = tags.filter(tag => decodedSvgAttributeValue(tag, 'class')?.split(/\s+/).includes('requirement-node')).map(tag => decodedSvgAttributeValue(tag, 'data-id'))
         expect(ids).toEqual(names)

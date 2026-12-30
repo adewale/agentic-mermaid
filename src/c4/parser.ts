@@ -8,7 +8,6 @@ import { parseAccessibilityDirective } from '../shared/accessibility-directives.
 import { withAccessibilityColonsIn } from '../shared/accessibility-colon.ts'
 import { colonlessWord, type FamilyStatement } from '../shared/statement-reader.ts'
 import { breakLineTags } from '../multiline-utils.ts'
-import { decodeXML } from 'entities'
 import { mermaidLineEnd } from '../shared/mermaid-cleanup.ts'
 import { c4ShapeOverride } from './config.ts'
 import { MermaidSyntaxError } from '../shared/syntax-error.ts'
@@ -77,15 +76,10 @@ function statements(source: string): C4Statement[] {
       awaitingHeader = false
       const newline = mermaidLineEnd(source, start)
       const lineEnd = newline < 0 ? source.length : newline
-      let headerEnd = lineEnd
-      for (let index = start; index < lineEnd; index++) {
-        if (source[index] === '&') {
-          const entity = /^&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/i.exec(source.slice(index, lineEnd))
-          if (entity) { index += entity[0].length - 1; continue }
-        }
-        if (source[index] === ';') { headerEnd = index; break }
-      }
-      const candidate = decodeXML(source.slice(start, headerEnd)).trim()
+      // Admission refuses a reference in the header, so a `;` here ends it.
+      const semicolon = source.indexOf(';', start)
+      const headerEnd = semicolon >= 0 && semicolon < lineEnd ? semicolon : lineEnd
+      const candidate = source.slice(start, headerEnd).trim()
       if (C4_VARIANTS.some(variant => variant.toLowerCase() === candidate.toLowerCase())) { emit(headerEnd, 'header'); continue }
     }
     if (source[start] === '}') { emit(start + 1, 'boundary-close'); continue }
@@ -445,8 +439,7 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
     sharesLine = true
     commented = false
     if (!header) {
-      const headerText = decodeXML(text)
-      const variant = C4_VARIANTS.find(candidate => candidate.toLowerCase() === headerText.toLowerCase())
+      const variant = C4_VARIANTS.find(candidate => candidate.toLowerCase() === text.toLowerCase())
       if (!variant) throw new Error('C4: expected C4Context, C4Container, C4Component, C4Dynamic, or C4Deployment')
       observeC4Statement(statement, 'header')
       body.variant = variant

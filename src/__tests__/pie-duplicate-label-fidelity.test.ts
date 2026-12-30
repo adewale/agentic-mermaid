@@ -161,7 +161,7 @@ test('Pie terminal, width, HTML and metadata projections keep entity-distinct ro
 })
 
 test('Pie grammar entities remain decoded while section-label entity spelling remains authored', async () => {
-  for (const encoded of ['pie&#32;showData\n  "A" : 1', 'pie\n  "A" &#58; 1', 'pie\n  "A" : &#49;']) {
+  for (const encoded of ['pie\n  "A" &#58; 1', 'pie\n  "A" : &#49;']) {
     expect(drawnSlices(encoded)).toEqual([['A', 1]])
     expect(renderMermaidASCII(encoded, { colorMode: 'none' })).toContain('A  ')
   }

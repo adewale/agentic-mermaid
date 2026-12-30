@@ -1,7 +1,6 @@
 import { sourceLineStarts, sourcePointAt, sourceSpan } from './shared/source-spans.ts'
 export { sourceLineStarts, sourcePointAt, sourceSpan } from './shared/source-spans.ts'
 import { isMermaidConfigDirective } from './shared/pinned-mermaid-config/directive-types.ts'
-import { decodeXML } from 'entities'
 import type { FamilyDescriptor } from './agent/families.ts'
 import { detectInstalledFamilyDescriptorFromFirstLine, installedFamilyStatementEnds } from './shared/family-router.ts'
 import type {
@@ -79,7 +78,7 @@ function accessibilityDirectiveSpans(
   const physical = [...source.slice(bodyStart).matchAll(/[^\r\n]*(?:\r\n?|\n|$)/g)]
   const physicalLines = physical.map(match => match[0])
   const authored = source.slice(bodyStart)
-  const quoted = installedFamilyStatementEnds(decodeXML(header), maskMermaidConfigForGrammar(authored).split(/\r\n?|\n/), capturedFamily)
+  const quoted = installedFamilyStatementEnds(header, maskMermaidConfigForGrammar(authored).split(/\r\n?|\n/), capturedFamily)
   const regions = classifyGrammarAccessibilityRegions(authored, quoted)
   const grammar = authored.split('')
   for (const region of regions.directives) for (let offset = region.start; offset < region.end; offset++) if (grammar[offset] !== '\r' && grammar[offset] !== '\n') grammar[offset] = ' '
@@ -89,7 +88,7 @@ function accessibilityDirectiveSpans(
   const spans: SourceSpan[] = []
   // A line inside a statement's quoted text is the family's, as in source
   // normalization.
-  const statementEnds = installedFamilyStatementEnds(decodeXML(header), lines, capturedFamily)
+  const statementEnds = installedFamilyStatementEnds(header, lines, capturedFamily)
   for (let index = 0; index < lines.length; index++) {
     const directive = parseAccessibilityDirective(lines, index)
     // An unclosed block consumes the remainder of the source. Continuing
@@ -171,9 +170,6 @@ export function sourcePreservationSpans(
   header: string,
   familyLineBoundary?: number,
   capturedFamily?: FamilyDescriptor | null,
-  /** Where a statement the parse read off the header line starts, when no
-   * authored space or `;` separates it (`erDiagram&#32;A`). */
-  statementStart?: number,
 ): PreservedSourceSpans {
   const lineStarts = sourceLineStarts(source)
   let headerStart = -1
@@ -195,15 +191,12 @@ export function sourcePreservationSpans(
     // family's grammar reads one there, a space; it belongs to the body.
     const suffix = trimmed.startsWith(header) ? trimmed.slice(header.length) : ''
     const semicolon = /^\s*;/.test(suffix)
-    const inline = suffix !== '' && statementStart !== undefined && statementStart > lineStart && statementStart <= lineEnd
-    if (trimmed === header || semicolon || inline || (/^\s/.test(suffix) && splitHeaderStatement(trimmed) !== trimmed)) {
+    if (trimmed === header || semicolon || (/^\s/.test(suffix) && splitHeaderStatement(trimmed) !== trimmed)) {
       const relativeStart = raw.indexOf(header)
       headerStart = lineStart + relativeStart
       headerEnd = headerStart + header.length
       if (trimmed === header) {
         payloadStart = ending ? ending.index + ending[0].length : source.length
-      } else if (inline && !semicolon) {
-        payloadStart = statementStart!
       } else {
         payloadStart = semicolon ? source.indexOf(';', headerEnd) + 1 : headerEnd
         while (payloadStart < lineEnd && /[ \t]/.test(source[payloadStart]!)) payloadStart++

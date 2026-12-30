@@ -184,14 +184,14 @@ describe('#930 watch frame (the step every --watch change runs)', () => {
   test('a failed frame prints the family diagnostic, as JSON under --json and as one line otherwise', () => {
     for (const fixture of [
       {
-        source: 'futureDiagram&#45;v99\n  payload',
+        source: 'futureDiagram-v99\n  payload',
         code: 'UNKNOWN_HEADER',
-        authoredHeader: 'futureDiagram&#45;v99',
+        authoredHeader: 'futureDiagram-v99',
       },
       {
-        source: 'flowchart&#45;elk\n  A --> B',
+        source: 'flowchart-elk\n  A --> B',
         code: 'UNSUPPORTED_FAMILY',
-        authoredHeader: 'flowchart&#45;elk',
+        authoredHeader: 'flowchart-elk',
       },
     ]) {
       const file = tmp(fixture.source)

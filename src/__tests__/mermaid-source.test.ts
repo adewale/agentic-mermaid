@@ -18,6 +18,7 @@ import {
   stripMermaidInitDirectives,
 } from '../mermaid-source.ts'
 import { mermaidFirstLine } from '../mermaid-source-wrapper.ts'
+import { MermaidReferenceSyntaxError } from '../shared/syntax-error.ts'
 
 describe('preprocessMermaidSource', () => {
   it.each(['\n', '\r\n'])('maps token boundaries independently of init-deletion and entity affinity with %j rows', newline => {
@@ -292,55 +293,35 @@ describe('normalizeMermaidSource', () => {
     expect(parsed.value.body).toEqual(expected.value.body)
   })
 
-  // Mermaid rejects an entity-spelled space there too, but the request reads a
-  // space, so the typed parse does (owner decision 106(5)); verify warns.
-  it.each([
-    ['erDiagram&#32;A ||--o{ B : r\nB ||--o{ C : s', 'erDiagram\nA ||--o{ B : r\nB ||--o{ C : s'],
-    ['pie&#32;"a": 1', 'pie\n"a": 1'],
-  ])('%j reads its header-line statement as the request does', (oneLine, twoLines) => {
-    const parsed = parseRegisteredMermaid(oneLine)
-    const expected = parseRegisteredMermaid(twoLines)
-    if (!parsed.ok || !expected.ok) throw new Error(JSON.stringify(parsed.ok ? expected : parsed))
-    expect(parsed.value.body).toEqual(expected.value.body)
-    expect({ canonical: parsed.value.canonicalSource, nodes: parsed.value.source.nodes }).toEqual({ canonical: expected.value.canonicalSource, nodes: expected.value.source.nodes })
-  })
-
-  // The split statement belongs to the authored header line: findings name
-  // that line, wherever the header stands, and its comments are kept
-  // (review R84-2). Pinned Mermaid rejects every form, so verify says so.
-  it.each<[string, Array<[string, number]>]>([
-    ['%% c\nerDiagram&#32;A ||--o{ B : r', [['entity_separated_header', 2]]],
-    ['---\ntitle: t\n---\nerDiagram&#32;A ||--o{ B : r', [['entity_separated_header', 4]]],
-    ['erDiagram&#32;A ||--o{ B : x %% c\n  C ||--o{ D : y', [['entity_separated_header', 1], ['er_trailing_comment', 1]]],
-    ['pie&#32;title Foo', [['entity_separated_header', 1]]],
-    ['stateDiagram-v2&#32;;A --> B', [['entity_separated_header', 1], ['state_semicolon_separator', 1]]],
-    ['stateDiagram-v2&#59;A --> B', [['entity_separated_header', 1], ['state_semicolon_separator', 1]]],
-    ['quadrantChart&#32;;A: [0.3, 0.4]', [['entity_separated_header', 1]]],
-  ])('verify names the authored header line of %j', (source, expected) => {
-    const found = verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [[warning.syntax, warning.line] as [string, number | undefined]] : [])
-    expect(found).toEqual(expected)
-  })
-
-  it('keeps a comment on a State header line a reference separates', () => {
-    const parsed = parseRegisteredMermaid('stateDiagram-v2&#32;A --> B %% c')
-    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
-    expect(serializeMermaid(parsed.value)).toContain('%% c')
-  })
-
-  // Finding the authored header behind its references is one walk: four
-  // times the references cost about four times as long, not sixteen
-  // (review R84-1; the old walk took seconds at these sizes).
-  it.each([['&#32;', 2_000], ['&#x0000000020;', 1_000]])('a header separated by %j references parses in linear time', (reference, count) => {
-    const parse = (n: number) => {
-      const started = performance.now()
-      const parsed = parseRegisteredMermaid(`erDiagram${reference.repeat(n)}A ||--o{ B : r`)
-      const elapsed = performance.now() - started
-      expect(parsed.ok && parsed.value.kind).toBe('er')
-      return elapsed
+  // A character reference is content, never syntax (owner decision 110):
+  // admission refuses one in the header declaration, the separator after it,
+  // a line break on the header line, or whitespace before the keyword, naming
+  // the reference and its authored line, in both views. After that a
+  // reference is the family grammar's to read.
+  it.each<[string, string | null, number]>([
+    ['erDiagram&#32;A ||--o{ B : r', '&#32;', 1],
+    ['%% c\nerDiagram&#32;A ||--o{ B : r', '&#32;', 2],
+    ['---\ntitle: t\n---\nerDiagram&#32;A ||--o{ B : r', '&#32;', 4],
+    ['%%{init: {"theme": "dark"}}%%\n&#10;kanban\na', '&#10;', 2],
+    ['&#106;ourney\nsection Work', '&#106;', 1],
+    ['stateDiagram-v2&#59;A --> B', '&#59;', 1],
+    ['stateDiagram-v2 &#59;A --> B', '&#59;', 1],
+    ['quadrantChart;&#32;A: [0.3, 0.4]', '&#32;', 1],
+    ['kanban&NewLine;a', '&NewLine;', 1],
+    ['xychart-beta horizontal&#x20;\nbar [1]', '&#x20;', 1],
+    ['pie title Plans&#10;"a": 1', '&#10;', 1],
+    ['gitGraph&#x0000000020;commit', '&#x0000000020;', 1],
+    ['pie title x&#59;y\n"a": 1', null, 0],
+    ['journey title Day&#32;one\nsection W', null, 0],
+    ['%% c&#10;\nflowchart LR\nA[x&#59;y]', null, 0],
+    ['flowchart LR\n&#10;A', null, 0],
+    ['kanban &foo;\na', null, 0],
+  ])('admission reads the header of %j', (source, reference, line) => {
+    for (const read of [(text: string) => normalizeMermaidSource(text), (text: string) => normalizeMermaidSource(text, {}, 'render')]) {
+      if (reference === null) read(source)
+      else expect(() => read(source)).toThrow(new MermaidReferenceSyntaxError(reference, line))
     }
-    parse(count)
-    const small = Math.min(parse(count), parse(count), parse(count))
-    expect(parse(4 * count)).toBeLessThan(8 * small + 25)
+    if (reference !== null) expect(new MermaidReferenceSyntaxError(reference, line).message).toBe(`Character reference ${reference} on line ${line} stands where Mermaid syntax is required; write the character itself`)
   })
 
   // Mermaid rejects these, so the statement is not read off the header line.

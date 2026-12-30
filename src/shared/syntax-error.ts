@@ -37,6 +37,17 @@ export class MermaidSyntaxError extends LocatedParserError {
   }
 }
 
+/** A character reference standing where Mermaid syntax is required. A
+ * reference is content, as pinned Mermaid reads it (owner decision 110):
+ * admission refuses one that spells syntax, the same on every surface. */
+export class MermaidReferenceSyntaxError extends MermaidSyntaxError {
+  override readonly code: string = 'CHARACTER_REFERENCE_AS_SYNTAX'
+  constructor(reference: string, line: number) {
+    super(`Character reference ${reference} on line ${line} stands where Mermaid syntax is required; write the character itself`, { line })
+    this.name = 'MermaidReferenceSyntaxError'
+  }
+}
+
 /** Add producer-owned coordinates without losing a specialized error class. */
 export function locateSyntaxError(error: unknown, location: MermaidSyntaxErrorLocation): MermaidSyntaxError {
   if (error instanceof MermaidSyntaxError) {

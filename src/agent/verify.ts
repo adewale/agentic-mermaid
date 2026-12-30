@@ -50,7 +50,7 @@ import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact, retainVerifiedLayout } from './family-layouts.ts'
 import { flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { subgraphsFollowingParentDirection } from '../flowchart/subgraph-direction.ts'
-import { accessibilityColonWarnings, headerSeparatorWarnings, mermaidCleanupWarnings } from './cleanup-warnings.ts'
+import { accessibilityColonWarnings, mermaidCleanupWarnings } from './cleanup-warnings.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
 import { hasCompleteRectangle, projectedOutlineLengths } from '../flowchart-shape-style.ts'
 import { authoredNodeFontFamily } from '../shared/authored-font.ts'
@@ -238,10 +238,13 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
     // and a wrapper that does not normalize leaves no body to read.
     // Suppressing the finding cannot make a source that does not parse verify.
     const code = parsed.error[0]?.code
-    const flowchart = typeof input === 'string' && code !== 'INVALID_FRONTMATTER' && code !== 'CONFIG_REJECTED' && detectsFlowchartFamily(normalizeMermaidSource(input).firstLine)
+    // A source the normalizer refused (frontmatter, config, a reference in
+    // the header) has no body for these lints to read.
+    const admitted = typeof input === 'string' && code !== 'INVALID_FRONTMATTER' && code !== 'CONFIG_REJECTED' && code !== 'REFERENCE_AS_SYNTAX'
+    const flowchart = admitted && detectsFlowchartFamily(normalizeMermaidSource(input).firstLine)
     const sourceWarnings = [
       ...(flowchart ? flowchartUnsupportedSyntaxWarnings(input) : []),
-      ...(typeof input === 'string' && code !== 'INVALID_FRONTMATTER' && code !== 'CONFIG_REJECTED' ? mermaidCleanupWarnings(input) : []),
+      ...(admitted ? mermaidCleanupWarnings(input) : []),
     ]
     return { ...finalize([parseFailureWarning(parsed.error), ...sourceWarnings], emptyRenderedLayout('flowchart'), opts), ok: false }
   }
@@ -596,7 +599,7 @@ function cleanupWarningsForDiagram(d: ParsedDiagram, authored?: string): LayoutW
     message: 'Directive closing delimiters must be contiguous in pinned Mermaid. Our reading repairs the separated close; canonical serialization emits }%%.',
   })
   const cleanup = sourceCleanup(d.source)
-  if (cleanup) return [...wrapperWarnings, ...headerSeparatorWarnings(cleanup), ...accessibilityColonWarnings(cleanup, d.kind), ...mermaidCleanupWarnings(cleanup)]
+  if (cleanup) return [...wrapperWarnings, ...accessibilityColonWarnings(cleanup, d.kind), ...mermaidCleanupWarnings(cleanup)]
   if (authored !== undefined) return [...wrapperWarnings, ...mermaidCleanupWarnings(authored)]
   return [...wrapperWarnings, ...mermaidCleanupWarnings(d.canonicalSource).map(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.line !== undefined
     ? { ...warning, line: authoredLineForCanonical(d.source, warning.line) } : warning)

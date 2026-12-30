@@ -41,6 +41,7 @@ import { parseDirectiveYaml, parseMermaidYaml } from './shared/mermaid-yaml.ts'
 import { syntaxError } from './shared/syntax-error.ts'
 import { authoredMermaidSlice, cleanedMermaidOffset, cleanupMermaidSource, originalMermaidOffset, type MermaidCleanup, type MermaidCleanupBias } from './shared/mermaid-cleanup.ts'
 import { matchMermaidFrontmatter, mermaidFirstLine, INIT_DIRECTIVE_REGEX, stripMermaidDirectives, splitHeaderStatement, toMermaidLines } from './mermaid-source-wrapper.ts'
+import { assertHeaderWithoutReference } from './header-admission.ts'
 import { joinStatementLines } from './shared/statement-lines.ts'
 
 export { toMermaidLines }
@@ -663,15 +664,14 @@ export function normalizeMermaidSource(
   // lookalikes. Shield that envelope before discovering a transport-decoded
   // header; family statement scope is applied to the complete source below.
   const discoveryFields = grammarAccessibilityEdits(text, null)
-  const initialCleanup = cleanupMermaidSource(text, discoveryFields, true)
+  const initialCleanup = cleanupMermaidSource(text, discoveryFields)
+  assertHeaderWithoutReference(initialCleanup.lineText)
   // Detection is executable extension code. Capture its descriptor once, then
   // retain that same owner through cleanup, config and both grammar views.
-  const firstLine = mermaidFirstLine(view === 'render' ? initialCleanup.text : initialCleanup.lineText)
-  const family = resolveFamily
-    ? resolveFamily(firstLine, 'loose')
-    : detectInstalledFamilyDescriptorFromFirstLine(view === 'authored' ? decodeXML(firstLine) : firstLine, 'loose')
+  const firstLine = mermaidFirstLine(initialCleanup.lineText)
+  const family = resolveFamily ? resolveFamily(firstLine, 'loose') : detectInstalledFamilyDescriptorFromFirstLine(firstLine, 'loose')
   const grammarFields = grammarAccessibilityEdits(text, family)
-  const cleanup = discoveryFields.length > 0 || grammarFields.length > 0 ? cleanupMermaidSource(text, grammarFields, true) : initialCleanup
+  const cleanup = discoveryFields.length > 0 || grammarFields.length > 0 ? cleanupMermaidSource(text, grammarFields) : initialCleanup
   return normalizeSource(text, baseConfig, view, cleanup, family)
 }
 
@@ -867,7 +867,7 @@ function sourceComments(text: string, frontmatter: ReturnType<typeof matchMermai
       .find(statement => statement.trimStart().startsWith('%%'))
     if (comment) comments.push({ text: comment.trimStart().slice(2).trim(), line: physicalLine })
   }
-  const statementEnds = installedFamilyStatementEnds(decodeXML(firstStatement), lines, family)
+  const statementEnds = installedFamilyStatementEnds(firstStatement, lines, family)
   let statementEnd = -1
   for (let index = 0; index < lines.length; index++) {
     const accessibility = index > statementEnd ? parseAccessibilityDirective(lines, index) : null
@@ -895,7 +895,7 @@ function sourceComments(text: string, frontmatter: ReturnType<typeof matchMermai
 export function preprocessMermaidSource(
   text: string,
   baseFrontmatter: MermaidFrontmatterMap = {},
-  family: FamilyDescriptor | null = detectInstalledFamilyDescriptorFromFirstLine(decodeXML(mermaidFirstLine(text)), 'loose'),
+  family: FamilyDescriptor | null = detectInstalledFamilyDescriptorFromFirstLine(mermaidFirstLine(text), 'loose'),
 ): ProcessedMermaidSource {
   const protectedFields = grammarAccessibilityEdits(text, family)
   for (const edit of protectedFields.toReversed()) text = text.slice(0, edit.start) + edit.text + text.slice(edit.end)

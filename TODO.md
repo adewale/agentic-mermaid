@@ -345,6 +345,27 @@ a legacy value that consumers still read, a model only partly migrated. List it
 here when a change leaves one, and remove the entry only when the old form is
 gone from code and current docs. Dated documents may keep old words.
 
+- [ ] **TRANS-20 — The decoded render view as a grammar input** (`todo`, owner decision 110).
+  A character reference is content: admission refuses one in the header
+  (`assertHeaderWithoutReference`, `mermaid-source.ts`), and the header's
+  write-out reader is gone. In the body, the drawings of 21 families still read
+  the `'xml-entity'` decoded view (`cleanupMermaidSource`'s `text`), so a
+  reference there acts as the syntax it spells: 236 of 354 structural
+  positions in the family examples (Radar 30, Architecture 28, Flowchart 17,
+  State 17, Quadrant 14, Class 13, Requirement 13, XY 11, gitGraph 10,
+  Block 10, Sequence 9, Gantt 9, Sankey 9, ER 8, Packet 8, Pie 7, Kanban 6,
+  ZenUML 6, Swimlane 6, Timeline 3, TreeView 2). At 24 of them the typed
+  parse, which reads the authored lines, disagrees with the drawing
+  (gitGraph 10, Gantt 7, Timeline 3, XY 2, Block 2). Each family moves to one
+  reading: its grammar reads the authored lines with references protected as
+  Mermaid's entity markers (`toEntityMarkers`, as Sequence's lexer and
+  Flowchart's labels do), and its text decodes them once at display
+  (`decodeMermaidEntities`, taught XML references so `&#59;` displays `;`).
+  Sequence's `sequenceGrammarText`, Journey's family source and Flowchart's
+  `parseFlowchartRenderSource(authored, decoded)` fallback go with it. Done
+  when no family reads `text` as grammar input and the view is deleted.
+  0 of the 657 real diagrams use a reference as syntax.
+
 - [ ] **TRANS-17 — The `AGENTIC_MERMAID_ELK_CACHE` switch in benchmark harnesses** (`todo`).
   The ELK layout cache is gone, so the switch does nothing in the current
   source. Harnesses that also load older revisions (`eval/quality/impact.ts`,
