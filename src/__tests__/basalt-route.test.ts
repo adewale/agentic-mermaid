@@ -383,7 +383,7 @@ test('official flowchart82 centers the actual slab hub and route ends at the fro
   expect(state.sourceAnchorVertex(hidden)).toBe(0)
 })
 
-test('official flowchart100 regrows the moved container and preserves fractional hierarchy contacts with journal rollback', async () => {
+test('official flowchart100 moves the ranked container with its straight route, reconnects outside clear of subgraph1, keeps its fractional frame and rolls back exactly', async () => {
   const { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks } = await import('../basalt/graph/route/index.ts')
   const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#100')!.source
   const state = routeSource(source)
