@@ -6289,7 +6289,7 @@ Merged as `f3c0510e4` on the integrator's check.
   in upgrades add only the certificate and its weight. Confirm: hit medians equal for plain and verify
   entries; a deep frozen walk over every real certificate finds nothing unfrozen; receipts and digest
   unchanged.
-- **Response:**
+- **Response:** fixed (`6b17ab60e`, merged in `c16204ce2`): `leaveUnverified` returns a certificate frozen through (the 378 of 18,364 real unfrozen certificates were all its), and the composed geometry certificate stores frozen copies of its receipts; the output cache then shares the certificate by reference on store and hit, and an upgrade adds only it and its weight. A verify-written hit now sits inside the A/A spread (base: about +5 µs). The receipt test writes into a layout receipt served from verify's certificate; it fails with sharing but no freeze. Digest and the equality probe (5,248 cases) unchanged.
 
 ### R80-2. Minor. The staged-writer guard keeps a second copy of each writer's family list
 
@@ -6305,7 +6305,7 @@ Merged as `f3c0510e4` on the integrator's check.
   and their order are identical.
 - **Suggested change:** let `installStagedGraphicalRenderer(renderer, families)` own the list, the
   writers drop their own family clause, the test derives it; fix the comment. Behaviour-preserving.
-- **Response:**
+- **Response:** fixed (`1cb6de26b`): each staged writer is installed with its family list, the dispatch asks a writer only for its own families, and `stagedWriterMayServe` reads the same lists; `graphicalStagingEligible` no longer takes a family list, so the writers' and `retainVerifiedSvg`'s family clauses are gone. The unit preload's stand-in writer now names the four writer families.
 
 ## Round 81 (30 December 2026, about 03:00-03:35 UTC, pre-merge)
 
