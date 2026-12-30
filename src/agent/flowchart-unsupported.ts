@@ -55,7 +55,7 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_image_placeholder', message: 'Flowchart img metadata is typed and preserved, but static offline rendering uses a deterministic placeholder instead of fetching the authored URL.' })
     }
     if (isUnsupportedFlowchartInteraction(text)) {
-      warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_interaction_directive', message: 'Flowchart callbacks and unsafe href directives are preserved but never made executable; safe http(s)/mailto hrefs render as inert data-href metadata.' })
+      warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_interaction_directive', message: 'Flowchart callbacks, and links with a tooltip or target window, are preserved as source but never made executable. A plain link is modelled, and drawn as inert data-href metadata unless its target is refused (LINK_NOT_DRAWN).' })
     }
     if (hasMarkdownString(text)) {
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_markdown_string', message: 'Flowchart markdown strings render with bold/italic styled runs, explicit breaks, and wrapping, but remain source-preserved rather than structurally mutable. The source is preserved verbatim.' })
@@ -466,7 +466,9 @@ function isFlowchartInteractionDirective(statement: string): boolean {
 
 function isUnsupportedFlowchartInteraction(statement: string): boolean {
   if (!isFlowchartInteractionDirective(statement)) return false
-  return !/^(?:click\s+)?\S+\s+(?:href\s+)?(?:"(?:https?:|mailto:)[^"]*"|(?:https?:|mailto:)\S+)\s*$/i.test(statement.trim())
+  // A link alone (flowchartInteractionTarget) is modelled, whatever its
+  // target; drawableLinkTarget decides whether it is drawn.
+  return !/^(?:click\s+)?\S+\s+(?:href\s+)?(?:"(?:\\.|[^"])*"|(?:https?:\/\/|mailto:)\S+)\s*$/i.test(statement.trim())
 }
 
 function declaredEdgeIds(statements: FlowchartStatement[]): Set<string> {

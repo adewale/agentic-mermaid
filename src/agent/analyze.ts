@@ -8,7 +8,7 @@
 // ============================================================================
 
 import { parseRegisteredMermaid } from './parse.ts'
-import type { DiagramActionRecord, DiagramAnalysis, ParseError, Result, ParsedDiagram } from './types.ts'
+import type { DiagramActionRecord, DiagramAnalysis, LayoutWarning, ParseError, Result, ParsedDiagram } from './types.ts'
 import { err, ok } from './types.ts'
 import { classifyRoutes } from '../route-contracts.ts'
 import { parseMermaid as parseFlowchartLegacy, splitFlowchartStatements } from '../parser.ts'
@@ -20,7 +20,7 @@ import { normalizeMermaidSource, toMermaidLines } from '../mermaid-source.ts'
 import { decodeXML } from 'entities'
 import { expandInlineNamespaceStatement, parseClassDeclaration, parseClassInteractionWithAuthored, parseClassReference, splitAuthoredClassLine } from '../class/parser.ts'
 import type { MermaidGraph } from '../types.ts'
-import { isSafeActionHref } from '../output-security.ts'
+import { drawableLinkTarget } from '../output-security.ts'
 import { parseActorLinks } from '../sequence/parser.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { resolveKanbanConfig, kanbanTicketUrl } from '../kanban/config.ts'
@@ -77,6 +77,15 @@ function ganttAnalysis(d: ParsedDiagram): Pick<DiagramAnalysis, 'gantt'> {
   } catch {
     return {}
   }
+}
+
+/** One LINK_NOT_DRAWN per authored link whose target drawableLinkTarget
+ * refuses, in every family the actions sidecar reads. */
+export function linkNotDrawnWarnings(d: ParsedDiagram): LayoutWarning[] {
+  return collectActionRecords(d).flatMap(record => record.action === 'href' && record.href !== undefined && record.security === 'unsafe'
+    ? [{ code: 'LINK_NOT_DRAWN' as const, target: record.target, href: record.href, ...(record.line !== undefined ? { line: record.line } : {}),
+        message: `The link on ${record.target} is not drawn: its target ${JSON.stringify(record.href)} has an active scheme or a control character. The link stays in the source; point it at an http(s) or mailto URL, or a relative path.` }]
+    : [])
 }
 
 export function collectActionRecords(d: ParsedDiagram): DiagramActionRecord[] {
@@ -319,13 +328,16 @@ function firstActionToken(raw: string): string {
   return trimmed.split(/\s+/)[0] ?? ''
 }
 
+/** The sidecar's security is the drawing's decision (drawableLinkTarget). */
 function isSafeHref(href: string): boolean {
-  return isSafeActionHref(href)
+  return drawableLinkTarget(href) !== undefined
 }
 
 function looksLikeHref(raw: string): boolean {
   const trimmed = raw.trim()
   const token = firstActionToken(raw)
   const quoted = trimmed[0] === '"' || trimmed[0] === "'"
-  return quoted || (isSafeHref(token) && /^(?:https?:|mailto:|#|\/|\.\/|\.\.)/i.test(token))
+  // As the parsers read it: a quoted target, or an unquoted http(s) or
+  // mailto URL; another unquoted word names a callback.
+  return quoted || /^(?:https?:\/\/|mailto:)/i.test(token)
 }

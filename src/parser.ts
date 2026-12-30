@@ -240,12 +240,15 @@ function isFlowchartInteractionDirective(line: string): boolean {
   return /^(?:click|href)\s+/i.test(line.trim())
 }
 
-/** The node id and safe href of a `click` the parser applies, else null. */
+/** The node id and link target of a `click` that links, else null (a
+ * callback or `call`). The target is kept as written: a quoted string, or an
+ * unquoted http(s) or mailto URL (Mermaid reads an unquoted word as a
+ * callback name; ours reads a URL as the link it plainly is). Whether it is
+ * drawn is drawableLinkTarget's decision, not the grammar's. */
 export function flowchartInteractionTarget(line: string): { id: string; href: string } | null {
   const match = line.trim().match(/^(?:click\s+)?(\S+)\s+(?:href\s+)?(?:"((?:\\.|[^"])*)"|(https?:\/\/\S+|mailto:\S+))/i)
   if (!match) return null
-  const href = (match[2] ?? match[3] ?? '').replace(/\\(["\\])/g, '$1')
-  return /^(?:https?:|mailto:)/i.test(href) ? { id: match[1]!, href } : null
+  return { id: match[1]!, href: (match[2] ?? match[3] ?? '').replace(/\\(["\\])/g, '$1') }
 }
 
 /** A `click` on a node not declared yet is held until the end of the source

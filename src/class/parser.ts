@@ -3,7 +3,6 @@ import type { FamilyStatement } from '../shared/statement-reader.ts'
 import { decodeXML } from 'entities'
 import { appendClassName } from '../shared/graph-classes.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
-import { isSafeActionHref } from '../output-security.ts'
 import { parseAccessibilityDirective, requireClosedAccessibility, scanAccessibilityDirectives, statementEndAt } from '../shared/accessibility-directives.ts'
 import { assertClassDiagramWork } from '../shared/family-work-limits.ts'
 import { parseDirectionStatement } from '../shared/direction-statement.ts'
@@ -932,7 +931,7 @@ export function classCommentRejections(bodyLines: readonly string[]): Array<{ in
   return rejections
 }
 
-/** Shared safe-link grammar for renderer and agent class parsers. */
+/** Shared link grammar for renderer and agent class parsers. */
 const CLASS_COMMENT_START_RE = /(?:%|&#(?:0*37|x0*25);){2}/iy
 
 function startsClassComment(line: string, index = 0): boolean {
@@ -975,7 +974,9 @@ export function parseClassInteraction(line: string): { id: string; generic?: str
   } else if (tail && !startsClassComment(tail)) return null
   const ref = parseClassReference(link[1]!)
   const href = (link[2] ?? link[3] ?? '').replace(/\\(["\\])/g, '$1')
-  return ref && /^(?:https?:|mailto:)/i.test(href) && isSafeActionHref(href) && !/[\u0000-\u0020\u007f-\u009f]/.test(href) && (tooltip === undefined || !/[\u0000-\u001f\u007f-\u009f]/.test(tooltip)) ? { id: ref.id, ...(ref.generic ? { generic: ref.generic } : {}), href, ...(tooltip ? { tooltip } : {}) } : null
+  // The target is kept as written (drawableLinkTarget decides whether it is
+  // drawn); a control character is no text the writer can put back on a line.
+  return ref && !/[\u0000-\u001f\u007f-\u009f]/.test(href) && (tooltip === undefined || !/[\u0000-\u001f\u007f-\u009f]/.test(tooltip)) ? { id: ref.id, ...(ref.generic ? { generic: ref.generic } : {}), href, ...(tooltip ? { tooltip } : {}) } : null
 }
 
 /** Decode authored syntax once while shielding entity-encoded quotes from the
@@ -1002,7 +1003,7 @@ export function parseClassInteractionWithAuthored(authoredLine: string): ReturnT
     if (parsed.href.includes(quoteMarker)) return null
     const href = parsed.href
     const tooltip = parsed.tooltip?.replaceAll(quoteMarker, '"')
-    if (!isSafeActionHref(href) || /[\u0000-\u0020\u007f-\u009f]/.test(href) || (tooltip !== undefined && /[\u0000-\u001f\u007f-\u009f]/.test(tooltip))) return null
+    if (/[\u0000-\u001f\u007f-\u009f]/.test(href) || (tooltip !== undefined && /[\u0000-\u001f\u007f-\u009f]/.test(tooltip))) return null
     return { ...parsed, href, ...(tooltip !== undefined ? { tooltip } : {}) }
   }
   const direct = parseProtected(protectedLine)

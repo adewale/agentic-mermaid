@@ -18,6 +18,7 @@ import type { DrawingFactory, GraphDiamondGeometryProgram, GraphDiamondNodeFacto
 import { labelOutsideShape, rectangleLabelCenter, shapeLabelCenter } from '../../shape-label-room.ts'
 import { applyShapeStrokeDash, diamondDrawingVertices, isSemanticPathShape, paintsNodeFill, rectangleDrawingRadii, rectangleShapeRadius, semanticNodePathOutline, shapeOutline, shapeSurfacePaint, type ShapeRoutingInput } from '../../shape-outline.ts'
 import { resolveLabelContent } from '../../shared/display-text.ts'
+import { drawableLinkTarget } from '../../output-security.ts'
 import { iconFallbackToken } from '../../shared/icon-fallback.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
 import type { DiagramColors } from '../../theme.ts'
@@ -154,7 +155,7 @@ function nodeGroup<T>(marks: BasaltMarks<T>, node: NodePaintSource, frame: Frame
   const children: Array<{ node: T; indent: number }> = [{ indent: 2, node: shape }]
   if (media != null) children.push({ indent: 2, node: media })
   if (label != null) children.push({ indent: 2, node: label })
-  const semantic = node.semanticShape || undefined, href = includeInteraction && node.href ? node.href : undefined, floatingNoteId = node.floatingNoteId
+  const semantic = node.semanticShape || undefined, href = includeInteraction ? drawableLinkTarget(node.href) : undefined, floatingNoteId = node.floatingNoteId
   const role = nodeRole(node)
   const recipe: GraphNodeGroupRecipe<T> = {
     id: `node:${node.id}`, publicId: node.id, role, className, label: node.label, shape: node.shape,

@@ -124,13 +124,16 @@ describe('analyzeMermaidSource', () => {
   })
 
   test('does not report apparent actions after an unclosed accDescr opener', () => {
+    // The callback keeps the body opaque, so the unclosed opener reaches the
+    // sidecar rather than failing the parse.
     const analyzed = analyzeMermaidSource(`flowchart LR
   A
+  click A callback
   accDescr {
     click A href "javascript:alert(1)"`)
 
     expect(analyzed.ok).toBe(true)
-    if (analyzed.ok) expect(analyzed.value.actions).toEqual([])
+    if (analyzed.ok) expect(analyzed.value.actions.map(action => action.action)).toEqual(['callback'])
   })
 
   test('classifies entity- and control-obfuscated active schemes as unsafe', () => {

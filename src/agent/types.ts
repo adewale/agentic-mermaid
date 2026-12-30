@@ -1829,6 +1829,7 @@ export type Tier3WarningCode =
   | 'CONTENT_DROPPED_ON_ROUNDTRIP'
   | 'EVENT_SOURCE_TYPE'
   | 'INEFFECTIVE_CONFIG'
+  | 'LINK_NOT_DRAWN'
   | 'LOW_CONTRAST'
   | 'LABELS_HIDDEN'
   | 'SCALE_RANGE_EXCLUDES_ZERO'
@@ -1928,6 +1929,11 @@ export type LayoutWarning =
    */
   | { code: 'EVENT_SOURCE_TYPE'; node: NodeId; source: NodeId; message: string }
   | { code: 'INEFFECTIVE_CONFIG'; field: string; message: string }
+  /** An authored link the drawing leaves out because drawableLinkTarget
+   * refuses its target (an unsafe scheme or a control character). The link
+   * stays in the source and the typed body; `target` is the element it is on.
+   * Lint, never flips verify.ok. */
+  | { code: 'LINK_NOT_DRAWN'; target: string; href: string; line?: number; message: string }
   /** Authored paint remains authoritative but fails a measurable contrast
    * threshold against the final resolved background. Advisory: never repaints. */
   | { code: 'LOW_CONTRAST'; field: string; foreground: string; background: string; ratio: number; minimum: number; message: string }
@@ -2025,6 +2031,7 @@ export const WARNING_SEVERITY: Record<WarningCode, WarningSeverity> = {
   CONTENT_DROPPED_ON_ROUNDTRIP: 'warning',
   EVENT_SOURCE_TYPE: 'warning',
   INEFFECTIVE_CONFIG: 'warning',
+  LINK_NOT_DRAWN: 'warning',
   LOW_CONTRAST: 'warning',
   LABELS_HIDDEN: 'warning',
   SCALE_RANGE_EXCLUDES_ZERO: 'warning',
@@ -2070,6 +2077,7 @@ export const WARNING_TIER: Record<WarningCode, WarningTier> = {
   CONTENT_DROPPED_ON_ROUNDTRIP: 'lint',
   EVENT_SOURCE_TYPE: 'lint',
   INEFFECTIVE_CONFIG: 'lint',
+  LINK_NOT_DRAWN: 'lint',
   LOW_CONTRAST: 'lint',
   LABELS_HIDDEN: 'lint',
   SCALE_RANGE_EXCLUDES_ZERO: 'lint',

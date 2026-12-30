@@ -7,6 +7,7 @@
 import type { PositionedNode, PositionedGroup, MermaidNode, MermaidSubgraph, StateNoteSpec } from '../types.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { prepareDisplayText, type LabelContent } from '../shared/display-text.ts'
+import { drawableLinkTarget } from '../output-security.ts'
 
 /** The positioned graph's own copy of an authored label reading. The wrapper
  * is the authored graph's; its display plan is ours (a caller-built plan
@@ -35,7 +36,7 @@ export function graphNodeMetadata<Classes extends readonly string[] | undefined>
       ...(node.image ? { image: node.image } : {}),
       ...(node.imageFrame ? { imageFrame: node.imageFrame } : {}),
       ...(node.iconForm ? { iconForm: node.iconForm } : {}),
-      ...(node.href ? { href: node.href } : {}),
+      ...(drawableLinkTarget(node.href) ? { href: node.href } : {}),
     },
   }
 }

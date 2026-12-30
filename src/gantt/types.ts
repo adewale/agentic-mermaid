@@ -288,7 +288,8 @@ export interface GanttLayoutResult extends PositionedDiagram {
   rows: GanttRowLayout[]
   sections: GanttSectionBand[]
   bars: GanttBarLayout[]
-  /** Safe, inert href metadata keyed by task index; callbacks never enter output. */
+  /** Each task's link target as read, keyed by task index; the renderer
+   * draws one drawableLinkTarget passes. Callbacks never enter output. */
   links: Array<{ taskIndex: number; href: string }>
   verts: GanttVertLayout[]
   ticks: GanttTick[]

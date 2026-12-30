@@ -777,7 +777,7 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
       .match(/^"((?:\\.|[^"])*)"|^(\S+)/)
       ?.slice(1)
       .find(Boolean)
-    if (taskIndex === undefined || !token || !/^(?:https?:|mailto:)/i.test(token)) return []
+    if (taskIndex === undefined || !token) return []
     return [{ taskIndex, href: token.replace(/\\(["\\])/g, '$1') }]
   })
 

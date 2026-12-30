@@ -83,7 +83,9 @@ describe('renderer-neutral action surface', () => {
     }))
   })
 
-  test('quoted relative links retain href identity as inert sidecars', () => {
+  // A relative target is drawn, as every family draws one drawableLinkTarget
+  // passes; an active scheme stays a sidecar alone.
+  test('quoted relative links retain href identity, drawn inert in SVG', () => {
     for (const [href, security] of [
       ['click.html', 'safe'],
       ['javascript:alert(1)', 'unsafe'],
@@ -95,7 +97,7 @@ describe('renderer-neutral action surface', () => {
           : renderMermaidWithActions(source, { format })
         expect(rendered.actionSurface.actions[0]).toEqual(expect.objectContaining({
           target: 'A', action: 'href', href, security,
-          disposition: 'sidecar-only', executable: false,
+          disposition: format === 'svg' && security === 'safe' ? 'embedded-inert' : 'sidecar-only', executable: false,
         }))
       }
     }

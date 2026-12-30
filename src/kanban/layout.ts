@@ -6,6 +6,7 @@ import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../s
 import type { RenderOptions } from '../types.ts'
 import { kanbanTicketUrl, resolveKanbanConfig } from './config.ts'
 import type { KanbanBody, KanbanItem, KanbanText, KanbanVisualConfig, PositionedKanbanColumn, PositionedKanbanDiagram } from './types.ts'
+import { drawableLinkTarget } from '../output-security.ts'
 
 export function kanbanItemText(item: KanbanItem): Array<{ text: string; kind: KanbanText['kind'] }> {
   const result: Array<{ text: string; kind: KanbanText['kind'] }> = [{ text: item.label, kind: 'label' }]
@@ -70,7 +71,7 @@ export function layoutKanbanDiagram(body: KanbanBody, options: Readonly<RenderOp
         text.y = textY
         return text
       })
-      const positioned = { ...task, parentId: column.id, x: x + groupPadX, y: cardY, width: width - groupPadX * 2, height, texts, ...(task.metadata.ticket ? { ticketUrl: kanbanTicketUrl(visual.ticketBaseUrl, String(task.metadata.ticket)) } : {}) }
+      const positioned = { ...task, parentId: column.id, x: x + groupPadX, y: cardY, width: width - groupPadX * 2, height, texts, ...(task.metadata.ticket ? { ticketUrl: drawableLinkTarget(kanbanTicketUrl(visual.ticketBaseUrl, String(task.metadata.ticket))) } : {}) }
       cardY += height + inset
       return positioned
     })

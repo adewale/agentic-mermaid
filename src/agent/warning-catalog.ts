@@ -293,6 +293,15 @@ export const WARNING_CATALOG: Readonly<Record<WarningCode, WarningDescription>> 
     example: '---\nconfig:\n  flowchart:\n    madeUpKey: 1\n---\nflowchart LR\n  A --> B',
     origins: ['source', 'config'],
   },
+  LINK_NOT_DRAWN: {
+    summary:
+      'An authored link (a Flowchart or Class `click`, a Gantt `click … href`, a Sequence `link`/`links` entry, a Kanban ticket, a C4 `$link`) is kept in the source and the typed body but left out of the drawing, because its target has an active scheme (`javascript:`, `data:`, …) or a control character. Payload names the `target` element, the `href` and its `line`. The same check decides every family and the actions sidecar; strict security draws no link at all and is not reported.',
+    what: 'an authored link is kept in the source and the typed body, but its target is refused, so the drawing leaves the link out.',
+    triggers: 'A link target with a scheme other than <code>http:</code>, <code>https:</code> or <code>mailto:</code> (for example <code>javascript:</code>), or one holding a control character. A relative target such as <code>/docs</code> is drawn.',
+    fix: 'Point the link at an http(s) or mailto URL, or a relative path; remove it if no safe target exists.',
+    example: 'flowchart LR\n  A --> B\n  click A href "javascript:alert(1)"',
+    origins: ['source', 'config'],
+  },
   LOW_CONTRAST: {
     summary:
       'A concrete authored paint remains authoritative but misses a measurable contrast threshold against the final resolved opaque background. Payload names the `field`, `foreground`, `background`, measured `ratio`, and required `minimum`; verification diagnoses without repainting authored intent. Transparent output is not measured because its host backdrop is unknown.',
