@@ -6261,3 +6261,44 @@ cross-examination. Not merged: the port goes back to its lane.
 - **Suggested change:** later, make post-compaction respect partitions (`src/elk-layered/kernel/compaction.ts`:
   never move a node past an adjacent partition's band), then drop NONE. Not a merge blocker.
 - **Response:**
+
+## Round 80 (30 December 2026, about 02:30-03:10 UTC, pre-merge)
+
+Pre-merge round on `basalt/verify-cached-certificate` `c2fee9eb0` (decision 104(1)-(2); it contains
+`basalt/verify-sketch-paint` `38f85389c`) against `e42b7ae97`. Reviewer A: no findings (5,248
+diagram-and-option pairs in two orders, every cached certificate equal to a fresh uncached request,
+2,985 re-renders for 10,496 reads; 7,216 sketch-look verifies identical to the base; digest
+`ea5180c20df5db26`). Reviewer B: two minor findings, both upheld in cross-examination, one narrowed.
+Merged as `f3c0510e4` on the integrator's check.
+
+### R80-1. Minor (narrowed). A hit on an entry verify wrote copies its certificate even when the receipt is never read
+
+- **Where:** `src/output-cache.ts` (`cachedGraphicalOutput`, store, `evidenceCopy`); the upgrade path
+  (`retainLayoutOutput`); `src/scene/paint-certification.ts:62` (`leaveUnverified`) and its callers.
+- **Claim:** each hit deep-copies the certificate: 4-8 µs a hit against an A/A gap of at most 1 µs
+  (about 0.05% of the render the certificate saves). The upgrade path re-copies and re-weighs the whole
+  held layout to attach about 0.9 KB.
+- **Narrowed:** not new: the base already pays it for any entry whose certificate was read once. The
+  copy is needed today: 2 of 401 real certificates (from `leaveUnverified`, e.g. `mindmap.md#14`) are
+  not deep-frozen, and sharing them would let one caller's `issues.push` reach every later receipt.
+- **Suggested change:** freeze every certificate where it is made first, then share it by reference;
+  in upgrades add only the certificate and its weight. Confirm: hit medians equal for plain and verify
+  entries; a deep frozen walk over every real certificate finds nothing unfrozen; receipts and digest
+  unchanged.
+- **Response:**
+
+### R80-2. Minor. The staged-writer guard keeps a second copy of each writer's family list
+
+- **Where:** `src/render-options-snapshot.ts:107-131` (`stagedFamilies`, `stagedWriterMayServe`); the
+  install calls in `src/basalt/flowchart-state.ts:13`, `families/agentflow/install.ts:8`,
+  `families/swimlane/install.ts:8`; `src/graphical-render.ts:391`; `src/__tests__/output-cache.test.ts:107`;
+  `src/graphical-staging-policy.ts:15`.
+- **Claim:** the install lists repeat each writer's own eligibility (they agree today); if they drifted,
+  a receipt would carry verify's operation count instead of the writer's. The family clause at
+  `graphical-render.ts:391` is always true; the policy comment "Verify never asks it" now misleads.
+- **Evidence:** over all 254 real staged-family diagrams (Flowchart 180, State 37, Swimlane 21,
+  Agentflow 16) verify's certificate and the writer's differ only in `checks.operations`; status, issues
+  and their order are identical.
+- **Suggested change:** let `installStagedGraphicalRenderer(renderer, families)` own the list, the
+  writers drop their own family clause, the test derives it; fix the comment. Behaviour-preserving.
+- **Response:**
