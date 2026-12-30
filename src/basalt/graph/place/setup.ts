@@ -1254,9 +1254,10 @@ function collectSubgraphNodeIds(sg: MermaidSubgraph, nodeIds: Set<string>, subgr
 /**
  * Build a mapping from node ID to its containing subgraph ID.
  * For nested subgraphs, maps to the innermost containing subgraph.
- * Nodes not in any subgraph are not included in the map.
+ * Nodes not in any subgraph are not included in the map. Layout-hint
+ * admission reads the same map for its sibling rule (resolveLayoutHints).
  */
-function buildNodeToSubgraphMap(subgraphs: MermaidSubgraph[]): Map<string, string> {
+export function buildNodeToSubgraphMap(subgraphs: MermaidSubgraph[]): Map<string, string> {
   const map = new Map<string, string>()
 
   function traverse(sg: MermaidSubgraph): void {

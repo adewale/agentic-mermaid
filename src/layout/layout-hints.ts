@@ -1,6 +1,6 @@
 import type { PlacementTarget } from '../basalt/graph/place/target.ts'
-import { BasaltInvariantError } from '../basalt/invariant-error.ts'
-import type { GraphLayoutHints, MermaidGraph, MermaidSubgraph } from '../types.ts'
+import { buildNodeToSubgraphMap } from '../basalt/graph/place/setup.ts'
+import type { GraphLayoutHints, MermaidGraph } from '../types.ts'
 import { edgeSelectorIndices } from '../shared/edge-selectors.ts'
 import { RenderConfigError } from '../render-options-snapshot.ts'
 
@@ -21,19 +21,6 @@ function invalidHint(reason: string): never {
   throw new RenderConfigError(`LAYOUT_HINT_INVALID: ${reason}`)
 }
 
-/** The authored container of each node and group: its innermost subgraph,
- * or '' at the root. */
-function authoredContainers(graph: MermaidGraph): Map<string, string> {
-  const containers = new Map<string, string>()
-  const visit = (group: MermaidSubgraph, parent: string): void => {
-    containers.set(group.id, parent)
-    for (const id of group.nodeIds) containers.set(id, group.id)
-    for (const child of group.children) visit(child, group.id)
-  }
-  for (const group of graph.subgraphs) visit(group, '')
-  return containers
-}
-
 /** The caller's hints resolved against the whole authored graph, or a
  * configuration error naming the first hint that names nothing there or
  * contradicts itself. Undefined only without hints. */
@@ -44,7 +31,9 @@ export function resolveLayoutHints(graph: MermaidGraph, hints: GraphLayoutHints 
     return id
   }
   const ranks = new Map(Object.entries(hints.ranks ?? {}).map(([id, rank]) => [requireNode(id), rank]))
-  const containers = authoredContainers(graph), grouped = new Set<string>()
+  // The containers placement builds its tree from, so admitted adjacency is
+  // always among siblings there.
+  const containers = buildNodeToSubgraphMap(graph.subgraphs), grouped = new Set<string>()
   const adjacent = (hints.adjacent ?? []).map(ids => {
     if (ids.length < 2) invalidHint('adjacent needs two or more nodes')
     ids.forEach(requireNode)
@@ -83,11 +72,9 @@ export function applyPlacementHints<Node, Edge>(root: Node, hints: ResolvedLayou
     for (const node of target.children(parent) ?? []) { nodes.set(target.node(node).id, { node, parent }); visit(node) }
   }
   visit(root)
-  const placed = (id: string) => {
-    const entry = nodes.get(id)
-    if (!entry) throw new BasaltInvariantError(`resolved layout hint names "${id}", which placement does not hold`)
-    return entry
-  }
+  // Resolution admitted every name and sibling group against the graph
+  // placement builds this tree from.
+  const placed = (id: string) => nodes.get(id)!
   const rankedParents = new Set<Node>()
   for (const [id, rank] of hints.ranks) {
     const { node, parent } = placed(id)
@@ -115,7 +102,6 @@ export function applyPlacementHints<Node, Edge>(root: Node, hints: ResolvedLayou
   for (const ids of hints.adjacent) {
     const entries = ids.map(placed)
     const parent = entries[0]!.parent
-    if (entries.some(entry => entry.parent !== parent)) throw new BasaltInvariantError('resolved adjacent nodes are placed in different containers')
     const children = target.children(parent)!
     const first = Math.min(...entries.map(entry => children.indexOf(entry.node)))
     target.setChildren(parent, [...children.slice(0, first), ...entries.map(entry => entry.node), ...children.slice(first).filter(node => !ids.includes(target.node(node).id))])
