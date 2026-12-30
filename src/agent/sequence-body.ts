@@ -1245,7 +1245,7 @@ function mutateSequenceBody(body: SequenceBody, op: SequenceMutationOp): Result<
       break
     }
     case 'set_message_text': {
-      if (op.index < 0 || op.index >= messages.length) return err({ code: 'MESSAGE_NOT_FOUND', message: `No message at index ${op.index}` })
+      if (!Number.isInteger(op.index) || op.index < 0 || op.index >= messages.length) return err({ code: 'MESSAGE_NOT_FOUND', message: `No message at index ${op.index}` })
       const message = messages[op.index]!
       setTypedSequenceText(message, op.text)
       break

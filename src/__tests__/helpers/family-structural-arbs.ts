@@ -69,6 +69,15 @@ const option = <T>(arb: fc.Arbitrary<T>, freq = 2) => fc.option(arb, { nil: unde
 /** A value one time in eight, else `undefined`. */
 const rare = <T>(arb: fc.Arbitrary<T>) => fc.oneof({ weight: 7, arbitrary: fc.constant(undefined) }, { weight: 1, arbitrary: arb })
 const colorArb = fc.constantFrom('#f9f', '#ff0000', '#0a0', 'red', 'blue', 'white', '#123456')
+/** A decimal as an author spells it: leading and trailing zeros, up to nine
+ * fraction digits, a sign where the grammar has one, and values whose
+ * shortest JS spelling is an exponent (`0.0000001` is 1e-7, the 22-digit
+ * integer 1e21). A writer must spell each so its reader admits it. */
+const decimalSpellingArb = (signs: readonly string[] = [''], wholes: readonly string[] = ['0', '1', '00', '12', '0900']) => fc.oneof(
+  { weight: 4, arbitrary: fc.tuple(fc.constantFrom(...signs), fc.constantFrom(...wholes), fc.option(fc.stringMatching(/^[0-9]{1,9}$/), { nil: undefined }))
+    .map(([sign, whole, fraction]) => `${sign}${whole}${fraction === undefined ? '' : `.${fraction}`}`) },
+  { weight: 1, arbitrary: fc.tuple(fc.constantFrom(...signs), fc.constantFrom('0.0000001', '0.00000123', '1000000000000000000000')).map(([sign, value]) => sign + value) },
+)
 const indent = (depth: number) => '  '.repeat(depth)
 const pick = <T>(items: readonly T[], n: number): T => items[n % items.length]!
 
@@ -299,13 +308,13 @@ const zenArb = fc
 // class assignments.
 // ---------------------------------------------------------------------------
 
-type TreemapNode = { label: string; value: number | undefined; cls: boolean; children: TreemapNode[] }
+type TreemapNode = { label: string; value: string | undefined; cls: boolean; children: TreemapNode[] }
 const treemapText = langiumQuotedArb()
 // Leaves carry integer or fractional values; sections carry children.
 const treemapNodeArb = fc.letrec<{ node: TreemapNode }>(tie => ({
   node: fc.oneof(
     { depthSize: 'small', maxDepth: 4, withCrossShrink: true },
-    fc.record({ label: treemapText, value: fc.oneof(fc.integer({ min: 0, max: 500 }), fc.double({ min: 0.01, max: 99, noNaN: true }).map(v => Math.round(v * 100) / 100)), cls: fc.boolean(), children: fc.constant([] as TreemapNode[]) }),
+    fc.record({ label: treemapText, value: decimalSpellingArb(), cls: fc.boolean(), children: fc.constant([] as TreemapNode[]) }),
     fc.record({ label: treemapText, value: fc.constant(undefined), cls: fc.boolean(), children: fc.array(tie('node') as fc.Arbitrary<TreemapNode>, { minLength: 1, maxLength: 3 }) }),
   ) as fc.Arbitrary<TreemapNode>,
 })).node
@@ -999,7 +1008,7 @@ const csvField = (text: string) => (/[",%]/.test(text) || text !== text.trim() ?
 const sankeyArb = fc
   .record({
     nodes: fc.uniqueArray(textArb(), { minLength: 2, maxLength: 5 }),
-    links: fc.array(fc.record({ from: fc.nat(), to: fc.nat(), value: fc.oneof(fc.integer({ min: 1, max: 900 }), fc.double({ min: 0.01, max: 99, noNaN: true }).map(v => Math.round(v * 100) / 100)) }), { minLength: 1, maxLength: 6 }),
+    links: fc.array(fc.record({ from: fc.nat(), to: fc.nat(), value: decimalSpellingArb().filter(value => Number(value) > 0) }), { minLength: 1, maxLength: 6 }),
   })
   .map(({ nodes, links }) => {
     const lines = ['sankey-beta']
@@ -1020,7 +1029,11 @@ const quadText = textArb(/["]/g)
 // Free text (title, quadrant labels) ends at a `%%` comment.
 const quadFree = textArb(/%%/g)
 const hexColorArb = fc.constantFrom('#f9f', '#ff0000', '#0a0', '#123456')
-const unitArb = fc.integer({ min: 0, max: 100 }).map(v => v / 100)
+// Coordinates in [0, 1], as decimals with any number of fraction digits.
+const unitArb = fc.oneof(
+  fc.tuple(fc.constantFrom('0', '00'), fc.stringMatching(/^[0-9]{1,9}$/)).map(([whole, fraction]) => `${whole}.${fraction}`),
+  fc.constantFrom('0', '1', '1.0', '0.0000001'),
+)
 const quadrantArb = fc
   .record({
     title: option(quadFree),
@@ -1051,7 +1064,7 @@ const radarArb = fc
   .record({
     title: option(textArb()),
     axes: fc.array(option(radarText), { minLength: 3, maxLength: 6 }),
-    curves: fc.array(fc.record({ label: option(radarText), named: fc.boolean(), values: fc.array(fc.integer({ min: 0, max: 100 }).map(v => v / 4), { minLength: 6, maxLength: 6 }) }), { minLength: 1, maxLength: 3 }),
+    curves: fc.array(fc.record({ label: option(radarText), named: fc.boolean(), values: fc.array(decimalSpellingArb(['']), { minLength: 6, maxLength: 6 }).map(values => values.map(value => Number(value) > 25 ? '25' : value)) }), { minLength: 1, maxLength: 3 }),
     // Radar numbers have no sign token.
     bounds: option(fc.tuple(fc.integer({ min: 0, max: 5 }), fc.integer({ min: 26, max: 40 }))),
     ticks: option(fc.integer({ min: 1, max: 8 })),
@@ -1081,7 +1094,7 @@ const radarArb = fc
 // ---------------------------------------------------------------------------
 
 const xyText = langiumQuotedArb()
-const signedArb = fc.integer({ min: -400, max: 400 }).map(v => v / 4)
+const signedArb = decimalSpellingArb(['', '-'])
 const xychartArb = fc
   .record({
     header: fc.constantFrom('xychart-beta', 'xychart', 'xychart-beta horizontal'),
@@ -1110,7 +1123,7 @@ const xychartArb = fc
 // ---------------------------------------------------------------------------
 
 const pieArb = fc
-  .record({ showData: fc.boolean(), title: option(textArb()), slices: fc.uniqueArray(fc.record({ label: langiumQuotedArb(), value: fc.oneof(fc.integer({ min: 1, max: 1000 }), fc.integer({ min: 1, max: 9999 }).map(v => v / 100)) }), { minLength: 1, maxLength: 6, selector: s => s.label }) })
+  .record({ showData: fc.boolean(), title: option(textArb()), slices: fc.uniqueArray(fc.record({ label: langiumQuotedArb(), value: decimalSpellingArb().filter(value => Number(value) > 0) }), { minLength: 1, maxLength: 6, selector: s => s.label }) })
   .map(({ showData, title, slices }) => {
     const lines = [`pie${showData ? ' showData' : ''}`]
     if (title !== undefined) lines.push(`  title ${title}`)

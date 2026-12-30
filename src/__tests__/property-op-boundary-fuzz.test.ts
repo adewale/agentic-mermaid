@@ -65,6 +65,15 @@ const opObjArb = fc.tuple(kindArb, fc.array(fc.tuple(fieldNameArb, junkValue), {
 // with values drawn from a tiny id vocabulary so add_* ops can actually land on
 // an empty diagram.
 const ID_VOCAB = ['A', 'B', 'n1', 'Label']
+// Op numbers: small integers select indexes; doubles, and the values whose
+// shortest JS spelling is an exponent (1e-7, 1e21, 5e-324) or long (0.1 + 0.2),
+// reach every writer's number spelling and every index check. An accepted
+// edit must write each number so its reader admits it.
+const opNumber = fc.oneof(
+  { weight: 4, arbitrary: fc.integer({ min: 0, max: 3 }) },
+  { weight: 1, arbitrary: fc.double({ noNaN: true, noDefaultInfinity: true }) },
+  { weight: 1, arbitrary: fc.constantFrom(1e-7, 0.1 + 0.2, 1e21, 5e-324, -0, 0.5, 1 - 1e-12) },
+)
 type FieldDoc = { name: string; required: boolean; type: string; fields?: FieldDoc[] }
 // Shape-valid op records from the published field docs, with every string
 // field (top-level or nested, e.g. xychart axis.range) drawn from `text`.
@@ -82,13 +91,13 @@ const opArbs = (text: fc.Arbitrary<string>) => {
     }
     switch (type) {
       case 'string': return text
-      case 'number': return fc.integer({ min: 0, max: 3 })
+      case 'number': return opNumber
       case 'boolean': return fc.boolean()
       case 'string | null': return fc.option(text, { nil: null })
-      case 'number | null': return fc.option(fc.integer({ min: 0, max: 3 }), { nil: null })
+      case 'number | null': return fc.option(opNumber, { nil: null })
       case 'boolean | null': return fc.option(fc.boolean(), { nil: null })
       case 'string[]': return fc.array(text, { maxLength: 2 })
-      case 'number[]': return fc.array(fc.integer({ min: 0, max: 3 }), { maxLength: 3 })
+      case 'number[]': return fc.array(opNumber, { maxLength: 3 })
       case 'object[]': return fields ? fc.array(recordFor(fields), { maxLength: 2 }) : fc.array(fc.dictionary(fc.constantFrom('id', 'label', 'value'), text, { maxKeys: 3 }), { maxLength: 2 })
       case 'object': return recordFor(fields ?? [])
       case 'object | null': return fields ? fc.option(recordFor(fields), { nil: null }) : fc.constant(null)
@@ -278,6 +287,10 @@ describe('op-boundary fuzz: typed text edits round-trip or are refused', () => {
     // Edge whitespace a re-read drops: the edit stores what format writes.
     [['class', [{ kind: 'add_member', class: 'A', text: ' k' }]]],
     [['sequence', [{ kind: 'add_message', from: 'A', to: 'B', text: '\u2028' }]]],
+    // A number whose shortest JS spelling is an exponent was written as one.
+    [['quadrant', [{ kind: 'add_point', label: 'N1', x: 1e-7, y: 0 }]]],
+    // A fractional index passed the range check and edited no message.
+    [['sequence', [{ kind: 'set_message_text', index: 1 - 1e-12, text: 'x' }]]],
   ]
 
   it('an accepted edit re-reads as the edited diagram', () => {
@@ -287,6 +300,9 @@ describe('op-boundary fuzz: typed text edits round-trip or are refused', () => {
         const result = mutateChecked(d, op)
         if (!result.ok) {
           expect(result.error.message.length).toBeGreaterThan(0)
+          // The writer spells what the op admitted: a refusal is the op's
+          // own, never the reader's refusal of what the writer wrote.
+          expect({ op, message: result.error.message }).not.toEqual({ op, message: expect.stringMatching(/could not be reparsed/) })
           continue
         }
         d = result.value

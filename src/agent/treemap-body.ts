@@ -9,6 +9,7 @@ import { accessibilityDescriptionText, accessibilityTitleText, appendAccessibili
 import { hierarchyDescendants, validateHierarchy } from '../shared/hierarchy-model.ts'
 import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
 import { writeGrammarText } from '../shared/grammar-text.ts'
+import { mermaidNumber } from '../shared/mermaid-number.ts'
 
 export function parseTreemapBody(lines: string[]): TreemapBody | null {
   try {
@@ -47,9 +48,7 @@ export function renderTreemap(body: TreemapBody): string {
   const pending = [...(children.get(undefined) ?? [])].reverse().map(node => ({ node, depth: 0 }))
   while (pending.length) {
     const { node, depth } = pending.pop()!
-    // Mermaid's number token is decimal, while JS switches to exponent notation
-    // for small/large finite values. Keep the full quantity in portable source.
-    const value = node.value?.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 21 })
+    const value = node.value === undefined ? undefined : mermaidNumber(node.value)
     lines.push(`${'  '.repeat(depth)}${quoted(node.label)}${value === undefined ? '' : `: ${value}`}${node.className ? `:::${node.className}` : ''}`)
     for (const child of [...(children.get(node.id) ?? [])].reverse()) pending.push({ node: child, depth: depth + 1 })
   }
