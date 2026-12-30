@@ -76,8 +76,8 @@ export interface ClassPlacement {
   notes: ClassNotePlace[]
   title?: PositionedDiagramTitle
   /** The marker-ink check's verdict, when a relationship has a marker:
-   * 'unverified' when it did not check every pair (or the paint backend's
-   * markers are not admitted), the cover it found on a rounded route. */
+   * 'unverified' when it did not check every pair (or does not read the
+   * paint backend's markers), else the cover it found. */
   markerInk?: import('./marker-ink.ts').MarkerInkVerdict
 }
 
