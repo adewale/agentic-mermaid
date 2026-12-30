@@ -1,5 +1,6 @@
 import type { BoxColumns, BoxInput, BoxRole, EllipseColumns, EllipseInput, GeometryCheckpoint, GeometrySlab, GeometryUnit, GeometryView, PathColumns, PointColumns, PointInput, PointRole } from './geometry.ts'
 import type { IdentityTable } from './tables.ts'
+import { BasaltInvariantError } from '../invariant-error.ts'
 
 type ColumnKey = Exclude<keyof BoxColumns | keyof PointColumns | keyof PathColumns | keyof EllipseColumns, 'length' | 'role'>
 
@@ -67,6 +68,11 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
   const journal: Array<() => void> = []
   let current: GeometryCheckpoint | undefined
   const recordUndo = (undo: () => void): void => { if (current) journal.push(undo) }
+  // Checkpoints close innermost first; closing another would leave the
+  // journal and the open checkpoint describing different frames.
+  const closing = (token: GeometryCheckpoint, verb: string): void => {
+    if (token !== current) throw new BasaltInvariantError(`Geometry slab ${verb} of a checkpoint that is not the innermost open one`)
+  }
   const point = (input: PointInput) => ({ owner: input.owner, x: input.x, y: input.y, active: 1 })
   const takePoint = (owner: number, role: PointRole, x: number, y: number): number => {
     const at = points.take(), { view } = points
@@ -173,8 +179,9 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
       current = { start: journal.length, revision: slab.revision, parent: current }
       return current
     },
-    commit(token) { current = token.parent; if (!current) journal.length = 0 },
+    commit(token) { closing(token, 'commit'); current = token.parent; if (!current) journal.length = 0 },
     rollback(token) {
+      closing(token, 'rollback')
       const didChange = slab.revision !== token.revision
       for (let i = journal.length - 1; i >= token.start; i--) journal[i]!()
       journal.length = token.start; current = token.parent
