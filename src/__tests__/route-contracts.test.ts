@@ -1438,7 +1438,7 @@ describe('certificates', () => {
     const hints = buildRoutePortHints(graph, new Set(['Inner']), turnedSubgraphs(graph, resolvedSubgraphDirections(graph)))
     expect(hints.byEndpoint.get('0:target')).toMatchObject({ nodeId: 'S', side: 'N', constraint: 'FIXED_SIDE', routeClass: 'cross-hierarchy' })
     expect(hints.byEndpoint.get('2:source')).toMatchObject({ nodeId: 'H', side: 'S', constraint: 'FIXED_SIDE', routeClass: 'cross-hierarchy' })
-    expect(hints.byNode.get('S')).toEqual([hints.byEndpoint.get('0:target')])
+    expect(hints.byNode.get('S')).toEqual([hints.byEndpoint.get('0:target')!])
     // The outside ends keep no pin, and neither route is reported relaxed;
     // the link inside the group and the group's own link are.
     expect(hints.byEndpoint.has('0:source')).toBe(false)
