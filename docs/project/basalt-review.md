@@ -6390,7 +6390,7 @@ one (A/A 1.006). Two minor findings, one found by both reviewers. Not merged yet
   question on aligning the layout and SVG calls' errors); for this merge, state in the CHANGELOG that these
   sources lay out only without regions, actions or debug, and add the enriched variants to the test as the
   stated remaining gap.
-- **Response:**
+- **Response:** stated, not fixed (`17020c40b`, merged in `88e89617d`): the CHANGELOG and the test say these sources lay out only without regions, actions or debug, which still read the typed parse; the test asserts today's refusal under each option, naming this finding. The fix (the typed parse detecting the header as the request does) waits on the owner's question about aligning the layout and SVG calls' errors.
 
 ### R82-2. Minor. A flowchart over the work budgets gets the layout hook's wrapper instead of the SVG call's message
 
@@ -6405,4 +6405,4 @@ one (A/A 1.006). Two minor findings, one found by both reviewers. Not merged yet
   message then equal the SVG call's for every family (trialled on 21 over-budget sources; verify unchanged;
   the other families' diagnostic messages lose the "layout hook failed:" prefix). Confirm: a table of
   over-budget sources asserting the layout call's `{name, message}` equals the SVG call's.
-- **Response:**
+- **Response:** fixed (`17020c40b`): the layout hook's catch rethrows a `DiagramWorkLimitError` unwrapped, so the layout call's class and message equal the SVG call's in every family; 13-row table (red at `2c70a83c8`). Verify, CLI and MCP codes, origins and exit statuses unchanged; 10 families' verify and CLI/MCP messages lose the "layout hook failed:" prefix. Same gap found for invalid layout hints (the hook wraps a `RenderConfigError`); not fixed here.
