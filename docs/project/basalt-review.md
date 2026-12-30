@@ -6157,7 +6157,7 @@ change certificate on the real diagrams). Three minor findings, all narrowed in 
   the one async call runs alone in a child process, and no test runs concurrently.
 - **Suggested change:** refuse a call while an async one is pending, or document "not for overlapping
   use". Confirm: after the two-call sequence, `keepsLateCertificate` keeps a tiny render.
-- **Response:**
+- **Response:** fixed as suggested. `withLateCertificateBound` counts its pending asynchronous calls and refuses (throws) any call while one is pending; the synchronous restore, the restore on a throw and the restore when the promise settles are kept. New `output-cache` test: with one asynchronous call pending, a second is refused, and after the first settles a small flowchart render's certificate read does not draw again (the bound is back at 1 MiB). Without the change it fails: the second call is accepted and, settling last, leaves the bound at 0, so the read draws again.
 
 ### R78-3. Minor (narrowed). The Class marker-check dispatch passes a redundant boolean named with an overloaded term
 
