@@ -460,7 +460,7 @@ function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: Resolv
   const positioned = plan.mode === 'scene' && isOwnedFamily(plan.family)
     && plan.backend?.inputName === 'default' && isOriginalEnrolledDefaultBackend(plan.backend.backend)
     && request.appearance.inferredBackend === 'default' ? rendered.layoutCertification : undefined
-  retainVerifiedSvg(request, rendered, diagnostics, positioned)
+  retainVerifiedSvg(request, rendered, diagnostics, positioned, keeping.layout ? artifact.layoutResult : undefined)
   retainVerifiedLayout(artifact, positioned)
 }
 

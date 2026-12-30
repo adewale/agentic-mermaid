@@ -39,7 +39,55 @@ const cases: Array<[string, RenderOptions]> = scenario === 'registered' || scena
     ['flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:120px', { embedFontImport: false }],
   ]
 
-if (scenario === 'conservative') {
+if (scenario === 'verify') {
+  const { verifyMermaid, layoutMermaidWithReceipt } = await import('../../../agent/index.ts')
+  const { BUILTIN_FAMILY_METADATA } = await import('../../../agent/families.ts')
+  const { withPerformanceExperiments } = await import('../../../experimental-performance.ts')
+  const read = (source: string, options: RenderOptions) => {
+    const svg = renderMermaidSVGWithReceipt(source, options), placed = layoutMermaidWithReceipt(source, options)
+    return JSON.stringify([svg.svg, placed.layout, placed.receipt, svg.receipt])
+  }
+  for (const id of ['sequence', 'flowchart', 'state', 'swimlane', 'agentflow']) {
+    const source = BUILTIN_FAMILY_METADATA.find(family => family.id === id)!.example!
+    const cold = withPerformanceExperiments(['text-spans'], () => read(source, {}))
+    // A weak entry from a previous preview must not block reuse.
+    renderMermaidSVGWithReceipt(source)
+    layoutMermaidWithReceipt(source)
+    let layouts = 0, proofs = 0
+    const warm = withPerformanceObserver(event => {
+      if (event.kind === 'work' && event.owner === 'request-layout') layouts += event.units
+      if (event.kind === 'work' && event.owner === 'paint-certification') proofs += event.units
+    }, () => {
+      const verified = verifyMermaid(source)
+      assert.ok(verified.ok, id)
+      verified.layout.nodes.length = 0
+      return read(source, {})
+    })
+    assert.ok(warm === cold, id)
+    assert.equal(layouts, 1, id)
+    assert.equal(proofs, id === 'sequence' ? 1 : 2, id)
+  }
+
+  // The writer declines these sources. In particular, an unused class
+  // definition need not appear in any of the retained route rows.
+  const agentflow = BUILTIN_FAMILY_METADATA.find(family => family.id === 'agentflow')!.example!
+  for (const [source, options] of [
+    ['flowchart LR\nA --> B\nclassDef unused stroke-width:2em', {}],
+    ['stateDiagram-v2\nA --> B\nclassDef unused stroke-width:2em', {}],
+    [agentflow, { graphLayout: { viewport: { width: 420, height: 600 } } }],
+  ] satisfies Array<[string, RenderOptions]>) {
+    const cold = withPerformanceExperiments(['text-spans'], () => read(source, options))
+    assert.ok(verifyMermaid(source, { renderOptions: options }).ok, source)
+    assert.ok(read(source, options) === cold, source)
+  }
+
+  // On this drawing the positioned producer spends its paint budget
+  // before the staged writer does. A copied verdict would change status.
+  const large = ['flowchart LR', ...Array.from({ length: 725 }, (_, i) => `A${i} -->|a| B${i}`)].join('\n')
+  assert.equal(verifyMermaid(large).layoutCertification?.status, 'unverified')
+  assert.equal(renderMermaidSVGWithReceipt(large).receipt.layoutCertification?.status, 'passed')
+  assert.equal(layoutMermaidWithReceipt(large).receipt.layoutCertification?.status, 'unverified')
+} else if (scenario === 'conservative') {
   // Inter draws ↔ wider than layout's reserve, so its viewer-shaped advance stays unknown.
   const input = 'flowchart LR\n    id["both ↔ ways"]'
   let first: ReturnType<typeof renderer.renderMermaidSVGWithReceipt> | undefined

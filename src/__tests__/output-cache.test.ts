@@ -223,7 +223,7 @@ test('a warm layout after verify keeps its own proof even if the verifier result
   for (const [source, options, status, layouts] of [
     ['sequenceDiagram\nA->>B: 木星', {}, 'unverified', 1],
     ['classDiagram\n direction LR\n Animal <|--|> Zebra\n note "hi"', { style: ['hand-drawn', 'accessible-high-contrast'] }, 'failed', 2],
-  ] satisfies Array<[string, RenderOptions, string, number]>) {
+  ] satisfies Array<[string, RenderOptions, 'failed' | 'unverified', number]>) {
     const layout = () => layoutMermaidWithReceipt(source, options)
     const cold = withCache(false, () => json(layout().receipt))
     withCache(true, () => {

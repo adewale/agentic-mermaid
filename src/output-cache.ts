@@ -148,6 +148,11 @@ function bypass(owner: OutputOwner, reason: string): undefined {
   return undefined
 }
 
+// A verified placement need not replay a writer whose own proof is ready.
+export function hasCertifiedGraphicalOutput(key: string): boolean {
+  return outputs.get(key)?.layoutCertification !== undefined
+}
+
 /** A fresh copy of a cached output for one caller. */
 export function cachedGraphicalOutput(key: string): GraphicalOutput | undefined {
   const output = outputs.get(key)

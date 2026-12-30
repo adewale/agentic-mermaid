@@ -37,7 +37,7 @@ import { certificationAsked, withCertificationAsked } from './shared/certificati
 import { withLazyReceiptCertification } from './shared/receipt-certification.ts'
 import { frozenUncertifiedLayout, type UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { captureRenderScope } from './shared/render-scope.ts'
-import { cachedGraphicalOutput, graphicalOutputKey, outputEvidence, retainGraphicalOutput, verifyKeeping, type GraphicalOutput } from './output-cache.ts'
+import { cachedGraphicalOutput, graphicalOutputKey, hasCertifiedGraphicalOutput, outputEvidence, retainGraphicalOutput, verifyKeeping, type GraphicalOutput } from './output-cache.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { stagedGraphLayout } from './basalt/scene/selection.ts'
 import { PaintLayoutCertificationError, paintFailureIsDrawable, type PaintLayoutCertification, type PaintViewport } from './scene/paint-certification.ts'
@@ -52,7 +52,7 @@ import { withRequestLocalCaches } from './shared/request-local.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
-import { positionedGraphicalWriter, servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
+import { positionedGraphicalWriter, servingStagedRenderer, stagedGraphicalRenderer, stagedPlacementCertificate, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
 import { graphicalStagingOutput } from './graphical-staging-policy.ts'
 
 export interface ResolvedGraphicalExecution {
@@ -372,12 +372,20 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
  * byte). Only an ordinary drawing served by the same positioned path
  * can take its certificate. A staged writer charges its own paint work.
  */
-export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[], positioned?: PaintLayoutCertification): void {
+export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[], positioned?: PaintLayoutCertification, placement?: FamilyLayoutResult): void {
   if (!verifyKeeping().svg) return
   const writer = servingStagedRenderer(stagedRendererFor(request))
   const key = graphicalOutputKey(request, [writer, stagedGraphLayout()], sceneAssertionsEnabled())
   if (key === undefined) return
-  const layoutCertification = positionedGraphicalWriter(writer, resolvedRenderExecutionPlanOf(request).family.id) ? positioned : undefined
+  const family = resolvedRenderExecutionPlanOf(request).family.id
+  // Only a surface that keeps both outputs supplies a placement. Reuse
+  // it here, while private, and keep just the writer's finished proof.
+  // If the writer declines, its receipt still does the ordinary late read.
+  let layoutCertification: PaintLayoutCertification | undefined
+  if (positionedGraphicalWriter(writer, family)) layoutCertification = positioned
+  else if (placement && positioned && !hasCertifiedGraphicalOutput(key)) {
+    layoutCertification = stagedPlacementCertificate(writer, request, placement, rendered.svg, family)
+  }
   retainGraphicalOutput(key, {
     svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout),
     ...(layoutCertification ? { layoutCertification } : {}),

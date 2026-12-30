@@ -34,6 +34,12 @@ test('a default-look PNG rasterises the SVG Basalt writes and other looks lower 
   expect(JSON.parse(child.stdout)).toEqual({ flowchart: written, state: written, tufte: written, sketch: scene, strict: scene, fontImport: true })
 })
 
+// Test the packaged writer selection without the unit preload's extra writer.
+test('verification keeps independent SVG and layout proofs from one placement through both receipt reads', async () => {
+  const child = await run(process.execPath, [program, 'native', 'verify'], options)
+  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
+}, 30_000)
+
 test('a conservative first drawing retains its exact receipt and secured output without a warm replay', async () => {
   const child = await run(process.execPath, [program, 'native', 'conservative'], options)
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })

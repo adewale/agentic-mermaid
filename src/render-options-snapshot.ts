@@ -1,3 +1,5 @@
+import type { FamilyLayoutResult } from './agent/family-registry.ts'
+import type { PaintLayoutCertification } from './scene/paint-certification.ts'
 import type { ResolvedRenderRequest } from './render-contract.ts'
 import type { ResolvedGraphicalExecution } from './graphical-render.ts'
 import type { OutputSecurityDiagnostic } from './output-security.ts'
@@ -103,7 +105,10 @@ let scoped: StagedGraphicalRenderer | undefined
 // (basalt/flowchart-state.ts and the Agentflow and Swimlane families'
 // install.ts); each declines what it does not serve. A family without one
 // takes Basalt through its layout hook (basalt/families/installed.ts).
+type PlacementCertificate = (request: ResolvedRenderRequest, layout: FamilyLayoutResult, verifiedSvg: string, families: readonly string[]) => PaintLayoutCertification | undefined
+
 interface InstalledWriter {
+  readonly certify?: PlacementCertificate
   readonly render: StagedGraphicalRenderer
   readonly families?: readonly string[]
 }
@@ -118,14 +123,31 @@ const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
 const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family ? family(request) : Promise.resolve(undefined)
 
 /** Add a family's staged SVG writer; it declines (undefined) every other family. */
-export function installStagedGraphicalRenderer(render: StagedGraphicalRenderer, families?: readonly string[]): void {
-  if (!stagedRenderers.some(writer => writer.render === render)) stagedRenderers.push({ render, families })
+export function installStagedGraphicalRenderer(render: StagedGraphicalRenderer, families?: readonly string[], certify?: PlacementCertificate): void {
+  if (!stagedRenderers.some(writer => writer.render === render)) stagedRenderers.push({ render, families, certify })
 }
 
 /** Whether the ordinary drawing is known to take the same positioned path
  * as verify. Unknown or scoped writers might serve even an unrelated family. */
 export function positionedGraphicalWriter(renderer: StagedGraphicalRenderer | undefined, family: string): boolean {
   return !renderer || renderer === graphKitRenderer && stagedRenderers.every(writer => writer.families && !writer.families.includes(family))
+}
+
+/**
+ * Try the exact installed writer of this request before verify releases its
+ * layout. Decline if the ordered pipeline contains an unknown writer. A
+ * speculative refusal cannot change verify or the normal late receipt read.
+ */
+export function stagedPlacementCertificate(renderer: StagedGraphicalRenderer | undefined, request: ResolvedRenderRequest, layout: FamilyLayoutResult, verifiedSvg: string, family: string): PaintLayoutCertification | undefined {
+  if (!renderer) return undefined
+  for (const writer of stagedRenderers) {
+    if (renderer !== graphKitRenderer && renderer !== writer.render) continue
+    if (!writer.families) return undefined
+    if (!writer.families.includes(family)) continue
+    try { return writer.certify?.(request, layout, verifiedSvg, writer.families) }
+    catch { return undefined }
+  }
+  return undefined
 }
 
 /** The staging scope now in force, to restore around a later render of the
