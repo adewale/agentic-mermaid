@@ -163,14 +163,15 @@ describe('analyzeMermaidSource', () => {
     if (analyzed.ok) expect(analyzed.value.actions).toEqual([])
   })
 
-  test('decodes quoted href escapes with the renderer grammar', () => {
+  test('reads a quoted href as Mermaid does, with no escapes', () => {
+    // `\\` is two backslashes; `\"` ends the string, leaving no link.
     for (const [authored, href] of [
-      ['https://example.com/a\\"b', 'https://example.com/a"b'],
-      ['https://example.com/a\\\\b', 'https://example.com/a\\b'],
+      ['https://example.com/a\\"b', undefined],
+      ['https://example.com/a\\\\b', 'https://example.com/a\\\\b'],
     ]) {
       const analyzed = analyzeMermaidSource(`flowchart LR\n  A\n  click A href "${authored}"`)
       expect(analyzed.ok).toBe(true)
-      if (analyzed.ok) expect(analyzed.value.actions[0]).toEqual(expect.objectContaining({ href, security: 'safe' }))
+      if (analyzed.ok) expect(analyzed.value.actions.filter(action => action.action === 'href')).toEqual(href === undefined ? [] : [expect.objectContaining({ href, security: 'safe' })])
     }
   })
 

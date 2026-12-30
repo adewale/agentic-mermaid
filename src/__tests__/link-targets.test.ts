@@ -13,7 +13,8 @@ import { fcParameters } from './helpers/fc-parameters.ts'
 import { collectActionRecords } from '../agent/analyze.ts'
 import { parseRegisteredMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { renderMermaidSVG } from '../index.ts'
-import type { ParsedDiagram } from '../agent/types.ts'
+import { mutate } from '../agent/mutate.ts'
+import type { AnyMutationOp, MutationError, ParsedDiagram, Result } from '../agent/types.ts'
 
 type Carrier = {
   family: ParsedDiagram['body']['kind']
@@ -187,52 +188,91 @@ describe('one link-target check: generated targets', () => {
   }
 })
 
-// Mermaid 12.2.0 reads a Flowchart, Class or Gantt link target only in
-// double quotes, not empty, keeping a backslash as written (Gantt: followed by
-// nothing or a `call`). Ours draws every spelling its author meant, verify
-// reports each one Mermaid rejects or reads otherwise, and the writer writes
-// the target as Mermaid reads it where Mermaid has a spelling for it. The
-// spellings and their verdicts were checked with mermaid.parse 12.2.0.
+// Mermaid 12.2.0 reads a Flowchart, Class or Gantt link target only between
+// double quotes, as written (no escapes: the string ends at the next `"`) and
+// not empty (Gantt: followed by nothing or a `call`). Ours reads a target so
+// spelled as Mermaid does, draws an unquoted or single-quoted target its
+// author plainly meant, and keeps a line with text against a closing quote as
+// authored, drawing no link. verify reports every spelling Mermaid rejects,
+// and the writer writes a target as Mermaid reads it where Mermaid has a
+// spelling for it. The verdicts were checked with mermaid.parse 12.2.0.
 const GANTT = 'gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n'
-const SPELLINGS: Array<[name: string, source: string, syntax: string | undefined, href: string, written: string]> = [
+const SPELLINGS: Array<[name: string, source: string, syntax: string | undefined, href: string | undefined, written: string]> = [
   ['gantt double-quoted', `${GANTT}  click t1 href "https://example.com"`, undefined, 'https://example.com', 'click t1 href "https://example.com"'],
   ['gantt double-quoted then call', `${GANTT}  click t1 href "https://example.com" call f()`, undefined, 'https://example.com', 'click t1 href "https://example.com" call f()'],
+  ['gantt two backslashes', `${GANTT}  click t1 href "/a\\\\b"`, undefined, '/a\\\\b', 'click t1 href "/a\\\\b"'],
   ['gantt single-quoted', `${GANTT}  click t1 href 'https://example.com'`, 'gantt_click_href_spelling', 'https://example.com', 'click t1 href "https://example.com"'],
   ['gantt single-quoted then call', `${GANTT}  click t1 href 'https://example.com' call f()`, 'gantt_click_href_spelling', 'https://example.com', 'click t1 href "https://example.com" call f()'],
   ['gantt unquoted', `${GANTT}  click t1 href https://example.com`, 'gantt_click_href_spelling', 'https://example.com', 'click t1 href "https://example.com"'],
-  ['gantt escaped backslash', `${GANTT}  click t1 href "/a\\\\b"`, 'gantt_click_href_spelling', '/a\\b', 'click t1 href "/a\\b"'],
-  ['gantt escaped quote', `${GANTT}  click t1 href "/a\\"b"`, 'gantt_click_href_spelling', '/a"b', 'click t1 href "/a\\"b"'],
+  ['gantt quote inside', `${GANTT}  click t1 href "/a\\"b"`, 'gantt_click_href_spelling', undefined, 'click t1 href "/a\\"b"'],
   ['gantt empty', `${GANTT}  click t1 href ""`, 'gantt_click_href_spelling', '', 'click t1 href ""'],
   ['flowchart double-quoted', 'flowchart TD\n  A --> B\n  click A href "https://example.com"', undefined, 'https://example.com', 'click A href "https://example.com"'],
   ['flowchart backslash', 'flowchart TD\n  A --> B\n  click A href "/a\\b"', undefined, '/a\\b', 'click A href "/a\\b"'],
+  ['flowchart two backslashes', 'flowchart TD\n  A --> B\n  click A href "/a\\\\b"', undefined, '/a\\\\b', 'click A href "/a\\\\b"'],
   ['flowchart unquoted', 'flowchart TD\n  A --> B\n  click A href https://example.com', 'flowchart_link_spelling', 'https://example.com', 'click A href "https://example.com"'],
   ['flowchart unquoted mailto', 'flowchart TD\n  A --> B\n  click A href mailto:a@example.com', 'flowchart_link_spelling', 'mailto:a@example.com', 'click A href "mailto:a@example.com"'],
-  ['flowchart escaped backslash', 'flowchart TD\n  A --> B\n  click A href "/a\\\\b"', 'flowchart_link_spelling', '/a\\b', 'click A href "/a\\b"'],
-  ['flowchart escaped quote', 'flowchart TD\n  A --> B\n  click A href "/a\\"b"', 'flowchart_link_spelling', '/a"b', 'click A href "/a\\"b"'],
+  ['flowchart quote inside', 'flowchart TD\n  A --> B\n  click A href "/a\\"b"', 'flowchart_link_spelling', undefined, 'click A href "/a\\"b"'],
   ['flowchart empty', 'flowchart TD\n  A --> B\n  click A href ""', 'flowchart_link_spelling', '', 'click A href ""'],
   ['class double-quoted', 'classDiagram\n  class A\n  click A href "https://example.com"', undefined, 'https://example.com', 'click A href "https://example.com"'],
   ['class backslash', 'classDiagram\n  class A\n  click A href "/a\\b"', undefined, '/a\\b', 'click A href "/a\\b"'],
+  ['class two backslashes', 'classDiagram\n  class A\n  click A href "/a\\\\b"', undefined, '/a\\\\b', 'click A href "/a\\\\b"'],
   ['class unquoted', 'classDiagram\n  class A\n  click A href https://example.com', 'class_link_form', 'https://example.com', 'click A href "https://example.com"'],
   ['class link unquoted', 'classDiagram\n  class A\n  link A https://example.com', 'class_link_form', 'https://example.com', 'click A href "https://example.com"'],
-  ['class escaped quote', 'classDiagram\n  class A\n  click A href "/a\\"b"', 'class_link_form', '/a"b', 'click A href "/a\\"b"'],
+  ['class quote inside', 'classDiagram\n  class A\n  click A href "/a\\"b"', 'class_link_form', undefined, 'click A href "/a\\"b"'],
   ['class empty', 'classDiagram\n  class A\n  link A ""', 'class_link_form', '', 'click A href ""'],
 ]
 const LINK_SPELLING = new Set(['gantt_click_href_spelling', 'flowchart_link_spelling', 'class_link_form'])
 const spellingWarnings = (d: ParsedDiagram): string[] => verifyMermaid(d).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' && LINK_SPELLING.has(warning.syntax) ? [warning.syntax] : [])
 
 describe('a link target spelled as Mermaid does not read it', () => {
-  for (const [name, source, syntax, href, written] of SPELLINGS) test(`${name}: ${syntax ? 'drawn, reported, and written as Mermaid reads it' : 'read as Mermaid reads it'}`, () => {
+  for (const [name, source, syntax, href, written] of SPELLINGS) test(`${name}: ${syntax ? 'reported, and written as Mermaid reads it where it can' : 'read as Mermaid reads it'}`, () => {
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error(`${name} parse failed: ${JSON.stringify(parsed.error)}`)
-    expect(hrefRecords(parsed.value).map(record => record.href)).toEqual([href])
+    const links = href === undefined ? [] : [href]
+    expect(hrefRecords(parsed.value).map(record => record.href)).toEqual(links)
+    expect(dataHrefs(renderMermaidSVG(source))).toEqual(href ? [href] : [])
     expect(spellingWarnings(parsed.value)).toEqual(syntax ? [syntax] : [])
     const output = serializeMermaid(parsed.value)
     expect(output.split('\n').map(line => line.trim()).filter(line => /^(?:click|link)\s/.test(line))).toEqual([written])
     const reread = parseRegisteredMermaid(output)
     if (!reread.ok) throw new Error(`${name} written source parse failed`)
-    expect(hrefRecords(reread.value).map(record => record.href)).toEqual([href])
-    // Only a target Mermaid has no spelling for (empty, or holding `"`) is
-    // still reported once written.
-    expect(spellingWarnings(reread.value)).toEqual(href === '' || href.includes('"') ? [syntax!] : [])
+    expect(hrefRecords(reread.value).map(record => record.href)).toEqual(links)
+    // Only a line Mermaid has no spelling for (an empty target, or text
+    // against the closing quote) is still reported once written.
+    expect(spellingWarnings(reread.value)).toEqual(href === '' || href === undefined ? [syntax!] : [])
+  })
+})
+
+// Round trip and construction differ: the writer keeps an authored link line
+// Mermaid rejects (reported), but no edit operation writes a link target
+// Mermaid cannot spell, and the writer refuses a target holding `"`.
+describe('an edit never writes a link target Mermaid cannot spell', () => {
+  const RENAMES: Array<[name: string, source: string, op: AnyMutationOp, refused: boolean]> = [
+    ['flowchart rename_node, empty target', 'flowchart TD\n  A --> B\n  click A href ""', { kind: 'rename_node', from: 'A', to: 'C' }, true],
+    ['flowchart rename_node, target', 'flowchart TD\n  A --> B\n  click A href "https://example.com"', { kind: 'rename_node', from: 'A', to: 'C' }, false],
+    ['class rename_class, empty target', 'classDiagram\n  class A\n  link A ""', { kind: 'rename_class', from: 'A', to: 'C' }, true],
+    ['class rename_class, target', 'classDiagram\n  class A\n  link A "https://example.com"', { kind: 'rename_class', from: 'A', to: 'C' }, false],
+    ['gantt set_task_id, empty target', `${GANTT}  click t1 href ""`, { kind: 'set_task_id', sectionIndex: 0, taskIndex: 0, taskId: 't2' }, true],
+  ]
+  for (const [name, source, op, refused] of RENAMES) test(`${name}: ${refused ? 'refused' : 'written as Mermaid reads it'}`, () => {
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(`${name} parse failed`)
+    const edited = mutate(parsed.value as never, op as never) as Result<ParsedDiagram, MutationError>
+    if (refused) {
+      expect(edited.ok ? 'applied' : edited.error.code).toBe('INVALID_OP')
+      return
+    }
+    if (!edited.ok) throw new Error(`${name} refused: ${edited.error.message}`)
+    expect(serializeMermaid(edited.value).split('\n').map(line => line.trim()).filter(line => /^click\s/.test(line))).toEqual(['click C href "https://example.com"'])
+    expect(spellingWarnings(edited.value)).toEqual([])
+  })
+  test('the writer refuses a target holding a double quote', () => {
+    for (const source of ['flowchart TD\n  A --> B\n  click A href "x"', 'classDiagram\n  class A\n  link A "x"']) {
+      const parsed = parseRegisteredMermaid(source)
+      if (!parsed.ok) throw new Error('parse failed')
+      const body = structuredClone(parsed.value.body) as { graph?: { nodes: Map<string, { href?: string }> }; classes?: Array<{ href?: string }> }
+      for (const entry of body.graph?.nodes.values() ?? body.classes ?? []) if (entry.href !== undefined) entry.href = 'a"b'
+      expect(() => serializeMermaid({ ...parsed.value, body } as ParsedDiagram)).toThrow('double quote')
+    }
   })
 })

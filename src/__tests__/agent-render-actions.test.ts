@@ -304,14 +304,9 @@ describe('renderer-neutral action surface', () => {
     expect(() => renderMermaidWithActions('not a diagram', { format: 'ascii' })).toThrow(/failed/i)
   })
 
-  test('escaped quoted hrefs match the inert SVG metadata they produced', () => {
-    for (const authored of ['https://example.com/a\\"b', 'https://example.com/a\\\\b']) {
-      const rendered = renderMermaidWithActions(
-        `flowchart LR\n  A\n  click A href "${authored}"`,
-        { format: 'svg' },
-      )
-      expect(rendered.actionSurface.actions[0]).toEqual(expect.objectContaining({ disposition: 'embedded-inert' }))
-    }
+  test('a backslash in a quoted href matches the inert SVG metadata it produced', () => {
+    const rendered = renderMermaidWithActions('flowchart LR\n  A\n  click A href "https://example.com/a\\\\b"', { format: 'svg' })
+    expect(rendered.actionSurface.actions[0]).toEqual(expect.objectContaining({ href: 'https://example.com/a\\\\b', disposition: 'embedded-inert' }))
   })
 
   test('backtick-bearing actions retain exact payload and embedded evidence', () => {

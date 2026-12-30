@@ -22,6 +22,7 @@
 // structured bodies serialize-idempotent by construction.
 // ============================================================================
 
+import { mermaidLinkTargetSpelling } from '../shared/mermaid-link-target.ts'
 import { GANTT_DURATION_RE, GANTT_TASK_TAGS, ganttClickTarget, ganttDuration, type ParsedTaskMeta, readGanttStatements, renderGanttTaskMeta } from '../gantt/parser.ts'
 import { breakLineTags } from '../multiline-utils.ts'
 import { writeMermaidComment } from '../shared/trailing-comment.ts'
@@ -54,9 +55,10 @@ export function ganttUnsupportedSyntaxWarnings(source: string): LayoutWarning[] 
   const clickWarnings: LayoutWarning[] = statements.flatMap(statement => {
     if (statement.kind !== 'click' || statement.action !== 'href') return []
     const target = ganttClickTarget(statement.rest)
-    if (target.mermaid) return []
-    const written = ganttClickTargetWritten(target)
-    return [{ code: 'UNSUPPORTED_SYNTAX', syntax: 'gantt_click_href_spelling', line: statement.startLine, message: `The link target ${target.token} is read as ${JSON.stringify(target.href)}. Pinned Mermaid reads a Gantt \`click … href\` only with a nonempty target in double quotes, followed by nothing or a \`call\`, and rejects this line. ${written ? `The writer writes \`href ${written}\`.` : 'Mermaid has no spelling for this target.'}` }]
+    if (target?.mermaid) return []
+    const written = target && ganttClickTargetWritten(target)
+    const reading = target ? `The link target ${target.token} is read as ${JSON.stringify(target.href)}.` : 'The quoted link target has text against its closing quote, and is read as no link.'
+    return [{ code: 'UNSUPPORTED_SYNTAX', syntax: 'gantt_click_href_spelling', line: statement.startLine, message: `${reading} Pinned Mermaid reads a Gantt \`click … href\` only with a nonempty target between double quotes, as written, followed by nothing or a \`call\`, and rejects this line. ${written ? `The writer writes \`href ${written}\`.` : 'The writer keeps the line as authored: Mermaid has no spelling for it.'}` }]
   })
   return labelWarnings.concat(durationWarnings, clickWarnings, statements.flatMap((statement, index) =>
     statement.kind === 'comment' && statements[index - 1]?.kind === 'task' && statements[index - 1]!.endLine === statement.startLine
@@ -157,17 +159,16 @@ function canonicalTags(tags: GanttBodyTaskTag[]): GanttBodyTaskTag[] {
 
 const ganttOpaqueBlock = (lines: string[]): GanttStatement => ({ kind: 'opaque-block', lines })
 
-/** A link target in Mermaid's spelling, `"…"`, which Mermaid and ours read
- * as the same target, or undefined where Mermaid has none (empty, holding
- * `"`, or a backslash before the closing quote). */
-function ganttClickTargetWritten(target: ReturnType<typeof ganttClickTarget>): string | undefined {
-  return target.href === '' || /"|\\$/.test(target.href) || /\\\\/.test(target.href) ? undefined : `"${target.href}"`
+/** A link target in Mermaid's spelling, which Mermaid and ours read as the
+ * same target, or undefined where Mermaid has none. */
+function ganttClickTargetWritten(target: NonNullable<ReturnType<typeof ganttClickTarget>>): string | undefined {
+  return mermaidLinkTargetSpelling(target.href)
 }
 
 /** A click's lines with the target in Mermaid's spelling where it has one. */
 function mermaidClickLines(raw: readonly string[], rest: string): string[] {
-  const target = ganttClickTarget(rest), written = ganttClickTargetWritten(target)
-  if (written === undefined || written === target.token) return [...raw]
+  const target = ganttClickTarget(rest), written = target && ganttClickTargetWritten(target)
+  if (!target || written === undefined || written === target.token) return [...raw]
   return raw.map(line => {
     const keyword = /\bhref\s+/i.exec(line)
     const at = keyword ? keyword.index + keyword[0].length : -1

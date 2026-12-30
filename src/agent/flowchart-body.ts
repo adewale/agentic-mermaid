@@ -47,6 +47,7 @@ import { graphClassNames } from '../shared/graph-classes.ts'
 import { edgeSelectorIndices } from '../shared/edge-selectors.ts'
 import { normalizeMermaidSource, normalizeMermaidRenderSource, preservedMermaidFamilySource } from '../mermaid-source.ts'
 import { sourceLineStarts } from '../shared/source-spans.ts'
+import { mermaidLinkTargetSpelling, writeMermaidLinkTarget } from '../shared/mermaid-link-target.ts'
 import { appendSourceStatement, applySourceEdits, sameSourceMeaning, type SourceEdit } from './source-mutation.ts'
 
 export type FlowchartBody = Extract<DiagramBody, { kind: 'flowchart' }>
@@ -721,12 +722,9 @@ function quoteMetadataLabel(label: string, content?: LabelContent): string {
   return quoteMetadataString(writeFlowchartLabelText(label, content).replace(/%%(?=\{)/g, '%#37;'))
 }
 
-/** A `click` href, as its parser reads it back: `"` backslash-escaped, and
- * `\` only before a `"`, a `\` or the closing quote, so a target with
- * neither is written as Mermaid reads it. */
+/** A `click` href, as Mermaid and its parser read it back. */
 function quoteValue(value: string): string {
-  const normalized = value.replace(/\r?\n/g, '<br>')
-  return `"${normalized.replace(/"|\\(?=["\\]|$)/g, '\\$&')}"`
+  return writeMermaidLinkTarget(value.replace(/\r?\n/g, '<br>'))
 }
 
 function escapeLabel(label: string, content?: LabelContent): string {
@@ -941,6 +939,8 @@ function mutateFlowchartGraph(graph: MermaidGraph, op: FlowchartMutationOp): Res
       if (!graph.nodes.has(op.from)) return err({ code: 'NODE_NOT_FOUND', message: `Node "${op.from}" not found` })
       if (graph.nodes.has(op.to)) return err({ code: 'DUPLICATE_NODE', message: `Cannot rename to "${op.to}" — already exists` })
       if (findSubgraph(graph, op.to)) return err({ code: 'INVALID_OP', message: `Identifier "${op.to}" is already a subgraph — subgraph ids and node ids share one namespace` })
+      const href = graph.nodes.get(op.from)!.href
+      if (href !== undefined && mermaidLinkTargetSpelling(href) === undefined) return err({ code: 'INVALID_OP', message: `Node "${op.from}" links to ${JSON.stringify(href)}, which Mermaid cannot spell as a link target (empty, or holding a double quote); renaming it would write a \`click\` line Mermaid rejects. Give the link a target first.` })
       // The renamed node keeps its place: the layout reads nodes in order.
       const nodes = [...graph.nodes].map(([id, node]): [string, typeof node] => id === op.from ? [op.to, { ...node, id: op.to, label: node.label === op.from ? op.to : node.label }] : [id, node])
       graph.nodes.clear()
