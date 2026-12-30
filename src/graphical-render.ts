@@ -40,7 +40,7 @@ import { captureRenderScope } from './shared/render-scope.ts'
 import { cachedGraphicalOutput, graphicalOutputKey, outputEvidence, retainGraphicalOutput, verifyKeeping, type GraphicalOutput } from './output-cache.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { stagedGraphLayout } from './basalt/scene/selection.ts'
-import { PaintLayoutCertificationError, paintFailureIsDrawable, type PaintLayoutCertification, type PaintViewport } from './scene/paint-certification.ts'
+import { certificationWithoutEmissionCharge, PaintLayoutCertificationError, paintFailureIsDrawable, type PaintLayoutCertification, type PaintViewport } from './scene/paint-certification.ts'
 import { assertFinalSvgByteBudget } from './scene/scene-validation-core.ts'
 import { isBuiltInBackend } from './scene/backend.ts'
 import type { SceneDoc } from './scene/ir.ts'
@@ -52,8 +52,8 @@ import { withRequestLocalCaches } from './shared/request-local.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
-import { servingStagedRenderer, stagedGraphicalRenderer, stagedWriterMayServe, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
-import { graphicalStagingEligible, graphicalStagingOutput } from './graphical-staging-policy.ts'
+import { servingStagedRenderer, stagedGraphicalRenderer, stagedWriterDrawing, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
+import { graphicalStagingOutput } from './graphical-staging-policy.ts'
 
 export interface ResolvedGraphicalExecution {
   readonly svg: string
@@ -372,23 +372,28 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
  * resolved inputs, so a request with other inputs never reads the entry. The
  * drawing is the one the ordinary pipeline writes (the staged writer and the
  * Scene drawing agree, and Scene checks and an asked certificate change no
- * byte). Its certificate is kept where the ordinary request draws on the
- * positioned path too, so a later receipt reads it without drawing again
- * (plan decision 104(2)); the receipt names its own bytes (`outputDigest`).
- * Not where a staged writer may draw it: verify's certificate counts the work
- * of its own positioned path (`checks.operations`), which differs from the
- * writer's, so a later receipt reads the writer's own, as after an uncached
- * render. An entry already kept stays; verify's certificate is added to one
- * that holds none (its bytes are verify's, as the key is the same), and one
- * that holds a certificate keeps it.
+ * byte). Its certificate is kept where it is the one the ordinary request's
+ * receipt computes, so a later receipt reads it without drawing again (plan
+ * decisions 104(2) and 106(3)); the receipt names its own bytes
+ * (`outputDigest`). Where that request draws on the positioned path, as verify
+ * does, it is verify's. Where an installed staged writer serves it (asked with
+ * the writer's own decision), it is verify's without its emission charge:
+ * the writer's emission charges nothing, and the same check on the same paint
+ * records, started from nothing, counts only its own work. Where a renderer in
+ * scope may draw it, nothing is known of its certificate and none is kept, so
+ * a later receipt draws again, as after an uncached render. An entry already
+ * kept stays; verify's certificate is added to one that holds none (its bytes
+ * are verify's, as the key is the same), and one that holds a certificate
+ * keeps it.
  */
 export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): void {
   if (!verifyKeeping().svg) return
   const staged = stagedRendererFor(request)
   const key = graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout()], sceneAssertionsEnabled())
   if (key === undefined) return
-  const family = resolvedRenderExecutionPlanOf(request).family.id
-  const layoutCertification = stagedWriterMayServe(staged, family, graphicalStagingEligible(request)) ? undefined : rendered.layoutCertification
+  const certification = rendered.layoutCertification
+  const drawing = certification && stagedWriterDrawing(staged, resolvedRenderExecutionPlanOf(request).family.id, request)
+  const layoutCertification = drawing === 'writer' ? certificationWithoutEmissionCharge(certification!) : drawing === 'positioned' ? certification : undefined
   retainGraphicalOutput(key, { svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout), ...(layoutCertification ? { layoutCertification } : {}) }, true)
 }
 

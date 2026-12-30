@@ -99,12 +99,31 @@ export type CapturedGraphicalSelection =
 let scoped: StagedGraphicalRenderer | undefined
 ;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = scoped; return () => { scoped = held } })
 
+/** A staged SVG writer. `serves` decides, before any layout, whether the
+ * writer draws a request, and returns what it prepared to decide; `draw`
+ * draws a request it serves and cannot decline it. The writer's renderer is
+ * `stagedWriterRenderer(writer)` and the dispatch asks it through the same
+ * pair, so what the output cache asks `serves` about a request
+ * (stagedWriterDrawing) is the decision its render makes. */
+export interface StagedSvgWriter<Plan> {
+  serves(request: ResolvedRenderRequest): Plan | undefined
+  draw(request: ResolvedRenderRequest, plan: Plan, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution
+}
+/** The renderer of a writer: its drawing of a request it serves, else
+ * undefined. */
+export function stagedWriterRenderer<Plan>(writer: StagedSvgWriter<Plan>): StagedGraphicalRenderer {
+  return (request, diagnostics) => {
+    const plan = writer.serves(request)
+    return plan === undefined ? undefined : writer.draw(request, plan, diagnostics)
+  }
+}
+
 // The staged SVG writers and the families each draws, installed by the
 // modules that own them (basalt/flowchart-state.ts and the Agentflow and
 // Swimlane families' install.ts). A writer is asked only for a request of one
 // of its families, and declines one it does not serve. A family without one
 // takes Basalt through its layout hook (basalt/families/installed.ts).
-const stagedWriters: { readonly render: StagedGraphicalRenderer; readonly families: readonly string[] }[] = []
+const stagedWriters: { readonly writer: StagedSvgWriter<unknown>; readonly render: StagedGraphicalRenderer; readonly families: readonly string[] }[] = []
 const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
   const family = requestFamily!(request)
   for (const writer of stagedWriters) {
@@ -123,18 +142,21 @@ const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family
 
 /** Add a staged SVG writer for `families`, the only requests it is asked
  * for. */
-export function installStagedGraphicalRenderer(renderer: StagedGraphicalRenderer, families: readonly string[]): void {
-  if (!stagedWriters.some(writer => writer.render === renderer)) stagedWriters.push({ render: renderer, families })
+export function installStagedGraphicalRenderer<Plan>(writer: StagedSvgWriter<Plan>, families: readonly string[]): void {
+  if (!stagedWriters.some(installed => installed.writer === writer)) stagedWriters.push({ writer: writer as StagedSvgWriter<unknown>, render: stagedWriterRenderer(writer), families })
 }
 
-/** Whether a request of `family` staged on `renderer` may be drawn by a staged
- * writer rather than on the positioned path: a writer installed for the
- * family, where the request is `eligible` for one (the shared staging
- * predicate each installed writer asks first), or a renderer in scope, whose
- * families and predicate are not known. */
-export function stagedWriterMayServe(renderer: StagedGraphicalRenderer | undefined, family: string, eligible: boolean): boolean {
+/** What draws a request staged on `renderer`, without drawing it: an
+ * installed writer that serves it (`writer`), the positioned path, where no
+ * renderer is in force or none of the family's writers serves it
+ * (`positioned`), or `unknown` for a renderer in scope, whose families and
+ * decisions are not known. Each installed writer is asked its own `serves`,
+ * the decision its render makes, in dispatch order. */
+export function stagedWriterDrawing(renderer: StagedGraphicalRenderer | undefined, family: string, request: ResolvedRenderRequest): 'writer' | 'positioned' | 'unknown' {
   const serving = servingStagedRenderer(renderer)
-  return serving !== undefined && (serving !== graphKitRenderer || eligible && stagedWriters.some(writer => writer.families.includes(family)))
+  if (serving === undefined) return 'positioned'
+  if (serving !== graphKitRenderer) return 'unknown'
+  return stagedWriters.some(installed => installed.families.includes(family) && installed.writer.serves(request) !== undefined) ? 'writer' : 'positioned'
 }
 
 /** The staging scope now in force, to restore around a later render of the

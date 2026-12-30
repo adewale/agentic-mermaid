@@ -2,9 +2,9 @@ import { installStagedGraphicalRenderer } from '../../../render-options-snapshot
 import { drawRetainedRoute } from '../../graph/retained-drawing.ts'
 import { installBasaltFamily } from '../installed.ts'
 import { layoutSwimlaneOnBasalt } from './layout.ts'
-import { renderStagedSwimlane } from './svg.ts'
+import { renderStagedSwimlane, stagedSwimlaneWriter } from './svg.ts'
 
 installBasaltFamily('swimlane', { layout: layoutSwimlaneOnBasalt, draw: drawRetainedRoute })
-installStagedGraphicalRenderer(renderStagedSwimlane, ['swimlane'])
+installStagedGraphicalRenderer(stagedSwimlaneWriter, ['swimlane'])
 
 export { renderStagedSwimlane }

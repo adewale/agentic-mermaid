@@ -11,10 +11,11 @@ export function graphicalStagingOutput(request: ResolvedRenderRequest): boolean 
 
 /** Whether a staged SVG writer installed for the request's family may serve
  * it: the default look, drawn by the built-in backend. It lowers no Scene, so
- * it declines a strict request, which needs its Scene checked. Verify draws
- * on the positioned path and asks no writer; whether a writer may draw what
- * verify keeps is asked with this predicate (stagedWriterMayServe). A
- * replaced or extension family is not an owned one. */
+ * it declines a strict request, which needs its Scene checked. Each
+ * installed writer's `serves` asks it first. Verify draws on the positioned
+ * path and asks no writer; whether a writer draws what verify keeps is asked
+ * of the writers' own `serves` (stagedWriterDrawing). A replaced or extension
+ * family is not an owned one. */
 export function graphicalStagingEligible(request: ResolvedRenderRequest): boolean {
   const { family, mode, backend } = resolvedRenderExecutionPlanOf(request)
   return isOwnedFamily(family) && graphicalStagingOutput(request) && mode === 'scene'

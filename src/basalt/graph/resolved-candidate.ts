@@ -101,14 +101,23 @@ export interface RouteGraphSvgContinuation {
   write(): CertifiedRouteSvgResult
 }
 
+/** The request's route-graph scope where Basalt's writer can write its
+ * source, decided before any layout; else undefined. */
+export function writableRouteGraphRequest(request: ResolvedRenderRequest): RouteGraphRequest | undefined {
+  return withResolvedRouteGraphRequest(request, scope => authoredWidthsWritable(scope.source()) ? scope : undefined)
+}
+
 /** Internal public-render staging continuation: the selected, checked layout
  * and its deferred emission, or undefined, before any layout, for a source
  * the writer cannot write. */
 export function withResolvedCertifiedRouteGraph<T>(request: ResolvedRenderRequest, use: (value: RouteGraphSvgContinuation) => T): T | undefined {
-  return withResolvedRouteGraphRequest(request, scope => authoredWidthsWritable(scope.source()) ? withRouteGraphSvgContinuation(scope, use) : undefined)
+  const scope = writableRouteGraphRequest(request)
+  return scope && withRouteGraphSvgContinuation(scope, use)
 }
 
-function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value: RouteGraphSvgContinuation) => T): T {
+/** The selected, checked layout of a writable scope and its deferred
+ * emission. */
+export function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value: RouteGraphSvgContinuation) => T): T {
   const request = scope.request, plan = resolvedRenderExecutionPlanOf(request)
   if (plan.family.id !== 'flowchart' && plan.family.id !== 'state') throw new TypeError('Certified graph staging requires the enrolled graph family')
   const strategy = familyLayoutPolicy(plan.family.id, request).strategy
