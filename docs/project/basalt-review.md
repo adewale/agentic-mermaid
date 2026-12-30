@@ -6921,3 +6921,45 @@ all minor, confirmed by cross-examination (one narrowed). Not merged yet.
   have the candidate tests assert the relation (selected no worse than the alternative) rather than a number.
 - **Response:** Fixed in `4e1ed4818`: frankenmermaid-14 leaves the route-finishing table; the balanced-candidate test asserts that the selected score is the selected strategy's and that each unselected alternative is worse at the criterion the preference names; the candidate test asserts the survivor's selected score equals its compared score. The two clear sources keep their 0-crossing assertion, which is that test's contract. These are regression guards: output did not change.
 
+## Round 93 (30 December 2026, about 13:20-13:32 UTC, pre-merge)
+
+Pre-merge round on `d8d198b26` (`basalt/scene-written-connector`: `da32e95f2`, `e86a581b0`, `d8d198b26`)
+against `ca827da88`. The change makes verify's connector and State note-leader records and the Basalt writer's
+certify-render records one function's output (`routeSceneConnector` / `routeSceneLeader`), holding the
+numbers the SVG is written with; the writer builds those marks only when a record is kept, inside the
+deferred-projection scope. Claimed: 0 SVG and certificate changes over 4,592 real renders, 5,776 steps,
+3,405 reviewer cases and 700 fans; writer-against-verify connector record differences in flat looks 4,716 to
+0 (real), 12,053 to 0 (steps), 57,000 to 0 (fans); certify about 3 percent slower, plain within noise. Both
+reviewers: the records agree over 440 public renders in all 16 looks with plain, certify, late reads, warm
+renders and strict; plain equals certify; the recorder's throw is unreachable; the merge onto `f41303290` is
+clean. Two findings, both minor, confirmed by cross-examination (both narrowed). Not merged yet.
+
+### R93-1. Minor. Sketched looks round an authored stroke width twice
+
+- **Where:** `src/basalt/paint/scene-marks.ts` (`sceneConnectorFields` applying `writtenStroke`, about 81 and
+  102-106); consumed by `src/scene/rough-backend.ts` (about 555 and 634, `strokeWidth * widthRatio`).
+- **Claim:** the Scene connector mark now stores the width already spelled at 12 significant digits, and the
+  sketch backends multiply that by their ratio and format again, so an authored width with more than 12
+  significant digits writes different bytes: `flowchart LR` with `linkStyle 0 stroke-width:3.123456789012345px`
+  in blueprint writes `4.37283950461` against `4.37283950462` at the base, and the certificate's output digest
+  follows; 6 of 224 generated renders in five sketched looks. Cross-examination: narrowed; 0 of the 657 real
+  diagrams author such a width and the real census found 0 SVG changes in every look, the difference is about
+  1e-11 (G1b's passing numeric class), no certificate status changes, and keeping the authored width on the
+  mark (spelling at two sites) would make the records equal by convention rather than by construction.
+- **Suggested change:** keep the code, record the class (generated widths over 12 significant digits, sketched
+  looks, G1b), and scope the "0 SVG changes" claim to real input.
+- **Response:**
+
+### R93-2. Minor. The public viewBox takes a connector's stroke from one of two records, chosen by whether certification was asked
+
+- **Where:** `src/basalt/svg/graph-document.ts` (`connectorPaintReadBounds(node ?? mark.painted, ...)`, about
+  385; `singleCubic`, about 461; the writer's copied stroke defaults, about 251 and 288).
+- **Claim:** a plain render computes each connector's envelope from the writer's painted stroke, a certify,
+  verify, strict or late-read render from the Scene mark; they agree only because the writer repeats the
+  Scene constructor's stroke defaults by hand. Reading `painted` at both sites is byte-identical over 217 real
+  Flowchart and State diagrams in two looks. Cross-examination: confirmed, narrowed to the stroke (the
+  markers are the same objects on both sides; labels and invisible links add no bounds); no input differs
+  today; sketched looks never reach this writer.
+- **Suggested change:** the envelope always reads `mark.painted`; the Scene mark feeds only the record.
+- **Response:**
+
