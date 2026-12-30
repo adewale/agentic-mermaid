@@ -1,6 +1,6 @@
 import { DEFAULTS } from '../theme.ts'
 import { directEmissionWorkOf, retainDirectPaintReadEmission } from './direct-paint-emission.ts'
-import { stagedLabelCount, stagedCheckerOperations, stagedPaint } from './staged-paint.ts'
+import { stagedSources, stagedRequests, stagedLabelCount, stagedCheckerOperations, stagedPaint } from './staged-paint.ts'
 import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { finalizeOwnedScene } from './owned-data.ts'
 import { isBuiltinDefaultBackend } from './backend.ts'
@@ -222,6 +222,20 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
   return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, labels(), { outputSupported: supported }), paint), layout)
 }
 
+/** Only a verifier keeping both outputs requests staged evidence. Layout,
+ * Code Mode and uncached verification retain their original draw. */
+export function requestStagedPaint(request: ResolvedRenderRequest, layout: FamilyLayoutResult): void {
+  if (!stagedSources.has(layout.positioned) || request.output !== 'svg') return
+  // The direct mark and the graph writer can disagree on visibility
+  // after a palette variable resolves (e.g. a transparent background).
+  // The latter can also round a custom stroke width before inspection.
+  const { colors, font, styled, style } = request.appearance
+  if (styled || style || font !== 'Inter' || colors.bg !== DEFAULTS.bg || colors.fg !== DEFAULTS.fg || colors.shadow
+    || colors.line !== undefined || colors.accent !== undefined || colors.muted !== undefined || colors.surface !== undefined || colors.border !== undefined) return
+  if (request.renderOptions.graphLayout?.viewport && resolvedRenderExecutionPlanOf(request).family.id === 'agentflow') return
+  stagedRequests.add(layout.positioned)
+}
+
 /** A staged graph writer checks the same ordered paint and projected
  * labels as the original direct draw, but starts the checker at zero
  * (decision 15). Its receipt can use a completed predicate traversal
@@ -229,12 +243,6 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
  * reset. If capture or either checker limit was reached, the ordinary
  * writer must make its own decision, even if the issues list is full. */
 export function stagedDrawingCertificate(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification | undefined {
-  // The direct mark and the graph writer can disagree on visibility
-  // after a palette variable resolves (e.g. a transparent background).
-  // The latter can also round a custom stroke width before inspection.
-  const { colors, font, styled, style } = request.appearance
-  if (styled || style || font !== 'Inter' || colors.bg !== DEFAULTS.bg || colors.fg !== DEFAULTS.fg || colors.shadow
-    || colors.line !== undefined || colors.accent !== undefined || colors.muted !== undefined || colors.surface !== undefined || colors.border !== undefined) return undefined
   const entry = direct.get(layout)?.get(request), proof = entry?.certification, paint = entry?.drawing.paint
   if (!proof || !paint || !entry?.drawing.written || !entry.drawing.preparedText) return undefined
   const capture = directEmissionWorkOf(paint)
@@ -244,7 +252,6 @@ export function stagedDrawingCertificate(request: ResolvedRenderRequest, layout:
   const operations = stagedCheckerOperations.get(paint)
   if (operations === undefined) return undefined
   if (stagedLabelCount.get(layout.positioned) !== checks.labels) return undefined
-  if (request.renderOptions.graphLayout?.viewport && resolvedRenderExecutionPlanOf(request).family.id === 'agentflow') return undefined
   const staged = stagedPaint.get(paint)
   if (!staged) return undefined
   if (staged !== paint) {

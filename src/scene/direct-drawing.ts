@@ -1,4 +1,4 @@
-import { createStagedTextCapture, stagedLabelCount } from './staged-paint.ts'
+import { createStagedTextCapture, stagedRequests } from './staged-paint.ts'
 import { pageRectFor } from './backend.ts'
 import type { StyleSpec } from './style-registry.ts'
 import { drawingHeaderFields, type DrawingDocument, type DrawingFactory, type DrawingProducer } from './drawing.ts'
@@ -318,7 +318,7 @@ export function drawDirect(
   // positioned.ts grants ownership only to the enrolled family's original
   // producer. Borrowed producers may inspect even an unused group's .svg.
   const privateGroups = owned && !external
-  const staged = privateGroups && certified && crossChecks && stagedLabelCount.has(context.positioned)
+  const staged = privateGroups && certified && crossChecks && stagedRequests.has(context.positioned)
     ? createStagedTextCapture(context.colors.font ?? 'Inter') : undefined
   // That producer's drawing is trusted as written (owner decision 17): only
   // its paints and work limits are checked. A borrowed producer is still

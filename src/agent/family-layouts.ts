@@ -5,7 +5,8 @@ import { captureRenderScope } from '../shared/render-scope.ts'
 import { observeWork } from '../performance-observations.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { frameContains, RENDERED_ROUNDING } from '../shared/frame-containment.ts'
-import { positionedPaintCertification, retainedLayoutCertificate, validatePositionedDrawing } from '../scene/positioned.ts'
+import { performanceExperimentEnabled } from '../experimental-performance.ts'
+import { positionedPaintCertification, requestStagedPaint, retainedLayoutCertificate, validatePositionedDrawing } from '../scene/positioned.ts'
 import { lateCertificateRead } from '../shared/late-certificate.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
 import { PaintLayoutCertificationError, retainRenderedPaintCertification, type PaintLayoutCertification } from '../scene/paint-certification.ts'
@@ -153,6 +154,8 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
     // first read of the layout's certificate (plan decision 45). The drawing
     // is validated on every call either way.
     if (certificationAsked(request) || options.debug) {
+      const keeping = verifyKeeping()
+      if (keeping.svg && keeping.layout && performanceExperimentEnabled('output-cache')) requestStagedPaint(request, result)
       const certification = positionedPaintCertification(request, result)
       if (request.renderOptions.layoutSafety === 'strict' && certification.status !== 'passed') throw new PaintLayoutCertificationError(certification)
       retainRenderedPaintCertification(rendered, certification)

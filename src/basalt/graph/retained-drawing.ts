@@ -4,7 +4,7 @@ import type { MermaidGraph, PositionedGraph } from '../../types.ts'
 import { drawRouteScene } from '../paint/scene-marks.ts'
 import { drawingAppearance, keptDrawing, prepareRouteDrawing, type RouteDrawingData } from '../svg/route-graph-source.ts'
 import type { CertifiedRouteRead } from './candidate-selection.ts'
-import { stagedLabelCount } from '../../scene/staged-paint.ts'
+import { stagedSources, stagedRequests } from '../../scene/staged-paint.ts'
 import { routePositionedGraph } from './final-fields.ts'
 
 // The rows a positioned Flowchart, State, Swimlane or Agentflow view was
@@ -12,14 +12,30 @@ import { routePositionedGraph } from './final-fields.ts'
 // default SVG does. A family that draws its own way (Use Case) does not load
 // these, and with them the route paint.
 
+/** Reject paints that might change visibility or geometry on the way
+ * from the source to the written SVG. Opaque hex colours need no CSS
+ * resolution. Widths and dash lengths in this subset are exact integers
+ * in both readers and have the same spelling after numeric formatting.
+ * Even an unused declaration matters to the staged writer's admission. */
+function sharedGraphPaint(graph: MermaidGraph): boolean {
+  for (const declarations of [graph.classDefs, graph.nodeStyles, graph.linkStyles]) for (const style of declarations.values()) {
+    for (const [key, value] of Object.entries(style)) {
+      if (key === 'fill' || key === 'stroke' || key === 'color') {
+        if (!/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(value)) return false
+      } else if (key === 'stroke-width') {
+        if (!/^\d{1,3}(?:px)?$/.test(value)) return false
+      } else if (key === 'stroke-dasharray') {
+        if (!/^\d{1,3}(?: +\d{1,3})*$/.test(value)) return false
+      } else return false
+    }
+  }
+  return true
+}
+
 /** Keep the rows of the layout's view for its drawing; the canvas is the view's own. */
 export function retainRouteDrawing(data: RouteDrawingData, positioned: PositionedGraph, graph?: MermaidGraph): PositionedGraph {
-  // Even an unused width can make the staged writer decline. Authored
-  // paints may change visibility or width as they are resolved and written.
-  // Ask the original graph, before it discards unused styles.
-  const rows = { ...keptDrawing(data), staged: graph !== undefined && !graph.classDefs.size && !graph.nodeStyles.size && !graph.linkStyles.size }
-  if (rows.staged) stagedLabelCount.set(positioned, -1)
-  return retainLayout(positioned, ['nodes', 'edges', 'groups', 'title', 'notes'], rows)
+  if (graph && sharedGraphPaint(graph)) stagedSources.add(positioned)
+  return retainLayout(positioned, ['nodes', 'edges', 'groups', 'title', 'notes'], keptDrawing(data))
 }
 
 /** The selected slab's positioned graph, keeping the rows it was written from. */
@@ -29,6 +45,6 @@ export function retainedRoutePositionedGraph(read: CertifiedRouteRead, graph?: M
 
 /** Draws a view from the rows it was written from, on the view's canvas. */
 export const drawRetainedRoute: DrawingProducer<PositionedGraph> = (marks, { positioned, colors, resolved }) => {
-  const data = retainedRows<RouteDrawingData & { staged: boolean }>(positioned, positioned.nodes)
-  return drawRouteScene(marks, prepareRouteDrawing(data, drawingAppearance(resolved, colors), positioned), data.staged ? positioned : undefined)
+  const data = retainedRows<RouteDrawingData>(positioned, positioned.nodes)
+  return drawRouteScene(marks, prepareRouteDrawing(data, drawingAppearance(resolved, colors), positioned), stagedRequests.delete(positioned) ? positioned : undefined)
 }

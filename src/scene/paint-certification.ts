@@ -10,7 +10,7 @@ import { inspectScenePaintGeometry, paintFindingNames, paintPrimitiveReadSource,
 import type { SceneDoc, SceneOwner, ScenePoint, SceneTransform } from './ir.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from './transforms.ts'
 import { type MarkerPaintPiece } from './marker-paint-pieces.ts'
-import { stagedCheckerOperations } from './staged-paint.ts'
+import { stagedCheckerOperations, stagedPaint } from './staged-paint.ts'
 import { createPaintWork, directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 import { leastStretch, MIN_DEVICE_SCALE, skippableSegment } from './stroke-joins.ts'
 import { paintViewport, PAINT_ARITHMETIC_NOISE as ARITHMETIC_NOISE, type PaintViewport } from './paint-viewport.ts'
@@ -696,7 +696,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   // The direct checker's completed traversal without its capture prefix.
   // Text-index comparisons can change after rounding even when the same
   // pairs meet. Those requests always run the staged checker themselves.
-  if (!budget.exhausted && !indexedText && emissionWork?.operations !== undefined) {
+  if (!budget.exhausted && !indexedText && emissionWork?.operations !== undefined && stagedPaint.has(inspection)) {
     stagedCheckerOperations.set(inspection, budget.operations - emissionWork.operations)
   }
   if (budget.exhausted) issue({ code: 'CHECK_BUDGET', message: `Occlusion checking reached its ${MAX_OCCLUSION_PAIRS}-pair or ${MAX_OCCLUSION_OPERATIONS}-operation limit` })
