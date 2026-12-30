@@ -6,7 +6,6 @@
 import type { PositionedClassDiagram, PositionedClassNamespace, PositionedClassNode, PositionedClassNote, PositionedClassRelationship } from '../../../class/types.ts'
 import { cardPaint } from './paint.ts'
 import { boxOf, type ClassPlacement, frameTitleBlock, pointOf, routePoints } from './place.ts'
-import { drawableLinkTarget } from '../../../output-security.ts'
 
 export function positionedClassView(placement: ClassPlacement): PositionedClassDiagram {
   const { model, slab } = placement, diagram = model.diagram
@@ -25,7 +24,7 @@ export function positionedClassView(placement: ClassPlacement): PositionedClassD
       x: b.x, y: b.y, width: b.width, height: b.height,
       headerHeight: card.headerHeight, attrHeight: card.attrHeight, methodHeight: card.methodHeight,
       ...(cls.className ? { className: cls.className } : {}),
-      ...(drawableLinkTarget(cls.href) ? { href: cls.href, ...(cls.tooltip !== undefined ? { tooltip: cls.tooltip } : {}) } : {}),
+      ...(model.classLinks[card.node] !== undefined ? { href: model.classLinks[card.node]!, ...(cls.tooltip !== undefined ? { tooltip: cls.tooltip } : {}) } : {}),
       ...(paint ? { inlineStyle: paint } : {}),
       labelBlock: text.label,
       attributeBlocks: [...text.attributes],

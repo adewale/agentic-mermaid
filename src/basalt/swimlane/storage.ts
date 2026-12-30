@@ -88,7 +88,7 @@ class SwimlaneGeometry {
       const nodes = input.nodes.map((row, at) => {
         const source = placedGraph.nodes.get(row.source.id)!
         const drawing = rows.nodes[at]!, text = placedText.nodes[at]!, classes = drawing.classNames ? [...drawing.classNames] : undefined
-        const metadata = graphNodeMetadata(source.id, source, drawing.inlineStyle, classes)
+        const metadata = graphNodeMetadata(source.id, source, drawing.inlineStyle, classes, drawing.link)
         const node: Node = { ...metadata.beforeGeometry, ...metadata.afterGeometry }
         const fields = [...Object.keys(metadata.beforeGeometry), 'x', 'y', 'width', 'height', ...Object.keys(metadata.afterGeometry)]
         this.#fields.set(node, fields)

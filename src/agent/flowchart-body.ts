@@ -617,7 +617,7 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
     if (idx === 'default' || idx < graph.edges.length) lines.push(`  linkStyle ${idx} interpolate ${curve}`)
   }
   for (const node of graph.nodes.values()) {
-    if (node.href) lines.push(`  click ${node.id} href ${quoteValue(node.href)}`)
+    if (node.href !== undefined) lines.push(`  click ${node.id} href ${quoteValue(node.href)}`)
   }
 
   return lines.join('\n') + '\n'

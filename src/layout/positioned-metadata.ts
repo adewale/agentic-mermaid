@@ -7,7 +7,6 @@
 import type { PositionedNode, PositionedGroup, MermaidNode, MermaidSubgraph, StateNoteSpec } from '../types.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { prepareDisplayText, type LabelContent } from '../shared/display-text.ts'
-import { drawableLinkTarget } from '../output-security.ts'
 
 /** The positioned graph's own copy of an authored label reading. The wrapper
  * is the authored graph's; its display plan is ours (a caller-built plan
@@ -18,8 +17,9 @@ export function ownedLabelContent(content: LabelContent): LabelContent {
 }
 
 /** Authored node metadata around the legacy producer's four numeric fields.
- * The two parts preserve field insertion order without carrying geometry. */
-export function graphNodeMetadata<Classes extends readonly string[] | undefined>(id: string, node: Pick<MermaidNode, 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'borders' | 'floatingNoteId' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'iconForm' | 'href'>, inlineStyle: PositionedNode['inlineStyle'], classNames: Classes) {
+ * The two parts preserve field insertion order without carrying geometry.
+ * `link` is the node's drawn link, decided where its row is read (RouteNode). */
+export function graphNodeMetadata<Classes extends readonly string[] | undefined>(id: string, node: Pick<MermaidNode, 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'borders' | 'floatingNoteId' | 'semanticShape' | 'icon' | 'image' | 'imageFrame' | 'iconForm'>, inlineStyle: PositionedNode['inlineStyle'], classNames: Classes, link: string | undefined) {
   return {
     beforeGeometry: {
       id, label: node.label,
@@ -36,7 +36,7 @@ export function graphNodeMetadata<Classes extends readonly string[] | undefined>
       ...(node.image ? { image: node.image } : {}),
       ...(node.imageFrame ? { imageFrame: node.imageFrame } : {}),
       ...(node.iconForm ? { iconForm: node.iconForm } : {}),
-      ...(drawableLinkTarget(node.href) ? { href: node.href } : {}),
+      ...(link !== undefined ? { href: link } : {}),
     },
   }
 }

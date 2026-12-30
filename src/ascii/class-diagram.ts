@@ -609,7 +609,10 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
     paintTerminalNote(doc, box, box.lines, owner, ascii)
   }
   joinUnmarkedEnds(doc, joins, ascii)
-  for (const cls of diagram.classes) if (drawableLinkTarget(cls.href)) doc.text(0, doc.height + 1, classLinkFooterText(cls.id, cls.href!), { owner: { id: cls.id, kind: 'node' }, role: 'text' })
+  for (const cls of diagram.classes) {
+    const href = drawableLinkTarget(cls.href)
+    if (href !== undefined) doc.text(0, doc.height + 1, classLinkFooterText(cls.id, href), { owner: { id: cls.id, kind: 'node' }, role: 'text' })
+  }
   if (diagram.title) {
     const lines = wrapText(displayText(normalizeBrTags(diagram.title)), targetWidth),
       titled = new TerminalDocument(Math.max(doc.width, ...lines.map(visualWidth)), doc.height + lines.length + 1)

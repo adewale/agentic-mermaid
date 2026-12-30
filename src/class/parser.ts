@@ -1052,6 +1052,13 @@ export function parseAuthoredClassInteraction(line: string): ReturnType<typeof p
 //   direction LR              (TB | BT | LR | RL)
 // ============================================================================
 
+/** The class diagram a render view draws: the one reading of its source
+ * that its layout and the actions sidecar (its links, verify's
+ * LINK_NOT_DRAWN) share. */
+export function parseClassDrawing(source: { readonly familyLines: string[]; readonly authoredFamilyLines?: string[] }): ClassDiagram {
+  return parseClassDiagram(source.familyLines, source.authoredFamilyLines ?? source.familyLines)
+}
+
 /**
  * Parse a Mermaid class diagram.
  * Expects the first line to be "classDiagram".

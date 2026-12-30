@@ -1929,9 +1929,10 @@ export type LayoutWarning =
    */
   | { code: 'EVENT_SOURCE_TYPE'; node: NodeId; source: NodeId; message: string }
   | { code: 'INEFFECTIVE_CONFIG'; field: string; message: string }
-  /** An authored link the drawing leaves out because drawableLinkTarget
+  /** A link the drawing reads and leaves out because drawableLinkTarget
    * refuses its target (empty, an unsafe scheme or a control character). The link
-   * stays in the source and the typed body; `target` is the element it is on.
+   * stays in the source and the typed body; `target` is the element it is on,
+   * `href` the target as the drawing reads it (the actions sidecar's record).
    * Lint, never flips verify.ok. */
   | { code: 'LINK_NOT_DRAWN'; target: string; href: string; line?: number; message: string }
   /** Authored paint remains authoritative but fails a measurable contrast

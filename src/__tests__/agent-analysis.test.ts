@@ -6,6 +6,8 @@ describe('analyzeMermaidSource', () => {
     const result = analyzeMermaidSource(`flowchart LR
   A --> B
   B -- retry --> A
+  C
+  D
   click A call doThing()
   click B href "javascript:alert(1)"
   click C href "data:text/html,<script>bad</script>"
@@ -212,8 +214,10 @@ describe('analyzeMermaidSource', () => {
       family: 'flowchart', target: 'A', action: 'href', href: 'click.html', security: 'safe',
     }))
 
-    for (const href of ['javascript:alert(1)', 'javascript&#58;alert(1)']) {
-      const unsafe = analyzeMermaidSource(`flowchart LR\n A\n click A "${href}"`)
+    // The record carries the target the drawing reads: the render view reads
+    // an XML reference before the Flowchart grammar does.
+    for (const [authored, href] of [['javascript:alert(1)', 'javascript:alert(1)'], ['javascript&#58;alert(1)', 'javascript:alert(1)']]) {
+      const unsafe = analyzeMermaidSource(`flowchart LR\n A\n click A "${authored}"`)
       expect(unsafe.ok).toBe(true)
       if (unsafe.ok) expect(unsafe.value.actions[0]).toEqual(expect.objectContaining({
         family: 'flowchart', target: 'A', action: 'href', href, security: 'unsafe',

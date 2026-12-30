@@ -21,3 +21,11 @@ export function kanbanTicketUrl(base: string, ticket: string): string | undefine
   if (!base || !ticket) return undefined
   return base.replaceAll('#TICKET#', encodeURIComponent(ticket))
 }
+
+/** A card's link target: its ticket as the card shows it (String(ticket)) in
+ * the configured base. The one reading the drawing and the actions sidecar
+ * share. */
+export function kanbanTaskLink(base: string, task: { readonly metadata: Readonly<Record<string, unknown>> }): string | undefined {
+  const ticket = task.metadata.ticket
+  return ticket ? kanbanTicketUrl(base, String(ticket)) : undefined
+}

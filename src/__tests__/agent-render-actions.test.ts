@@ -160,11 +160,13 @@ describe('renderer-neutral action surface', () => {
   })
 
   test('SVG disposition requires actual embedded metadata and a rendered target', () => {
+    // A click on no node links nothing: the drawing reads no link, so no
+    // action names one.
     const missing = renderMermaidWithActions('flowchart LR\n  A\n  click Missing href "https://example.com"', { format: 'svg' })
-    expect(missing.actionSurface.actions[0]).toEqual(expect.objectContaining({
-      target: 'Missing', disposition: 'sidecar-only',
-    }))
-    expect(missing.actionSurface.actions[0]!.region).toBeUndefined()
+    expect(missing.actionSurface.actions).toEqual([])
+    // A link the SVG does not carry (its target is refused) stays sidecar-only.
+    const refused = renderMermaidWithActions('flowchart LR\n  A\n  click A href "javascript:alert(1)"', { format: 'svg' })
+    expect(refused.actionSurface.actions[0]).toEqual(expect.objectContaining({ target: 'A', security: 'unsafe', disposition: 'sidecar-only' }))
   })
 
   test('strict SVG strips inert href text for flowchart and class targets', () => {

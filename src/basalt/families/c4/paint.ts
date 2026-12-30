@@ -8,7 +8,7 @@ import { escapeAttr } from '../../../multiline-utils.ts'
 import { C4_ELEMENT_DASH, c4Appearance, c4ElementDashed, effectiveC4Shape } from '../../../c4/config.ts'
 import { FLOWCHART_DOTTED_DASH, diagramTitleFields, resolveRenderStyle, type ResolvedRenderStyle } from '../../../styles.ts'
 import { toneOnFill, resolveInlineNodeTextColor } from '../../../color-resolver.ts'
-import { drawableLinkTarget } from '../../../output-security.ts'
+import { drawableLinkTarget, linkInMode } from '../../../output-security.ts'
 import { allocateGeneratedId } from '../../../shared/generated-identity.ts'
 import { topRoundedRectPath } from '../../../scene/rounded-rect-paths.ts'
 import { resolveRoleStyle } from '../../../scene/style-registry.ts'
@@ -36,7 +36,7 @@ export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
   const style = resolveRenderStyle(ctx.resolved.renderOptions, undefined, ctx.resolved.styleFace)
   const font = ctx.colors.font ?? 'Inter', transparent = ctx.resolved.renderOptions.transparent ?? false
   const markerResources = c4MarkerResources(positioned.edges, style)
-  const link = (value: string | undefined): string => { const href = drawableLinkTarget(value, ctx.resolved.renderOptions.security); return href ? ` data-href="${escapeAttr(href)}" role="link" tabindex="0"` : '' }
+  const link = (value: string | undefined): string => { const href = linkInMode(drawableLinkTarget(value), ctx.resolved.renderOptions.security); return href ? ` data-href="${escapeAttr(href)}" role="link" tabindex="0"` : '' }
   const id = (owner: string, feature: string) => allocateGeneratedId(identities.generated, `c4:${owner}:${feature}`, ['c4', owner, feature])
   const shape = (owner: string, feature: string, geometry: Geometry, paint: MarkPaint, group = false) => marks.shape({ id: id(owner, feature), role: group ? 'group' : 'node', geometry, paint })
   /** The ink of a card's label and person figure, on the card's fill. */
@@ -103,7 +103,7 @@ export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
     // Inspection hooks: the drawn style, arrow presence and markers, the
     // label, and the authored C4 source (macro, endpoints, order, index, tags
     // and a safe link). Identity and relationship come from typed fields.
-    const href = drawableLinkTarget(item.effectiveLink ?? item.link, ctx.resolved.renderOptions.security)
+    const href = linkInMode(drawableLinkTarget(item.effectiveLink ?? item.link), ctx.resolved.renderOptions.security)
     const { markers } = part, label = part.labels[0]
     const attributes: MarkAttributes = {
       className: 'edge',

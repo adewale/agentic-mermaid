@@ -1,6 +1,6 @@
 import { readYamlMappingRanges } from '../shared/mermaid-yaml.ts'
 import type { Accessibility } from '../agent/types.ts'
-import type { NormalizedMermaidSource } from '../mermaid-source.ts'
+import { preservedMermaidFamilyText, type NormalizedMermaidSource } from '../mermaid-source.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
@@ -54,6 +54,12 @@ function metadataRanges(block: string, offset: number): Array<{ name: string; ke
 
 /** The first node's indentation defines the column level. All deeper levels
  * belong to the most recent column, including levels deeper than one card. */
+/** The kanban a render view draws: the one reading that its layout and the
+ * actions sidecar (its ticket links, verify's LINK_NOT_DRAWN) share. */
+export function parseKanbanDrawing(source: NormalizedMermaidSource): KanbanBody {
+  return parseKanbanDiagram(preservedMermaidFamilyText(source), source.accessibility, source)
+}
+
 export function parseKanbanDiagram(input: readonly string[] | string, accessibility: Accessibility = {}, origin?: Pick<NormalizedMermaidSource, 'originalText' | 'wrapperSource'>, onComment?: (text: string, line: number, range: { start: number; end: number }) => void): KanbanBody {
   const source = typeof input === 'string' ? input : input.join('\n')
   // Shared payload views have normalized CRLF already. A remaining CR beside

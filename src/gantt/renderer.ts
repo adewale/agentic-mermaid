@@ -40,7 +40,7 @@ import { ganttDependencyRoutes, ganttAxisLabelOffset, ganttTitleFontSize, ganttT
 import { ganttTaskState } from './task-state.ts'
 import type { GanttDrawingLayout, GanttDependencyLayout } from './types.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
-import { drawableLinkTarget } from '../output-security.ts'
+import { linkInMode } from '../output-security.ts'
 
 const GS = {
   barRadius: 3,
@@ -416,7 +416,7 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   const hrefByTask = new Map(layout.links.map(link => [link.taskIndex, link.href]))
   for (const bar of layout.bars) {
     const section = layout.sections[bar.sectionIndex]?.label
-    const safeHref = drawableLinkTarget(hrefByTask.get(bar.taskIndex), options.security)
+    const safeHref = linkInMode(hrefByTask.get(bar.taskIndex), options.security)
     const taskKey = bar.id ?? bar.label
     const state = ganttTaskState(bar.tags)
     const { critical, active, done } = state

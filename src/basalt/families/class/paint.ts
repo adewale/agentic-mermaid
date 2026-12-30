@@ -29,7 +29,6 @@ import { buildShadowDefs, buildStyleBlock, type DiagramColors, svgOpenTag } from
 import type { Point, RenderContext } from '../../../types.ts'
 import { type ClassModel, type ClassRelationText, roleText } from './model.ts'
 import { boxOf, type ClassPlacement, type ClassRoute, pointOf, routePoints } from './place.ts'
-import { drawableLinkTarget } from '../../../output-security.ts'
 
 const MEMBER_FONT_SIZE = 11
 const ANNOTATION_FONT_SIZE = 10
@@ -138,7 +137,7 @@ function drawCard<T>(marks: DrawingFactory<T>, placement: ClassPlacement, card: 
   }
   const annotationAttr = cls.annotation !== undefined ? ` data-annotation="${escapeAttr(cls.annotation)}"` : ''
   const classAttr = cls.className ? ` ${escapeAttr(cls.className)}` : '', dataClass = cls.className ? ` data-class="${escapeAttr(cls.className)}"` : ''
-  const href = interaction ? drawableLinkTarget(cls.href) : undefined
+  const href = interaction ? model.classLinks[card.node] : undefined
   const link = href ? ` data-href="${escapeAttr(href)}" role="link" tabindex="0"` : ''
   const open = `<g class="class-node${classAttr}" data-id="${escapeAttr(cls.id)}" data-label="${escapeDisplayAttr(cls.label)}"${annotationAttr}${dataClass}${link}>`
   const children: Child<T>[] = []

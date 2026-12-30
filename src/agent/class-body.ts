@@ -585,7 +585,7 @@ export function renderClass(body: ClassBody, writeTitle = true): string {
   for (const name of classDefWritingOrder(body)) lines.push(classStyleStatement(`  classDef ${name} `, body.classDefs![name]!, ownStyleDeclarations(body.classDefDeclarations, name)))
   for (const c of body.classes) {
     if (c.style) lines.push(classStyleStatement(`  style ${quoteDirectiveTarget(c.id)} `, c.style, c.styleDeclarations))
-    if (c.href) {
+    if (c.href !== undefined) {
       lines.push(`  click ${quoteIfNeeded(c.id)} href "${c.href.replace(/&/g, '&amp;').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"${c.tooltip !== undefined ? ` "${c.tooltip.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}`)
     }
   }
@@ -641,7 +641,7 @@ function cloneClass(body: ClassBody): ClassBody {
       ...(c.className ? { className: c.className } : {}),
       ...(c.style ? { style: { ...c.style } } : {}),
       ...(c.styleDeclarations ? { styleDeclarations: c.styleDeclarations.map(([key, value]) => [key, value] as StyleDeclaration) } : {}),
-      ...(c.href ? { href: c.href } : {}),
+      ...(c.href !== undefined ? { href: c.href } : {}),
       ...(c.tooltip !== undefined ? { tooltip: c.tooltip } : {}),
     })),
     ...(body.classDefDeclarations ? { classDefDeclarations: structuredClone(body.classDefDeclarations) } : {}),

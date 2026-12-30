@@ -14,7 +14,7 @@ import { parserObservationActive, observeParserStatement, observeParserMutation 
 // ============================================================================
 
 import type {
-  GanttModel, GanttModelTask, GanttTaskTag,
+  GanttClick, GanttModel, GanttModelTask, GanttTaskTag,
   GanttCalendarToken, GanttWeekday, GanttStartExpr, GanttEndExpr, GanttTickUnit,
 } from './types.ts'
 import { GanttError } from './types.ts'
@@ -167,6 +167,29 @@ function ganttSemicolonEnd(line: string): number {
   const semicolon = line.indexOf(';', colon + 1)
   const comment = trailingCommentStart(line.slice(colon + 1))
   return comment >= 0 && semicolon > colon + comment ? -1 : semicolon
+}
+
+/** A click's link target, read once: a double-quoted string (`\"` and
+ * `\\` escaped), a single-quoted one (Mermaid reads only double quotes; the
+ * author's target is plain), or else the first word. */
+function ganttClickTarget(rest: string): string {
+  const quoted = rest.match(/^"((?:\\.|[^"])*)"|^'([^']*)'/)
+  if (!quoted) return rest.split(/\s/)[0]!
+  return quoted[1] !== undefined ? quoted[1].replace(/\\(["\\])/g, '$1') : quoted[2]!
+}
+
+/** Each task's link as read: the last `click … href` naming a task id. The
+ * one reading that the drawing and the actions sidecar share. */
+export function ganttTaskLinks(model: Pick<GanttModel, 'tasks' | 'clicks'>): Array<{ taskIndex: number; click: GanttClick & { href: string } }> {
+  const taskIndexById = new Map(model.tasks.flatMap(task => (task.id ? [[task.id, task.index] as const] : [])))
+  const links = new Map<number, { taskIndex: number; click: GanttClick & { href: string } }>()
+  for (const click of model.clicks) {
+    const taskIndex = taskIndexById.get(click.taskId)
+    if (taskIndex === undefined || click.href === undefined) continue
+    links.delete(taskIndex)
+    links.set(taskIndex, { taskIndex, click: click as GanttClick & { href: string } })
+  }
+  return [...links.values()]
 }
 
 const CLICK_TASK_RE = /^click\s+[\w-]+$/i
@@ -390,7 +413,7 @@ export function parseGanttModel(lines: string[]): GanttModel {
         if (statement.name !== 'excludes' && statement.name !== 'includes' && (statement.name !== 'tickInterval' || TICK_INTERVAL_RE.test(value))) observeParserMutation('gantt', `set:${field}`, model[field], { line: lineNo, unit: 'normalized' })
       }
     } else if (statement.kind === 'click') {
-      model.clicks.push({ taskId: statement.taskId, action: statement.action, rest: statement.rest, line: lineNo })
+      model.clicks.push({ taskId: statement.taskId, action: statement.action, rest: statement.rest, ...(statement.action === 'href' ? { href: ganttClickTarget(statement.rest) } : {}), line: lineNo })
       if (parserObservationActive('gantt')) observeParserMutation('gantt', 'addClick', model.clicks.at(-1), { line: lineNo, unit: 'normalized' })
     } else if (statement.kind === 'section') {
       model.sections.push({ label: statement.value, taskIndexes: [], line: lineNo })

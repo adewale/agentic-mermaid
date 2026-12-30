@@ -1,5 +1,5 @@
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
-import { classStatementEnds, expandInlineNamespaceStatement, parseClassDiagram } from '../../../class/parser.ts'
+import { classStatementEnds, expandInlineNamespaceStatement, parseClassDrawing } from '../../../class/parser.ts'
 import { memberToString } from '../../../class/text.ts'
 import type { ClassDiagram, ClassMember } from '../../../class/types.ts'
 import { withFrontmatterTitle } from '../../../mermaid-source.ts'
@@ -8,6 +8,7 @@ import { withAccessibilityFields } from '../../../shared/accessibility-directive
 import { type DisplayTextInput, prepareDisplayText, resolveLabelContent } from '../../../shared/display-text.ts'
 import { assertClassDiagramWork } from '../../../shared/family-work-limits.ts'
 import { withParserSource } from '../../../shared/parser-source.ts'
+import { drawableLinkTarget } from '../../../output-security.ts'
 import { checkAllClassLikeAuthoredStyles } from '../../../shared/style-props.ts'
 import { FONT_SIZES, FONT_WEIGHTS, type RenderStyleDefaults, resolveRenderStyle, type ResolvedRenderStyle, STROKE_WIDTHS } from '../../../styles.ts'
 import type { RenderOptions } from '../../../types.ts'
@@ -62,6 +63,8 @@ export interface ClassModel {
   identities: IdentityTable
   /** Prepared text of diagram.classes, by diagram index. */
   classText: ClassCardText[]
+  /** The drawn link of diagram.classes (drawableLinkTarget), by diagram index. */
+  classLinks: Array<string | undefined>
   /** Prepared text of diagram.relationships, by diagram index. */
   relationText: ClassRelationText[]
   /** Prepared text of diagram.notes, by diagram index. */
@@ -74,10 +77,7 @@ export interface ClassModel {
 
 /** Parse exactly as the class family's request does, then build the tables. */
 export function admitClassModel(ctx: FamilyLayoutContext): ClassModel {
-  const diagram = withFrontmatterTitle(withAccessibilityFields(withParserSource(ctx.source, () => ctx.source.familyLines.flatMap(expandInlineNamespaceStatement), () => parseClassDiagram(
-    ctx.source.familyLines,
-    ctx.source.authoredFamilyLines ?? ctx.source.familyLines,
-  )), ctx.source.accessibility), ctx.source.frontmatter)
+  const diagram = withFrontmatterTitle(withAccessibilityFields(withParserSource(ctx.source, () => ctx.source.familyLines.flatMap(expandInlineNamespaceStatement), () => parseClassDrawing(ctx.source)), ctx.source.accessibility), ctx.source.frontmatter)
   checkAllClassLikeAuthoredStyles(diagram.classDefs, diagram.classes)
   assertClassDiagramWork(diagram)
   return classModel(diagram, ctx.renderOptions, ctx.source.originalText, ctx.styleFace, ctx.paintBackendId)
@@ -92,6 +92,7 @@ export function classModel(diagram: ClassDiagram, options: RenderOptions, source
     : preparePixelText(resolveLabelContent(text, content), { fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing })
   return {
     diagram, options, styleFace, paintBackendId, identities, classOwners, relationOwners, style,
+    classLinks: diagram.classes.map(cls => drawableLinkTarget(cls.href)),
     classText: diagram.classes.map(cls => ({
       label: roleText(style, resolveLabelContent(cls.label, cls.labelContent), 'node'),
       annotation: cls.annotation === undefined ? undefined : preparePixelText(literal(`<<${cls.annotation}>>`, true), { display: 'literal', fontSize: 10, fontWeight: 500 }),

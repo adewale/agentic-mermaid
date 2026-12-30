@@ -72,6 +72,13 @@ export function parseFlowchartRenderSource(authoredFamilyText: string, decodedFa
   }
 }
 
+/** The flowchart a render view draws: the one reading of its source that
+ * its layout and the actions sidecar (its links, verify's LINK_NOT_DRAWN)
+ * share. */
+export function parseFlowchartDrawing(source: { readonly familyBody: string; readonly authoredFamilyBody?: string }): MermaidGraph {
+  return parseFlowchartRenderSource(source.authoredFamilyBody ?? source.familyBody, source.familyBody)
+}
+
 export function parseMermaid(text: string, options: FlowchartParseOptions = {}): MermaidGraph {
   const rawLines = text.split('\n')
   const firstStatement = rawLines.find(line => line.trim().length > 0 && !line.trim().startsWith('%%'))?.trim() ?? ''

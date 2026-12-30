@@ -356,6 +356,9 @@ export function translateSequenceLabel<T extends PositionedSequenceLabel>(label:
 // ============================================================================
 
 export interface SequenceActorGeometrySpec {
+  /** The participant's menu links drawableLinkTarget passes, read once;
+   * with none, the participant draws no menu. */
+  links?: Record<string, string>
   menuBlock?: PixelTextBlock
   fontSize: number
   fontWeight: number
@@ -384,6 +387,7 @@ export function measureSequenceActorSpec(actor: Actor, style: ResolvedRenderStyl
   // An icon header is as wide as its label or its stroked glyph, whichever is wider.
   const glyphWidth = actor.type === 'participant' ? 0 : 2 * sequenceIconGlyphHalfWidth(actor.type, height) + (roleStyle?.lineWidth ?? style.nodeLineWidth)
   const width = Math.max(labelMetrics.width + paddingX * 2, minActorWidth, glyphWidth)
+  const links = drawnActorLinks(actor.links)
 
   return {
     fontSize,
@@ -393,22 +397,20 @@ export function measureSequenceActorSpec(actor: Actor, style: ResolvedRenderStyl
     paddingY,
     displayLabel,
     block,
-    ...(drawnActorLinks(actor.links) ? { menuBlock: preparePixelText(ACTOR_MENU_TEXT, { display: 'literal', fontSize: 10, fontWeight: 400 }) } : {}),
+    ...(links ? { links, menuBlock: preparePixelText(ACTOR_MENU_TEXT, { display: 'literal', fontSize: 10, fontWeight: 400 }) } : {}),
     labelMetrics,
     width,
     height,
   }
 }
 
-/** The participant's menu links drawableLinkTarget passes; with none, the
- * participant draws no menu. */
 function drawnActorLinks(links: Readonly<Record<string, string>> | undefined): Record<string, string> | undefined {
   const drawn = links ? Object.entries(links).filter(([, href]) => drawableLinkTarget(href) !== undefined) : []
   return drawn.length > 0 ? Object.fromEntries(drawn) : undefined
 }
 
 export function positionSequenceActor(actor: Actor, spec: SequenceActorGeometrySpec, centerX: number, topY: number): PositionedActor {
-  const links = drawnActorLinks(actor.links)
+  const links = spec.links && { ...spec.links }
   if (actor.type === 'participant') {
     const labelPosition = createSequenceLabelGeometry(spec.displayLabel, centerX, topY + spec.height / 2, 'middle', spec.fontSize, spec.fontWeight, spec.letterSpacing, spec.block)
     const bounds: SequenceBounds = {
