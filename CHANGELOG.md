@@ -1065,7 +1065,9 @@ read **Breaking changes** before upgrading.
   (`{ ranks: { P: 1 } }` with `T --> P` drew the unlisted Q below P): the
   pass that lengthens links now pushes every later rank on by what the move
   takes beyond the room already between them, so a rank already clear of
-  the push stays where it is drawn unhinted. A ranked group member with a lower-ranked successor in its group
+  the push stays where it is drawn unhinted, and in a group drawn against the
+  diagram's flow (`direction RL` in an LR chart) it pushes the earlier ranks,
+  which lie ahead there. A ranked group member with a lower-ranked successor in its group
   and a link leaving the group no longer fails its first layout attempts:
   partitioning reversed that link into the group's exit port. With a
   parallel long link and a self-loop

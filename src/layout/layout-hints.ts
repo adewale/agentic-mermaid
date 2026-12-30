@@ -1,6 +1,8 @@
 import type { PlacementTarget } from '../basalt/graph/place/target.ts'
 import { buildNodeToSubgraphMap } from '../basalt/graph/place/setup.ts'
-import type { GraphLayoutHints, MermaidGraph, MermaidSubgraph } from '../types.ts'
+import type { Direction, GraphLayoutHints, MermaidGraph, MermaidSubgraph } from '../types.ts'
+import { resolvedSubgraphDirections, subgraphsLiningUpChildren } from '../flowchart/subgraph-direction.ts'
+import { layoutFlow } from './geometry.ts'
 import { edgeSelectorIndices } from '../shared/edge-selectors.ts'
 import { RenderConfigError } from '../render-options-snapshot.ts'
 
@@ -67,21 +69,36 @@ export function laneLayoutHints(hints: ResolvedLayoutHints | undefined, nodes: R
   return { ranks: new Map(), adjacent: hints.adjacent.filter(ids => ids.every(id => nodes.has(id))), shortEdges: new Set() }
 }
 
-/** The nodes each node must stay behind along the flow under ranks. In a
- * container holding a nonzero rank, every node of one rank precedes every
- * node of the next; a child group sits at rank zero with all its members.
- * Placement draws them so, and a later pass that pushes a node forward (to
- * honour a link's length) pushes these along, so the ranks keep their order. */
+/** The nodes each node must stay behind along the diagram's flow under
+ * ranks. In a container holding a nonzero rank, every node of one rank
+ * precedes every node of the next along the container's drawn direction; a
+ * child group sits at rank zero with all its members. Placement draws them
+ * so, and a later pass that pushes a node forward along the diagram's flow
+ * (to honour a link's length) pushes these along, so the ranks keep their
+ * order. A container drawn against the diagram's flow (`direction RL` in an
+ * LR chart) has its later ranks behind the earlier ones; one drawn across it
+ * holds no rank order along the flow. */
 export function rankSuccessors(graph: MermaidGraph, ranks: ReadonlyMap<string, number>): ReadonlyMap<string, readonly string[]> {
   const successors = new Map<string, string[]>()
   const containers = buildNodeToSubgraphMap(graph.subgraphs)
+  const directions = resolvedSubgraphDirections(graph), linedUp = subgraphsLiningUpChildren(graph)
   const members = (group: MermaidSubgraph): string[] => [...group.nodeIds.filter(id => graph.nodes.has(id)), ...group.children.flatMap(members)]
+  // The direction a container's own layout runs in, as placement sets it: a
+  // group lining up unlinked children runs across its direction.
+  const drawn = (container: string | undefined): Direction => {
+    const own = container === undefined ? graph.direction : directions.get(container) ?? graph.direction
+    if (container === undefined || !linedUp.has(container)) return own
+    return own === 'LR' || own === 'RL' ? 'TB' : 'LR'
+  }
+  const flow = layoutFlow(graph.direction)
   const order = (container: string | undefined, groups: readonly MermaidSubgraph[]): void => {
     const nodes = [...graph.nodes.keys()].filter(id => containers.get(id) === container)
-    if (nodes.some(id => (ranks.get(id) ?? 0) !== 0)) {
+    const along = layoutFlow(drawn(container))
+    if (along.main === flow.main && nodes.some(id => (ranks.get(id) ?? 0) !== 0)) {
       const byRank = new Map<number, string[]>([[0, groups.flatMap(members)]])
       for (const id of nodes) { const rank = ranks.get(id) ?? 0; byRank.set(rank, [...byRank.get(rank) ?? [], id]) }
       const bands = [...byRank].sort(([a], [b]) => a - b).map(([, ids]) => ids).filter(ids => ids.length)
+      if (along.sign !== flow.sign) bands.reverse()
       for (let at = 1; at < bands.length; at++) for (const id of bands[at - 1]!) successors.set(id, [...successors.get(id) ?? [], ...bands[at]!])
     }
     for (const group of groups) order(group.id, group.children)

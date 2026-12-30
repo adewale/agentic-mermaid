@@ -275,6 +275,10 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // A later rank already clear of a long link's push stays where it is
   // unhinted: the push carried P down by the whole length of T ---> Q.
   { direction, body: 'T --> A\n A --> B\n B --> C\n C --> P\n T ---> Q', ranks: { P: 1 }, unmoved: 'P' },
+  // A group drawn against the outer flow keeps its ranks against it when a
+  // long link outside pushes its members: the push carried the later ranks
+  // forward along the outer flow, past the earlier ones.
+  { direction, body: 'M0_2 --> M0_0\n M0_1 --> M0_1', out: 'M1_0 --> M0_0\n N4 ----> M1_0', ranks: { M0_0: 1, M0_1: 2 }, nested: true, within: ({ TD: 'BT', BT: 'TB', LR: 'RL', RL: 'LR' } as Record<string, string>)[direction] },
   // A child group is a rank-zero item of its container: its box ends before
   // a later rank begins, also when a long link into it moves its members.
   { direction, body: 'T --> P\n subgraph G\n g1 --> g2\n end\n T -------> g1', ranks: { P: 1 } },
