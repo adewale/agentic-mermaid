@@ -212,11 +212,18 @@ function keepCertificate(owner: 'graphical-output' | 'layout-output', key: strin
   observeCache(owner, 'store', 'replace')
 }
 
+// Define an own data property even when an inherited setter would
+// intercept an assignment. On a new record most keys have no such shadow.
+function copyField(copy: Record<string, unknown>, key: string, item: unknown): void {
+  if (key in copy) Object.defineProperty(copy, key, { value: item, enumerable: true, writable: true, configurable: true })
+  else copy[key] = item
+}
+
 /** An output's copy for the cache or one caller: its certificate, frozen
  * through where it is made, is shared; the rest is an evidence copy. */
 function outputCopy<Output extends GraphicalOutput | LayoutOutput>(output: Output): Output {
   const copy: Record<string, unknown> = {}
-  for (const key of Object.keys(output)) copy[key] = key === 'layoutCertification' ? output.layoutCertification : evidenceCopy((output as unknown as Record<string, unknown>)[key])
+  for (const key of Object.keys(output)) copyField(copy, key, key === 'layoutCertification' ? output.layoutCertification : evidenceCopy((output as unknown as Record<string, unknown>)[key]))
   return (Object.isFrozen(output) ? Object.freeze(copy) : copy) as Output
 }
 
@@ -236,9 +243,7 @@ function evidenceCopy(value: unknown): unknown {
   }
   const copy: Record<string, unknown> = {}
   for (const key of Object.keys(value)) {
-    const item = evidenceCopy((value as Record<string, unknown>)[key])
-    if (key === '__proto__') Object.defineProperty(copy, key, { value: item, enumerable: true, writable: true, configurable: true })
-    else copy[key] = item
+    copyField(copy, key, evidenceCopy((value as Record<string, unknown>)[key]))
   }
   return Object.isFrozen(value) ? Object.freeze(copy) : copy
 }
