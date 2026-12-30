@@ -174,7 +174,7 @@ export function finishedFamilyLayout(d: Pick<ParsedDiagram, 'kind'>, request: Re
   const key = !options.debug && !certificationAsked(request) ? finishedLayoutKey(d.kind, request) : undefined
   const cached = key === undefined ? undefined : cachedLayoutOutput(key)
   if (cached) {
-    if (!d.kind.startsWith('family:') && resolvedRenderExecutionPlanOf(request).family.lowerScene) retainRenderedPaintCertification(cached.layout, lateLayoutCertificate(d.kind, request, options))
+    if (!d.kind.startsWith('family:') && resolvedRenderExecutionPlanOf(request).family.lowerScene) retainRenderedPaintCertification(cached.layout, cached.layoutCertification ?? lateLayoutCertificate(d.kind, request, options))
     return cached
   }
   const artifact = positionResolvedFamilyArtifact(d, request, options)
@@ -184,9 +184,14 @@ export function finishedFamilyLayout(d: Pick<ParsedDiagram, 'kind'>, request: Re
 /** Keep verify's layout as the answer a layout JSON request with the same
  * inputs would compute: the key holds the resolved inputs, never the output
  * or verify's Scene checks, and the projection is the one a layout request
- * makes. */
-export function retainVerifiedLayout(artifact: ProjectedFamilyArtifact): void {
-  if (verifyKeeping().layout) keepFinishedLayout(artifact, finishedLayoutKey(artifact.rendered.kind, artifact.request))
+ * makes. Verify's certificate `certification` is kept with it where verify
+ * drew the layout as a layout's certificate draws it, on the default backend
+ * (plan decision 104(2)); a sketch look's layout certificate reads no
+ * sketched paint, so its receipt reads its own. */
+export function retainVerifiedLayout(artifact: ProjectedFamilyArtifact, certification: PaintLayoutCertification | undefined): void {
+  if (!verifyKeeping().layout) return
+  const kept = resolvedRenderExecutionPlanOf(artifact.request).backend?.inputName === 'default' ? certification : undefined
+  keepFinishedLayout(artifact, finishedLayoutKey(artifact.rendered.kind, artifact.request), kept)
 }
 
 /** The cache key of a family's layout JSON on the positioned pipeline, when
@@ -197,9 +202,9 @@ function finishedLayoutKey(kind: ParsedDiagram['kind'], request: ResolvedRenderR
 }
 
 /** The one layout JSON store: the answer and its evidence, kept under `key`. */
-function keepFinishedLayout(artifact: ProjectedFamilyArtifact, key: string | undefined): LayoutOutput {
+function keepFinishedLayout(artifact: ProjectedFamilyArtifact, key: string | undefined, layoutCertification?: PaintLayoutCertification): LayoutOutput {
   const output: LayoutOutput = { layout: artifact.rendered, ...outputEvidence(artifact.request, artifact.layoutResult.uncertifiedLayout) }
-  if (key !== undefined) retainLayoutOutput(key, output)
+  if (key !== undefined) retainLayoutOutput(key, layoutCertification ? { ...output, layoutCertification } : output)
   return output
 }
 

@@ -5,6 +5,6 @@ import { layoutSwimlaneOnBasalt } from './layout.ts'
 import { renderStagedSwimlane } from './svg.ts'
 
 installBasaltFamily('swimlane', { layout: layoutSwimlaneOnBasalt, draw: drawRetainedRoute })
-installStagedGraphicalRenderer(renderStagedSwimlane)
+installStagedGraphicalRenderer(renderStagedSwimlane, ['swimlane'])
 
 export { renderStagedSwimlane }
