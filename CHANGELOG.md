@@ -438,7 +438,11 @@ read **Breaking changes** before upgrading.
   its error otherwise. It used to refuse every such diagram with "Final paint
   certification unverified: scene: …"; over the 656 real diagrams in each of
   the eleven sketched looks, the two calls disagreed on all 656 and now agree
-  on all 656 (392 to 414 drawn, the rest refused, in each look). An extension family
+  on all 656 (392 to 414 drawn, the rest refused, in each look). After
+  `verifyMermaid` in a sketched look, a layout receipt's certificate on the
+  same source is now verify's, as in the default look, instead of a second
+  layout and sketch (hand-drawn, 657 real diagrams: 657 redraws, 13.4 s, now
+  1, 0.5 s). An extension family
   is laid out before its parser admits the source, so a source both calls
   refuse fails with the SVG call's error. Parsed diagrams are laid out as
   before.

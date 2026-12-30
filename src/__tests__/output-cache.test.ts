@@ -117,9 +117,7 @@ const agentSteps: { shape: string, layouts: number | ((id: string, pipeline: str
   // default look); the SVG's on the installed pipeline. Elsewhere reading it
   // lays the source out again, as an uncached read does.
   { shape: 'library, receipts read', layouts: (_, pipeline) => verifiedSvgCertificate(pipeline) ? 1 : 2, entries: 2, step: source => ({ verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source)), layout: json(layoutMermaidWithReceipt(source)) }) },
-  // A sketch look's layout certificate reads no sketched paint, so verify's,
-  // which does, is not the layout's; no staged writer draws a sketch.
-  { shape: 'library, hand-drawn, receipts read', layouts: (_, pipeline) => pipeline === 'staged' ? 2 : 3, entries: 2, step: source => {
+  { shape: 'library, hand-drawn, receipts read', layouts: (_, pipeline) => pipeline === 'staged' ? 1 : 2, entries: 2, step: source => {
     const options: RenderOptions = { style: 'hand-drawn' }
     return { verify: json(verifyMermaid(source, { renderOptions: options })), svg: json(renderMermaidSVGWithReceipt(source, options)), layout: json(layoutMermaidWithReceipt(source, options)) }
   } },
