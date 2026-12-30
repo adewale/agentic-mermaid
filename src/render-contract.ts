@@ -694,6 +694,11 @@ export interface InternalRenderExecutionPlan {
   readonly family: FamilyDescriptor
   readonly backend?: BackendDescriptor
   readonly requestedBackendId?: string
+  /** The backend that draws this request's paint: a Scene plan's backend,
+   * and for a layout the one the SVG call of the same request draws with,
+   * resolved by the same decision when its certificate reads it (owner
+   * decision 108(4)). Undefined for terminal and family-SVG output. */
+  readonly paintBackend?: () => BackendDescriptor | undefined
   /** Immutable diagnostics computed from the exact admitted pre-normalization
    * config while this family execution plan is captured. */
   readonly configDiagnostics?: readonly ConfigDiagnostic[]
@@ -1936,15 +1941,22 @@ function resolveExecutionPlan(
 ): InternalRenderExecutionPlan {
   let mode: InternalRenderExecutionPlan['mode']
   let backend: BackendDescriptor | undefined
+  let paintBackend: InternalRenderExecutionPlan['paintBackend']
+  // The one backend decision for a Scene's paint, whichever output asks.
+  const paintBackendId = appearance.styled ? appearance.inferredBackend : 'default'
+  const selectPaintBackend = () => getBackendDescriptor(paintBackendId, resolutionOptions.backendPolicy)
   let requestedBackendId: string | undefined
   if (output === 'svg' || output === 'png') {
     mode = appearance.styled || family.lowerScene ? 'scene' : 'family-svg'
     if (mode === 'scene') {
-      requestedBackendId = appearance.styled ? appearance.inferredBackend : 'default'
-      backend = getBackendDescriptor(requestedBackendId, resolutionOptions.backendPolicy)
+      requestedBackendId = paintBackendId
+      const selected = backend = selectPaintBackend()
+      paintBackend = () => selected
     }
   } else if (output === 'layout') {
     mode = 'layout'
+    let selected: { readonly backend: BackendDescriptor | undefined } | undefined
+    paintBackend = () => (selected ??= { backend: selectPaintBackend() }).backend
   } else {
     mode = 'terminal'
   }
@@ -2000,6 +2012,7 @@ function resolveExecutionPlan(
     family,
     ...(backend ? { backend } : {}),
     ...(requestedBackendId ? { requestedBackendId } : {}),
+    ...(paintBackend ? { paintBackend } : {}),
     ...(configDiagnostics === undefined ? {} : { configDiagnostics }),
     ...(onConfigDiagnostic ? { onConfigDiagnostic } : {}),
     ...(certify ? { certify } : {}),

@@ -509,9 +509,13 @@ describe('a layout call parses its source only to read it', () => {
 
   // Owner decision 106(5): a source both calls refuse fails the layout call
   // with the SVG call's error class and message, asked or not: never the
-  // family hook's wrapper, nor the typed parse's errors.
+  // family hook's wrapper, nor the typed parse's errors. Owner decision
+  // 108(4): under strict safety a sketched look's layout certifies the
+  // sketched paint the SVG call draws, so the layout call draws what that
+  // call draws and refuses what it refuses.
   const failure = (run: () => unknown): { name: string; message: string } | 'drawn' => { try { run() } catch (error) { return { name: (error as Error).name, message: (error as Error).message } } return 'drawn' }
-  it.each<[string, string, RenderOptions?]>([
+  const sketchedStrict = (style: string): RenderOptions => ({ layoutSafety: 'strict', style })
+  it.each<[string, string, RenderOptions?, 'drawn'?]>([
     ['Flowchart syntax', 'flowchart TD\nA -->'],
     ['GitGraph syntax', 'gitGraph\n  com'],
     ['Mindmap syntax', 'mindmap'],
@@ -530,9 +534,14 @@ describe('a layout call parses its source only to read it', () => {
     ['an ER route', 'erDiagram\ndirection BT\nsubgraph outer\nsubgraph inner\nend\nend\ninner ||--o| inner : ""\ninner }|..|{ inner : r\nouter ||..o{ E : r'],
     ['a Flowchart layout hint', 'flowchart LR\n  A --> B', { layoutHints: { ranks: { Zq: 1 } } }],
     ['a State layout hint', 'stateDiagram-v2\n  A --> B', { layoutHints: { adjacent: [['A', 'Zq']] } }],
-  ])('%s refusal is the SVG call\'s', (_name, source, options = {}) => {
+    ['a strict hand-drawn Flowchart marker', 'graph TD\n  A --> B', sketchedStrict('hand-drawn')],
+    ['a strict watercolor State marker', 'stateDiagram-v2\n  [*] --> A', sketchedStrict('watercolor')],
+    ['a strict hand-drawn Flowchart', 'flowchart LR\n  A[Start]', sketchedStrict('hand-drawn'), 'drawn'],
+    ['a strict watercolor Sequence', 'sequenceDiagram\n  A->>B: hi', sketchedStrict('watercolor'), 'drawn'],
+    ['a strict excalidraw ER', 'erDiagram\n  A ||--o{ B : r', sketchedStrict('excalidraw'), 'drawn'],
+  ])('%s: the layout call draws or refuses as the SVG call does', (_name, source, options = {}, drawn) => {
     const svg = failure(() => renderMermaidSVGWithReceipt(source, options))
-    expect(svg).not.toBe('drawn')
+    expect(svg === 'drawn').toBe(drawn === 'drawn')
     for (const ask of ASKS) expect({ ask, failure: failure(() => layoutMermaidWithReceipt(source, { ...options, ...ask })) }).toEqual({ ask, failure: svg })
   })
 

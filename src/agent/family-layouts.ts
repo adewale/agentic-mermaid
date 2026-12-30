@@ -191,8 +191,8 @@ export function finishedFamilyLayout(d: Pick<ParsedDiagram, 'kind'>, request: Re
  * or verify's Scene checks, and the projection is the one a layout request
  * makes. Verify's certificate `certification` is kept with it where verify
  * drew the layout as a layout's certificate draws it, on the default backend
- * (plan decision 104(2)); a sketch look's layout certificate reads no
- * sketched paint, so its receipt reads its own. */
+ * (plan decision 104(2)); a sketch look's layout receipt reads its own
+ * certificate, from its own sketch. */
 export function retainVerifiedLayout(artifact: ProjectedFamilyArtifact, certification: PaintLayoutCertification | undefined): void {
   if (!verifyKeeping().layout) return
   const kept = resolvedRenderExecutionPlanOf(artifact.request).backend?.inputName === 'default' ? certification : undefined
