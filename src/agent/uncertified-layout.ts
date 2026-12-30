@@ -26,7 +26,11 @@ export function drawnLayoutWarnings(receipt: { readonly uncertifiedLayout?: Unce
 }
 
 /** `geometry` is the uncertified geometry receipt; `paintFailure` a failed
- * paint proof report safety drew anyway. Output order follows the receipts. */
+ * paint proof report safety drew anyway. A marker cover the layout's own
+ * check found (`markerCovers`, Class) names the relationships and ends; the
+ * paint proof names the same cover by the marks that paint it, so its
+ * MARKER_OCCLUDED is not repeated beside it (plan decision 104(1)). The
+ * certificate keeps every paint issue. Output order follows the receipts. */
 export function uncertifiedLayoutWarnings(geometry: UncertifiedLayoutReceipt | undefined, paintFailure: PaintLayoutCertification | undefined): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
   const classes = new Map<string, { targets: Set<string>; details: string[] }>()
@@ -42,7 +46,9 @@ export function uncertifiedLayoutWarnings(geometry: UncertifiedLayoutReceipt | u
       if (!warnings.some(warning => warning.code === 'GROUP_BREACH' && warning.group === breach.group && warning.member === breach.member)) warnings.push(breach)
     } else add(violation.kind, violation.targets, violation.detail)
   }
+  const markerCovers = geometry?.violations.some(violation => violation.kind === 'markerCovers') ?? false
   for (const issue of paintFailure?.issues ?? []) {
+    if (markerCovers && issue.code === 'MARKER_OCCLUDED') continue
     if (DRAWABLE_PAINT_FAILURES.has(issue.code)) add(issue.code, [issue.id, issue.by].filter((id): id is string => id !== undefined), `${issue.id ?? 'scene'}: ${issue.message}`)
   }
   for (const [violation, { targets, details }] of classes) {

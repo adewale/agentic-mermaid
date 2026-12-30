@@ -143,10 +143,13 @@ function expandSvgViewport(svg: string, viewport: PaintViewport): string {
   return replaceSvgRootStartTag(svg, root, rewritten.slice(0, -1) + attrs + '>')
 }
 
-/** A failed default-backend paint proof report safety drew anyway. */
+/** A failed paint proof report safety drew anyway, on a built-in backend
+ * (the default, rough or hybrid one; plan decision 104(1)). A host backend's
+ * paint is not ours to report. */
 export function reportedPaintFailure(request: ResolvedRenderRequest, certification: PaintLayoutCertification | undefined): boolean {
+  const backend = resolvedRenderExecutionPlanOf(request).backend
   return certification !== undefined && request.renderOptions.layoutSafety !== 'strict' && certification.status === 'failed'
-    && resolvedRenderExecutionPlanOf(request).backend?.inputName === 'default' && paintFailureIsDrawable(certification)
+    && backend !== undefined && isBuiltInBackend(backend.backend) && paintFailureIsDrawable(certification)
 }
 
 /** Render an exact descriptor layout result; this function never positions. */

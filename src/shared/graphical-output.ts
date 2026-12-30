@@ -40,7 +40,7 @@ export function renderedSvgDigest(value: unknown): string {
  * default-backend proof, and only
  * when paint may be clipped; other failures (covered text or markers, a
  * connector across a card, text past its region) render and verify reports
- * them (see `reportedPaintFailure`), as rough backends already rendered. */
+ * them on every built-in backend (see `reportedPaintFailure`). */
 export function paintCertificationRefuses(request: ResolvedRenderRequest, certification: PaintLayoutCertification): boolean {
   if (request.renderOptions.layoutSafety === 'strict') return certification.status !== 'passed'
   return certificationMayRefuse() && certification.status === 'failed' && resolvedRenderExecutionPlanOf(request).backend?.inputName === 'default' && !paintFailureIsDrawable(certification)
