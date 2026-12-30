@@ -1225,18 +1225,21 @@ function subgraphToPlacement<Node, Edge>(
     // so its legitimate exterior north-face contact is unaffected.
     const avoidHeader = measuredHeaderHeight > 0
     const flow = layoutFlow(graph.direction), parentDirection = turned.get(sg.id)
-    // A turned group, laid out in a direction other than its parent's, takes
-    // every route crossing it to or from a node on its parent's flow faces,
-    // title band or not: arrivals on the face its parent's flow enters a node
-    // by, departures on the face it leaves by, each meeting its member on that
-    // face too (buildRoutePortHints). Left to ELK, these ports
-    // took the group's own flow faces, which are side faces in its parent:
-    // ELK seats such ports beside the group in its layer, so whatever the
-    // group feeds starts past its far side and every band after it steps
-    // further out (frankenmermaid#14's LR channels in a TB chart drew a
-    // 6449px staircase). A route whose end inside is a group's frame keeps
-    // the sides below, as no member port meets it there (mermaid#6337's links
-    // between stores, drawn straight from frame to frame).
+    // A turned group, laid out in a direction other than its parent's, pins
+    // every route crossing it to or from a node to its parent's flow faces:
+    // arrivals on the face its parent's flow enters a node by, departures on
+    // the face it leaves by, each meeting its member on that face too
+    // (buildRoutePortHints). The face is pinned; under a title wider than the
+    // group's content, route finishing can still enter by a side face (a TB
+    // chart's `subgraph G[Turned group with a long title]` with `direction
+    // LR`, review round 83's t1). Left to ELK, these ports took the group's
+    // own flow faces, which are side faces in its parent: ELK seats such ports
+    // beside the group in its layer, so whatever the group feeds starts past
+    // its far side and every band after it steps further out
+    // (frankenmermaid#14's LR channels in a TB chart drew a 6449px
+    // staircase). A route whose end inside is a group's frame keeps the sides
+    // below, as no member port meets it there (mermaid#6337's links between
+    // stores, drawn straight from frame to frame).
     const parentFlow = parentDirection === undefined ? undefined : layoutFlow(parentDirection)
     target.node(elkNode).ports = ports.map(port => {
       if (parentFlow && !port.groupEnd) return { id: port.id, layoutOptions: { 'elk.port.side': elkPortSide(port.direction === 'in' ? parentFlow.targetSide : parentFlow.sourceSide) } }
