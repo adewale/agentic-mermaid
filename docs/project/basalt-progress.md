@@ -71,7 +71,19 @@ session). Decisions 1-108 (plan §10) set the rules; the performance programme
   staged-writer dispatch (decision 106(3)), +243 B the header splitter that reads a reference-spelled keyword
   (round 89); both run on every render. Known, not fixed: two arrowheads landing 3-5 px apart on one node face
   (strict refuses the paint) occur only under self-contradictory adjacency hints; 0 of 656 unhinted real
-  diagrams in the default and hand-drawn looks. Next: CI machine 2's finding H on `basalt/entity-header-2`.
+  diagrams in the default and hand-drawn looks. Decision 110 (11:41): a character reference is content, never syntax, with one
+  admitted reading for every surface, on `basalt/reference-content`; it supersedes finding H's header fix.
+  Merged at 13:10: #636 (decisions 105 and 109, rounds 83 and 92): a turned subgraph's routes meet its
+  parent's flow faces beside their members. Over the 657 real diagrams 4 SVGs change, all better, 0 worse, 0
+  certification changes (`quality:impact`, integrator's run): `mermaid-rs-renderer-152` crossings 8 to 1, bends
+  32 to 28, no shared run; frankenmermaid-14 sprawl cleared, crossings 31 to 23, bends 79 to 115; official
+  flowchart #100 bends 7 to 2; mermaid-6066 bends 6 to 2. The frozen digest moves to `ef13a3d4f6884726` over
+  1,312 renders (official flowchart #100, frankenmermaid-14 and mermaid-6066). Known, not fixed:
+  frankenmermaid-14's `siblingRowSplit` (Q's children HC and OTHER), already drawn at the base and hidden there
+  by a 32 px overlap; its cause is a feedback edge making R a second parent of OTHER, and fixing it means
+  redesigning the rs-renderer#29 guard (three variants measured, each worse on rs-renderer#29); generated
+  `cyc:RL/TB` and `cyc:RL/BT` go from 1 to 2 crossings and a `rowMixed:BT/BT` route leaves its group and
+  returns (0 real).
 - **Merged 30 December, 03:50-06:15 UTC:** option B (`88e89617d`, round 82): a plain layout call parses
   only to diagnose a failure. Certificates frozen where made and shared by the output cache (`c16204ce2`,
   round 80). Decision 106(5) (`5dcc75d69`, round 84): the layout call fails with the SVG call's own error
@@ -141,7 +153,7 @@ session). Decisions 1-108 (plan §10) set the rules; the performance programme
   `5858019d7`: paired 0.639 [0.629, 0.649], 0 beyond the band, G8 passes. CI machine
   2: correctness pass `abcce41a7` against `a9146058d`, 457,168 answers a side, every
   difference classed; the pass on `5858019d7` is running.
-- **Gates.** G1: digest `ea5180c20df5db26` over 1,312 renders (since edge names,
+- **Gates.** G1: digest `ef13a3d4f6884726` over 1,312 renders since #636 (`ea5180c20df5db26` from edge names,
   decision 94; `6025a75ffcc61603` before). Perf check 22:21 on `08308d1bc`: paired
   0.643 [0.633, 0.654] of public, 0 of 217 beyond the A/A band; G8 passes
   (Flowchart +69.8 KB, State +73.9 KB gzip over `9dd3e47`, median family -2.2 KB);

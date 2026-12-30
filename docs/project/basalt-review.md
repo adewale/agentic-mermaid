@@ -6898,7 +6898,7 @@ all minor, confirmed by cross-examination (one narrowed). Not merged yet.
 - **Suggested change:** Basalt states the contract once: an explicit `agentic.layered.*` node option on a
   turned member with boundary routes, which the kernel rule keys on instead of inferring it; correct the two
   comments ("a group laid out vertically, such as a turned group").
-- **Response:**
+- **Response:** Fixed in `dd1bb93eb`: a turned member's boundary hint carries `boundaryOrder`, its placement input the registered option `agentic.layered.northSouthPorts.boundaryOrder`, and `chainBoundaryDummies` runs only under it, reading every port's index (a missing one throws; the port-list fallback is gone). The comments say Basalt fixes the order and the kernel binds it, and that the boundary-end cycle rule reaches any group laid out on its own. Output byte-identical: the option is set on exactly the nodes where the inferred rule fired, over the 657 real diagrams and 64 generated turned cases.
 
 ### R92-2. Minor. The new test re-implements the shared crossing predicate
 
@@ -6907,7 +6907,7 @@ all minor, confirmed by cross-examination (one narrowed). Not merged yet.
   the shared visible-route predicate the file already imports from. Both give 0 at the head and 3 at the
   parent.
 - **Suggested change:** assert `countEdgeCrossings(...)` is 0.
-- **Response:**
+- **Response:** Fixed in `7a49e54f1`: the member-row exit case asserts `countEdgeCrossings` is 0; with the parent's kernel and setup it reads 3, and the exits rise above their members.
 
 ### R92-3. Minor. Counts produced by the code under test are re-pinned on each layout commit
 
@@ -6919,5 +6919,5 @@ all minor, confirmed by cross-examination (one narrowed). Not merged yet.
   pattern was already at the base.
 - **Suggested change:** drop f14 from the route-finishing table (or assert its contract without counts), and
   have the candidate tests assert the relation (selected no worse than the alternative) rather than a number.
-- **Response:**
+- **Response:** Fixed in `4e1ed4818`: frankenmermaid-14 leaves the route-finishing table; the balanced-candidate test asserts that the selected score is the selected strategy's and that each unselected alternative is worse at the criterion the preference names; the candidate test asserts the survivor's selected score equals its compared score. The two clear sources keep their 0-crossing assertion, which is that test's contract. These are regression guards: output did not change.
 
