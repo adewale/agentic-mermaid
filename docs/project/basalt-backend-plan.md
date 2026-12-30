@@ -2891,6 +2891,25 @@ Separately, the existing property and model-based work is surveyed for cheap pro
 parser or decoder's surfaces agree by test of a law (round trip, surface agreement, protected-token
 transparency, a lexer's state table) rather than by enumerated cases.
 
+**Decision 112** (30 December 2026, owner: "Yes to 3 and 5"). (3) The draft pull request into main is
+open as #654: it closes #651 and #641 and includes #646's fix, and is marked ready only after the
+remaining branches merge, the gates are re-measured on the final head, CI machine 2 finishes and the full
+test suite passes. (5) From the implicit state-machine investigation: the lazy receipt certificate becomes
+one explicit pending, done or failed value, so a read after a failed first read cannot meet half-cleared
+state, and the geometry slab's commit and rollback check that they close the innermost checkpoint, each
+with a model-based test (`basalt/lazy-cert-state`). The request-scope helper stays recorded hygiene.
+
+**Decision 113** (30 December 2026, owner: "Yes to 4 and 6"). (4) The CLI deadline supervisor settles
+once, so one `--json --timeout` call writes exactly one envelope and an exit code that matches it; one
+shared scheduler property (each request settles exactly once, and events belong to the process or worker
+that produced them) covers the CLI supervisor, the MCP render executor and the preview worker, with
+`spawn` made injectable; the editor shares one pending text-output job per render, so rapid tab changes
+cannot report a false full queue. (6) Local Code Mode keeps verify's layout, and a kept answer may serve
+a layout request only if it carries the certificate that request asked for; hosted, strict, debug and
+incomplete-proof requests are excluded; tests cover certify omitted, false and true in both fill orders.
+Measured on 1,451 real edit steps: placements and paint checks halve, library calls about 10-15% faster,
+all five outputs identical.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
