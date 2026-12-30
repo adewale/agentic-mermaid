@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 30 December 2026, about 06:30 UTC, by the integrator (owner's
+Updated 30 December 2026, about 06:15 UTC, by the integrator (owner's
 session). Decisions 1-107 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -51,7 +51,7 @@ session). Decisions 1-107 (plan §10) set the rules; the performance programme
   base (a shared-machine review run could not resolve the whole-render gain). CI machine 2: `6db8658ff` against `424f7d0b0` clean, 457,168 answers
   a side; drawing-wins colour-order check clean. Perf check 14:21 on `def210ae0`: paired
   0.646 [0.635, 0.657], 0 beyond the band, G8 passes, heap after GC 60.7 MB.
-- **Merged 30 December, 03:50-06:30 UTC:** option B (`88e89617d`, round 82): a plain layout call parses
+- **Merged 30 December, 03:50-06:15 UTC:** option B (`88e89617d`, round 82): a plain layout call parses
   only to diagnose a failure. Certificates frozen where made and shared by the output cache (`c16204ce2`,
   round 80). Decision 106(5) (`5dcc75d69`, round 84): the layout call fails with the SVG call's own error
   (differences 20,988 to 60 of 36,788 refusals, the rest strict with a sketch look); an entity-spelled
