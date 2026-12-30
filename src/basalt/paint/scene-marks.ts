@@ -7,7 +7,7 @@ import { graphMarkerDefinitions } from '../../graph-edge-drawing.ts'
 import { connectorPolylineGeometry, projectConnectorPath } from '../../scene/connector-path-projection.ts'
 import { serializeConnectorPathCommands } from '../../scene/rounded-connector-path.ts'
 import { calculatePathMidpoint } from '../../layout/geometry.ts'
-import type { DrawingDocument, DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, GraphEdgeDrawingMetadata, GraphGroupDrawingFactory, GraphHeaderBandRecipe, GraphImageNodeFactory, GraphKnownIconNodeFactory } from '../../scene/drawing.ts'
+import type { DrawingDocument, DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, GraphEdgeDrawingMetadata, GraphGroupDrawingFactory, GraphHeaderBandRecipe, GraphImageNodeFactory, GraphKnownIconNodeFactory, GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
 import type { ConnectorLabelDescriptor, Geometry, MarkAttributes } from '../../scene/ir.ts'
 import { prepareDisplayText, resolveLabelContent } from '../../shared/display-text.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
@@ -94,6 +94,23 @@ function sceneConnectorFields(recipe: GraphConnectorRecipe, edge: GraphEdgeDrawi
   }
 }
 
+/** One edge's connector as the Scene draws it. The SVG writer draws its
+ * record of the connector with this function too, through a factory that
+ * spells the colours and marker ids as its document does, so verify's Scene
+ * and the writer hold one connector. */
+export function routeSceneConnector<T>(marks: Pick<DrawingFactory<T>, 'connector'>, edges: ReturnType<typeof routeDrawingReads>['edges'], style: ResolvedRenderStyle, reference: number, recipe: GraphConnectorRecipe): T {
+  const fields = sceneConnectorFields(recipe, edges.metadata(reference), edges.points(reference), edges.anchor(reference), style)
+  const { geometry } = recipe
+  if (geometry.kind === 'polyline') return marks.connector(fields(connectorPolylineGeometry(geometry.points)))
+  const { commands } = geometry, projected = projectConnectorPath(serializeConnectorPathCommands(commands), commands.start, commands.segments)
+  return marks.connector(fields(projected.geometry, projected.contours))
+}
+
+/** A State note's leader as the Scene draws it, for the Scene and the writer alike. */
+export function routeSceneLeader<T>(marks: Pick<DrawingFactory<T>, 'connector'>, recipe: GraphStateNoteLeaderRecipe): T {
+  return marks.connector(noteLeaderFields(recipe, connectorPolylineGeometry(recipe.points)))
+}
+
 /** Draw prepared rows with the Scene's marks. */
 export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectangleDrawing): DrawingDocument<T> {
   // A part takes the writer's name for it, in the drawing and in every report.
@@ -120,13 +137,7 @@ export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectang
   const groups: GraphGroupDrawingFactory<T, number> = { ...reads.groups, shape: (marks, _at, fields) => marks.shape(fields), text: (marks, _at, fields) => marks.text(fields), band: (marks, _at, recipe) => band(marks, recipe) }
   const style = native.appearance.style
   const edges: ConnectorSource<T> = { ...reads.edges, text: (marks, _at, fields) => marks.text(fields),
-    connector(reference, recipe) {
-      const fields = sceneConnectorFields(recipe, reads.edges.metadata(reference), reads.edges.points(reference), reads.edges.anchor(reference), style)
-      const { geometry } = recipe
-      if (geometry.kind === 'polyline') return marks.connector(fields(connectorPolylineGeometry(geometry.points)))
-      const { commands } = geometry, projected = projectConnectorPath(serializeConnectorPathCommands(commands), commands.start, commands.segments)
-      return marks.connector(fields(projected.geometry, projected.contours))
-    } }
+    connector: (reference, recipe) => routeSceneConnector(marks, reads.edges, style, reference, recipe) }
   const factories: RouteDrawingFactories<T> = {
     rectangles: { frame, rectangle: (marks, _at, { id, role, paint }, geometry) => marks.shape({ id, role, geometry: geometryOf<Extract<Geometry, { kind: 'rect' }>>(geometry), paint }) },
     diamonds: { frame, diamond: (marks, _at, { id, role, paint }, geometry) => marks.shape({ id, role, geometry: geometryOf<Extract<Geometry, { kind: 'polygon' }>>(geometry), paint }) },
@@ -134,7 +145,7 @@ export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectang
     icons: { frame, body, path, fallback: (marks, _at, fields) => marks.text(fields) }, knownIcons: { frame, body, path, artwork },
     groups, edges,
     notes: { ...reads.notes, shape: (marks, _at, fields) => marks.shape(fields), text: (marks, _at, fields) => marks.text(fields),
-      leader: (marks, _at, recipe) => marks.connector(noteLeaderFields(recipe, connectorPolylineGeometry(recipe.points))) }, title: fields => marks.text(fields),
+      leader: (marks, _at, recipe) => routeSceneLeader(marks, recipe) }, title: fields => marks.text(fields),
   }
   const { width, height, colors, transparent } = native.header
   return { family: 'flowchart', width, height, colors, transparent, parts: lowerRouteRectangleDrawing(sceneMarks(marks), factories, native) }

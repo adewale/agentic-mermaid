@@ -1,5 +1,6 @@
 import { visitGraphMarkerDefinitionsParts } from '../../scene/drawing.ts'
-import type { Geometry, MarkerDescriptor, MarkPaint } from '../../scene/ir.ts'
+import type { MarkerDescriptor, MarkPaint } from '../../scene/ir.ts'
+import { writtenMarker } from '../../scene/marks.ts'
 import { serializeMarkerResource, visitMarkerResource } from '../../scene/marker-resources.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { buildShadowDefs, type createCommonPaletteCssResolver, type DiagramColors } from '../../theme.ts'
@@ -9,7 +10,7 @@ import { attribute as spell } from './written-attributes.ts'
 
 type PaletteCss = ReturnType<typeof createCommonPaletteCssResolver>
 type Writable<T> = { -readonly [K in keyof T]: T[K] }
-interface Attribute { readonly name: string; readonly value: string; readonly svg: string; readonly points?: readonly Readonly<{ x: number; y: number }>[] }
+interface Attribute { readonly name: string; readonly value: string; readonly svg: string }
 
 /** One marker resource as written: its bytes, and the descriptor that says
  * what they draw. Requests with equal inputs share one build, so it holds
@@ -66,30 +67,26 @@ function buildMarker(marker: MarkerDescriptor, prefix: string, colors: PaletteCs
   }
   const tag = (name: string, attributes: readonly Attribute[], indent: string, end: string): string => `${indent}<${name}${attributes.map(each => each.svg).join('')}${end}`
   const text = (attributes: readonly Attribute[], name: string): string => (attributes.find(each => each.name === name) ?? refuse()).value
-  const number = (attributes: readonly Attribute[], name: string): number => Number(text(attributes, name))
   let resource: readonly Attribute[] = [], written: MarkPaint = {}
-  const geometries: Geometry[] = []
   const svg = visitMarkerResource<Attribute, string>(marker, {}, {
     attribute, number: (name, value) => attribute(name, formatSvgNumber(value)),
     points(program) {
       const points = program((x, y) => ({ x: formatSvgNumber(x), y: formatSvgNumber(y) }))
-      return { ...attribute('points', points.map(point => `${point.x} ${point.y}`).join(', ')), points: points.map(point => ({ x: Number(point.x), y: Number(point.y) })) }
+      return attribute('points', points.map(point => `${point.x} ${point.y}`).join(', '))
     },
     open(attributes, indent) { resource = attributes; return tag('marker', attributes, indent, '>') },
     element(name, geometry, paint, indent) {
-      if (name === 'polygon') geometries.push({ kind: 'polygon', points: [...geometry[0]!.points!] })
-      else if (name === 'circle') geometries.push({ kind: 'circle', cx: number(geometry, 'cx'), cy: number(geometry, 'cy'), r: number(geometry, 'r') })
-      else if (name === 'line') geometries.push({ kind: 'line', x1: number(geometry, 'x1'), y1: number(geometry, 'y1'), x2: number(geometry, 'x2'), y2: number(geometry, 'y2') })
-      else refuse()
+      if (name !== 'polygon' && name !== 'circle' && name !== 'line') refuse()
       written = writtenPaint(paint)
       return tag(name, [...geometry, ...paint], indent, ' />')
     },
     close: indent => `${indent}</marker>`,
   }).join('\n')
-  // Every element of one marker takes the marker's own paint.
-  return { svg, characters: serializeMarkerResource(marker).length, written: {
-    id: text(resource, 'id'), shape: marker.shape, size: { width: number(resource, 'markerWidth'), height: number(resource, 'markerHeight') }, ref: { x: number(resource, 'refX'), y: number(resource, 'refY') },
-    units: marker.units ?? 'strokeWidth', orient: 'auto', geometry: geometries.length === 1 ? geometries[0]! : { kind: 'compound', children: geometries }, paint: written } }
+  // The numbers are the Scene's written marker's, so the connector the Scene
+  // draws and this definition hold one descriptor; only the id and the
+  // paint's colours take this document's spelling. Every element of one
+  // marker takes the marker's own paint.
+  return { svg, characters: serializeMarkerResource(marker).length, written: { ...writtenMarker(marker), id: text(resource, 'id'), paint: written } }
 }
 
 const PAINT_FIELDS: Readonly<Record<string, 'fill' | 'stroke' | 'strokeWidth' | 'strokeLinecap' | 'strokeLinejoin'>> = { fill: 'fill', stroke: 'stroke', 'stroke-width': 'strokeWidth', 'stroke-linecap': 'strokeLinecap', 'stroke-linejoin': 'strokeLinejoin' }
