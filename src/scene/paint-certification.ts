@@ -58,10 +58,17 @@ export interface PaintLayoutCertification {
 
 /** A certificate whose proof leaves `issues` open: passed becomes
  * unverified, and the issues are added unless the proof failed or its issues
- * are at the cap. */
-export function leaveUnverified(certification: PaintLayoutCertification, issues: readonly PaintCertificationIssue[]): PaintLayoutCertification {
+ * are at the cap; `limitations` are added. Frozen through, as every
+ * certificate is where it is made: the output cache shares one with every
+ * later receipt. */
+export function leaveUnverified(certification: PaintLayoutCertification, issues: readonly PaintCertificationIssue[], limitations: readonly string[] = []): PaintLayoutCertification {
   const room = certification.status === 'failed' ? 0 : Math.max(0, MAX_ISSUES - certification.issues.length)
-  return { ...certification, status: certification.status === 'passed' ? 'unverified' : certification.status, issues: room && issues.length ? [...certification.issues, ...issues.slice(0, room)] : certification.issues }
+  return Object.freeze({
+    ...certification,
+    status: certification.status === 'passed' ? 'unverified' : certification.status,
+    issues: room && issues.length ? Object.freeze([...certification.issues, ...issues.slice(0, room).map(issue => Object.freeze(issue))]) : certification.issues,
+    ...(limitations.length ? { limitations: Object.freeze([...certification.limitations, ...limitations]) } : {}),
+  })
 }
 
 /** The certificate a raster drawn at `scale` device pixels per user unit

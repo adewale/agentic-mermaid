@@ -11,5 +11,5 @@ export function certifyWrittenGraphPaint(output: Pick<WrittenGraphDocument, 'pai
   const result = withUnmeasuredText(certifyPaintReads(paint.header, paint.inspection, paint.labels, { outputGaps: paint.gaps, outputSupported: !paint.shadow, emittedViewport: output.viewport }), paint.inspection)
   if (!paint.gaps.length) return result
   const message = 'Written operation binding and final output-security/digest qualification are incomplete'
-  return { ...leaveUnverified(result, [{ code: 'OUTPUT_SCOPE', id: 'written-graph', message }]), limitations: [...result.limitations, message] }
+  return leaveUnverified(result, [{ code: 'OUTPUT_SCOPE', id: 'written-graph', message }], [message])
 }

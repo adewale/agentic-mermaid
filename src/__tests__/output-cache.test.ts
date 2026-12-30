@@ -264,6 +264,18 @@ test("a receipt is the caller's own: as mutable with the cache on as off, and wr
       expect({ label, receipt: later.receipt }).toEqual({ label, receipt: coldJson })
     })
   }
+  // A layout answer verify kept holds verify's certificate, which every later
+  // layout receipt reads.
+  const unique = 'flowchart LR\nA[wide 界 text] --> B\nB --> A\n%% layout'
+  const receipt = () => layoutMermaidWithReceipt(unique).receipt
+  const cold = withCache(false, receipt)
+  withCache(true, () => asPackaged(() => {
+    verifyMermaid(unique)
+    const served = receipt(), servedJson = JSON.parse(JSON.stringify(served)) as unknown
+    expect(frozenness(served)).toEqual(frozenness(cold))
+    scribble(served)
+    expect(JSON.parse(JSON.stringify(receipt()))).toEqual(servedJson)
+  }))
 })
 
 test('a layout has the shape of a cold one: no two labels share a container object', () => {

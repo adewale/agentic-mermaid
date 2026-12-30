@@ -47,7 +47,8 @@ export function outputEvidence(request: ResolvedRenderRequest, uncertifiedLayout
 
 /** A finished graphical render: its secured SVG and the evidence its receipt
  * reports. The cache keeps its own copy and hands each caller a fresh one, so
- * no caller can change what the next one receives. */
+ * no caller can change what the next one receives; the certificate, frozen
+ * through where it is made, is shared. */
 export interface GraphicalOutput extends OutputEvidence {
   readonly svg: string
   readonly securityDiagnostics: readonly OutputSecurityDiagnostic[]
@@ -156,7 +157,7 @@ function bypass(owner: OutputOwner, reason: string): undefined {
 export function cachedGraphicalOutput(key: string): GraphicalOutput | undefined {
   const output = outputs.get(key)
   observeCache('graphical-output', output ? 'hit' : 'miss')
-  return output && evidenceCopy(output) as GraphicalOutput
+  return output && outputCopy(output as GraphicalOutput)
 }
 
 /** Keep the cache's own copy of a finished render's output and evidence.
@@ -168,13 +169,13 @@ export function retainGraphicalOutput(key: string, output: GraphicalOutput, ifAb
   if (ifAbsent && kept) {
     const held = outputs.get(key) as GraphicalOutput
     if (held.layoutCertification || !output.layoutCertification || held.svg !== output.svg) return
-    output = { ...held, layoutCertification: output.layoutCertification }
+    return keepCertificate('graphical-output', key, held, output.layoutCertification, 0)
   }
   // A certificate is weighed as layout JSON is; the rest of the evidence is
   // within the fixed allowance.
   const weight = key.length * 2 + output.svg.length * 2 + 4096 + (output.layoutCertification ? residency(output.layoutCertification) : 0)
   if (weight > MAX_WEIGHT) return observeCache('graphical-output', 'store-skipped', 'weight-limit')
-  outputs.set(key, evidenceCopy(output) as GraphicalOutput, weight)
+  outputs.set(key, outputCopy(output), weight)
   observeCache('graphical-output', 'store', kept ? 'replace' : undefined)
 }
 
@@ -182,7 +183,7 @@ export function retainGraphicalOutput(key: string, output: GraphicalOutput, ifAb
 export function cachedLayoutOutput(key: string): LayoutOutput | undefined {
   const output = outputs.get(key)
   observeCache('layout-output', output ? 'hit' : 'miss')
-  return output && evidenceCopy(output) as LayoutOutput
+  return output && outputCopy(output as LayoutOutput)
 }
 
 /** Keep the cache's own copy of a finished layout JSON answer, unless one is
@@ -192,12 +193,31 @@ export function retainLayoutOutput(key: string, output: LayoutOutput): void {
   if (kept) {
     const held = outputs.get(key) as LayoutOutput
     if (held.layoutCertification || !output.layoutCertification) return
-    output = { ...held, layoutCertification: output.layoutCertification }
+    // The whole answer is weighed: the certificate's field is one more.
+    return keepCertificate('layout-output', key, held, output.layoutCertification, 8)
   }
-  const copy = evidenceCopy(output) as LayoutOutput, weight = key.length * 2 + 4096 + residency(copy)
+  const copy = outputCopy(output), weight = key.length * 2 + 4096 + residency(copy)
   if (weight > MAX_WEIGHT) return observeCache('layout-output', 'store-skipped', 'weight-limit')
   outputs.set(key, copy, weight)
-  observeCache('layout-output', 'store', kept ? 'replace' : undefined)
+  observeCache('layout-output', 'store')
+}
+
+/** Give a held entry, kept without a certificate, `layoutCertification`: the
+ * held copy is the cache's own, so only the certificate and its weight are
+ * added. */
+function keepCertificate(owner: 'graphical-output' | 'layout-output', key: string, held: GraphicalOutput | LayoutOutput, layoutCertification: PaintLayoutCertification, field: number): void {
+  const weight = outputs.weightOf(key)! + field + residency(layoutCertification)
+  if (weight > MAX_WEIGHT) return observeCache(owner, 'store-skipped', 'weight-limit')
+  outputs.set(key, { ...held, layoutCertification }, weight)
+  observeCache(owner, 'store', 'replace')
+}
+
+/** An output's copy for the cache or one caller: its certificate, frozen
+ * through where it is made, is shared; the rest is an evidence copy. */
+function outputCopy<Output extends GraphicalOutput | LayoutOutput>(output: Output): Output {
+  const copy: Record<string, unknown> = {}
+  for (const key of Object.keys(output)) copy[key] = key === 'layoutCertification' ? output.layoutCertification : evidenceCopy((output as unknown as Record<string, unknown>)[key])
+  return (Object.isFrozen(output) ? Object.freeze(copy) : copy) as Output
 }
 
 /** Receipt evidence and layout JSON are records, arrays and primitives. A
