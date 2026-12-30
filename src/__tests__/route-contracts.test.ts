@@ -9,7 +9,8 @@ import { bendCount, steepArrivals, setRoutePoints } from '../layout/route-geomet
 import { hasDirectLaneBlocker } from '../layout/route-lanes.ts'
 import { forwardLinkFlags } from '../layout/forward-links.ts'
 import { routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
-import { buildRoutePortHints } from '../basalt/graph/place/setup.ts'
+import { buildRoutePortHints, turnedSubgraphs } from '../basalt/graph/place/setup.ts'
+import { resolvedSubgraphDirections } from '../flowchart/subgraph-direction.ts'
 import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.ts'
 import { withFamilyPlacement } from '../basalt/graph/place-families.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
@@ -1421,12 +1422,28 @@ describe('certificates', () => {
     expect(hints.relaxations).toContainEqual({ edgeIndex: 0, routeClass: 'container', reason: 'subgraph-endpoint' })
   })
 
-  it('pre-layout port hints skip nodes inside direction-override subgraphs', () => {
+  it('pre-layout port hints leave a link inside a direction-override subgraph to its own layout', () => {
     const graph = parseMermaid('flowchart TD\n  subgraph Inner\n    direction LR\n    A --> B\n  end\n  C --> D')
-    const hints = buildRoutePortHints(graph, new Set())
+    const hints = buildRoutePortHints(graph, new Set(['Inner']), turnedSubgraphs(graph, resolvedSubgraphDirections(graph)))
     expect(hints.byEndpoint.has('0:source')).toBe(false)
     expect(hints.byEndpoint.has('0:target')).toBe(false)
+    expect(hints.relaxations).toContainEqual({ edgeIndex: 0, routeClass: 'primary-forward', reason: 'direction-override-node' })
     expect(hints.byEndpoint.get('1:source')).toMatchObject({ nodeId: 'C', side: 'S' })
+  })
+
+  // frankenmermaid#14: the member end of a route crossing a turned group
+  // meets it on the parent's flow face, the face its boundary port takes.
+  it('pre-layout port hints pin a turned group member\'s crossing ends to its parent\'s flow faces', () => {
+    const graph = parseMermaid('flowchart TD\n  O --> S\n  subgraph Inner\n    direction LR\n    S --> H\n  end\n  H --> D\n  Inner --> D')
+    const hints = buildRoutePortHints(graph, new Set(['Inner']), turnedSubgraphs(graph, resolvedSubgraphDirections(graph)))
+    expect(hints.byEndpoint.get('0:target')).toMatchObject({ nodeId: 'S', side: 'N', constraint: 'FIXED_SIDE', routeClass: 'cross-hierarchy' })
+    expect(hints.byEndpoint.get('2:source')).toMatchObject({ nodeId: 'H', side: 'S', constraint: 'FIXED_SIDE', routeClass: 'cross-hierarchy' })
+    expect(hints.byNode.get('S')).toEqual([hints.byEndpoint.get('0:target')])
+    // The outside ends keep no pin, and neither route is reported relaxed;
+    // the link inside the group and the group's own link are.
+    expect(hints.byEndpoint.has('0:source')).toBe(false)
+    expect(hints.byEndpoint.has('2:target')).toBe(false)
+    expect(hints.relaxations.map(relaxation => relaxation.edgeIndex)).toEqual([1, 3])
   })
 
   it('feedback endpoints get flipped-side semantic roles without changing sourcePort/targetPort', () => {
