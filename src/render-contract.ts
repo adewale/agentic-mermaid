@@ -696,9 +696,9 @@ export interface InternalRenderExecutionPlan {
   readonly requestedBackendId?: string
   /** The backend that draws this request's paint: a Scene plan's backend,
    * and for a layout the one the SVG call of the same request draws with,
-   * resolved by the same decision when its certificate reads it (owner
-   * decision 108(4)). Undefined for terminal and family-SVG output. */
-  readonly paintBackend?: () => BackendDescriptor | undefined
+   * by the same decision (owner decision 108(4)). Undefined for terminal and
+   * family-SVG output. */
+  readonly paintBackend?: BackendDescriptor
   /** Immutable diagnostics computed from the exact admitted pre-normalization
    * config while this family execution plan is captured. */
   readonly configDiagnostics?: readonly ConfigDiagnostic[]
@@ -850,8 +850,7 @@ export function resolvedFamilyRenderContextOf(
 ): ResolvedFamilyRenderContext {
   const prior = FAMILY_CONTEXT_BY_REQUEST.get(request)
   if (prior) return prior
-  const paintBackendId = EXECUTION_PLAN_BY_REQUEST.get(request)?.backend?.identity.id
-    ?? (request.output === 'layout' ? `backend:${request.appearance.inferredBackend}` : undefined)
+  const paintBackendId = EXECUTION_PLAN_BY_REQUEST.get(request)?.paintBackend?.identity.id
   const context = Object.freeze({
     renderOptions: request.renderOptions,
     ...(request.appearance.face ? { styleFace: request.appearance.face } : {}),
@@ -1941,22 +1940,19 @@ function resolveExecutionPlan(
 ): InternalRenderExecutionPlan {
   let mode: InternalRenderExecutionPlan['mode']
   let backend: BackendDescriptor | undefined
-  let paintBackend: InternalRenderExecutionPlan['paintBackend']
+  let paintBackend: BackendDescriptor | undefined
   // The one backend decision for a Scene's paint, whichever output asks.
   const paintBackendId = appearance.styled ? appearance.inferredBackend : 'default'
-  const selectPaintBackend = () => getBackendDescriptor(paintBackendId, resolutionOptions.backendPolicy)
   let requestedBackendId: string | undefined
   if (output === 'svg' || output === 'png') {
     mode = appearance.styled || family.lowerScene ? 'scene' : 'family-svg'
     if (mode === 'scene') {
       requestedBackendId = paintBackendId
-      const selected = backend = selectPaintBackend()
-      paintBackend = () => selected
+      backend = paintBackend = getBackendDescriptor(paintBackendId, resolutionOptions.backendPolicy)
     }
   } else if (output === 'layout') {
     mode = 'layout'
-    let selected: { readonly backend: BackendDescriptor | undefined } | undefined
-    paintBackend = () => (selected ??= { backend: selectPaintBackend() }).backend
+    paintBackend = getBackendDescriptor(paintBackendId, resolutionOptions.backendPolicy)
   } else {
     mode = 'terminal'
   }

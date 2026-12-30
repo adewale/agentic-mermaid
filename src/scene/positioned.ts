@@ -90,7 +90,7 @@ function positionedDirectProducer(request: ResolvedRenderRequest, layout: Family
   const plan = resolvedRenderExecutionPlanOf(request)
   let bypass = drawsCheckedScene(request) ? 'scene-assertions' : plan.family.id.startsWith('family:') ? 'external-family'
     : plan.backend && !isBuiltinDefaultBackend(plan.backend.backend) ? 'alternate-backend'
-      : plan.paintBackend?.()?.inputName !== 'default' ? 'unsupported-mode' : undefined
+      : plan.paintBackend?.inputName !== 'default' ? 'unsupported-mode' : undefined
   if (!bypass && plan.family.id === 'er' && (layout.positioned as PositionedErDiagram).entities.length > ER_DIRECT_PAINT_NODE_CAPACITY) bypass = 'paint-proof-capacity'
   const producer = bypass ? undefined : directDrawingOf(plan.family.lowerScene)
   if (!producer) bypass ??= 'no-direct-producer'
@@ -214,7 +214,7 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
     const paint = inspectSketchedScenePaintGeometry(scene, sketch.evidence)
     return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, labels(), { outputGaps: sketch.evidence.unproved, fixedViewport: true }), paint), layout)
   }
-  const supported = !request.appearance.colors.shadow && plan.paintBackend?.()?.inputName === 'default'
+  const supported = !request.appearance.colors.shadow && plan.paintBackend?.inputName === 'default'
   const paint = entry.inspection ??= inspectScenePaintGeometry(scene)
   return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, labels(), { outputSupported: supported }), paint), layout)
 }
@@ -253,7 +253,7 @@ export function sceneBackendContext(request: ResolvedRenderRequest): StyleBacken
  * so crisp renders never sketch. */
 export function retainedSketchRender(request: ResolvedRenderRequest, layout: FamilyLayoutResult): SketchRender | undefined {
   const plan = resolvedRenderExecutionPlanOf(request)
-  const renderer = sketchEvidenceRendererOf(plan.paintBackend?.()?.backend)
+  const renderer = sketchEvidenceRendererOf(plan.paintBackend?.backend)
   if (!renderer) return undefined
   const scene = retainedPositionedScene(request, layout)
   const entry = retained.get(layout)!.get(request)!
