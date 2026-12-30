@@ -727,19 +727,18 @@ descriptorUpgradeDiagram
     }
   })
 
-  test('capturing a parse owner neither decodes a header twice nor invents an inline statement separator', () => {
+  test('capturing a parse owner does not decode a header twice', () => {
     const unregister = registerFamily(extensionDescriptor('encoded-header', 'detectorSnapshotDiagram'))
     try {
-      for (const source of ['&amp;#100;etectorSnapshotDiagram\n  payload', 'erDiagram&#32;A']) {
-        const parsed = parseRegisteredMermaid(source)
-        expect(parsed.ok).toBe(true)
-        if (!parsed.ok) throw new Error('Expected an unknown header to be preserved')
-        expect(parsed.value.kind).toBe('family:unknown')
-        expect(parsed.value.body).toMatchObject({ kind: 'preserved', source })
-        const span = parsed.value.source.spans!.preserved.source
-        expect(source.slice(span.start.offset, span.end.offset)).toBe(source)
-      }
-      expect(() => renderMermaidSVG('&amp;#100;etectorSnapshotDiagram\n  payload')).toThrow(/Unrecognized Mermaid header/)
+      const source = '&amp;#100;etectorSnapshotDiagram\n  payload'
+      const parsed = parseRegisteredMermaid(source)
+      expect(parsed.ok).toBe(true)
+      if (!parsed.ok) throw new Error('Expected an unknown header to be preserved')
+      expect(parsed.value.kind).toBe('family:unknown')
+      expect(parsed.value.body).toMatchObject({ kind: 'preserved', source })
+      const span = parsed.value.source.spans!.preserved.source
+      expect(source.slice(span.start.offset, span.end.offset)).toBe(source)
+      expect(() => renderMermaidSVG(source)).toThrow(/Unrecognized Mermaid header/)
     } finally { unregister() }
   })
 

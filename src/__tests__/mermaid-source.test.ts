@@ -291,14 +291,25 @@ describe('normalizeMermaidSource', () => {
     expect(parsed.value.body).toEqual(expected.value.body)
   })
 
+  // Mermaid rejects an entity-spelled space there too, but the request reads a
+  // space, so the typed parse does (owner decision 106(5)); verify warns.
+  it.each([
+    ['erDiagram&#32;A ||--o{ B : r\nB ||--o{ C : s', 'erDiagram\nA ||--o{ B : r\nB ||--o{ C : s'],
+    ['pie&#32;"a": 1', 'pie\n"a": 1'],
+  ])('%j reads its header-line statement as the request does', (oneLine, twoLines) => {
+    const parsed = parseRegisteredMermaid(oneLine)
+    const expected = parseRegisteredMermaid(twoLines)
+    if (!parsed.ok || !expected.ok) throw new Error(JSON.stringify(parsed.ok ? expected : parsed))
+    expect(parsed.value.body).toEqual(expected.value.body)
+    expect({ canonical: parsed.value.canonicalSource, nodes: parsed.value.source.nodes }).toEqual({ canonical: expected.value.canonicalSource, nodes: expected.value.source.nodes })
+  })
+
   // Mermaid rejects these, so the statement is not read off the header line.
   it.each([
     'erDiagram direction LR\n  A ||--o{ B : r',
     'stateDiagram-v2 direction TB\n  A',
     'stateDiagram-v2 A --> B : direction LR',
     'gitGraph LR commit\n  commit',
-    'erDiagram&#32;A ||--o{ B : r',
-    'pie&#32;"a": 1',
     'mindmap  root\n  a',
     'mindmap layout s}}es}}election',
     'mindmap  This String containing []is a comment root((the root))',

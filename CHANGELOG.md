@@ -375,25 +375,44 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
-- **Layout calls are faster, and lay out what the SVG call draws.**
-  `layoutMermaidWithReceipt` given a built-in family's source no longer
-  parses it into a typed diagram first unless `regions`, `actions` or `debug`
-  is asked; it parses only to report a failed layout, so a broken source fails
-  with the message it gave before, the SVG call's. A refusal of the layout
-  itself (configuration, a work limit, certification, an engine check) is
-  reported unchanged even when the source also fails that parse. Over the 656
-  real diagrams a layout call takes about 18% less time (13% with the
-  receipt's certificate read), and layout JSON and receipts are byte-identical.
-  A header separated by an entity (`erDiagram&#32;A`, `pie&#32;"a": 1`) and
-  Sequence participant IDs with a colon, which the SVG call draws, now lay out
-  instead of being refused, but only without `regions`, `actions` or `debug`:
-  those still read the typed parse, which still refuses them. `pie&#32;title`
-  fails with the Pie parser's message instead of "Resolved request planned
-  family pie, not family:unknown". A diagram over a work limit now fails the
-  layout call with the SVG call's `DiagramWorkLimitError` and message, without
-  the "Mermaid family … layout hook failed:" prefix, in every family; `verify`
-  reports it with the same code and origin, its reason losing that prefix.
-  Extension families, and parsed diagrams, are laid out as before.
+- **Layout calls are faster, lay out what the SVG call draws, and fail as it
+  fails.** `layoutMermaidWithReceipt` given a built-in family's source no
+  longer parses it into a typed diagram unless `regions`, `actions` or `debug`
+  is asked, and then only after the layout. Over the 656 real diagrams a
+  layout call takes about 18% less time (13% with the receipt's certificate
+  read), and layout JSON and receipts are byte-identical.
+  A source the SVG call refuses now fails the layout call, asked or not, with
+  the SVG call's error class and message: never the "Mermaid family … layout
+  hook failed:" wrapper, and never the typed parse's errors joined into a
+  plain `Error`. An invalid layout hint is the SVG call's `RenderConfigError`
+  "LAYOUT_HINT_INVALID: …"; a work limit its `DiagramWorkLimitError`; a
+  Flowchart syntax error its `MermaidSyntaxError`, a GitGraph one its
+  `GitGraphParseError`; a fault in a family's layout hook is the hook's own
+  error. Across 21,914 real, damaged, strict, hinted, misconfigured,
+  over-limit and test-literal sources, the class or message differed on 20,988
+  of 36,788 refusals both calls made (with and without `regions`, `actions` and
+  `debug`) and now differs on 60, all one remaining case: a strict request in
+  a sketched look (below). The diagnostics Code Mode, `execute` and
+  `am render --format layout` report keep their codes, origins and exit
+  statuses; 3,488 of the 18,456 measured lose the "Mermaid family … layout
+  hook failed:" prefix, and `pie&#32;title` with `debug` now reports the Pie
+  parser's `MERMAID_SYNTAX_ERROR`, as without it. `verifyMermaid` still names
+  the family whose hook failed.
+  A header whose statement an entity separates (`erDiagram&#32;A`,
+  `pie&#32;"a": 1`, `gitGraph&#32;commit`) is now read as the request reads it,
+  as a space: `parseRegisteredMermaid` returns the typed diagram instead of an
+  unknown family, the layout call draws it with `regions`, `actions` and
+  `debug` too, and `verifyMermaid` passes it with `UNSUPPORTED_SYNTAX`
+  (`entity_separated_header`, pinned Mermaid rejects it) instead of
+  `RENDER_FAILED` "UNKNOWN_HEADER". Sequence participant IDs with a colon,
+  which the SVG call draws, lay out only without `regions`, `actions` or
+  `debug`: the typed Sequence body still refuses them. Under
+  `layoutSafety: 'strict'` with a sketched style the layout call still refuses
+  every diagram with "Final paint certification unverified: scene: …", where
+  the SVG call certifies the sketched paint and may draw. An extension family
+  is laid out before its parser admits the source, so a source both calls
+  refuse fails with the SVG call's error. Parsed diagrams are laid out as
+  before.
 
 - **Drawing is faster.** Building and writing the drawn marks costs less:
   mark fields are set directly, identity attributes are read with fixed

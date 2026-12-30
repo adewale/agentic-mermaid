@@ -125,7 +125,7 @@ function semanticFamilyLineSource(
   source: string,
   familyLineBoundary: number,
   family: FamilyDescriptor | null,
-): { readonly source: string; readonly authoredHeader: string } {
+): { readonly source: string; readonly authoredHeader: string; readonly entitySeparated?: true } {
   let lineStart = Math.max(0, Math.min(source.length, familyLineBoundary))
   // Grammar metadata is mutable envelope content, so it need not belong to
   // the immutable wrapper. Select the header through the classified envelope,
@@ -174,19 +174,43 @@ function semanticFamilyLineSource(
   if (!authoredHeader) return { source: routedSource, authoredHeader }
   const relativeStart = line.indexOf(authoredHeader)
   const headerStart = lineStart + relativeStart
-  const headerEnd = headerStart + authoredHeader.length
   // Pie permits an inline title in its header. Decode only the grammar
-  // prefix, even when XML references spell its whitespace or letters. An
-  // entity-spelled space after a header is no separator (Mermaid rejects
-  // `erDiagram&#32;A`), so decoding must not make it one.
+  // prefix, even when XML references spell its whitespace or letters.
   const decodedHeader = decodeXML(authoredHeader)
+  const decodedSplit = pieInlineTitle ? decodedHeader : splitHeaderStatement(decodedHeader)
+  if (decodedSplit !== decodedHeader) {
+    // An entity spells the space before a statement on the header line
+    // (`erDiagram&#32;A`). The request decodes the line before it detects the
+    // family, so the header and that space are decoded here too (owner
+    // decision 106(5)); Mermaid rejects it, and verify says so. The statement
+    // keeps its authored spelling, as on a line of its own.
+    const header = decodedSplit.split('\n')[0]!
+    const spaced = header + /^[^\S\r\n]*/.exec(decodedHeader.slice(header.length))![0]
+    const authoredPrefix = (decoded: string) => {
+      for (let end = 1; end <= authoredHeader.length; end++) {
+        const text = decodeXML(authoredHeader.slice(0, end))
+        if (text === decoded) return authoredHeader.slice(0, end)
+        // Past the prefix by more than a reference not yet closed.
+        if (text.length > decoded.length + 40) return undefined
+      }
+      return undefined
+    }
+    const authoredSpaced = authoredPrefix(spaced)
+    if (authoredSpaced !== undefined) {
+      return {
+        source: `${routedSource.slice(0, headerStart)}${spaced}${routedSource.slice(headerStart + authoredSpaced.length)}`,
+        authoredHeader: authoredPrefix(header) ?? authoredHeader,
+        entitySeparated: true,
+      }
+    }
+  }
   const semanticHeader = pieInlineTitle
     ? `${pieInlineTitle.decodedPrefix}${pieInlineTitle.authoredTitle}`
-    : splitHeaderStatement(decodedHeader) === decodedHeader ? decodedHeader : authoredHeader
+    : decodedSplit === decodedHeader ? decodedHeader : authoredHeader
   return {
     source: semanticHeader === authoredHeader
       ? routedSource
-      : `${routedSource.slice(0, headerStart)}${semanticHeader}${routedSource.slice(headerEnd)}`,
+      : `${routedSource.slice(0, headerStart)}${semanticHeader}${routedSource.slice(headerStart + authoredHeader.length)}`,
     authoredHeader,
   }
 }
@@ -261,6 +285,9 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   // source with no wrapper” from synthesized payloads, which omit
   // wrapperSource and therefore request canonical wrapper synthesis.
   const meta = extractMeta(authoredEnvelope)
+  // A statement an entity separated from the header has a line of its own
+  // in the semantic view only, so that view is the canonical one.
+  const canonicalEnvelope = familyLine.entitySeparated ? normalizedSemanticSource : authoredEnvelope
   // Indentation-sensitive families keep executable public source after copying
   // or transport without private model custody. The source-map builder uses
   // this exact published body.
@@ -268,8 +295,8 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   const canonicalSource = capturedFamily?.canonicalSource === 'preserved'
     ? withAccessibilityColonsIn(stripMermaidInitDirectives(familyLine.source.slice(familyLineBoundary)), capturedFamily)
     : capturedFamily && INDENTED_GRAMMARS.has(capturedFamily.id)
-    ? indentedCanonicalText(authoredEnvelope.body)
-    : authoredEnvelope.text
+    ? indentedCanonicalText(canonicalEnvelope.body)
+    : canonicalEnvelope.text
   const sourceMapCanonicalSource = maskAccessibilityDirectivesForSourceMap(canonicalSource, capturedFamily)
   const documentSpans = sourcePreservationSpans(
     source,

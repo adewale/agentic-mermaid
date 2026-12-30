@@ -1,3 +1,5 @@
+import { decodeXML } from 'entities'
+import { splitHeaderStatement } from '../mermaid-source-wrapper.ts'
 import { agentflowUnsupportedSyntaxWarnings } from './agentflow-body.ts'
 import { architectureUnsupportedSyntaxWarnings } from './architecture-body.ts'
 import { blockUnsupportedSyntaxWarnings } from './block-body.ts'
@@ -52,11 +54,29 @@ const UPSTREAM_REJECTED_SYNTAX: Partial<Record<ValidDiagram['kind'], (canonicalS
 
 export function upstreamRejectedSyntaxWarnings(d: ValidDiagram, authored?: string): LayoutWarning[] {
   const rule = UPSTREAM_REJECTED_SYNTAX[d.kind]
-  if (!rule) return []
   const lines = authored?.split(/\r\n?|\n/)
   // A diagram parsed from source keeps its authored lines with its source map.
   const authoredLine = lines ? (line: number) => lines[authoredLineForCanonical(d.source, line) - 1] : (line: number) => authoredTextForCanonical(d.source, line)
-  return atAuthoredLines(rule(d.canonicalSource, authoredLine), line => authoredLineForCanonical(d.source, line))
+  return atAuthoredLines([...entitySeparatedHeaderWarnings(d.canonicalSource, authoredLine), ...rule?.(d.canonicalSource, authoredLine) ?? []], line => authoredLineForCanonical(d.source, line))
+}
+
+/** A statement on the header line after an entity-spelled space
+ * (`erDiagram&#32;A`): read as a space, as the request reads it; pinned
+ * Mermaid rejects the header. */
+function entitySeparatedHeaderWarnings(canonicalSource: string, authoredLine: (canonicalLine: number) => string | undefined): LayoutWarning[] {
+  let index = 0
+  for (let start = 0; ; index++) {
+    const end = canonicalSource.indexOf('\n', start)
+    const line = canonicalSource.slice(start, end < 0 ? undefined : end).trim()
+    if (line && !line.startsWith('%%')) break
+    if (end < 0) return []
+    start = end + 1
+  }
+  const header = authoredLine(index + 1)?.trim()
+  if (!header?.includes('&') || splitHeaderStatement(header) !== header) return []
+  const decoded = decodeXML(header)
+  if (splitHeaderStatement(decoded) === decoded) return []
+  return [{ code: 'UNSUPPORTED_SYNTAX', syntax: 'entity_separated_header', line: index + 1, message: 'A character reference spells the space between the header and a statement on its line; ours reads it as a space, and pinned Mermaid rejects the header. Put a space, or start the statement on its own line.' }]
 }
 
 /** Verify names the authored line. A rule that reads the canonical source
