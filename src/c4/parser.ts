@@ -152,14 +152,20 @@ function argumentValue(raw: string, decode = true): string {
   return decode ? decodeMermaidEntities(text) : text
 }
 
-/** Legacy C4 displays literal text with authored line-break tags. Decode only
- * after interpreting those tags, so encoded tag-like characters stay literal. */
-export function c4DisplayArgument(args: readonly C4Argument[], names: readonly string[], key: string): string | undefined {
+/** The last argument named `key` (by `$key=` or by position), trimmed and
+ * unquoted as authored: its entity codes not yet read. */
+function c4RawArgument(args: readonly C4Argument[], names: readonly string[], key: string): string | undefined {
   let found: C4Argument | undefined
   for (let index = 0; index < args.length; index++) if ((args[index]!.name ?? names[index]) === key) found = args[index]
   if (!found) return undefined
-  const raw = found.name ? found.raw.replace(/^\s*\$[A-Za-z_][A-Za-z_0-9]*\s*=/, '') : found.raw
-  return decodeMermaidEntities(breakLineTags(argumentValue(raw, false)))
+  return argumentValue(found.name ? found.raw.replace(/^\s*\$[A-Za-z_][A-Za-z_0-9]*\s*=/, '') : found.raw, false)
+}
+
+/** Legacy C4 displays literal text with authored line-break tags. Decode only
+ * after interpreting those tags, so encoded tag-like characters stay literal. */
+export function c4DisplayArgument(args: readonly C4Argument[], names: readonly string[], key: string): string | undefined {
+  const raw = c4RawArgument(args, names, key)
+  return raw === undefined ? undefined : decodeMermaidEntities(breakLineTags(raw))
 }
 
 /** HTML numeric character references, split out of a link's text. */
@@ -175,12 +181,10 @@ export function readC4Link(text: string): string {
   return text.split(CHARACTER_REFERENCE_SPLIT).map((run, index) => index % 2 === 1 ? run : decodeMermaidEntities(run)).join('')
 }
 
-/** The link argument read by readC4Link: trimmed and unquoted. */
+/** The link argument, read by readC4Link. */
 export function c4LinkArgument(args: readonly C4Argument[], names: readonly string[]): string | undefined {
-  let found: C4Argument | undefined
-  for (let index = 0; index < args.length; index++) if ((args[index]!.name ?? names[index]) === 'link') found = args[index]
-  if (!found) return undefined
-  return readC4Link(argumentValue(found.name ? found.raw.replace(/^\s*\$[A-Za-z_][A-Za-z_0-9]*\s*=/, '') : found.raw, false))
+  const raw = c4RawArgument(args, names, 'link')
+  return raw === undefined ? undefined : readC4Link(raw)
 }
 
 /** Write a link so that readC4Link reads it back: character references stay
@@ -405,14 +409,13 @@ export function resolveC4Directives(body: C4Body, admitWork = false): void {
       body.layout.direction = directive.name === 'LAYOUT_LEFT_RIGHT' ? 'LR' : 'TB'
       if (parserObservationActive('c4')) observeParserMutation('c4', 'set-direction', body.layout.direction)
     } else if (directive.name === 'AddElementLink') {
-      const fields = c4ArgumentFields(directive.args, ['alias', 'link'])
-      const target = declarations.get(fields.alias!)
+      const target = declarations.get(c4ArgumentFields(directive.args, ['alias']).alias!)
       if (target) {
         target.effectiveLink = c4LinkArgument(directive.args, ['alias', 'link'])
         if (parserObservationActive('c4')) observeParserMutation('c4', 'set-effective-link', { id: target.id, link: target.effectiveLink })
       }
     } else if (directive.name === 'AddRelLink') {
-      const fields = c4ArgumentFields(directive.args, ['from', 'to', 'link'])
+      const fields = c4ArgumentFields(directive.args, ['from', 'to'])
       for (const target of pairs.get(pairKey(fields.from, fields.to)) ?? []) {
         target.effectiveLink = c4LinkArgument(directive.args, ['from', 'to', 'link'])
         if (parserObservationActive('c4')) observeParserMutation('c4', 'set-effective-link', { id: target.id, link: target.effectiveLink })
