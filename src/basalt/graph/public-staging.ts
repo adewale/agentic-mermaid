@@ -15,12 +15,13 @@ import { measureRenderStage, withRenderStageContinuation } from '../../render-st
  * (sketch looks, strict, Scene, verify, layout JSON, an authored width it
  * cannot write) still take Basalt's layout through the Scene adapter. */
 export const stagedGraphWriter: StagedSvgWriter<RouteGraphRequest> = {
-  serves: request => graphicalStagingEligible(request) ? writableRouteGraphRequest(request) : undefined,
-  draw: (request, scope, diagnostics) => withRenderStageContinuation('layout', closeLayout => withRouteGraphSvgContinuation(scope, value => {
+  eligible: graphicalStagingEligible,
+  prepare: writableRouteGraphRequest,
+  draw: (request, scope, diagnostics, closeLayout) => withRouteGraphSvgContinuation(scope, value => {
     closeLayout()
     const plan = resolvedRenderExecutionPlanOf(request)
     return withTextMeasurementExecution(plan.textMeasurement, () => consume(request, value, diagnostics))
-  })),
+  }),
 }
 export const renderStagedGraph = stagedWriterRenderer(stagedGraphWriter)
 

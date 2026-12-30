@@ -41,7 +41,8 @@ function swimlanePlan(request: ResolvedRenderRequest): SwimlanePlan | undefined 
 /** The staged Swimlane writer: an eligible request whose source it can
  * write. */
 export const stagedSwimlaneWriter: StagedSvgWriter<SwimlanePlan> = {
-  serves: request => swimlaneStagingEligible(request) ? swimlanePlan(request) : undefined,
+  eligible: swimlaneStagingEligible,
+  prepare: swimlanePlan,
   draw: drawSwimlaneSvg,
 }
 export const renderStagedSwimlane = stagedWriterRenderer(stagedSwimlaneWriter)
@@ -50,27 +51,25 @@ export const renderStagedSwimlane = stagedWriterRenderer(stagedSwimlaneWriter)
  * own source preparation, Basalt's lane storage, the final family check under
  * the family's own strategy, the single writer and its paint certification.
  * No cache is read or written. */
-function drawSwimlaneSvg(request: ResolvedRenderRequest, { context, graph }: SwimlanePlan, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
+function drawSwimlaneSvg(request: ResolvedRenderRequest, { context, graph }: SwimlanePlan, diagnostics: OutputSecurityDiagnostic[], closeLayout: () => void): ResolvedGraphicalExecution {
   const plan = resolvedRenderExecutionPlanOf(request)
   const strategy = familyLayoutPolicy('swimlane', request, true).strategy
-  return withRenderStageContinuation('layout', closeLayout => {
-    const written = withRequestLayoutOptimization(request, () => withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'),
-      () => withTextMeasurementExecution(plan.textMeasurement, () => {
-        const drawing = swimlaneDrawing(context, graph)
-        const uncertifiedLayout = swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout
-        closeLayout()
-        const output = measureRenderStage('drawing', () => writeRouteGraphSvg(drawing, request))
-        return { output, layout: { uncertifiedLayout } }
-      })))
-    const layout = { ...written.layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }
-    return withTextMeasurementExecution(plan.textMeasurement, () => withRenderStageContinuation('paint-certification', closePaint => {
-      observeCache('paint-certification', 'miss', undefined, 'direct')
-      return withWrittenGraphSvgPaint(written.output, layout, (paint, secure) => {
-        closePaint()
-        const finished = secure()
-        diagnostics.push(...finished.diagnostics)
-        return { svg: finished.svg, executionDecision: plan.executionDecision!, layoutCertification: paint, uncertifiedLayout: layout.uncertifiedLayout }
-      })
-    }))
-  })
+  const written = withRequestLayoutOptimization(request, () => withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'),
+    () => withTextMeasurementExecution(plan.textMeasurement, () => {
+      const drawing = swimlaneDrawing(context, graph)
+      const uncertifiedLayout = swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout
+      closeLayout()
+      const output = measureRenderStage('drawing', () => writeRouteGraphSvg(drawing, request))
+      return { output, layout: { uncertifiedLayout } }
+    })))
+  const layout = { ...written.layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }
+  return withTextMeasurementExecution(plan.textMeasurement, () => withRenderStageContinuation('paint-certification', closePaint => {
+    observeCache('paint-certification', 'miss', undefined, 'direct')
+    return withWrittenGraphSvgPaint(written.output, layout, (paint, secure) => {
+      closePaint()
+      const finished = secure()
+      diagnostics.push(...finished.diagnostics)
+      return { svg: finished.svg, executionDecision: plan.executionDecision!, layoutCertification: paint, uncertifiedLayout: layout.uncertifiedLayout }
+    })
+  }))
 }

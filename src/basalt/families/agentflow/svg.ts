@@ -42,7 +42,8 @@ function agentflowPlan(request: ResolvedRenderRequest): AgentflowPlan | undefine
 /** The staged Agentflow writer: an eligible request whose source it can
  * write. */
 export const stagedAgentflowWriter: StagedSvgWriter<AgentflowPlan> = {
-  serves: request => agentflowStagingEligible(request) ? agentflowPlan(request) : undefined,
+  eligible: agentflowStagingEligible,
+  prepare: agentflowPlan,
   draw: drawAgentflowSvg,
 }
 export const renderStagedAgentflow = stagedWriterRenderer(stagedAgentflowWriter)
@@ -51,9 +52,9 @@ export const renderStagedAgentflow = stagedWriterRenderer(stagedAgentflowWriter)
  * source graph on Basalt's route production and default candidate selection,
  * the final family check as `agentflow`, the single writer and its paint
  * certification. No cache is read or written. */
-function drawAgentflowSvg(request: ResolvedRenderRequest, { graph, options }: AgentflowPlan, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
+function drawAgentflowSvg(request: ResolvedRenderRequest, { graph, options }: AgentflowPlan, diagnostics: OutputSecurityDiagnostic[], closeLayout: () => void): ResolvedGraphicalExecution {
   const plan = resolvedRenderExecutionPlanOf(request)
-  return withRenderStageContinuation('layout', closeLayout => withRequestLayoutOptimization(request, () =>
+  return withRequestLayoutOptimization(request, () =>
     withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'), () => withTextMeasurementExecution(plan.textMeasurement, () => {
       return withPreparedRouteProducer(graph, options, request, producer => withCheckedColdRouteGraph(producer,
         read => routeFinalCheck(read, request, 'agentflow:final').uncertifiedLayout,
@@ -70,5 +71,5 @@ function drawAgentflowSvg(request: ResolvedRenderRequest, { graph, options }: Ag
             })
           })
         }))
-    }))))
+    })))
 }

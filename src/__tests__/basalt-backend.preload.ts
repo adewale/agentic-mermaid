@@ -44,7 +44,7 @@ for (const id of ['agentflow', 'architecture', 'c4', 'class', 'er', 'flowchart',
   const standIn: BasaltFamily<PositionedDiagram> = { layout: ctx => real().layout(ctx), draw: (marks, ctx) => real().draw!(marks, ctx) }
   installBasaltFamily(id, standIn)
 }
-installStagedGraphicalRenderer({ serves: () => { load(); return undefined }, draw: () => { throw new BasaltStandInError('a staged writer') } }, ['flowchart', 'state', 'agentflow', 'swimlane'])
+installStagedGraphicalRenderer({ eligible: () => { load(); return false }, prepare: () => undefined, draw: () => { throw new BasaltStandInError('a staged writer') } }, ['flowchart', 'state', 'agentflow', 'swimlane'])
 if (!stagedGraphLayout()) {
   const standIn: StagedGraphLayout = (request, source) => installedAfterLoad(standIn, stagedGraphLayout, 'the Scene adapter')(request, source)
   installStagedGraphLayout(standIn)

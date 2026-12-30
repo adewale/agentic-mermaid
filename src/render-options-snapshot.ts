@@ -6,6 +6,7 @@ import type { OutputSecurityDiagnostic } from './output-security.ts'
 import type { RenderOptions } from './types.ts'
 import type { resolveStyleStackWithFace, ResolvedStyleReference } from './scene/style-registry.ts'
 import { snapshotDeclarativeStyleValue } from './shared/declarative-style.ts'
+import { withRenderStageContinuation } from './render-stages.ts'
 
 /** Typed configuration refusal shared by early async admission and the
  * canonical contract, so verification preserves configuration attribution. */
@@ -99,22 +100,35 @@ export type CapturedGraphicalSelection =
 let scoped: StagedGraphicalRenderer | undefined
 ;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = scoped; return () => { scoped = held } })
 
-/** A staged SVG writer. `serves` decides, before any layout, whether the
- * writer draws a request, and returns what it prepared to decide; `draw`
- * draws a request it serves and cannot decline it. The writer's renderer is
- * `stagedWriterRenderer(writer)` and the dispatch asks it through the same
- * pair, so what the output cache asks `serves` about a request
- * (stagedWriterDrawing) is the decision its render makes. */
+/** A staged SVG writer. `eligible` and `prepare` decide, before any layout,
+ * whether the writer draws a request: `prepare` returns what it prepared from
+ * an eligible request's source, or undefined for a source the writer cannot
+ * write. `draw` draws a request so prepared and cannot decline it. The
+ * writer's renderer is `stagedWriterRenderer(writer)` and the dispatch asks
+ * it through the same parts, so what the output cache asks about a request
+ * (stagedWriterServes, stagedWriterDrawing) is the decision its render
+ * makes. */
 export interface StagedSvgWriter<Plan> {
-  serves(request: ResolvedRenderRequest): Plan | undefined
-  draw(request: ResolvedRenderRequest, plan: Plan, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution
+  eligible(request: ResolvedRenderRequest): boolean
+  prepare(request: ResolvedRenderRequest): Plan | undefined
+  /** `closeLayout` ends the 'layout' stage, which preparing began. */
+  draw(request: ResolvedRenderRequest, plan: Plan, diagnostics: OutputSecurityDiagnostic[], closeLayout: () => void): ResolvedGraphicalExecution
+}
+/** Whether `writer` draws `request`: what it prepared to, else undefined. */
+export function stagedWriterServes<Plan>(writer: StagedSvgWriter<Plan>, request: ResolvedRenderRequest): Plan | undefined {
+  return writer.eligible(request) ? writer.prepare(request) : undefined
 }
 /** The renderer of a writer: its drawing of a request it serves, else
- * undefined. */
+ * undefined. Preparing an eligible request's source is layout work: the
+ * 'layout' stage spans it and the layout `draw` does, as one stage. */
 export function stagedWriterRenderer<Plan>(writer: StagedSvgWriter<Plan>): StagedGraphicalRenderer {
   return (request, diagnostics) => {
-    const plan = writer.serves(request)
-    return plan === undefined ? undefined : writer.draw(request, plan, diagnostics)
+    if (!writer.eligible(request)) return undefined
+    return withRenderStageContinuation('layout', closeLayout => {
+      const plan = writer.prepare(request)
+      if (plan === undefined) { closeLayout(); return undefined }
+      return writer.draw(request, plan, diagnostics, closeLayout)
+    })
   }
 }
 
@@ -150,13 +164,13 @@ export function installStagedGraphicalRenderer<Plan>(writer: StagedSvgWriter<Pla
  * installed writer that serves it (`writer`), the positioned path, where no
  * renderer is in force or none of the family's writers serves it
  * (`positioned`), or `unknown` for a renderer in scope, whose families and
- * decisions are not known. Each installed writer is asked its own `serves`,
- * the decision its render makes, in dispatch order. */
+ * decisions are not known. Each installed writer is asked its own decision,
+ * the one its render makes, in dispatch order. */
 export function stagedWriterDrawing(renderer: StagedGraphicalRenderer | undefined, family: string, request: ResolvedRenderRequest): 'writer' | 'positioned' | 'unknown' {
   const serving = servingStagedRenderer(renderer)
   if (serving === undefined) return 'positioned'
   if (serving !== graphKitRenderer) return 'unknown'
-  return stagedWriters.some(installed => installed.families.includes(family) && installed.writer.serves(request) !== undefined) ? 'writer' : 'positioned'
+  return stagedWriters.some(installed => installed.families.includes(family) && stagedWriterServes(installed.writer, request) !== undefined) ? 'writer' : 'positioned'
 }
 
 /** The staging scope now in force, to restore around a later render of the
