@@ -6822,7 +6822,7 @@ with its response.
   reversed to break cycles exactly as without the hint; on the real-diagram corpus no hinted drawing turns a link
   that is on no cycle.
 
-## Round 91 (30 December 2026, about 10:08-10:35 UTC, pre-merge)
+## Round 91 (30 December 2026, about 10:08-10:25 UTC, pre-merge)
 
 Pre-merge round on `3829afb68` (`basalt/decision-108`: owner decision 108(4), the strict sketched layout certifies
 the sketch; 108(2), `rs-renderer#152` joins the real corpus; a CHANGELOG line) against `9f643a9a8`. Reviewer A,
@@ -6847,7 +6847,7 @@ second narrowed in cross-examination. Not merged.
 - **Suggested change:** keep verify's certificate on its layout entry for every backend; set the test row to
   `staged ? 1 : 2` layouts and drop its stale comment. Confirm: the row fails at `3829afb68` and passes after; no
   `certificate-rerender` after verify in a sketched look.
-- **Response:**
+- **Response:** Fixed in `b48cf2f3e`: verify's layout entry keeps its certificate for every backend; the hand-drawn receipts-read row expects `staged ? 1 : 2` layouts. Hand-drawn over the 657 real diagrams, a layout certificate read after verify redraws 1 time (13.4-13.7 s to 0.49-0.66 s); the one left is `gantt.md#6`, which verify reports not ok and keeps no layout for, in every look.
 
 ### R91-2. Minor. The paint-backend decision is a lazy closure, and the layout context still derives its id separately
 
@@ -6860,5 +6860,5 @@ second narrowed in cross-examination. Not merged.
 - **Suggested change:** one eager `paintBackend` field both read; derive the context's `paintBackendId` from it and
   delete the layout fallback; `positioned.ts:92` reads it too (reviewer B's scratch version: `typecheck:core` and 311
   tests in 8 files pass).
-- **Response:**
+- **Response:** Fixed in `82159d3fe`: `paintBackend` is one eager descriptor set in `resolveExecutionPlan`; the family context's `paintBackendId` reads it and the `backend:${inferredBackend}` fallback is deleted; the three readers in `positioned.ts` read the field. The request-key hash over 17,082 requests (657 diagrams, 13 looks, layout and SVG) and both digests are unchanged. A host policy is now consulted when a layout plan is built. The lane also showed the `regions`/`actions` options need no place in the layout key: they are added to a copy after the cached layout, and warm equals cold on 657 diagrams in 60 combinations.
 

@@ -64,7 +64,14 @@ session). Decisions 1-108 (plan §10) set the rules; the performance programme
   (`rs-renderer#152` joins the real corpus; the strict sketched layout checks the sketch) is on
   `basalt/decision-108`. Open: `basalt/staged-cert-exact` (text records bound; binding connector records after
   review), #636 (merge awaits the owner), the PR into main (awaits the owner), the two recorded gaps (await the
-  owner), the 367 B startup growth since 04:22 (cause not yet found).
+  owner). Later: decision 108 merged (round 91): under strict safety a sketched layout certifies the sketch as
+  the SVG call does (strict layout and SVG agree on 657 of 657 in every sketched look, 0 before), verify's
+  layout entry keeps its certificate in every look (a late read after verify redraws 1 of 657 hand-drawn, 657
+  before), and `rs-renderer#152` is real diagram 657. Startup gzip grew 7,973 to 8,594 B since 04:22: +377 B the
+  staged-writer dispatch (decision 106(3)), +243 B the header splitter that reads a reference-spelled keyword
+  (round 89); both run on every render. Known, not fixed: two arrowheads landing 3-5 px apart on one node face
+  (strict refuses the paint) occur only under self-contradictory adjacency hints; 0 of 656 unhinted real
+  diagrams in the default and hand-drawn looks. Next: CI machine 2's finding H on `basalt/entity-header-2`.
 - **Merged 30 December, 03:50-06:15 UTC:** option B (`88e89617d`, round 82): a plain layout call parses
   only to diagnose a failure. Certificates frozen where made and shared by the output cache (`c16204ce2`,
   round 80). Decision 106(5) (`5dcc75d69`, round 84): the layout call fails with the SVG call's own error
