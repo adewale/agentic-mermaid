@@ -6579,7 +6579,7 @@ Two minor findings from B, both diagnostics or cleanup. Not merged yet.
   `writableRouteGraphRequest` and `withRouteGraphSvgContinuation`; the family tests switch assertions off
   (the `asPackaged` spy) or call `draw` with an exported plan builder. Optional: the dispatch calls
   `serves`/`draw` directly, and the installer is named for what it installs.
-- **Response:**
+- **Response:** fixed (`531c98bc1`, merged in `359728bcc`): the three are deleted; `drawn-limits-child.ts` composes `writableRouteGraphRequest` and `withRouteGraphSvgContinuation`; the family tests switch assertions off around the writer render, call `renderStagedSwimlane`/`renderStagedAgentflow`, and assert the writer drew (5 of 7 fail without the switch). The optional dispatch and rename changes were skipped (stage timing would be written twice; four files for a name).
 
 ### R85-2. Minor. Staged families' source preparation counts toward no render stage
 
@@ -6592,5 +6592,5 @@ Two minor findings from B, both diagnostics or cleanup. Not merged yet.
   the pipeline audit's table (it has no such column; Other is total minus measured).
 - **Suggested change:** time `serves` as 'layout' inside `stagedWriterRenderer`, so the audit and
   render-stage-bench totals return to base; confirm the depth-0 layout share is back to about 0.82.
-- **Response:**
+- **Response:** fixed (`ea233142d`): a writer is `eligible` / `prepare` / `draw`; `stagedWriterRenderer` asks `eligible` outside any stage and opens one 'layout' stage across `prepare` and the layout `draw` closes (a separate 'layout' sample broke the staged-writer stage-sequence agreement); the cache asks `eligible` then `prepare`, one decision. Depth-0 layout share on the 254 staged real diagrams 0.807-0.828 (base 0.809-0.835); Agentflow unattributed 0.028 (base 0.026-0.028).
 
