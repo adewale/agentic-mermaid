@@ -5,6 +5,7 @@ import fc from 'fast-check'
 
 import { BUILTIN_FAMILY_METADATA, getFamily } from '../agent/families.ts'
 import { parseRegisteredMermaid } from '../agent/parse.ts'
+import { serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import {
   detectDiagramType,
   getFrontmatterMap,
@@ -302,6 +303,27 @@ describe('normalizeMermaidSource', () => {
     if (!parsed.ok || !expected.ok) throw new Error(JSON.stringify(parsed.ok ? expected : parsed))
     expect(parsed.value.body).toEqual(expected.value.body)
     expect({ canonical: parsed.value.canonicalSource, nodes: parsed.value.source.nodes }).toEqual({ canonical: expected.value.canonicalSource, nodes: expected.value.source.nodes })
+  })
+
+  // The split statement belongs to the authored header line: findings name
+  // that line, wherever the header stands, and its comments are kept
+  // (review R84-2). Pinned Mermaid rejects every form, so verify says so.
+  it.each<[string, Array<[string, number]>]>([
+    ['%% c\nerDiagram&#32;A ||--o{ B : r', [['entity_separated_header', 2]]],
+    ['---\ntitle: t\n---\nerDiagram&#32;A ||--o{ B : r', [['entity_separated_header', 4]]],
+    ['erDiagram&#32;A ||--o{ B : x %% c\n  C ||--o{ D : y', [['entity_separated_header', 1], ['er_trailing_comment', 1]]],
+    ['pie&#32;title Foo', [['entity_separated_header', 1]]],
+    ['stateDiagram-v2&#32;;A --> B', [['entity_separated_header', 1]]],
+    ['quadrantChart&#32;;A: [0.3, 0.4]', [['entity_separated_header', 1]]],
+  ])('verify names the authored header line of %j', (source, expected) => {
+    const found = verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [[warning.syntax, warning.line] as [string, number | undefined]] : [])
+    expect(found).toEqual(expected)
+  })
+
+  it('keeps a comment on a State header line a reference separates', () => {
+    const parsed = parseRegisteredMermaid('stateDiagram-v2&#32;A --> B %% c')
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(serializeMermaid(parsed.value)).toContain('%% c')
   })
 
   // Finding the authored header behind its references is one walk: four
