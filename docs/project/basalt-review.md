@@ -6368,3 +6368,41 @@ points, narrowed in cross-examination. Not merged yet: the fixes go back to the 
   placement re-checks (§4.5). Confirm: the invalid-hint table still reports `adjacent nodes need the same
   container` with origin config.
 - **Response:**
+
+## Round 82 (30 December 2026, about 03:10-03:45 UTC, pre-merge)
+
+Pre-merge round on `2c70a83c8` (`basalt/layout-skip-parse`, option B, decision 104(3)) against
+`e42b7ae97`, and its merge onto `f3c0510e4`. Both reviewers: output and receipts byte-identical wherever
+both revisions lay out (16,735 sources: real, truncated, line-dropped, garbled, strict and every test
+literal); the merge with verify's cached certificates is clean and agrees on all 656 real diagrams in four
+configurations; speed re-measured independently at 0.837 [0.819, 0.851] with no receipt read and 0.873 with
+one (A/A 1.006). Two minor findings, one found by both reviewers. Not merged yet.
+
+### R82-1. Minor. A source option B now draws is still refused when regions, actions or debug are asked
+
+- **Where:** `src/agent/core.ts:497-503` (`family = kind ?? diagram?.kind ?? planned`);
+  `src/agent/family-layouts.ts:127-129`; `src/agent/parse.ts:216-311` (the typed parse's header detection).
+- **Claim:** `erDiagram&#32;…`, `pie&#32;…` and the two Sequence colon-ID literals lay out on a plain call
+  but throw with `{regions|actions|debug}` ("Resolved request planned family er, not family:unknown", or the
+  colon-ID message); at the base all four variants agreed (refused). The typed parse does not decode the
+  entity-separated header the request's resolution decodes. 0 of 656 real diagrams; test literals only.
+- **Suggested change:** at the owning boundary, the typed parse detects the header as the request does (owner
+  question on aligning the layout and SVG calls' errors); for this merge, state in the CHANGELOG that these
+  sources lay out only without regions, actions or debug, and add the enriched variants to the test as the
+  stated remaining gap.
+- **Response:**
+
+### R82-2. Minor. A flowchart over the work budgets gets the layout hook's wrapper instead of the SVG call's message
+
+- **Where:** `src/agent/family-layouts.ts:134-138` (`positionResolvedFamilyArtifact`'s catch);
+  `src/agent/core.ts:543-558` (`syntaxDiagnosable`).
+- **Claim:** at the base Flowchart's typed parse refused a work limit first, so the layout call threw the SVG
+  call's exact message; now it throws `FamilyLayoutError` "Mermaid family "flowchart" layout hook failed:
+  DIAGRAM_WORK_LIMIT: …". Confined to Flowchart; 11 other families (State, Kanban, Class, ER, Block,
+  Requirement, Architecture, Treemap, Treeview, Packet, Ishikawa) already wrapped it at the base. MCP and CLI
+  diagnostic codes are unchanged.
+- **Suggested change:** rethrow a `DiagramWorkLimitError` unwrapped in that catch: the layout call's class and
+  message then equal the SVG call's for every family (trialled on 21 over-budget sources; verify unchanged;
+  the other families' diagnostic messages lose the "layout hook failed:" prefix). Confirm: a table of
+  over-budget sources asserting the layout call's `{name, message}` equals the SVG call's.
+- **Response:**
