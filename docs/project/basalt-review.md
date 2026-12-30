@@ -6744,3 +6744,55 @@ generated input. Not merged.
   non-misleading violation.
 - **Response:** fixed (`8e20330a7`): rows assert the structured violation; a public-boundary row (verify gives LAYOUT_UNCERTIFIED foreignFrameOverlaps G0,N1; strict throws LayoutCertificationError); a selection row where a candidate with one foreign overlap loses to one with one diagonal segment. The reversed-kind mutant fails 7 of 8, the non-misleading mutant fails the selection row.
 
+## Round 89 (30 December 2026, about 08:10-08:45 UTC, pre-merge)
+
+Pre-merge round on `fd1214b7f` (`basalt/entity-header`: findings E and F from CI machine 2, a character reference
+spelling a header separator read differently by different surfaces) against `4684ad857`. Both reviewers: the
+differential machine's `stateDiagram-v2&#59;A-->B`, `quadrantChart&#59;...` and `gitGraph &#32;commit` now read as
+written out on every surface with one warning; byte-identical SVG and ASCII over 102 sources; 16,000 references
+parse in under 0.3 s; serializers for 33 families write the separator itself; `mutatePreservingSource` now works
+for State, Kanban and C4; no reference decoded where it is content; 0.3-0.5 ms over the 656 real diagrams. Three
+findings, two important. Not merged.
+
+### R89-1. Important. A keyword spelled with a reference, then a statement on the header line, is refused again
+
+- **Where:** `src/agent/parse.ts:173-184` (`semanticHeader` falls back to the undecoded authored line when the
+  decoded line splits and the raw one does not).
+- **Claim:** `&#101;rDiagram A ||--o{ B : r`, `&#101;rDiagram&#32;A ...`, `&#103;itGraph   commit\n  commit` and
+  `&#106;ourney section Work\n...` draw as SVG, but at `fd1214b7f` layout with regions, actions or debug throws
+  `Resolved request planned family er|gitgraph|journey, not family:unknown` and verify gives RENDER_FAILED; at
+  `4684ad857` all four laid out and verified with one warning (the deleted decode walk covered them). The Journey
+  source also loses "Work" from the drawing at both revisions. Introduced (the refusal); confirmed in
+  cross-examination; the next finding's prototype does not fix it.
+- **Suggested change:** in `semanticFamilyLineSource`, decode the keyword's authored prefix for classification
+  (linear, header only) while the preserved header keeps the authored bytes; Journey's header-line statement then
+  draws. Rows for the four sources compared to the drawing and `verify.ok`.
+- **Response:**
+
+### R89-2. Important. References before the header keyword still split the surfaces
+
+- **Where:** `src/shared/mermaid-cleanup.ts:251-296` (`entitySeparatedHeader` finds the header in raw bytes with its
+  own copy of `mermaidFirstLine` and writes out only separators after the keyword).
+- **Claim:** found by both reviewers. With `&#10;`, `&#13;&#10;`, `&#32;`, `&#9;` or `&#32;&#10;` before the keyword
+  (also after frontmatter), 60 of 84 variants of the change's own rows disagree with the written-out form and 36
+  throw `Resolved request planned family ...` (69 and 42 at base); `&#10;journey&#32;section Work` loses "Work";
+  `verifyMermaid('&#10;block\na')` throws. Present before; the change's 64-to-0 claim does not cover it.
+- **Suggested change:** write out every reference before the keyword that decodes to whitespace or a line break in
+  the same decision (reviewer B's prototype, about 20 lines: 60 to 6 disagreements, 36 to 0 plain errors; the 6
+  left are treeView and C4 raw-byte readers slicing by wrapper length, to be fixed or stated). Prefixed rows in the
+  table.
+- **Response:**
+
+### R89-3. Minor. Header separators are one change per reference, making the C4 hook quadratic; a split State statement names line 2
+
+- **Where:** `src/shared/mermaid-cleanup.ts:322-330` (`authoredOffset` walks every edit; one change per reference),
+  `src/svg-family-hooks/c4.ts:32-33`; `src/agent/parse.ts:251-264` (`statementStart`).
+- **Claim:** `'C4Context' + '&#10;'.repeat(128000)` with 1,000 statements: 2.9-3.0 s against 0.35 s written out (about
+  +0.2 s at the hosted 64 KB cap; only the C4 hook, the typed parse stays linear). `stateDiagram-v2&#59;A --> B`
+  reports `state_semicolon_separator` on line 2 of a one-line source (written form: line 1); new, as the source was
+  refused before. (The Kanban sourceLine part was refuted: the label is on authored line 1.)
+- **Suggested change:** one change per contiguous separator run (at most 3 per source); map a statement split off
+  the header line to the header's authored line. Confirm: the C4 case within a small factor of its written-out
+  form; a verify-line row for the State source.
+- **Response:**
+
