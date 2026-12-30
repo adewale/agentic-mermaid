@@ -4,7 +4,7 @@ import type { MermaidGraph, PositionedGraph } from '../../types.ts'
 import { drawRouteScene } from '../paint/scene-marks.ts'
 import { drawingAppearance, keptDrawing, prepareRouteDrawing, type RouteDrawingData } from '../svg/route-graph-source.ts'
 import type { CertifiedRouteRead } from './candidate-selection.ts'
-import { authoredWidthsWritable } from './authored-widths.ts'
+import { stagedLabelCount } from '../../scene/staged-paint.ts'
 import { routePositionedGraph } from './final-fields.ts'
 
 // The rows a positioned Flowchart, State, Swimlane or Agentflow view was
@@ -14,9 +14,11 @@ import { routePositionedGraph } from './final-fields.ts'
 
 /** Keep the rows of the layout's view for its drawing; the canvas is the view's own. */
 export function retainRouteDrawing(data: RouteDrawingData, positioned: PositionedGraph, graph?: MermaidGraph): PositionedGraph {
-  // Even an unused width can make the staged writer decline. Only the
-  // original source, before the drawing discards unused styles, knows.
-  const rows = { ...keptDrawing(data), staged: graph !== undefined && authoredWidthsWritable(graph) }
+  // Even an unused width can make the staged writer decline. Authored
+  // paints may change visibility or width as they are resolved and written.
+  // Ask the original graph, before it discards unused styles.
+  const rows = { ...keptDrawing(data), staged: graph !== undefined && !graph.classDefs.size && !graph.nodeStyles.size && !graph.linkStyles.size }
+  if (rows.staged) stagedLabelCount.set(positioned, -1)
   return retainLayout(positioned, ['nodes', 'edges', 'groups', 'title', 'notes'], rows)
 }
 

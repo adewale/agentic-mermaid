@@ -14,7 +14,7 @@ import type { SvgSemanticAccessibility } from './accessibility.ts'
 import { hasDomSvgIdentityRole, inlineLabelDataId } from './identity.ts'
 import { serializeTransform } from './transforms.ts'
 import { connectorInlineLabelText } from './bounds.ts'
-import { escapeAttr, escapeXml, renderMultilineText } from '../multiline-utils.ts'
+import { escapeAttr, escapeXml, renderMultilineText, type PreparedTextEmissionObserver } from '../multiline-utils.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 
 /** A document's colour phase over escaped CSS values: the value the
@@ -178,7 +178,7 @@ function typographyAttributes(out: SvgWriter, node: TextMark): void {
 /** Text goes through the shared multi-line writer, which owns line wrappers,
  * prepared runs and fitted advances. A fallback-measured mark is written from
  * its source text, as families wrote unprepared labels. */
-export function writeTextSvg(node: TextMark, colours?: PaintColours): string {
+export function writeTextSvg(node: TextMark, colours?: PaintColours, observe?: PreparedTextEmissionObserver): string {
   const out = new SvgWriter(colours)
   hooks(out, node.attributes)
   typographyAttributes(out, node)
@@ -187,7 +187,7 @@ export function writeTextSvg(node: TextMark, colours?: PaintColours): string {
   identityAttributes(out, node.identity, node.accessibility)
   const attrs = out.value.slice(1)
   const prepared = node.measurement === 'prepared' && node.block
-  const svg = renderMultilineText(prepared ? node.block! : node.text, node.x, node.y, node.fontSize, attrs, node.baselineShift ?? 0.35, node.display === 'literal')
+  const svg = renderMultilineText(prepared ? node.block! : node.text, node.x, node.y, node.fontSize, attrs, node.baselineShift ?? 0.35, node.display === 'literal', observe)
   if (!node.spans) return svg
   const shown = prepared ? node.block!.text : node.text
   const content = `>${escapeXml(shown)}</text>`
@@ -274,10 +274,10 @@ export function writeConnectorSvg(node: ConnectorMark, colours?: PaintColours): 
 }
 
 /** A shape, text or connector mark's element(s). */
-export function writeMarkSvg(node: ShapeMark | TextMark | ConnectorMark, colours?: PaintColours): string {
+export function writeMarkSvg(node: ShapeMark | TextMark | ConnectorMark, colours?: PaintColours, observe?: PreparedTextEmissionObserver): string {
   switch (node.kind) {
     case 'shape': return writeShapeSvg(node, colours)
-    case 'text': return writeTextSvg(node, colours)
+    case 'text': return writeTextSvg(node, colours, observe)
     case 'connector': return writeConnectorSvg(node, colours)
   }
 }

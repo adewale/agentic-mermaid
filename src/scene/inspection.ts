@@ -182,6 +182,16 @@ interface PrimitiveEvidence {
   readonly untransformed: boolean
 }
 const evidence = new WeakMap<ScenePaintGeometry, PrimitiveEvidence>()
+/** Same written text occurrence and owner, with the occupied band formed
+ * from the emitted cursor instead of the prepared source placement. */
+export function withWrittenTextBounds(primitive: ScenePaintGeometry, bounds: Rectangle, own: Rectangle | undefined): ScenePaintGeometry {
+  const binding = evidence.get(primitive)!
+  const written = { ...primitive, bounds }
+  evidence.set(written, binding)
+  if (own) retainTurnedPaintOutline(written, binding.matrix, own)
+  return written
+}
+
 export function paintPrimitiveSource(primitive: ScenePaintGeometry): DirectPaintSource | undefined {
   const entry = evidence.get(primitive)
   return entry?.direct ?? entry?.node

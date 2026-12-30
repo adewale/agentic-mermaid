@@ -693,10 +693,10 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       else if (result === 'unknown') potentialOcclusion(earlier.primitive.id, later.primitive.id, 'Distinct endpoint-marker envelopes overlap; actual marker ink separation is unverified.')
     }
   }
-  // Record only a completed traversal. An index over emitted marker or
-  // text bounds can visit a different number of branches after rounding
-  // even when the same pairs meet. Let those writers check independently.
-  if (!budget.exhausted && !indexedText && !indexedMarkers && emissionWork?.operations !== undefined) {
+  // The direct checker's completed traversal without its capture prefix.
+  // Text-index comparisons can change after rounding even when the same
+  // pairs meet. Those requests always run the staged checker themselves.
+  if (!budget.exhausted && !indexedText && emissionWork?.operations !== undefined) {
     stagedCheckerOperations.set(inspection, budget.operations - emissionWork.operations)
   }
   if (budget.exhausted) issue({ code: 'CHECK_BUDGET', message: `Occlusion checking reached its ${MAX_OCCLUSION_PAIRS}-pair or ${MAX_OCCLUSION_OPERATIONS}-operation limit` })

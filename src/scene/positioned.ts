@@ -1,5 +1,6 @@
-import { directEmissionWorkOf } from './direct-paint-emission.ts'
-import { stagedLabelCount, stagedCheckerOperations } from './staged-paint.ts'
+import { DEFAULTS } from '../theme.ts'
+import { directEmissionWorkOf, retainDirectPaintReadEmission } from './direct-paint-emission.ts'
+import { stagedLabelCount, stagedCheckerOperations, stagedPaint } from './staged-paint.ts'
 import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { finalizeOwnedScene } from './owned-data.ts'
 import { isBuiltinDefaultBackend } from './backend.ts'
@@ -228,6 +229,12 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
  * reset. If capture or either checker limit was reached, the ordinary
  * writer must make its own decision, even if the issues list is full. */
 export function stagedDrawingCertificate(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification | undefined {
+  // The direct mark and the graph writer can disagree on visibility
+  // after a palette variable resolves (e.g. a transparent background).
+  // The latter can also round a custom stroke width before inspection.
+  const { colors, font, styled, style } = request.appearance
+  if (styled || style || font !== 'Inter' || colors.bg !== DEFAULTS.bg || colors.fg !== DEFAULTS.fg || colors.shadow
+    || colors.line !== undefined || colors.accent !== undefined || colors.muted !== undefined || colors.surface !== undefined || colors.border !== undefined) return undefined
   const entry = direct.get(layout)?.get(request), proof = entry?.certification, paint = entry?.drawing.paint
   if (!proof || !paint || !entry?.drawing.written || !entry.drawing.preparedText) return undefined
   const capture = directEmissionWorkOf(paint)
@@ -238,6 +245,18 @@ export function stagedDrawingCertificate(request: ResolvedRenderRequest, layout:
   if (operations === undefined) return undefined
   if (stagedLabelCount.get(layout.positioned) !== checks.labels) return undefined
   if (request.renderOptions.graphLayout?.viewport && resolvedRenderExecutionPlanOf(request).family.id === 'agentflow') return undefined
+  const staged = stagedPaint.get(paint)
+  if (!staged) return undefined
+  if (staged !== paint) {
+    const { header } = entry.drawing
+    const { repaired, viewport } = paintViewport(header.width, header.height, staged)
+    if (viewport.x !== proof.viewport.x || viewport.y !== proof.viewport.y || viewport.width !== proof.viewport.width || viewport.height !== proof.viewport.height) return undefined
+    retainDirectPaintReadEmission(staged, { header, uncertain: false })
+    const labels = paintLabelRows(retainedFamilyProjection(layout))
+    return withGeometryCertification(withUnmeasuredText(certifyDirectPaint(header, staged, labels, {
+      outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport },
+    }), staged), layout)
+  }
   return Object.freeze({ ...proof, checks: Object.freeze({ ...checks, operations }) })
 }
 

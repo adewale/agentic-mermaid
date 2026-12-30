@@ -427,10 +427,16 @@ test("verify upgrades an unread preview in one draw, never replacing a writer's 
   }
 }))
 
-// A writer can decline a default request. Even an unused style is read
-// during admission, before the layout drops it. Its SVG stays positioned.
-test('verify preserves the positioned certificate when a staged writer declines', () => asPackaged(() => {
+// An unused nonpixel width or an Agentflow viewport can make the writer
+// decline. With transparent paint it draws the same SVG but measures fewer
+// primitives than the positioned producer. Neither proof can stand in for
+// the other merely because their statuses agree.
+test('the SVG after verify keeps its own receipt when admission or paint coverage differs', () => asPackaged(() => {
   for (const [source, options] of [
+    ['flowchart LR\nA-->|a|B', { bg: '#ff000000', fg: '#ff000000', line: '#ff000000', accent: '#ff000000' }],
+    // Coverage agrees here but the occlusion checks visit different paint.
+    ['flowchart LR\nA-->|a|B', { bg: '#ff000080' }],
+    ['flowchart LR\nA-->|a|B', { line: 'none' }],
     ['flowchart LR\nA --> B\nclassDef unused stroke-width:2em', {}],
     ['stateDiagram-v2\nA --> B\nclassDef unused stroke-width:2em', {}],
     [example('agentflow'), { graphLayout: { viewport: { width: 420, height: 600 } } }],

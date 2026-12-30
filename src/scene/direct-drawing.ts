@@ -1,3 +1,4 @@
+import { createStagedTextCapture, stagedLabelCount } from './staged-paint.ts'
 import { pageRectFor } from './backend.ts'
 import type { StyleSpec } from './style-registry.ts'
 import { drawingHeaderFields, type DrawingDocument, type DrawingFactory, type DrawingProducer } from './drawing.ts'
@@ -186,7 +187,7 @@ function composeSvg(parts: readonly Fragment[], backdrop: string): string {
 
 /** Feed each emitted occurrence to inspection without copying its descendants
  * every time a group wraps them. Reused fragments keep distinct occurrence keys. */
-function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[], observe: (node: LeafNode, svg: string) => boolean, drawn: WeakMap<Fragment, string>): { paint: ScenePaintGeometryInspection; extrema: PaintExtrema } {
+function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[], observe: (node: LeafNode, svg: string) => boolean, drawn: WeakMap<Fragment, string>, staged?: ReturnType<typeof createStagedTextCapture>): { paint: ScenePaintGeometryInspection; extrema: PaintExtrema } {
   const recorder = createOwnedDirectPaintRecorder(header), primitives = recorder.primitives
   const groups: GroupFragment[] = []
   // A leaf the allowance did not capture or observe still paints: the drawn
@@ -222,16 +223,20 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
       } else if (occurrence) {
         const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg), from = primitives.length
         recorder.leaf(fragment.node, key, occurrence.parentMatrix, occurrence.ancestors, occurrence.conditional, occurrence.groupOpacity, fragment.node.owner ?? occurrence.owner, !bound)
+        if (staged && fragment.node.kind === 'text') staged.read(fragment.node, primitives[from]!)
         if (!conditionalPaint(fragment.node, occurrence.conditional === true, occurrence.groupOpacity ?? 1)) extend(from)
       } else {
         const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg), from = primitives.length
         recorder.leaf(fragment.node, key, undefined, undefined, false, 1, undefined, !bound)
+        if (staged && fragment.node.kind === 'text') staged.read(fragment.node, primitives[from]!)
         if (!conditionalPaint(fragment.node, false, 1)) extend(from)
       }
     }
   }
   visit(parts, 'scene')
-  return { paint: recorder.finish(), extrema: { x0, y0, x1, y1 } }
+  const paint = recorder.finish()
+  staged?.finish(paint)
+  return { paint, extrema: { x0, y0, x1, y1 } }
 }
 
 /** The canvas joined with the paint envelope of every leaf occurrence, from
@@ -313,6 +318,8 @@ export function drawDirect(
   // positioned.ts grants ownership only to the enrolled family's original
   // producer. Borrowed producers may inspect even an unused group's .svg.
   const privateGroups = owned && !external
+  const staged = privateGroups && certified && crossChecks && stagedLabelCount.has(context.positioned)
+    ? createStagedTextCapture(context.colors.font ?? 'Inter') : undefined
   // That producer's drawing is trusted as written (owner decision 17): only
   // its paints and work limits are checked. A borrowed producer is still
   // validated in full, and so is any drawing verify asks to cross-check.
@@ -328,7 +335,7 @@ export function drawDirect(
   const drawn = new WeakMap<Fragment, string>()
   const leaf = (node: LeafNode): Fragment => {
     const captured = emission.leaf(node), mark = captured.node
-    const svg = validator.node(mark, 0, colours && mark.kind !== 'document' ? writeMarkSvg(mark, colours.seal()) : undefined)
+    const svg = validator.node(mark, 0, colours && mark.kind !== 'document' ? writeMarkSvg(mark, colours.seal(), staged && mark.kind === 'text' ? staged.observe(mark) : undefined) : undefined)
     const fragment = ownFragment({ kind: 'leaf', node: mark, svg, conditional: captured.conditional, nodeCount: 1, depth: 0,
       prepared: node.kind === 'document' ? !/<\s*text/i.test(svg)
         : node.kind !== 'text' || node.measurement === 'prepared' && node.block !== undefined })
@@ -448,7 +455,7 @@ export function drawDirect(
   // A drawing no certificate is asked of folds only its envelopes; one asked
   // builds its records as it draws and folds them.
   if (!certified) return { svg, header: paintHeader, preparedText, extrema: paintExtrema(paintHeader, parts), written: privateGroups }
-  const { paint, extrema } = inspectPaint(paintHeader, parts, emission.observe, drawn)
+  const { paint, extrema } = inspectPaint(paintHeader, parts, emission.observe, drawn, staged)
   emission.finish(paint, paintHeader)
   return { svg, header: paintHeader, preparedText, paint, extrema, written: privateGroups }
 }
