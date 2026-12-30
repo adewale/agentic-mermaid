@@ -143,7 +143,8 @@ export function applyPlacementHints<Node, Edge>(root: Node, hints: ResolvedLayou
     const children = target.children(parent)!
     // The new order is for crossing minimization alone: cycle breaking keeps
     // reading the children's places before any adjacency moved them, so the
-    // hint orders a rank but never turns a link around.
+    // hint orders a rank and reverses for cycles exactly the links the
+    // unhinted layout reverses.
     for (const [place, node] of children.entries()) if (target.node(node).layoutOptions?.['agentic.layered.cycleBreaking.authoredOrder'] === undefined) target.node(node).layoutOptions = { ...target.node(node).layoutOptions, 'agentic.layered.cycleBreaking.authoredOrder': String(place) }
     const first = Math.min(...entries.map(entry => children.indexOf(entry.node)))
     target.setChildren(parent, [...children.slice(0, first), ...entries.map(entry => entry.node), ...children.slice(first).filter(node => !ids.includes(target.node(node).id))])
