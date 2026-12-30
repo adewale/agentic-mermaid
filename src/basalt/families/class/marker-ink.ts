@@ -1,9 +1,8 @@
 /** Class marker admission on Basalt's placement: a later endpoint marker may
  * not cover the actual stroke ink of an earlier one unless later paint
  * restores it. Read from the slab, as the writer will place each marker.
- * Unsupported marker geometry and exhausted work admit the layout, but the
- * verdict is then unverified rather than passed. */
-import { LayoutCertificationError } from '../../../layout/certification-error.ts'
+ * The check returns a verdict and never refuses: unsupported marker geometry
+ * and exhausted work leave it unverified rather than passed. */
 import { classMarkerResources, getMarkerDefId, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y } from '../../../class/relationship-paint.ts'
 import { connectorMarkerPaintRegions } from '../../../scene/bounds.ts'
 import type { MarkerDescriptor } from '../../../scene/ir.ts'
@@ -16,7 +15,7 @@ import type { UnfinishedLayoutCheck } from '../../../shared/retained-layout.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../../shared/svg-number.ts'
 import { createInlineColorAttributeResolver, type DiagramColors } from '../../../theme.ts'
 import type { Point } from '../../../types.ts'
-import { boxOf, type ClassPlacement, pointOf, routePoints } from './place.ts'
+import { boxOf, type ClassPlacement, classMarkersAdmitted, classSketchMarkers, pointOf, routePoints } from './place.ts'
 import { chargeClassWork, type ClassWork } from './surfaces.ts'
 
 /** What one placed marker paints, enough to find covered stroke ink. */
@@ -121,8 +120,8 @@ function coveredStroke(earlier: MarkerInk, later: MarkerInk, from: number, work:
 }
 
 /** The marker check's verdict: passed only when it ran to the end; the
- * cover it found, which report layout safety draws (the relationships it
- * names as `from->to`). */
+ * cover it found (the relationships it names as `from->to`), recorded as
+ * uncertified on the layout's receipt. */
 export type MarkerInkVerdict = 'passed' | 'unverified' | { readonly covered: string; readonly targets: readonly string[] }
 
 /** What the layout certificate reports for a verdict that is not passed. */
@@ -134,19 +133,22 @@ const UNFINISHED_MARKER_INK: UnfinishedLayoutCheck = {
   message: 'The Class marker-ink check did not check every pair of endpoint markers (a paint backend whose markers it does not read, a caption without a seat, or its pair or work limit); a later marker\'s fill may hide an earlier marker\'s stroke',
 }
 
-/** Reject a placement whose later marker hides an earlier marker's stroke.
+/** Find a placement's later marker that hides an earlier marker's stroke.
  * Passes only after checking every overlapping pair; a caption without a
  * seat, the pair limit and an exhausted ledger leave the check unverified
  * (decision 15: never certified unless completed). A rounded route starts
  * and ends on its first and last legs (each corner takes at most half of a
- * leg), so its markers are posed as on a square one. Markers that are not
- * admitted (a sketch backend's drawing with notes) are checked with no note
- * restoring covered ink. Strict layout safety refuses a cover; report
- * layout safety draws it, recorded as uncertified, as it does a final
- * family check's drawable findings (plan decision 63). */
-export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramColors, ledger: ClassWork, admitted = true): MarkerInkVerdict {
+ * leg), so its markers are posed as on a square one. A built-in sketch
+ * backend's markers are checked with no note restoring covered ink (its
+ * notes are what keep them from admission); another paint backend's markers
+ * are not read, so the verdict is unverified. A cover is recorded as
+ * uncertified in every layout safety (plan decision 63), so the certificate
+ * cannot pass and strict layout safety refuses it with the paint refusal
+ * (review R78-1). */
+export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramColors, ledger: ClassWork): MarkerInkVerdict {
   const { model, slab } = placement, style = model.style, diagram = model.diagram
-  if (ledger.exhausted) return 'unverified'
+  const sketch = classSketchMarkers(model)
+  if (!sketch && !classMarkersAdmitted(model) || ledger.exhausted) return 'unverified'
   const work = (): boolean => chargeClassWork(ledger)
   const resolve = createInlineColorAttributeResolver()
   const color = (value: string | undefined): RgbaColor | undefined => {
@@ -206,7 +208,7 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
       if (block.text && p) later.push(rectangleFromSize(p.x - block.width / 2 - halo, p.y - block.height / 2 - halo, block.width + 2 * halo, block.height + 2 * halo))
     }
   })
-  if (admitted) for (const place of placement.notes) {
+  if (!sketch) for (const place of placement.notes) {
     if (!work()) return 'unverified'
     const b = boxOf(slab, place.box), target = pointOf(slab, place.target), anchor = pointOf(slab, place.anchor)
     later.push(rectangleFromEdges(b.x - 1, b.y - 1, b.x + b.width + 1, b.y + b.height + 1))
@@ -227,9 +229,7 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
       const point = a.witnesses[witness]!
       from = witness + 1
       if (markers.slice(after + 1).some(m => contains(m.bounds, point)) || later.some(box => contains(box, point))) continue
-      const covered = `Later marker ${b.owner} covers actual stroke ink of ${a.owner}`
-      if (model.options.layoutSafety === 'strict') throw new LayoutCertificationError([{ strategy: 'class-marker-meaning', violations: [covered] }])
-      return { covered, targets: [...new Set([a.edge!, b.edge!])] }
+      return { covered: `Later marker ${b.owner} covers actual stroke ink of ${a.owner}`, targets: [...new Set([a.edge!, b.edge!])] }
     }
     if (ledger.exhausted) return 'unverified'
   }

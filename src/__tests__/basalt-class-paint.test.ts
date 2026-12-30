@@ -19,8 +19,8 @@ const parse = (source: string) => {
 }
 
 // Two hollow markers meeting the same card: the later one's background fill
-// hides the earlier one's stroke unless the two stand apart. Report layout
-// safety draws the cover, recorded for the layout's receipt; strict refuses.
+// hides the earlier one's stroke unless the two stand apart. The check
+// returns the cover in every layout safety, recorded for the layout's receipt.
 test.each([
   ['a later marker covering an earlier marker stroke is found', 3, '#ffffff', true],
   ['a translucent marker covers nothing', 3, '#ffffff80', false],
@@ -38,7 +38,7 @@ test.each([
   const palette = resolveDiagramColors({ bg }, {})
   if (covered) {
     expect(assertClassMarkerInk(placement, palette, createClassWork())).toEqual({ covered: 'Later marker relationship 1 A->C start covers actual stroke ink of relationship 0 A->B start', targets: ['A->B', 'A->C'] })
-    expect(() => assertClassMarkerInk(strict, palette, createClassWork())).toThrow('covers actual stroke ink')
+    expect(assertClassMarkerInk(strict, palette, createClassWork())).toEqual(assertClassMarkerInk(placement, palette, createClassWork()))
   } else for (const laid of [placement, strict]) expect(assertClassMarkerInk(laid, palette, createClassWork())).toBe('passed')
   // Decision 15: a check stopped by the work limit is never passed. With
   // too little work left to finish, the refusal is not found and the
@@ -56,13 +56,15 @@ test.each([
 // fill hides the earlier one's base stroke: the paint proof finds it (one
 // connector paints its start marker before its end marker), and report
 // layout safety draws the layout recorded as uncertified while strict
-// refuses, at rounded and square bends alike. A hand-drawn diagram with a
+// refuses it as the paint refusal, at rounded and square bends alike, on SVG
+// and layout JSON, never as an engine defect (review R78-1). A hand-drawn diagram with a
 // note draws markers the check does not admit (review R76-1). Rounded routes
 // whose markers stand apart pass (R76-2). Every receipt surface, read up
 // front or late, on the direct and the Scene path.
 test.each([
   ['two markers at rounded bends', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2.6, bendRadius: 8 }, 'failed', ['MARKER_OCCLUDED'], true],
   ['two markers at square bends, covered', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2.6, bendRadius: 0 }, 'failed', ['MARKER_OCCLUDED'], true],
+  ['two markers at rounded bends, wide line', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 4, bendRadius: 8 }, 'failed', ['MARKER_OCCLUDED'], true],
   ['one marker at rounded bends', 'classDiagram\n    Animal <|-- Zebra', { lineWidth: 2.6, bendRadius: 8 }, 'passed', [], false],
   ['two markers at square bends', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2, bendRadius: 0 }, 'passed', [], false],
   ['markers apart at rounded bends', 'classDiagram\n    Animal <|-- Duck\n    Duck <|-- Fish\n    Animal --> Fish', { lineWidth: 2.6, bendRadius: 10 }, 'passed', [], false],
@@ -97,24 +99,31 @@ test.each([
   const verification = verifyMermaid(`${source}\n%% verify`, { renderOptions: options })
   expect(verification.warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' ? [warning.violation] : [])).toEqual(drawn)
   expect(verification.ok).toBe(!covered && certified !== 'failed')
-  // Strict layout safety refuses whatever report records as uncertified.
-  const strict = () => renderMermaidSVGWithReceipt(`${source}\n%% strict`, { ...options, layoutSafety: 'strict' })
-  if (covered || certified !== 'passed') expect(strict).toThrow()
-  else expect(strict().receipt.layoutCertification?.status).toBe('passed')
+  // Strict layout safety refuses whatever report records as uncertified,
+  // with the paint refusal on every path: the source, not the engine.
+  const strict = { ...options, layoutSafety: 'strict' } as const
+  const refusal = (draw: () => unknown): unknown => { try { return draw() && 'drawn' } catch (error) { return (error as { code?: unknown }).code } }
+  const refusals = [
+    refusal(() => renderMermaidSVGWithReceipt(`${source}\n%% strict svg`, strict)),
+    refusal(() => layoutMermaidWithReceipt(`${source}\n%% strict layout`, strict)),
+    verifyMermaid(`${source}\n%% strict verify`, { renderOptions: strict }).warnings.filter(warning => warning.code !== 'LAYOUT_UNCERTIFIED').map(warning => [warning.code, 'origin' in warning ? warning.origin : undefined]),
+  ]
+  const refused = covered || certified !== 'passed'
+  expect(refusals).toEqual(refused ? ['PAINT_LAYOUT_CERTIFICATION_FAILED', 'PAINT_LAYOUT_CERTIFICATION_FAILED', [['RENDER_FAILED', 'source']]] : ['drawn', 'drawn', []])
 })
 
 // Review R77-2: on the rough and hybrid backends verify reports a failed,
 // drawable paint certificate as on the default one, so a cover the paint
 // proof finds fails verify without the Class marker-ink check. Here the
-// paint proof finds two covers of relationship 0's marker; the check finds
-// the first and names it, and verify does not repeat it as MARKER_OCCLUDED.
+// paint proof finds two covers of relationship 0's marker, by relationships
+// 1 and 2; the check finds the first and names it by relationships and ends,
+// and verify does not repeat that one as MARKER_OCCLUDED, only the other.
 test.each(['hand-drawn', 'freehand'])('verify fails a %s Class drawing whose paint certificate failed', async look => {
   const { source } = (await realDiagrams()).find(row => row.id === 'official/class:classDiagram.md#0')!
   const options = { style: [look, { roles: { edge: { lineWidth: 5, bendRadius: 0 } } }] } as RenderOptions
-  const coverWarnings = (verification: ReturnType<typeof verifyMermaid>) => verification.warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' ? [[warning.violation, warning.targets]] : [])
   const checked = verifyMermaid(`${source}\n%% checked`, { renderOptions: options })
   expect(checked.ok).toBe(false)
-  expect(coverWarnings(checked)).toEqual([['markerCovers', ['Animal->Duck', 'Animal->Fish']]])
+  expect(coverWarnings(checked)).toEqual([['markerCovers', ['Animal->Duck', 'Animal->Fish']], ['MARKER_OCCLUDED', ['marker-overlay:0', 'marker-overlay:2']]])
   const unchecked = spyOn(markerInk, 'assertClassMarkerInk').mockImplementation(() => 'passed')
   try {
     const verification = verifyMermaid(`${source}\n%% unchecked`, { renderOptions: options })
@@ -123,6 +132,18 @@ test.each(['hand-drawn', 'freehand'])('verify fails a %s Class drawing whose pai
     expect(coverWarnings(verification)).toEqual([['MARKER_OCCLUDED', ['marker-overlay:0', 'marker-overlay:1', 'marker-overlay:2']]])
   } finally { unchecked.mockRestore() }
 })
+
+// Each relationship occurrence's cover warns once: of two parallel
+// relationships whose own markers cover each other, the check names the
+// first, and the paint proof's cover of the second still warns.
+test.each([[undefined], ['hand-drawn']] as const)('verify warns once for each covered relationship occurrence, style %p', look => {
+  const edge = { lineWidth: 2.6, bendRadius: 0 }
+  const options = { style: look ? [look, { roles: { edge } }] : { roles: { edge } } } as RenderOptions
+  const verification = verifyMermaid('classDiagram\n    Animal <|--|> Zebra\n    Animal <|--|> Zebra', { renderOptions: options })
+  expect(coverWarnings(verification)).toEqual([['markerCovers', ['Animal->Zebra']], ['MARKER_OCCLUDED', ['marker-overlay:1']]])
+})
+
+const coverWarnings = (verification: ReturnType<typeof verifyMermaid>) => verification.warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' ? [[warning.violation, warning.targets]] : [])
 
 // The resolved Scene is public JSON, so its field order is output that SVG
 // bytes do not show.

@@ -386,6 +386,16 @@ gone from code and current docs. Dated documents may keep old words.
   G1a does not: with `alignRouteLayers` and `centerRoutePeers` removed, G1a
   passes and it fails.
 
+- [ ] **TRANS-19 — "Marker admission" in the Class family** (`todo`). The
+  Class marker-ink check and the paint backends whose markers it reads are
+  called "marker admission" (`classMarkersAdmitted` in
+  `src/basalt/families/class/place.ts`, the header of `marker-ink.ts`, the
+  `class marker admission` tests in `src/__tests__/basalt-class-paint.test.ts`
+  and `docs/design/families/class.md`). That overloads the glossary's
+  Admission, which is checking caller data into an owned snapshot. Rename it
+  to a word for "the check reads these markers", in code, tests and the design
+  doc together (review R78-3).
+
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word
   (see the CHANGELOG). One remains because another repository reads it: the
