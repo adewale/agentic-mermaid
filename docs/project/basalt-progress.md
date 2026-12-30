@@ -89,7 +89,18 @@ session). Decisions 1-108 (plan §10) set the rules; the performance programme
   and `timeline-direction-diagnosis.test.ts` "entity-encoded family whitespace" (`timeline&#32;TB` written
   back decoded). The integrator merged on focused runs that did not include these files; the arrow-record lane
   reported both as failing at its base and the integrator did not act on it. Both belong to decision 110 and
-  are settled on `basalt/reference-content`; every merge from here runs the complete unit suite first.
+  are settled on `basalt/reference-content`; every merge from here runs the complete unit suite first. Decision 111's property survey (prototypes in the
+  integrator's scratch): the gap is not generators but that no property compares the drawing of the authored
+  source with what the typed parse understood of it. Four laws over existing generators would have found
+  findings E, F and H and every decision 110 and 111 position at once: surface agreement per family
+  (`layout(serialize(parse(s)))` equals `layout(s)` in content, one verdict on every surface; fails today in 16
+  of 33 families once a character is spelled as a reference, and on `timeline` `é : &amp;`, which loses
+  content); protected-token transparency (fails in 14 families); writer-reader closure over number
+  spellings (finds Quadrant's `1e-7` on its first run); single link admission (finds C4 decoding
+  `java&#115;cript:` to a garbled target classified safe). The Flowchart lexer already passes an exhaustive
+  check over 19 character classes up to length 4. The reference tokenizer is written as an explicit state
+  machine checked exhaustively up to length 6. These properties are the acceptance gates of
+  `basalt/reference-content` and `basalt/link-admission`; about 60 s added to the suite.
 - **Merged 30 December, 03:50-06:15 UTC:** option B (`88e89617d`, round 82): a plain layout call parses
   only to diagnose a failure. Certificates frozen where made and shared by the output cache (`c16204ce2`,
   round 80). Decision 106(5) (`5dcc75d69`, round 84): the layout call fails with the SVG call's own error
