@@ -2,9 +2,19 @@ import type { ElkNode } from 'elkjs'
 import { elkPlacementTarget, type PlacementTarget } from '../basalt/graph/place/target.ts'
 import type { GraphLayoutHints, MermaidGraph } from '../types.ts'
 import { edgeSelectorIndices } from '../shared/edge-selectors.ts'
+import { RenderConfigError } from '../render-options-snapshot.ts'
+
+/** A hint that names no authored element or contradicts itself. The caller's
+ * configuration is at fault, so no alternative layout attempt can succeed. */
+export class LayoutHintError extends RenderConfigError {
+  constructor(reason: string) {
+    super(`LAYOUT_HINT_INVALID: ${reason}`)
+    this.name = 'LayoutHintError'
+  }
+}
 
 function invalidHint(reason: string): never {
-  throw new Error(`LAYOUT_HINT_INVALID: ${reason}`)
+  throw new LayoutHintError(reason)
 }
 
 /** Hints only change layout metadata. Authored nodes and relationships are never removed. */
@@ -34,8 +44,23 @@ export function applyPlacementHints<Node, Edge>(root: Node, graph: MermaidGraph,
       target.node(node).layoutOptions = { ...target.node(node).layoutOptions, 'elk.partitioning.partition': String(rank) }
     }
   }
-  for (const parent of rankedParents) for (const node of target.children(parent) ?? []) {
-    target.node(node).layoutOptions = { 'elk.partitioning.partition': '0', ...target.node(node).layoutOptions }
+  for (const parent of rankedParents) {
+    const children = target.children(parent) ?? []
+    for (const node of children) target.node(node).layoutOptions = { 'elk.partitioning.partition': '0', ...target.node(node).layoutOptions }
+    // Ranks that leave every child in partition zero constrain nothing, so
+    // they keep the engine's own cycle breaking and compaction.
+    if (children.every(node => target.node(node).layoutOptions?.['elk.partitioning.partition'] === '0')) continue
+    target.node(parent).layoutOptions = {
+      ...target.node(parent).layoutOptions,
+      // Partitioning reverses each edge from a later rank to an earlier one and
+      // raises its priority. Model-order cycle breaking ignores that priority
+      // and reverses those edges back, leaving the layering cyclic; the greedy
+      // model-order breaker honours it and still breaks ties by source order.
+      'elk.layered.cycleBreaking.strategy': 'GREEDY_MODEL_ORDER',
+      // Post-compaction slides nodes along the flow without regard to
+      // partitions, which moved a sink back into an earlier rank's band.
+      'elk.layered.compaction.postCompaction.strategy': 'NONE',
+    }
   }
   const grouped = new Set<string>()
   for (const ids of hints.adjacent ?? []) {
