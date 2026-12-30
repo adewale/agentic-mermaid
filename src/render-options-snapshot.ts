@@ -157,13 +157,13 @@ export function installStagedGraphicalRenderer<Plan>(writer: StagedSvgWriter<Pla
 }
 
 /** Ask eligible writers, in dispatch order, who can certify the drawing.
- * A decline leaves the next writer to decide. A renderer in scope, missing
- * evidence or different paint inputs leave the certificate to the caller's
- * own drawing. */
-export function stagedWriterDrawing(renderer: StagedGraphicalRenderer | undefined, family: string, request: ResolvedRenderRequest, positioned: object): 'writer' | 'positioned' | 'unknown' {
+ * A decline leaves the next writer to decide. A scoped renderer keeps its own
+ * proof. Missing evidence or different paint can also change the viewport,
+ * so the installed writer must then produce its own SVG. */
+export function stagedWriterDrawing(renderer: StagedGraphicalRenderer | undefined, family: string, request: ResolvedRenderRequest, positioned: object): 'writer' | 'positioned' | 'unknown' | 'scoped' {
   const serving = servingStagedRenderer(renderer)
   if (serving === undefined) return 'positioned'
-  if (serving !== graphKitRenderer) return 'unknown'
+  if (serving !== graphKitRenderer) return 'scoped'
   for (const { families, writer } of stagedWriters) {
     if (!families.includes(family) || !writer.eligible(request)) continue
     const source = writer.certificateSource?.(request, positioned) ?? 'unknown'

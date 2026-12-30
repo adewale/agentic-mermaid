@@ -459,7 +459,7 @@ test('verify preserves cold staged receipts across paint changes and late reads'
   const graph = 'flowchart LR\nA-->|a|B', state = 'stateDiagram-v2\nA-->B: hi'
   const lane = 'swimlane-beta\nsubgraph Sales\nA[Sales]\nB[Lead]\nend', agent = 'agentflow-beta TB\nA["A"] --> B["B"]'
   const scenario = fc.record({
-    source: fc.constantFrom(graph, state, lane, agent),
+    source: fc.constantFrom(graph, state, lane, agent, graph + '\nstyle A stroke-width:120px', graph + '\nlinkStyle 0 stroke-width:200px'),
     key: fc.constantFrom('bg', 'fg', 'border', 'line', 'accent'),
     paint: fc.constantFrom('#0000', '#fff8', 'transparent', 'none', 'rgba(0,0,0,0)', '#f00', '#000000'),
     preview: fc.boolean(),
@@ -467,7 +467,7 @@ test('verify preserves cold staged receipts across paint changes and late reads'
   let id = 0
   fc.assert(fc.property(scenario, ({ source, key, paint, preview }) => {
     const unique = `${source}\n%% verify paint ${++id}`
-    const options: RenderOptions = { [key]: paint }
+    const options: RenderOptions = { [key]: paint, padding: 0 }
     const render = () => renderMermaidSVGWithReceipt(unique, options)
     const cold = withCache(false, () => JSON.stringify(render()))
     withCache(true, () => {
@@ -484,6 +484,7 @@ test('verify preserves cold staged receipts across paint changes and late reads'
       [{ source: state, key: 'border', paint: 'transparent', preview: true }],
       [{ source: lane, key: 'bg', paint: '#fff8', preview: false }],
       [{ source: agent, key: 'line', paint: 'none', preview: true }],
+      [{ source: graph + '\nstyle A stroke-width:120px', key: 'border', paint: '#0000', preview: false }],
     ],
   }))
 }), 120_000)
