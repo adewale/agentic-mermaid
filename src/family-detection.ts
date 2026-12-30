@@ -171,6 +171,9 @@ export function sourcePreservationSpans(
   header: string,
   familyLineBoundary?: number,
   capturedFamily?: FamilyDescriptor | null,
+  /** Where a statement the parse read off the header line starts, when no
+   * authored space or `;` separates it (`erDiagram&#32;A`). */
+  statementStart?: number,
 ): PreservedSourceSpans {
   const lineStarts = sourceLineStarts(source)
   let headerStart = -1
@@ -192,12 +195,15 @@ export function sourcePreservationSpans(
     // family's grammar reads one there, a space; it belongs to the body.
     const suffix = trimmed.startsWith(header) ? trimmed.slice(header.length) : ''
     const semicolon = /^\s*;/.test(suffix)
-    if (trimmed === header || semicolon || (/^\s/.test(suffix) && splitHeaderStatement(trimmed) !== trimmed)) {
+    const inline = suffix !== '' && statementStart !== undefined && statementStart > lineStart && statementStart <= lineEnd
+    if (trimmed === header || semicolon || inline || (/^\s/.test(suffix) && splitHeaderStatement(trimmed) !== trimmed)) {
       const relativeStart = raw.indexOf(header)
       headerStart = lineStart + relativeStart
       headerEnd = headerStart + header.length
       if (trimmed === header) {
         payloadStart = ending ? ending.index + ending[0].length : source.length
+      } else if (inline && !semicolon) {
+        payloadStart = statementStart!
       } else {
         payloadStart = semicolon ? source.indexOf(';', headerEnd) + 1 : headerEnd
         while (payloadStart < lineEnd && /[ \t]/.test(source[payloadStart]!)) payloadStart++

@@ -44,7 +44,7 @@ import type {
 import { ok, err } from './types.ts'
 import { assertJsonConfigAdmission, JsonConfigAdmissionError } from '../shared/json-config-admission.ts'
 import { isBuiltinFamilyId, type FamilyDescriptor } from './family-registry.ts'
-import { attachSourceMapSpans, recordSourceCleanup, type StatementGroups } from './source-map-spans.ts'
+import { attachSourceMapSpans, recordEntitySeparatedHeader, recordSourceCleanup, type StatementGroups } from './source-map-spans.ts'
 
 // Re-exports for callers/tests that used the previous in-tree parser homes.
 export { parseSequenceBody } from './sequence-body.ts'
@@ -125,7 +125,17 @@ function semanticFamilyLineSource(
   source: string,
   familyLineBoundary: number,
   family: FamilyDescriptor | null,
-): { readonly source: string; readonly authoredHeader: string } {
+): {
+  readonly source: string
+  readonly authoredHeader: string
+  /** Where the header line starts in `source`, when a reference spells the
+   * space or `;` that separates a statement from the header: read as the
+   * request reads it, and rejected by pinned Mermaid. */
+  readonly entitySeparatedLine?: number
+  /** Where that statement starts in `source`, when this parse reads it off
+   * the header line (`erDiagram&#32;A`). */
+  readonly statementStart?: number
+} {
   let lineStart = Math.max(0, Math.min(source.length, familyLineBoundary))
   // Grammar metadata is mutable envelope content, so it need not belong to
   // the immutable wrapper. Select the header through the classified envelope,
@@ -153,6 +163,10 @@ function semanticFamilyLineSource(
     ? source
     : `${source.slice(0, lineStart)}${line}${source.slice(lineEnd)}`
   const authoredLine = line.trim()
+  // Decoding the line makes a separator its authored spelling lacks.
+  const trimmedLine = rawLine.trim()
+  const decodedLine = trimmedLine.includes('&') && splitHeaderStatement(trimmedLine) === trimmedLine ? decodeXML(trimmedLine) : undefined
+  const entitySeparatedLine = decodedLine === undefined || splitHeaderStatement(decodedLine) === decodedLine ? undefined : lineStart
   // Mermaid accepts a family declaration followed by a semicolon-delimited
   // statement on the same physical line. Only the declaration is the header;
   // the suffix belongs to the preserved body and the family grammar.
@@ -171,23 +185,56 @@ function semanticFamilyLineSource(
   // grammar reads one there.
   const beforeSemicolon = (semicolon >= 0 ? authoredLine.slice(0, semicolon) : authoredLine).trimEnd()
   const authoredHeader = pieInlineTitle ? beforeSemicolon : splitHeaderStatement(beforeSemicolon).split('\n')[0]!.trimEnd()
-  if (!authoredHeader) return { source: routedSource, authoredHeader }
+  if (!authoredHeader) return { source: routedSource, authoredHeader, ...(entitySeparatedLine === undefined ? {} : { entitySeparatedLine }) }
   const relativeStart = line.indexOf(authoredHeader)
   const headerStart = lineStart + relativeStart
-  const headerEnd = headerStart + authoredHeader.length
   // Pie permits an inline title in its header. Decode only the grammar
-  // prefix, even when XML references spell its whitespace or letters. An
-  // entity-spelled space after a header is no separator (Mermaid rejects
-  // `erDiagram&#32;A`), so decoding must not make it one.
+  // prefix, even when XML references spell its whitespace or letters.
   const decodedHeader = decodeXML(authoredHeader)
+  const decodedSplit = pieInlineTitle ? decodedHeader : splitHeaderStatement(decodedHeader)
+  if (decodedSplit !== decodedHeader) {
+    // An entity spells the space before a statement on the header line
+    // (`erDiagram&#32;A`). The request decodes the line before it detects the
+    // family, so the header and that space are decoded here too (owner
+    // decision 106(5)); Mermaid rejects it, and verify says so. The statement
+    // keeps its authored spelling, as on a line of its own.
+    const header = decodedSplit.split('\n')[0]!
+    const spaced = header + /^[^\S\r\n]*/.exec(decodedHeader.slice(header.length))![0]
+    // One walk: a reference that decodes is one token, any other character
+    // its own, so a header of n references costs O(n) (review R84-1).
+    const reference = /&(?:#(?:x[0-9a-f]+|\d+)|[a-z][a-z0-9]*);/iy
+    const authoredPrefix = (decoded: string) => {
+      let text = ''
+      for (let end = 0; end < authoredHeader.length && text.length < decoded.length;) {
+        reference.lastIndex = end
+        const matched = reference.exec(authoredHeader)?.[0]
+        const value = matched === undefined ? undefined : decodeXML(matched)
+        const token = matched !== undefined && value !== matched ? matched : authoredHeader[end]!
+        text += token === matched ? value! : token
+        end += token.length
+        if (text === decoded) return authoredHeader.slice(0, end)
+      }
+      return undefined
+    }
+    const authoredSpaced = authoredPrefix(spaced)
+    if (authoredSpaced !== undefined) {
+      return {
+        source: `${routedSource.slice(0, headerStart)}${spaced}${routedSource.slice(headerStart + authoredSpaced.length)}`,
+        authoredHeader: authoredPrefix(header) ?? authoredHeader,
+        entitySeparatedLine: lineStart,
+        statementStart: headerStart + authoredSpaced.length,
+      }
+    }
+  }
   const semanticHeader = pieInlineTitle
     ? `${pieInlineTitle.decodedPrefix}${pieInlineTitle.authoredTitle}`
-    : splitHeaderStatement(decodedHeader) === decodedHeader ? decodedHeader : authoredHeader
+    : decodedSplit === decodedHeader ? decodedHeader : authoredHeader
   return {
     source: semanticHeader === authoredHeader
       ? routedSource
-      : `${routedSource.slice(0, headerStart)}${semanticHeader}${routedSource.slice(headerEnd)}`,
+      : `${routedSource.slice(0, headerStart)}${semanticHeader}${routedSource.slice(headerStart + authoredHeader.length)}`,
     authoredHeader,
+    ...(entitySeparatedLine === undefined ? {} : { entitySeparatedLine }),
   }
 }
 
@@ -260,7 +307,11 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   // exact prefix is empty. Keeping the empty string distinguishes “parsed
   // source with no wrapper” from synthesized payloads, which omit
   // wrapperSource and therefore request canonical wrapper synthesis.
-  const meta = extractMeta(authoredEnvelope)
+  // A statement an entity separated from the header has a line of its own,
+  // and its comments are read, in the semantic view only, so that view is the
+  // canonical one.
+  const canonicalEnvelope = familyLine.statementStart === undefined ? authoredEnvelope : normalizedSemanticSource
+  const meta = extractMeta(canonicalEnvelope === authoredEnvelope ? authoredEnvelope : { ...authoredEnvelope, comments: canonicalEnvelope.comments })
   // Indentation-sensitive families keep executable public source after copying
   // or transport without private model custody. The source-map builder uses
   // this exact published body.
@@ -268,18 +319,21 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   const canonicalSource = capturedFamily?.canonicalSource === 'preserved'
     ? withAccessibilityColonsIn(stripMermaidInitDirectives(familyLine.source.slice(familyLineBoundary)), capturedFamily)
     : capturedFamily && INDENTED_GRAMMARS.has(capturedFamily.id)
-    ? indentedCanonicalText(authoredEnvelope.body)
-    : authoredEnvelope.text
+    ? indentedCanonicalText(canonicalEnvelope.body)
+    : canonicalEnvelope.text
   const sourceMapCanonicalSource = maskAccessibilityDirectivesForSourceMap(canonicalSource, capturedFamily)
   const documentSpans = sourcePreservationSpans(
     source,
     familyLine.authoredHeader || semanticHeader,
     familyLineBoundary,
     capturedFamily,
+    familyLine.statementStart,
   )
+  const entitySeparatedLine = familyLine.entitySeparatedLine === undefined ? undefined : sourceLineStarts(source).filter(start => start <= familyLine.entitySeparatedLine!).length
   const tracedSourceMap = (map: SourceMap, statementGroups?: StatementGroups): SourceMap => {
     if (authoredEnvelope.cleanup) recordSourceCleanup(map, authoredEnvelope.cleanup)
-    return attachSourceMapSpans(map, canonicalSource, source, documentSpans, statementGroups, sourceMapCanonicalSource === canonicalSource ? undefined : sourceMapCanonicalSource)
+    if (entitySeparatedLine !== undefined) recordEntitySeparatedHeader(map, entitySeparatedLine)
+    return attachSourceMapSpans(map, canonicalSource, source, documentSpans, statementGroups, sourceMapCanonicalSource === canonicalSource ? undefined : sourceMapCanonicalSource, familyLine.statementStart)
   }
   // Opaque and extension bodies own the exact authored bytes AFTER the leading
   // wrapper. The wrapper is retained separately in meta.wrapperSource, so
