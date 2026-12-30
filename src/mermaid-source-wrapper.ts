@@ -111,28 +111,55 @@ export function toMermaidLines(text: string | readonly string[]): string[] {
 // period Mermaid reads it as.
 const HEADER_WITH_STATEMENT_RE = /^[^\S\r\n]*(?:sequenceDiagram|stateDiagram(?:-v2)?|mindmap|architecture(?:-beta)?|gitGraph(?:[^\S\r\n]+(?:LR|TB|BT))?(?:[^\S\r\n]*:)?|gantt(?=[^\S\r\n]+(?:(?:dateFormat|inclusiveEndDates|topAxis|axisFormat|tickInterval|includes|excludes|todayMarker|weekday|weekend|title|accTitle|accDescr|section|click)\b|[^\r\n]*:))|journey|quadrantChart|timeline(?:[^\S\r\n]+(?:LR|TD))?(?=[^\S\r\n]+(?:(?:title|section|accTitle|accDescr)\b|[^\r\n]*:))|pie(?:[^\S\r\n]+showData)?|xychart(?:-beta)?(?:[^\S\r\n]+(?:horizontal|vertical))?|radar-beta(?:[^\S\r\n]*:)?|erDiagram)/i
 
+const KEYWORD_REFERENCE = /&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));/y
+
+/** The header a line opens with, as HEADER_WITH_STATEMENT_RE reads it once the
+ * request has decoded the line, and its authored length. A keyword or option
+ * letter may be spelled with a numeric reference (`&#106;ourney`), which the
+ * request reads as that letter; the authored header keeps its spelling. One
+ * walk over the line: only a reference to a keyword character is read. */
+function headerWithStatement(line: string): { readonly header: string; readonly length: number } | null {
+  if (!line.includes('&#')) {
+    const header = HEADER_WITH_STATEMENT_RE.exec(line)?.[0]
+    return header === undefined ? null : { header, length: header.length }
+  }
+  let decoded = ''
+  const authored: number[] = [0]
+  for (let end = 0; end < line.length;) {
+    KEYWORD_REFERENCE.lastIndex = end
+    const reference = line[end] === '&' ? KEYWORD_REFERENCE.exec(line) : null
+    const code = reference ? Number.parseInt(reference[1] ?? reference[2]!, reference[1] ? 16 : 10) : -1
+    const letter = code >= 0 && code < 128 && /[A-Za-z0-9-]/.test(String.fromCharCode(code)) ? String.fromCharCode(code) : undefined
+    decoded += letter ?? line[end]
+    end += letter ? reference![0].length : 1
+    authored.push(end)
+  }
+  const header = HEADER_WITH_STATEMENT_RE.exec(decoded)?.[0]
+  return header === undefined ? null : { header, length: authored[header.length]! }
+}
+
 /** Move a statement written on the header line onto a line of its own, as
  * Mermaid reads it, so every family reader sees the header alone. */
 export function splitHeaderStatement(body: string): string {
   const lines = body.split(/\r\n?|\n/)
   const at = lines.findIndex(line => line.trim() !== '' && !line.trim().startsWith('%%'))
-  const header = at < 0 ? null : HEADER_WITH_STATEMENT_RE.exec(lines[at]!)
-  const statement = header ? lines[at]!.slice(header[0].length) : ''
-  if (!header || !statement.trim()) return body
+  const read = at < 0 ? null : headerWithStatement(lines[at]!)
+  const statement = read ? lines[at]!.slice(read.length) : ''
+  if (!read || !statement.trim()) return body
   // Mermaid rejects these, so they stay on the header line, unread, as
   // before: a direction on an ER or State header line (its `.*direction`
   // rule takes the whole line) and a gitGraph direction without its `:`.
-  if (/^\s*(?:erDiagram|stateDiagram)/i.test(header[0]) && /direction\s+(?:TB|BT|LR|RL)/i.test(statement)) return body
-  if (/^\s*gitGraph\s+(?:LR|TB|BT)$/i.test(header[0])) return body
+  if (/^\s*(?:erDiagram|stateDiagram)/i.test(read.header) && /direction\s+(?:TB|BT|LR|RL)/i.test(statement)) return body
+  if (/^\s*gitGraph\s+(?:LR|TB|BT)$/i.test(read.header)) return body
   // State also moves a statement after `;`, which pinned Mermaid rejects; the
   // State reader keeps the `;` as a separator and verify reports it. After a
   // header's `:` no space is needed (`gitGraph:commit`).
-  const stateSemicolon = /^\s*stateDiagram/i.test(header[0]) && /^[^\S\r\n]*;/.test(statement)
-  const quadrantSemicolon = /^\s*quadrantChart/i.test(header[0]) && /^[^\S\r\n]*;/.test(statement)
-  const separated = header[0].endsWith(':') ? /^[^\S\r\n]*(?!%%)\S/ : /^[^\S\r\n]+(?!%%)\S/
+  const stateSemicolon = /^\s*stateDiagram/i.test(read.header) && /^[^\S\r\n]*;/.test(statement)
+  const quadrantSemicolon = /^\s*quadrantChart/i.test(read.header) && /^[^\S\r\n]*;/.test(statement)
+  const separated = read.header.endsWith(':') ? /^[^\S\r\n]*(?!%%)\S/ : /^[^\S\r\n]+(?!%%)\S/
   if (!stateSemicolon && !quadrantSemicolon && !separated.test(statement)) return body
   // A Mindmap root keeps its leading whitespace, which is its level.
-  lines.splice(at, 1, header[0], /^\s*mindmap/i.test(header[0]) ? statement.trimEnd() : quadrantSemicolon ? statement.replace(/^[^\S\r\n]*;/, '').trim() : statement.trim())
+  lines.splice(at, 1, lines[at]!.slice(0, read.length), /^\s*mindmap/i.test(read.header) ? statement.trimEnd() : quadrantSemicolon ? statement.replace(/^[^\S\r\n]*;/, '').trim() : statement.trim())
   return lines.join('\n')
 }
 

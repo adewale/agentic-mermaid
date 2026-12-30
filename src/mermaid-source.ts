@@ -663,7 +663,7 @@ export function normalizeMermaidSource(
   // lookalikes. Shield that envelope before discovering a transport-decoded
   // header; family statement scope is applied to the complete source below.
   const discoveryFields = grammarAccessibilityEdits(text, null)
-  const initialCleanup = cleanupMermaidSource(text, discoveryFields)
+  const initialCleanup = cleanupMermaidSource(text, discoveryFields, true)
   // Detection is executable extension code. Capture its descriptor once, then
   // retain that same owner through cleanup, config and both grammar views.
   const firstLine = mermaidFirstLine(view === 'render' ? initialCleanup.text : initialCleanup.lineText)
@@ -671,7 +671,7 @@ export function normalizeMermaidSource(
     ? resolveFamily(firstLine, 'loose')
     : detectInstalledFamilyDescriptorFromFirstLine(view === 'authored' ? decodeXML(firstLine) : firstLine, 'loose')
   const grammarFields = grammarAccessibilityEdits(text, family)
-  const cleanup = discoveryFields.length > 0 || grammarFields.length > 0 ? cleanupMermaidSource(text, grammarFields) : initialCleanup
+  const cleanup = discoveryFields.length > 0 || grammarFields.length > 0 ? cleanupMermaidSource(text, grammarFields, true) : initialCleanup
   return normalizeSource(text, baseConfig, view, cleanup, family)
 }
 
