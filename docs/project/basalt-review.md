@@ -6488,3 +6488,68 @@ admissible under diagram-quality §2. Five findings, one important. Not merged y
 - **Suggested change:** none without a real diagram; recorded.
 - **Response:**
 
+## Round 84 (30 December 2026, about 04:40-05:00 UTC, pre-merge)
+
+Pre-merge round on `af1a67288` (`basalt/layout-error-parity`, decision 106(5)) against `091f662de`. Both
+reviewers: the reordered layout call is sound (no new work on the plain path, enriched calls parse once,
+codes and origins kept, the error cause chain kept); SVG byte-identical on 61 header variants; serialise
+and reparse hold for the newly accepted forms; verify's new warning has no false positive (pinned Mermaid
+12.2.0 rejects every entity-separated header tried, including `pie&#32;title Foo`). Three findings, two
+important. Not merged.
+
+### R84-1. Important. An entity-spelled header separator parses in quadratic time, before any hosted budget
+
+- **Where:** `src/agent/parse.ts:189-198` (`authoredPrefix` in `semanticFamilyLineSource`).
+- **Claim:** it decodes `authoredHeader.slice(0, end)` for every `end`, and its early stop grows with the
+  target, so `'erDiagram' + '&#32;'.repeat(n) + 'A ||--o{ B : r'` costs O(n²): n=1,000 0.24 s, 4,000 3.2-4.6
+  s, 16,000 (80 KB) 59 s (base 4-16 ms); `&#x0000000020;` x4,000 (56 KB) 15-20 s; State too. Reached by
+  verify, layout with regions/actions/debug, MCP parse and verify, and `hostedToolNeedsIsolate`
+  (`src/mcp/hosted-tool-runtime.ts:132`), which parses inline in the Worker before the isolate and its 10 s
+  budget; a hosted verify parses twice (about 40 s), bounded only by the Worker's 30 s CPU limit; the
+  hosted source cap is 64 KB. The SVG call and the plain layout call are unaffected. A reachable denial of
+  service (invariant break).
+- **Suggested change:** one linear walk: a sticky reference regex
+  `/&(?:#(?:x[0-9a-f]+|\d+)|[a-z][a-z0-9]*);/iy` at each position, a match is one token only when
+  `decodeXML(match) !== match`, otherwise one literal character; accumulate the decoded text; return at the
+  first exact match; stop when the decoded length reaches the target's. Trialled: 0 differences from the
+  old walk over 50,523 whitespace-ending targets of 200,000 fuzzed headers; 60 KB decimal and 168 KB hex
+  forms parse in 28-108 ms; no other quadratic path on the route. Confirm at the parse boundary: 8,000
+  references parse as `er` within a small factor of 2,000.
+- **Response:**
+
+### R84-2. Important. The split header statement is not matched to its authored line: a missing warning, wrong lines, and a State comment silently lost
+
+- **Where:** `src/agent/source-map-spans.ts:102-108` (`authoredLineMap`), `src/family-detection.ts:195`
+  (`sourcePreservationSpans`), `src/agent/parse.ts` (`meta = extractMeta(authoredEnvelope)`),
+  `src/agent/upstream-rejected-syntax.ts:55-80` (`entitySeparatedHeaderWarnings`).
+- **Claim:** the entity branch normalises a rewritten source, while the authored-side consumers read the
+  raw header line, where nothing splits. (a) verify's `entity_separated_header` warning is missing when
+  front matter, an init directive, a comment or blank lines come before the header (the warning reads
+  authored line 1 by coincidence); (b) a finding on the split statement is one line late
+  (`er_trailing_comment:2`, `er_statement:2` on a one-line source); (c) `stateDiagram-v2&#32;A --> B %% c`
+  serialises without `%% c` and verify reports no `COMMENT_DROPPED` (the authored envelope has no comments,
+  and State's `markDroppedComments` passes them through); ER, gitGraph and Class keep it. verify also
+  re-detects the header instead of using the parse's decision; it is right to warn on `pie&#32;title Foo`
+  and the `&#32;;` State and Quadrant forms, which the parse's `entitySeparated` leaves unset. 0 real
+  diagrams; introduced (base refused these sources).
+- **Suggested change:** `semanticFamilyLineSource` returns the authored offset where the statement starts;
+  `authoredLineMap` and `sourcePreservationSpans` use it, so canonical header and statement map to the
+  authored header line; meta comments come from the semantic envelope when the header is entity-separated
+  (trialled: `%% c` restored, written as `...\n%% c\n`); verify's warning reads the parse's recorded fact
+  and position (covering the pie-title and semicolon forms) instead of decoding again. Confirm: warnings at
+  authored lines 2 and 4 after a comment and front matter; `er_trailing_comment` at line 1 on the one-line
+  source; the State serialisation keeps `%% c`; the pie and semicolon warnings stay.
+- **Response:**
+
+### R84-3. Minor. The work-limit rethrow in the family hook now serves verify only, and its comment says otherwise
+
+- **Where:** `src/agent/family-layouts.ts:135-137`.
+- **Claim:** `core.ts` now unwraps every `FamilyLayoutError` for the layout call, so this rethrow no longer
+  decides the layout call's error (deleting it keeps the R82-2 table and every layout-call diagnostic
+  identical on 15 over-limit sources). It still makes verify's reason for a work limit equal the SVG call's
+  message in 10 families (a work limit is the host's refusal, not a hook fault); its comment states the old
+  purpose.
+- **Suggested change:** keep the behaviour and rewrite the comment to say it keeps verify's work-limit reason
+  equal to the SVG call's message; one verify assertion on an over-limit ER source pins it.
+- **Response:**
+
