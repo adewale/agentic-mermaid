@@ -227,7 +227,19 @@ function outputCopy<Output extends GraphicalOutput | LayoutOutput>(output: Outpu
  * caller. */
 function evidenceCopy(value: unknown): unknown {
   if (value === null || typeof value !== 'object') return value
-  const copy = Array.isArray(value) ? value.map(evidenceCopy) : Object.fromEntries(Object.keys(value).map(key => [key, evidenceCopy((value as Record<string, unknown>)[key])]))
+  // Build each record once. An entries array plus a pair for every field
+  // would be thrown away on both insertion and retrieval. Authored keys,
+  // including __proto__, must become own data properties.
+  if (Array.isArray(value)) {
+    const copy = value.map(evidenceCopy)
+    return Object.isFrozen(value) ? Object.freeze(copy) : copy
+  }
+  const copy: Record<string, unknown> = {}
+  for (const key of Object.keys(value)) {
+    const item = evidenceCopy((value as Record<string, unknown>)[key])
+    if (key === '__proto__') Object.defineProperty(copy, key, { value: item, enumerable: true, writable: true, configurable: true })
+    else copy[key] = item
+  }
   return Object.isFrozen(value) ? Object.freeze(copy) : copy
 }
 
