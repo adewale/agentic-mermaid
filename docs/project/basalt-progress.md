@@ -6,8 +6,8 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 29 December 2026, about 00:40 UTC (30 December), by the integrator (owner's
-session). Decisions 1-104 (plan §10) set the rules; the performance programme
+Updated 30 December 2026, about 02:00 UTC, by the integrator (owner's
+session). Decisions 1-105 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 `basalt-backend` has not been merged into the main branch, and no PR is open.
@@ -51,6 +51,16 @@ session). Decisions 1-104 (plan §10) set the rules; the performance programme
   base (a shared-machine review run could not resolve the whole-render gain). CI machine 2: `6db8658ff` against `424f7d0b0` clean, 457,168 answers
   a side; drawing-wins colour-order check clean. Perf check 14:21 on `def210ae0`: paired
   0.646 [0.635, 0.657], 0 beyond the band, G8 passes, heap after GC 60.7 MB.
+- **Merged 30 December, about 02:00 UTC:** decision 101's last refit of the keep rule
+  (`src/shared/late-certificate.ts`): drawn rows that are not elements (class members, ER attributes,
+  requirement fields) are charged as source lines past the element count; 1.375 KiB an element,
+  0.75 KiB a row, 156 bytes a character, 3.75 bytes an SVG byte, over 16 KiB. It covers 35 swept
+  shapes at the largest size it keeps by 5% or more (none over 1 MiB); the 345-member hand-drawn
+  class CI machine 2 measured at 1,196 KiB now draws again. 0 of 656 real diagrams draw again in the
+  default look, the same 4 hand-drawn. A hand-drawn pie slice of 5,000 characters keeps 1.07 MiB
+  (already over at the base): recorded, not fitted. R78-2 fixed with it (the test-only bound refuses
+  a call while an asynchronous one is pending). Lanes: decision 104(1)-(2) verify, R78-1/R78-3
+  Class marker verdict, PR #646 port (`basalt/layout-hints`, in pre-merge review round 79).
 - **Measured, not built (decisions 102 and 103, 656 real diagrams, shared 4-vCPU container):**
   - Verify first: 3 layouts per diagram on head against 1 on Main (1,966 against 656); lazy
     certification removes none of them, because the two receipt reads after verify's cache hits

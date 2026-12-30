@@ -6117,3 +6117,147 @@ second, older gap. Merged as `cd4a11683` on the integrator's own check.
 - **Suggested change:** an owner decision first: whether verify reports a failed drawable paint proof
   on the built-in sketch backends as it does on the default one.
 - **Response:**
+
+## Round 78 (30 December 2026, about 01:35-02:00 UTC, scheduled)
+
+Scheduled round on `basalt-backend` `417ad8858` against `ff0f38ae5`: the Class marker-ink work
+(TRANS-11 and its decision 103(3) follow-ups) combined with lazy certification, and the test-only
+`withLateCertificateBound` change. Both reviewers checked receipts, late reads, caches, verify and PNG
+against the base (SVG digest `ea5180c20df5db26` holds; only `classDiagram.md#14` and `mermaid-6024`
+change certificate on the real diagrams). Three minor findings, all narrowed in cross-examination.
+
+### R78-1. Minor. Under strict safety a Class marker cover on a rounded route is refused as an engine defect, where the base refused it as a paint refusal
+
+- **Where:** `src/basalt/families/class/marker-ink.ts:231` (the strict `LayoutCertificationError`,
+  strategy `class-marker-meaning`); `src/agent/error-origin.ts:93` and `:112-113`.
+- **Claim:** since the decision 103(3) follow-ups the Class check throws under strict on every cover,
+  before the paint proof runs, so render gives `LAYOUT_CERTIFICATION_FAILED` and verify
+  `INTERNAL_ERROR` (origin engine) instead of `PAINT_LAYOUT_CERTIFICATION_FAILED` / `RENDER_FAILED`
+  (origin source). The refusal itself is right; which error a cover gets depends on which check sees
+  it first.
+- **Evidence:** run by both reviewers: `classDiagram\nAnimal <|--|> Zebra` at line width 4, bend
+  radius 8, strict: base verify `RENDER_FAILED`, head `INTERNAL_ERROR`. `classDiagram.md#14` under
+  `accessible-high-contrast` + strict: base passed (a false pass), head `INTERNAL_ERROR`; a hand-drawn
+  drawing with a note at line width 3: base ok, head `INTERNAL_ERROR`.
+- **Narrowed:** square-bend covers already gave `INTERNAL_ERROR` at the base in both modes; engine is
+  the existing class of every strict final family check (decision 63). The defect is the inconsistency.
+- **Suggested change:** under strict, record the cover as in report mode and do not throw: the
+  unfinished-check issue keeps the certificate from passing and strict always asks for it, so the paint
+  refusal fires on every path with one error class. Confirm: the strict line-width-4 case gives the
+  base's verify code and origin; #14 under strict stays refused; digest unchanged.
+- **Response:** fixed (`e0240e36c`, merged on the integrator's check). `assertClassMarkerInk` returns a verdict and
+  never throws; under strict the cover is recorded as in report mode, so the certificate cannot pass and the
+  paint refusal fires: SVG and layout JSON give `PAINT_LAYOUT_CERTIFICATION_FAILED`, verify `RENDER_FAILED`
+  origin source, for rounded, square, width-4 and hand-drawn-with-note covers alike (receipts table rows;
+  5 of 12 fail without the fix). Over the 656 real diagrams in the default look and high contrast,
+  report certificates and strict accept/refuse are unchanged; only #14's error class changes.
+
+### R78-2. Minor (latent). Overlapping async calls of the test-only `withLateCertificateBound` leave the bound changed
+
+- **Where:** `src/shared/late-certificate.ts:45-53`.
+- **Claim:** two overlapping async calls that settle first-in, first-out restore in the wrong order and
+  leave the bound at the first call's value; while one is pending, code outside its callback is judged
+  under it. A throw and a rejection restore correctly. Introduced by `cd6204b78`.
+- **Narrowed:** no current impact: the only callers are tests, the output-cache calls are synchronous,
+  the one async call runs alone in a child process, and no test runs concurrently.
+- **Suggested change:** refuse a call while an async one is pending, or document "not for overlapping
+  use". Confirm: after the two-call sequence, `keepsLateCertificate` keeps a tiny render.
+- **Response:** fixed as suggested. `withLateCertificateBound` counts its pending asynchronous calls and refuses (throws) any call while one is pending; the synchronous restore, the restore on a throw and the restore when the promise settles are kept. New `output-cache` test: with one asynchronous call pending, a second is refused, and after the first settles a small flowchart render's certificate read does not draw again (the bound is back at 1 MiB). Without the change it fails: the second call is accepted and, settling last, leaves the bound at 0, so the read draws again.
+
+### R78-3. Minor (narrowed). The Class marker-check dispatch passes a redundant boolean named with an overloaded term
+
+- **Where:** `src/basalt/families/class/index.ts:47-51`, `place.ts:437-447`
+  (`classMarkersAdmitted`, `classSketchMarkers`), `marker-ink.ts:147` and `:209` (`admitted`).
+- **Claim:** the `admitted` parameter only skips the note loop and always equals
+  `!classSketchMarkers(model)` (checked over 420 placements: 0 differences); `index.ts:51` repeats a
+  clause of `classMarkersAdmitted`. "Admitted" here means "notes restore covered ink", not the glossary's
+  admission.
+- **Narrowed:** "marker admission" predates this change (`bede34328`) and is not in the glossary; this
+  change adds the parameter and two comments.
+- **Suggested change:** drop the parameter, compute the sketch case inside `assertClassMarkerInk`, one
+  branch in `index.ts`; record renaming the older term under "Open transitions" in `TODO.md` if it is
+  deferred. Behaviour-preserving: receipts table and digest unchanged.
+- **Response:** fixed in the same commit: the `admitted` parameter is gone (the check works out the sketch
+  case itself), one branch in `index.ts`; renaming "marker admission" is TRANS-19 in `TODO.md`.
+
+## Round 79 (30 December 2026, about 01:55-02:20 UTC, pre-merge)
+
+Pre-merge round on `basalt/layout-hints` `cb38a26f9` (decision 104(4), the port of PR #646) against
+`e5ee3dad4`. Reviewer A ran 748 rank-hint sets over the 257 real Flowchart, State, Use-case and
+AgentFlow diagrams; reviewer B 168 real Flowchart and State diagrams under two hints each, with
+ablations of each setting the PR adds. Seven findings, merged into five; all confirmed in
+cross-examination. Not merged: the port goes back to its lane.
+
+### R79-1. Important. A valid rank on a group member with a link across the group's border now fails as INTERNAL_ERROR
+
+- **Where:** `src/layout/layout-hints.ts:59` (`GREEDY_MODEL_ORDER`), `src/elk-layered/kernel/partitions.ts:20-31`
+  (`mustReverse`), the throw at `src/elk-layered/kernel/constraints.ts:49-50`.
+- **Claim:** partitioning reverses the member's link into the hierarchy-port dummy (no partition,
+  `LAST_SEPARATE`); the base's model-order breaker reversed it back, the greedy breaker keeps it, and
+  every candidate fails with `Node '-1' has its layer constraint set to LAST_SEPARATE`.
+- **Evidence:** `flowchart LR / subgraph C / U --> K / end / U --> X` with `{ranks:{U:1}}`: base exit 0,
+  head exit 4 and verify `INTERNAL_ERROR`; the same with a subgraph `direction` and in a State composite.
+  Real: 14 of A's 748 hint sets fail, 7 of which (5 diagrams: official `flowchart.md#6`, `#7`, `#96`,
+  `#98`, `mermaid-660`) drew at the base; B's `flowchart.md#100` with `{top2:1}` too. Introduced by the port.
+- **Suggested change:** R79-2's breaker cures it (MODEL_ORDER restores the link); a guard in `mustReverse`
+  never reversing an edge into a `LAST_SEPARATE` dummy is a harmless extra. Confirm: a nested row in the
+  "ranks order the drawn nodes" table whose ranked member links out of its group.
+- **Response:**
+
+### R79-2. Important. The greedy breaker draws unranked flow backwards in a container with one rank
+
+- **Where:** `src/layout/layout-hints.ts:59`; `src/elk-layered/kernel/cycle-breaking.ts:237-243`.
+- **Claim:** a container with any nonzero rank switches its whole cycle breaking to the greedy breaker,
+  which reverses links between unranked nodes on no cycle; the certificate still passes.
+- **Evidence:** `fixture/mermaid-3856.mmd` (State, LR) with `{VOIDED:1}`: INITIAL→SAVED and SAVED→POSTED
+  run right to left and the start node sits mid-diagram; the base keeps the flow and honours the rank.
+  Under a "last node rank 1" hint the head flips 6 forward same-rank links in 2 real diagrams, base none.
+  Introduced by the port.
+- **Suggested change:** keep MODEL_ORDER and make `breakModelOrderCycles` partition-aware (reverse exactly
+  when the target's partition is lower, otherwise model order), with the partition read once per node
+  into a typed field. Trialled by both reviewers: 0 errors, the 4 cases the greedy breaker fixed still
+  fixed, 77 of 77 tests. Confirm: forward links of unhinted `mermaid-3856` stay forward with `{VOIDED:1}`.
+- **Response:**
+
+### R79-3. Important (present at the base). A group member whose only links leave the group loses its rank
+
+- **Where:** `src/elk-layered/kernel/layout.ts:346-347`; `src/elk-layered/kernel/constraints.ts:57-60`.
+- **Claim:** `hideSeparateLayers` runs before `addPartitionConstraints`, so such a member has no links
+  left, is given `LAST`, and shares one layer with its siblings whatever its rank. The port's claim that
+  ranks order the drawing does not hold for it.
+- **Evidence:** `flowchart LR / subgraph S / A / C / end / A --> B / C --> B` with `{A:1}`: A and C both at
+  x=56 on base and head. Real: `mermaid-3739`, `-4790`, `-7964-flowchart`, `pele-128` and others; with
+  the swap out-of-order drawings fall from 8 to 5 and 4 to 2 under the two hints of B's probe. Unhinted
+  layout cannot change (partition constraints run only with hints; 0 of 168 unhinted drawings differ).
+- **Suggested change:** call `addPartitionConstraints` before `hideSeparateLayers`. Confirm: a nested row
+  whose group's members only link out of the group.
+- **Response:**
+
+### R79-4. Important (present at the base). Hint names are resolved per lane and per attempt: a valid hint on a Swimlane fails, now blamed on the caller
+
+- **Where:** `src/basalt/swimlane/lanes.ts:146`; `src/layout/layout-hints.ts:9-18`, `:41`;
+  `src/basalt/graph/production.ts:109`; `src/layout/certification.ts:429`.
+- **Claim:** each Swimlane lane is laid out with the whole `layoutHints`, so a name from another lane is
+  `unknown node`; the port reports it as `origin: config` (base: `source`; the CLI exits 2 in both).
+  More generally names are resolved inside every candidate and degradation rung, which is why the port
+  adds `LayoutHintError` and a `RenderConfigError` rethrow in the generic attempt loop; the range check at
+  `:41` is dead (admission refuses every bad rank, run for 1.5, -1, 10001, NaN, Infinity, '1', null).
+- **Evidence:** 20 of 21 real Swimlanes fail with one valid rank on base and head; a same-lane `adjacent`
+  pair fails too.
+- **Suggested change:** resolve hint names once per request at each family's boundary against its whole
+  authored graph (Swimlane before it splits into lanes), throwing a plain `RenderConfigError` before the
+  attempt loop; lanes get resolved data, not raw names (the trial that only dropped hints per lane lets
+  `{Zq:1}` through). Remove the dead check, the rethrow and probably `LayoutHintError`. Confirm: a
+  two-lane Swimlane with valid ranks, `adjacent` and `shortEdges` renders; a typo stays `origin: config`.
+- **Response:**
+
+### R79-5. Minor (narrowed). Post-compaction NONE lengthens hinted drawings already in rank order
+
+- **Where:** `src/layout/layout-hints.ts:62`.
+- **Claim:** NONE applies to every node of a container with any rank. With R79-2's breaker, NONE repairs
+  rank order in 48 of A's 748 hint sets and breaks none, but lengthens 49 sets already in order by more
+  than 1% (e.g. `flowchart.md#99` 308→416 px, `merman-183` `{C:1}` 471→539 px). Introduced by the port.
+- **Narrowed:** NONE cannot simply go: with compaction kept, 22 of the port's 77 tests fail.
+- **Suggested change:** later, make post-compaction respect partitions (`src/elk-layered/kernel/compaction.ts`:
+  never move a node past an adjacent partition's band), then drop NONE. Not a merge blocker.
+- **Response:**

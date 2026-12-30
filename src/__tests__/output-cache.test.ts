@@ -389,9 +389,10 @@ test('what a render keeps for a late read is judged by what it keeps, drawn or n
   }])))
   expect(reads).toEqual(Object.fromEntries(Object.keys(kinds).map(kind => [kind, { svg: 1, layout: 1 }])))
   // At the shipped bound, drawn text is not charged twice, as characters and
-  // as SVG bytes, so a real diagram with much text keeps (review R74-1); the
-  // SVG bytes still charge drawn rows that are not elements, so a class of
-  // 1,100 members keeps nothing.
+  // as SVG bytes, so a real diagram with much text keeps (review R74-1); drawn
+  // rows that are not elements are charged, so a class of 1,100 members keeps
+  // nothing, nor does a hand-drawn class of 345, which kept 1.17 MiB unread
+  // (plan decision 101).
   const members = `classDiagram\nclass A {\n${Array.from({ length: 1100 }, (_, i) => `+m${i}\n`).join('')}}`
   const realText = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-7822.mmd', import.meta.url), 'utf8')
   const shipped = asPackaged(() => Object.fromEntries(Object.entries({ members, 'mermaid-7822': realText }).map(([name, source]) => [name, {
@@ -399,7 +400,24 @@ test('what a render keeps for a late read is judged by what it keeps, drawn or n
     layout: drawnAgain(`${source}\n%% layout`, {}, layoutMermaidWithReceipt, LATE_CERTIFICATE_BYTES),
   }])))
   expect(shipped).toEqual({ members: { svg: 1, layout: 1 }, 'mermaid-7822': { svg: 0, layout: 0 } })
+  const sketched = `classDiagram\nclass A {\n${Array.from({ length: 345 }, (_, i) => `+m${i}\n`).join('')}}\nA <|-- B`
+  expect(asPackaged(() => drawnAgain(sketched, { style: 'hand-drawn' }, renderMermaidSVGWithReceipt, LATE_CERTIFICATE_BYTES))).toBe(1)
 }, 60_000)
+
+// Review R78-2: a call overlapping a pending asynchronous one is refused, so
+// two that would settle first-in, first-out cannot leave the bound changed.
+test('the late-certificate bound refuses a call while an asynchronous one is pending', async () => {
+  let settleFirst!: () => void, settleSecond: (() => void) | undefined, second: Promise<void> | undefined
+  const first = withLateCertificateBound(0, () => new Promise<void>(resolve => { settleFirst = resolve }))
+  let refused = false
+  try { second = withLateCertificateBound(0, () => new Promise<void>(resolve => { settleSecond = resolve })) } catch { refused = true }
+  settleFirst(); await first
+  settleSecond?.(); await second
+  const unread = renderMermaidSVGWithReceipt(`${example('flowchart')}\n%% after overlap`)
+  let drawn = 0
+  withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'certificate-rerender') drawn += event.units }, () => unread.receipt.layoutCertification)
+  expect({ refused, drawn }).toEqual({ refused: true, drawn: 0 })
+})
 
 // Review R26-1: the key does not hold the ask, so a certificate stored by a
 // `report` ask must still refuse a later `refuse` ask (the CLI's
