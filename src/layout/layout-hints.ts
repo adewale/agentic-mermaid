@@ -103,9 +103,16 @@ export function applyPlacementHints<Node, Edge>(root: Node, hints: ResolvedLayou
     // Ranks that leave every child in partition zero constrain nothing, so
     // they keep the engine's own compaction.
     if (children.every(node => target.node(node).layoutOptions?.['elk.partitioning.partition'] === '0')) continue
-    // Post-compaction slides nodes along the flow without regard to
-    // partitions, which moved a sink back into an earlier rank's band.
-    target.node(parent).layoutOptions = { ...target.node(parent).layoutOptions, 'elk.layered.compaction.postCompaction.strategy': 'NONE' }
+    target.node(parent).layoutOptions = {
+      ...target.node(parent).layoutOptions,
+      // Post-compaction slides nodes along the flow without regard to
+      // partitions, which moved a sink back into an earlier rank's band.
+      'elk.layered.compaction.postCompaction.strategy': 'NONE',
+      // A container laid out on its own splits into connected components and
+      // packs them side by side, so members linked only from outside the
+      // container, each its own component, lost their ranks.
+      'elk.separateConnectedComponents': 'false',
+    }
   }
   for (const ids of hints.adjacent) {
     const entries = ids.map(placed)

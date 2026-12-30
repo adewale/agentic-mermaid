@@ -241,6 +241,10 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   // Members whose only links leave the group kept no link for the rank
   // constraint, so A shared C's layer whatever its rank.
   { direction, body: 'A\n C', out: 'A --> B\n C --> B', ranks: { A: 1 }, nested: true },
+  // Members linked only from outside the group were each a connected
+  // component of the group's own layout, packed side by side whatever their rank.
+  { direction, body: 'A\n R\n Z\n B', out: 'Y --> B\n X --> A', ranks: { R: 1 }, nested: true },
+  { direction, body: 'A\n R\n Z\n B', out: 'Y --> B\n X --> A', ranks: { R: 1 }, nested: true, state: true },
   // State diagrams share the hints and both defects.
   { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 }, state: true },
   { direction, body: 'A --> B\n B --> C\n A --> D', ranks: { A: 0, B: 1, C: 2, D: 2 }, state: true },

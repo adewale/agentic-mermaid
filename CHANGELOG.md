@@ -1015,12 +1015,14 @@ read **Breaking changes** before upgrading.
   arrow within one rank sideways; and a sink with a later rank
   (`{ A: 0, B: 1, C: 2, D: 2 }` on `A-->B-->C`, `A-->D`) was drawn on the
   earlier rank's row; a group member whose only links leave the group shared
-  its siblings' layer whatever its rank. Model-order cycle breaking now keeps
-  the reversals partitioning makes (an edge between two ranks runs from the
-  lower to the higher; within one rank model order decides, so unranked flow
-  keeps its direction), partition constraints join before ELK sets separate
-  layers aside, and hinted containers skip post-compaction, which ignored
-  partitions. Ranks that leave every node in rank zero still leave the drawing
+  its siblings' layer whatever its rank, and members linked only from outside
+  their group were packed side by side as separate components. Model-order
+  cycle breaking now keeps the reversals partitioning makes (an edge between
+  two ranks runs from the lower to the higher; within one rank model order
+  decides, so unranked flow keeps its direction), partition constraints join
+  before ELK sets separate layers aside, and hinted containers skip
+  post-compaction, which ignored partitions, and keep their components
+  together. Ranks that leave every node in rank zero still leave the drawing
   unchanged.
 - Layout hints are resolved once per render, against the whole diagram,
   before any layout attempt. An invalid hint (an unknown node or edge,
