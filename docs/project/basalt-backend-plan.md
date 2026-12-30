@@ -2838,6 +2838,15 @@ certificates and, for Flowchart and State, a layout different from `layoutMermai
 surfaces would disagree; agents wanting both use verify or the two receipt calls. Decision 106(3) is the
 route to reuse for the staged families.
 
+**108. `rs-renderer#152` joins the real-diagram corpus, and the strict sketched layout checks the sketch
+(owner, 30 December, about 09:15 UTC: "Yes to 2 and 4").** (2) The `rs-renderer#152` diagram is added to
+the real-diagram corpus, so the #636 sprawl work and its one misleading shared line there are measured
+like every other real diagram. (4) Under `layoutSafety: 'strict'` with a sketched style, the layout call
+certifies the sketched paint as the SVG call does, so both calls draw and refuse the same sources;
+before, the layout call refused every such diagram with "Final paint certification unverified". The
+#636 merge (question 1), the draft pull request (question 3) and the two recorded gaps (question 5)
+are not decided.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
