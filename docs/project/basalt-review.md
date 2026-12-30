@@ -6390,7 +6390,7 @@ one (A/A 1.006). Two minor findings, one found by both reviewers. Not merged yet
   question on aligning the layout and SVG calls' errors); for this merge, state in the CHANGELOG that these
   sources lay out only without regions, actions or debug, and add the enriched variants to the test as the
   stated remaining gap.
-- **Response:** stated, not fixed (`17020c40b`, merged in `88e89617d`): the CHANGELOG and the test say these sources lay out only without regions, actions or debug, which still read the typed parse; the test asserts today's refusal under each option, naming this finding. The fix (the typed parse detecting the header as the request does) waits on the owner's question about aligning the layout and SVG calls' errors.
+- **Response:** stated, not fixed (`17020c40b`, merged in `88e89617d`): the CHANGELOG and the test say these sources lay out only without regions, actions or debug, which still read the typed parse; the test asserts today's refusal under each option, naming this finding. Then fixed under decision 106(5) (`af1a67288`, merged in `5dcc75d69`): the typed parse decodes an entity-spelled header separator as the request does, so these sources lay out under every ask, and verify warns `UNSUPPORTED_SYNTAX` (`entity_separated_header`). Sequence colon IDs still refuse regions, actions and debug (the typed body requires a portable ID), stated in the test.
 
 ### R82-2. Minor. A flowchart over the work budgets gets the layout hook's wrapper instead of the SVG call's message
 
@@ -6515,7 +6515,7 @@ important. Not merged.
   old walk over 50,523 whitespace-ending targets of 200,000 fuzzed headers; 60 KB decimal and 168 KB hex
   forms parse in 28-108 ms; no other quadratic path on the route. Confirm at the parse boundary: 8,000
   references parse as `er` within a small factor of 2,000.
-- **Response:**
+- **Response:** fixed (`a5d62e088`, merged in `5dcc75d69`): one linear walk over the authored header. A 61 KB ER source parses in 48 ms (30.1 s before), verify 157 ms, `hostedToolNeedsIsolate` 38 ms; 55 KB padded hex 18 ms (16.6 s); State 61 KB 40 ms (36.9 s). A decimal and a padded-hex row (4x the references in under 8x the time) fail at `af1a67288` (14.2 s, 16.6 s) and pass. The typed parse is identical on all 18,190 harness sources.
 
 ### R84-2. Important. The split header statement is not matched to its authored line: a missing warning, wrong lines, and a State comment silently lost
 
@@ -6539,7 +6539,7 @@ important. Not merged.
   and position (covering the pie-title and semicolon forms) instead of decoding again. Confirm: warnings at
   authored lines 2 and 4 after a comment and front matter; `er_trailing_comment` at line 1 on the one-line
   source; the State serialisation keeps `%% c`; the pie and semicolon warnings stay.
-- **Response:**
+- **Response:** fixed (`e6715de94`): `semanticFamilyLineSource` returns the statement's authored offset and an `entitySeparatedLine` fact (covering the pie-title and `&#32;;` forms); `sourcePreservationSpans` and `authoredLineMap` split there; meta comments come from the semantic envelope; verify's warning reads the parse's recorded line, and the early exit is back. Rows: the warning at authored lines 2 and 4 after a comment and front matter, `er_trailing_comment` at line 1, the State `%% c` kept (4 red at `af1a67288`), and the pie and semicolon warnings kept.
 
 ### R84-3. Minor. The work-limit rethrow in the family hook now serves verify only, and its comment says otherwise
 
@@ -6551,5 +6551,5 @@ important. Not merged.
   purpose.
 - **Suggested change:** keep the behaviour and rewrite the comment to say it keeps verify's work-limit reason
   equal to the SVG call's message; one verify assertion on an over-limit ER source pins it.
-- **Response:**
+- **Response:** kept and commented (`4568b3140`): the rethrow keeps verify's work-limit reason equal to the SVG call's message; a verify assertion on a 65-deep ER source pins it (it fails with the rethrow removed while the R82-2 table still passes).
 
