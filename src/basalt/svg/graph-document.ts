@@ -12,6 +12,7 @@ import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
 import { connectorMarkerPaintRegions, connectorPaintReadBounds, nodePaintBounds, ribbonCubicPointBounds, unmeasuredTextLine } from '../../scene/bounds.ts'
 import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, type ConnectorPathProjectionSegment } from '../../scene/connector-geometry.ts'
+import { withDeferredTerminalProjections } from '../../scene/deferred-terminal-projection.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
 import { drawingHeaderFields, type DrawingFactory, type GraphConnectorRecipe, type GraphDiamondNodeFactory, type GraphGroupDrawingFactory, type GraphHeaderBandRecipe, type GraphIconFallbackNodeFactory, type GraphImageNodeFactory, type GraphKnownIconNodeFactory, type GraphNumericNodeFactory, type GraphRectangleNodeFactory, type GraphSemanticPathNodeFactory, type GraphSemanticPathNodeRecipe, type GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
@@ -430,8 +431,10 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     points += CONNECTOR_POINTS + declared.length * CONTOUR_POINTS + (label ? 1 : 0) + markerPoints(resources?.start) + markerPoints(resources?.end) + samples
     // Sanitizing a label replaces characters one for one or two for one.
     if (label) textCharacters += label.length
-    // The Scene's connector and its marker directions, only for a record.
-    const gaps: string[] = [], node = asked ? routeSceneConnector(spelled, reads.edges, native.appearance.style, reference, r) : undefined
+    // The Scene's connector and its marker directions, only for a record. It
+    // is drawn in the scope verify's Scene is drawn in, so the terminal
+    // projection no record reads is not built.
+    const gaps: string[] = [], node = asked ? withDeferredTerminalProjections(() => routeSceneConnector(spelled, reads.edges, native.appearance.style, reference, r)) : undefined
     let oriented = true
     if (node) {
       const contours = node.route.contours
@@ -464,7 +467,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const at = r.points.map(writtenVertex), contour = chord(r.points.map(writtenPoint))
     points += CONNECTOR_POINTS + (contour ? CONTOUR_POINTS : 0) + at.length
     const paint = colour(r.paint.stroke), width = formatSvgNumericAttribute('stroke-width', r.paint.strokeWidth), dash = r.paint.strokeDasharray
-    const node = asked ? routeSceneLeader(spelled, r) : undefined
+    const node = asked ? withDeferredTerminalProjections(() => routeSceneLeader(spelled, r)) : undefined
     const accessibility = relationAccessibility({ id: r.id, role: 'edge', from: r.from, to: r.to })!
     const id = partId(r.id, 'edge')
     return connectorMark({ id, hidden: false, costs: { samples: at.length, contours: contour ? [contour] : [] },
