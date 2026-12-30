@@ -129,10 +129,10 @@ export type MarkerInkVerdict = 'passed' | 'unverified' | { readonly covered: str
 export function unfinishedMarkerInk(verdict: Exclude<MarkerInkVerdict, 'passed'>): UnfinishedLayoutCheck {
   return typeof verdict === 'object' ? { code: 'POTENTIAL_OCCLUSION', message: verdict.covered } : UNFINISHED_MARKER_INK
 }
-const UNFINISHED_MARKER_INK: UnfinishedLayoutCheck = Object.freeze({
+const UNFINISHED_MARKER_INK: UnfinishedLayoutCheck = {
   code: 'POTENTIAL_OCCLUSION',
   message: 'The Class marker-ink check did not check every pair of endpoint markers (a paint backend whose markers it does not read, a caption without a seat, or its pair or work limit); a later marker\'s fill may hide an earlier marker\'s stroke',
-})
+}
 
 /** Reject a placement whose later marker hides an earlier marker's stroke.
  * Passes only after checking every overlapping pair; a caption without a
