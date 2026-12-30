@@ -420,7 +420,12 @@ test("verify gives an entry kept without a certificate its own, never replacing 
 // as verify does, and it is verify's as it is. Either way the receipt is an
 // uncached asked render's, byte for byte, and nothing is drawn again. The
 // wide glyph leaves its certificate unverified through a derived certificate,
-// which keeps what verify's check charged.
+// which keeps what verify's check charged. The tall labelled fans are sizes
+// at which the writer's text bands, when it read them back from its rounded
+// textLength, differed from the Scene's by about 1e-11 px, and the text
+// index's sort counted a few comparisons more or fewer than verify's.
+const labelledFan = (edges: number) => ['flowchart LR', ...Array.from({ length: edges }, (_, i) => `H-->|l${i}|N${i}`)].join('\n')
+const labelledStateFan = (edges: number) => ['stateDiagram-v2', 'direction LR', ...Array.from({ length: edges }, (_, i) => `H-->N${i}: l${i}`)].join('\n')
 test.each<[string, string, RenderOptions]>([
   ['flowchart', example('flowchart'), {}],
   ['flowchart, an authored width the writer cannot write', 'flowchart LR\n  A[One] --> B[Two]\n  style A stroke-width:var(--w)', {}],
@@ -429,6 +434,9 @@ test.each<[string, string, RenderOptions]>([
   ['swimlane', example('swimlane'), {}],
   ['agentflow', example('agentflow'), {}],
   ['agentflow, a viewport', example('agentflow'), { graphLayout: { viewport: { width: 400, height: 300 } } }],
+  ['flowchart, a labelled fan of 200', labelledFan(200), {}],
+  ['flowchart, a labelled fan of 240', labelledFan(240), {}],
+  ['state, a labelled fan of 225', labelledStateFan(225), {}],
 ])("after verify, a staged family's SVG receipt is the uncached one without drawing again: %s", (label, source, options) => asPackaged(() => {
   const unique = `${source}\n%% verified ${label}`
   const asked = (run: () => { svg: string; receipt: unknown }) => { const { svg, receipt } = run(); return JSON.stringify({ svg, receipt }) }

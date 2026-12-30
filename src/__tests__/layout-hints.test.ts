@@ -352,6 +352,25 @@ test('a rank keeps the forward links of the unranked flow forward (mermaid#3856)
   for (const node of ranked.nodes) if (node.id !== 'VOIDED') expect({ id: node.id, before: node.x + node.w < voided.x }).toEqual({ id: node.id, before: true })
 })
 
+// An adjacency hint orders siblings within a rank and must not turn an
+// acyclic link around: model-order cycle breaking read the hinted order and
+// reversed every link against it, drawing DB above the transaction that
+// writes it and the review's verdict above its analysis.
+test.each([
+  { id: 'fixture/mermaid-2793.mmd', adjacent: [['DB', 'Commit', 'StartTransaction']] },
+  { id: 'official/agentflow:agentflow.md#0', adjacent: [['ok', 'analyse', 'changes']] },
+])('an adjacency hint keeps every downward link down: $id', async ({ id, adjacent }) => {
+  const { source } = (await realDiagrams()).find(row => row.id === id)!
+  // Both diagrams run top to bottom.
+  const down = (placed: ReturnType<typeof layout>) => {
+    const item = (name: string) => [...placed.nodes, ...placed.groups].find(candidate => candidate.id === name)!
+    return placed.edges.filter(edge => edge.from !== edge.to && item(edge.from).y + item(edge.from).h < item(edge.to).y).map(edge => `${edge.from}->${edge.to}`)
+  }
+  const plain = down(layout(source))
+  expect(plain.length).toBeGreaterThan(2)
+  expect(down(layout(source, { adjacent }))).toEqual(expect.arrayContaining(plain))
+})
+
 // Two lanes, each a chain, with a hand-off from the first to the second.
 const TWO_LANES = 'swimlane-beta LR\nsubgraph L1[One]\nA[a] --> B[b]\nB --> C[c]\nend\nsubgraph L2[Two]\nX[x] --> Y[y]\nY --> Z[z]\nend\nB --> X'
 

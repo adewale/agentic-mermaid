@@ -6796,3 +6796,69 @@ findings, two important. Not merged.
   form; a verify-line row for the State source.
 - **Response:** Fixed in `be1d54ff7`: one change per run of separators; the C4 case takes 560 ms against 355 ms written out (2.9-3.0 s before), and a second quadratic step before the keyword was removed (128,000 leading `&#32;` in 93 ms). A statement split off the header maps to the header's authored line: `stateDiagram-v2&#59;A --> B` warns on line 1.
 
+## Round 90 (30 December 2026, about 09:00-09:25 UTC, pre-merge)
+
+Pre-merge round on `eed2d86da` (`basalt/layout-hints-4`: an adjacency hint no longer turns a link against the
+flow; found accounting for CI machine 2's changed hinted drawings) against `ccd6951bb`. Both reviewers: about 20
+production lines, the kernel owns the order values and hands back a permutation of each container's own values
+(non-contiguous compound numbering, groups as children, `noLayout` children and nodes without a model order
+handled); nothing carries over between candidates; the option is written only when an adjacency hint applies;
+unhinted output byte-identical over the 656 real diagrams; 0 nondeterministic renders and 0 errors over 654
+generated hinted cases; the two new rows red at base; the 76 lost pairs all sit on different ranks unhinted, and
+in each the base drawing had turned a link touching the pair. One finding, confirmed in cross-examination. Merged
+with its response.
+
+### R90-1. Minor. The adjacency hint's documented promise is wider than the change
+
+- **Where:** `docs/api-advanced.md:430-431`, `CHANGELOG.md:1114`, `src/layout/layout-hints.ts:146`.
+- **Claim:** the docs said an adjacency hint "never turns a link around". The change makes cycle breaking reverse
+  exactly the links it reverses without the hint, but the hinted order still drives crossing minimization,
+  compaction and candidate selection. On a generated acyclic `flowchart BT` (9 nodes, groups G0 and empty G1)
+  with `{adjacent:[['n3','n5','n4','n1'],['n2','n0','n6']]}`, `n4 --> n7` runs down (base hinted turned three
+  other links). 1 of 415 generated cases; 0 real diagrams. Introduced (the sentence).
+- **Suggested change:** docs only (generated input does not earn layout code): narrow the sentence, the CHANGELOG
+  line and the comment to the cycle-breaking guarantee, optionally with the measured real-corpus result.
+- **Response:** Fixed in `a6e36a631` (docs and comment): adjacency orders nodes within a rank, and links are
+  reversed to break cycles exactly as without the hint; on the real-diagram corpus no hinted drawing turns a link
+  that is on no cycle.
+
+## Round 91 (30 December 2026, about 10:08-10:35 UTC, pre-merge)
+
+Pre-merge round on `3829afb68` (`basalt/decision-108`: owner decision 108(4), the strict sketched layout certifies
+the sketch; 108(2), `rs-renderer#152` joins the real corpus; a CHANGELOG line) against `9f643a9a8`. Reviewer A,
+over 657 real diagrams in four looks: SVG digests, certificate status and strict SVG outcomes unchanged on 2,624
+rows; layout coordinates unchanged; strict layout and strict SVG outcomes agree on 657 of 657 in every look (0 in
+the sketched looks before); report-policy layout and SVG statuses agree everywhere (about 400 per sketched look
+differed); 18 tricky cases give one certificate across SVG, certify, layout cold and warm, debug and after verify;
+a layout that asks for no certificate draws no sketch; no host policy can reach a layout request; the new fixture
+is byte-identical to the committed evidence copy. Two findings from reviewer B, the first confirmed and the
+second narrowed in cross-examination. Not merged.
+
+### R91-1. Important. Verify's layout entry still drops a sketched certificate, so a later layout read lays out and sketches again
+
+- **Where:** `src/agent/family-layouts.ts:198` (`retainVerifiedLayout` keeps verify's certificate only for the
+  `default` backend); `src/__tests__/output-cache.test.ts:120-122` (the hand-drawn receipts-read row and its comment).
+- **Claim:** the guard's reason (a sketched layout certificate differed from the SVG call's) is gone after
+  `14a6c42b7`, but the guard stays, so after `verifyMermaid` a `layoutMermaidWithReceipt` on the same source in a
+  sketched look lays out and draws the sketch again when its certificate is read (15-61 ms against 0.6-5.6 ms). With
+  the guard removed, verify's kept certificate equals a fresh late one in full on 1,971 of 1,971 rows (657 real
+  diagrams in hand-drawn, watercolor and excalidraw, every family, 660 of them verify not ok). Introduced (the guard
+  lost its reason in this change); cost only, no wrong output.
+- **Suggested change:** keep verify's certificate on its layout entry for every backend; set the test row to
+  `staged ? 1 : 2` layouts and drop its stale comment. Confirm: the row fails at `3829afb68` and passes after; no
+  `certificate-rerender` after verify in a sketched look.
+- **Response:**
+
+### R91-2. Minor. The paint-backend decision is a lazy closure, and the layout context still derives its id separately
+
+- **Where:** `src/render-contract.ts:701`, `:1944-1960` (`paintBackend` as a memoized closure), `:853-854`
+  (`resolvedFamilyRenderContextOf` derives `backend:${inferredBackend}` for layouts); `src/scene/positioned.ts:92`.
+- **Claim:** the closure defers a host `backendPolicy` call that no layout request can carry, and the layout's paint
+  backend id (read by the request key and Class `layoutReadsPaintBackend`) comes from a second expression; both agree
+  on every reachable request (the rough and hybrid backends are registered by every entry point), so nothing
+  observable is wrong, but "one decision" is two. Introduced.
+- **Suggested change:** one eager `paintBackend` field both read; derive the context's `paintBackendId` from it and
+  delete the layout fallback; `positioned.ts:92` reads it too (reviewer B's scratch version: `typecheck:core` and 311
+  tests in 8 files pass).
+- **Response:**
+

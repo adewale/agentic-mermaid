@@ -5,20 +5,19 @@
 // mark its key, owner and ancestors, and joins the painted envelopes that size
 // the viewBox, so the root tag is written last.
 import { toFinite } from '../../agent/types.ts'
-import { renderMultilineText, type PreparedTextEmission } from '../../multiline-utils.ts'
+import { renderMultilineText } from '../../multiline-utils.ts'
 import type { OutputSecurityDiagnostic } from '../../output-security.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
-import { connectorMarkerReadRegions, connectorPaintReadBounds, paintedBox, paintedStrokeExtent, ribbonCubicPointBounds } from '../../scene/bounds.ts'
+import { connectorMarkerReadRegions, connectorPaintReadBounds, nodePaintBounds, ribbonCubicPointBounds, unmeasuredTextLine } from '../../scene/bounds.ts'
 import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, type ConnectorPathProjectionSegment } from '../../scene/connector-geometry.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
 import { drawingHeaderFields, type DrawingFactory, type GraphConnectorRecipe, type GraphDiamondNodeFactory, type GraphGroupDrawingFactory, type GraphHeaderBandRecipe, type GraphIconFallbackNodeFactory, type GraphImageNodeFactory, type GraphKnownIconNodeFactory, type GraphNumericNodeFactory, type GraphRectangleNodeFactory, type GraphSemanticPathNodeFactory, type GraphSemanticPathNodeRecipe, type GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
-import { writtenPreparedTextBounds } from '../../scene/emitted-text-bounds.ts'
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
-import { directPaintOccurrenceMatrix, retainUnmeasuredPaintText, shapePaints, textPaints, type ConnectorPaintRead, type DirectPaintReadSource, type PaintGeometryRead, type ScenePaintGeometryInspection, type UnmeasuredPaintText } from '../../scene/inspection.ts'
+import { directPaintOccurrenceMatrix, leafPaintBounds, retainUnmeasuredPaintText, shapePaints, type ConnectorPaintRead, type DirectPaintReadSource, type PaintGeometryRead, type ScenePaintGeometryInspection, type UnmeasuredPaintText } from '../../scene/inspection.ts'
 import type { ConnectorContourSemantics, ConnectorStroke, Geometry, MarkerDescriptor, MarkPaint, SceneDoc, SceneOwner, SceneRole, SceneTransform } from '../../scene/ir.ts'
-import { writtenPoint } from '../../scene/marks.ts'
+import { writtenMarks, writtenPoint } from '../../scene/marks.ts'
 import { imageLandscapePathLiteral, roundedHeaderPathLiteral, squareHeaderPathLiteral, type NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
 import { PaintLayoutCertificationError, type PaintLabelVisitor, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
@@ -261,33 +260,26 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     if (!block) return refuse()
     // Only a side header's title is turned, about its own anchor as written.
     const turn = fields.transform && { kind: 'rotate' as const, angle: fields.transform.kind === 'rotate' ? fields.transform.angle : refuse(), cx: n(fields.x), cy: n(fields.y) }
-    const matrix = turn && directPaintOccurrenceMatrix(undefined, () => turn)
     const { written: paint, attrs: paintAttrs } = paintOf(fields.paint), className = fields.attributes?.className, icon = fields.attributes?.data?.icon
     const family = block.fontFamily ? formatSvgNumericAttribute('font-family', block.fontFamily) : undefined
     const fontSize = formatSvgNumber(block.fontSize), fontWeight = formatSvgNumber(block.fontWeight), spacing = block.letterSpacing !== 0 ? formatSvgNumber(block.letterSpacing) : undefined
     const attrs = attribute('class', className || undefined) + attribute('data-icon', icon) + attribute('text-anchor', fields.anchor) + attribute('font-family', family) + attribute('font-size', fontSize) + attribute('font-weight', fontWeight) + attribute('letter-spacing', spacing)
         + paintAttrs + attribute('transform', turn && formatSvgNumericAttribute('transform', serializeTransform(turn))) + identity(fields.id, fields.role)
     textCharacters += block.text.length
-    const emissions: PreparedTextEmission[] = []
-    const svg = renderMultilineText(block, fields.x, fields.y, block.fontSize, attrs.slice(1), fields.baselineShift ?? 0.35,
-      block.prepared.display === 'literal', emission => { emissions.push(emission) })
-    const root = emissions.find(emission => emission.kind === 'root')!, descendants = emissions.some(emission => emission.kind !== 'root')
-    const hidden = !textPaints(emissions.some(emission => (!descendants || emission.kind !== 'root') && emission.text.trim() !== ''), paint)
-    let bounds: Rectangle | undefined, ownBounds: Rectangle | undefined, gap: string | undefined, unmeasured: Mark['unmeasured']
-    if (!hidden) {
-      const extent = paintedStrokeExtent(paint, false)
-      const local = writtenPreparedTextBounds({ block: root.block, x: Number(root.x), y: Number(root.y!), fontSize: Number(fontSize), fontWeight: Number(fontWeight), fontFamily: family ?? recipe.font, letterSpacing: Number(spacing ?? 0), emissions })
-      if (!local) gap = 'Actual written text line/fragment placement is unfinished'
-      else {
-        unmeasured = local.unmeasured
-        if (extent !== undefined) {
-          bounds = paintedBox(local.occupied, extent, false, matrix && { kind: 'matrix', a: matrix[0], b: matrix[1], c: matrix[2], d: matrix[3], e: matrix[4], f: matrix[5] })
-          if (matrix) ownBounds = paintedBox(local.occupied, extent, false, undefined)
-        }
-      }
-    }
+    const svg = renderMultilineText(block, fields.x, fields.y, block.fontSize, attrs.slice(1), fields.baselineShift ?? 0.35, block.prepared.display === 'literal')
+    // The paint record is the Scene recorder's for the Scene's own text node:
+    // the same function over the same mark, so verify's drawing and this one
+    // record the same text (plan decision 106(3)). This reverses 3ee04346a for
+    // text, which read the band back from the written textLength and anchors:
+    // over the real diagrams and sequence steps the two bands were at most
+    // 5e-9 px apart, but a text index's sort could count other ties.
+    const node = writtenMarks.text(fields), documentFont = header.colors?.font
+    const { hidden, bounds, measured } = leafPaintBounds(node, undefined, 1, documentFont)
+    const matrix = node.transform && directPaintOccurrenceMatrix(undefined, () => node.transform)
+    const ownBounds = measured && matrix && (matrix[1] !== 0 || matrix[2] !== 0) && node.paint.vectorEffect !== 'non-scaling-stroke' ? nodePaintBounds({ ...node, transform: undefined }, undefined, documentFont) : undefined
+    const unmeasured = hidden ? undefined : unmeasuredTextLine(node, documentFont)
     return { group: false, kind: 'text', id: partId(fields.id, fields.role), role: fields.role, ...(owner ? { owner } : {}), svg, elements: 1, text: true, hidden, ...(bounds ? { bounds } : {}),
-      reads: { kind: 'text', paint }, costs: { text: block.text }, ...(gap ? { gaps: [gap] } : {}), ...(unmeasured ? { unmeasured } : {}),
+      reads: { kind: 'text', paint }, costs: { text: block.text }, ...(unmeasured ? { unmeasured } : {}),
       ...(matrix ? { matrix, ...(ownBounds ? { ownBounds } : {}) } : {}) }
   }
   const document = (id: string, role: SceneRole): Mark => ({ group: false, kind: 'document', id, role, svg: '', elements: 0, text: false, hidden: true, reads: DOCUMENT })
