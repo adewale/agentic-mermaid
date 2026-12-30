@@ -11,12 +11,15 @@
 // ============================================================================
 
 import { describe, expect, it, spyOn } from 'bun:test'
+import fc from 'fast-check'
+import { fcParameters } from './helpers/fc-parameters.ts'
 import type { RenderedLayout } from '../agent/index.ts'
 import { layoutCertificateProof, layoutMermaid, layoutMermaidWithReceipt, measureQuality, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithReceipt, renderMermaidSVGWithReceipt, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import * as assertions from '../scene/assertions.ts'
+import * as geometryCertification from '../scene/geometry-certification.ts'
 import * as typedParse from '../agent/parse.ts'
 import type { RenderOptions } from '../types.ts'
 
@@ -487,6 +490,44 @@ describe('a late read of a layout certificate', () => {
     // of the kept layout, which asks.
     expect(JSON.parse(new TextDecoder().decode(result.stdout))).toEqual(['layout', 'direct-drawing miss', 'read passed'])
   }, 60000)
+  // A read that throws partway (an interruption, as a Code Mode timeout or a
+  // stack overflow ends one) leaves the certificate to compute again: each
+  // read stopped there throws what stopped it, and the next read answers what
+  // an up-front ask answers, never an error of the read's own. The throw is
+  // injected into the certificate's last step, after the drawing it reads
+  // from was taken, on the layout's receipt (the positioned path) and on the
+  // SVG receipt of a Flowchart (the written graph) and of the other families
+  // (the positioned path).
+  it('a read stopped partway leaves the certificate to a later read', () => {
+    const switched = spyOn(assertions, 'sceneAssertionsSwitch').mockImplementation(() => false)
+    const compose = geometryCertification.composeGeometryCertification
+    let stop: Error | undefined
+    const spy = spyOn(geometryCertification, 'composeGeometryCertification').mockImplementation((...args) => {
+      if (stop) throw stop
+      return compose(...args)
+    })
+    try {
+      const sources = ['flowchart', 'state', 'class', 'er', 'sequence'].map(id => BUILTIN_FAMILY_METADATA.find(family => family.id === id)!.example!)
+      const surfaces = {
+        layout: (source: string, options: RenderOptions = {}) => layoutMermaidWithReceipt(source, options).receipt,
+        svg: (source: string, options: RenderOptions = {}) => renderMermaidSVGWithReceipt(source, options).receipt,
+      }
+      const asked = new Map<string, string>()
+      let trial = 0
+      fc.assert(fc.property(fc.constantFrom(...sources), fc.constantFrom('layout' as const, 'svg' as const), fc.integer({ min: 1, max: 3 }), fc.integer({ min: 1, max: 3 }), (source, surface, stopped, later) => {
+        const key = `${surface}\n${source}`
+        if (!asked.has(key)) asked.set(key, JSON.stringify(surfaces[surface](`${source}\n%% asked`, { certify: true }).layoutCertification))
+        const receipt = surfaces[surface](`${source}\n%% read ${trial++}`)
+        const reads: string[] = []
+        for (let read = 0; read < stopped + later; read++) {
+          const thrown = new Error(`stopped at read ${read}`)
+          stop = read < stopped ? thrown : undefined
+          try { reads.push(JSON.stringify(receipt.layoutCertification)) } catch (error) { reads.push(error === thrown ? 'stopped' : String(error)) } finally { stop = undefined }
+        }
+        expect(reads).toEqual([...Array(stopped).fill('stopped'), ...Array(later).fill(asked.get(key))])
+      }), fcParameters({ numRuns: 30, includeErrorInReport: true }))
+    } finally { spy.mockRestore(); switched.mockRestore() }
+  })
 })
 
 // Owner decision 104(3): the layout call of a built-in family's source reads
