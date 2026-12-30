@@ -34,6 +34,7 @@ import {
   scanFlowchart,
   checkedFlowchartStyleProps,
   flowchartStyleValueCanSerialize,
+  flowchartIdCharMermaidRejects,
 } from '../flowchart-lexer.ts'
 import { parseFlowchartLabel, writeFlowchartLabelText } from '../flowchart-labels.ts'
 import type { LabelContent } from '../shared/display-text.ts'
@@ -91,11 +92,20 @@ function portableGraphStyles(graph: MermaidGraph): boolean {
     && [...graph.nodeStyles.values(), ...graph.linkStyles.values()].every(props => portableStyle(props))
 }
 
-function nonportableNodeId(graph: MermaidGraph): string | undefined {
-  for (const id of graph.nodes.keys()) if (NONPORTABLE_NODE_ID.test(id)) return id
+const nonportableId = (id: string): boolean => NONPORTABLE_NODE_ID.test(id) || flowchartIdCharMermaidRejects(id) !== undefined
+
+/** An id the typed body cannot write: a reserved token, or a character
+ * pinned Mermaid does not read in an id (flowchartIdCharMermaidRejects). */
+export function nonportableNodeId(graph: MermaidGraph): string | undefined {
+  for (const id of graph.nodes.keys()) if (nonportableId(id)) return id
   for (const edge of graph.edges) {
-    if (NONPORTABLE_NODE_ID.test(edge.source)) return edge.source
-    if (NONPORTABLE_NODE_ID.test(edge.target)) return edge.target
+    if (nonportableId(edge.source)) return edge.source
+    if (nonportableId(edge.target)) return edge.target
+  }
+  const subgraphs = [...graph.subgraphs]
+  for (const subgraph of subgraphs) {
+    if (flowchartIdCharMermaidRejects(subgraph.id) !== undefined) return subgraph.id
+    subgraphs.push(...subgraph.children)
   }
   return undefined
 }
@@ -121,10 +131,9 @@ function subgraphIdError(id: string): MutationError | undefined {
 }
 
 function readsBackAs(id: string, source: string, same: (graph: MermaidGraph) => boolean): boolean {
-  // Our reader is generous; Mermaid 12.2.0's flowchart lexer reads a
-  // non-ASCII identifier character only when it is a letter (not `¹`, `٣`,
-  // a combining mark, an emoji or a joiner).
-  if (/[\r\n\u2028\u2029]|[^\x00-\x7F\p{L}]/u.test(id)) return false
+  // Our reader is generous; an id it reads that pinned Mermaid does not
+  // (flowchartIdCharMermaidRejects) is never written.
+  if (flowchartIdCharMermaidRejects(id) !== undefined) return false
   try {
     return same(parseFlowchartLegacy(source))
   } catch {

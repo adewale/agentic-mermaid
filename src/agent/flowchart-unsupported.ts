@@ -4,7 +4,7 @@ import type { PrematureStatement } from './family-registry.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { emptyFlowchartGraph, flowchartInteractionTarget, flowchartStatementNotes, parseMermaid, splitFlowchartStatements, splitInlineHeaderStatements } from '../parser.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
-import { coalesceFlowchartLines, type FlowchartLineGroup, FLOWCHART_EDGE_ID_PREFIX_SOURCE, FLOWCHART_LINK_SOURCE, flowchartNodeIdLength, flowchartStatementSpans, flowchartStyleValueCanSerialize, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
+import { coalesceFlowchartLines, type FlowchartLineGroup, FLOWCHART_EDGE_ID_PREFIX_SOURCE, FLOWCHART_LINK_SOURCE, flowchartIdCharMermaidRejects, flowchartNodeIdLength, flowchartStatementSpans, flowchartStyleValueCanSerialize, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
 import { metadataText, readMetadataBlock } from '../shared/metadata-yaml.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
@@ -65,7 +65,27 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: malformed.syntax, message: malformed.message })
     }
   }
+  warnings.push(...nonMermaidIdWarnings(source, statements))
   return warnings
+}
+
+/** An id holding a character our reader takes and pinned Mermaid does not
+ * (flowchartIdCharMermaidRejects: a non-ASCII digit such as `¹`) draws; the
+ * typed body keeps the source as written. Only such a character costs a
+ * parse here. */
+function nonMermaidIdWarnings(source: string, statements: FlowchartStatement[]): LayoutWarning[] {
+  if (!/[^\x00-\x7F]/.test(source) || flowchartIdCharMermaidRejects(source.replace(/[^\p{N}]/gu, '')) === undefined) return []
+  let graph: ReturnType<typeof parseMermaid>
+  try { graph = parseMermaid(source) } catch { return [] }
+  const ids = new Set([...graph.nodes.keys(), ...graph.edges.flatMap(edge => [edge.source, edge.target])])
+  const subgraphs = [...graph.subgraphs]
+  for (const subgraph of subgraphs) { ids.add(subgraph.id); subgraphs.push(...subgraph.children) }
+  return [...ids].flatMap(id => {
+    const char = flowchartIdCharMermaidRejects(id)
+    if (char === undefined) return []
+    const line = statements.find(statement => statement.text.includes(id))?.line
+    return [{ code: 'UNSUPPORTED_SYNTAX' as const, ...(line !== undefined ? { line } : {}), syntax: 'flowchart_non_letter_id', message: `Flowchart id ${JSON.stringify(id)} holds ${JSON.stringify(char)}, which pinned Mermaid reads in an id only when it is a letter, so it rejects the diagram. We draw it, and keep the source as written; rename the id with letters or ASCII digits.` }]
+  })
 }
 
 // ---- Source ours reads where pinned Mermaid rejects it -----------------------

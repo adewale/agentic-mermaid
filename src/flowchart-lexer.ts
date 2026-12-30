@@ -139,9 +139,21 @@ function stickyMatch(expression: RegExp, text: string, at: number): RegExpExecAr
   return expression.exec(text)
 }
 
-/** A character of upstream's node string (`flow.jison` NODE_STRING) other
- * than `-`: a letter or digit of any script, `_`, or one of `!"#$%&'*+.`?\/`. */
+/** A character our reader takes in a node id other than `-`: a letter or
+ * digit of any script, `_`, or one of `!"#$%&'*+.`?\/`. Pinned Mermaid's
+ * node string (`flow.jison` NODE_STRING) is narrower: it reads a non-ASCII
+ * character only when it is a letter, not a digit such as `¹` or `٣`
+ * (MERMAID_NODE_STRING_CHAR_RE). We read the wider set and say so. */
 const NODE_STRING_CHAR_RE = /[\p{L}\p{N}_!"#$%&'*+.`?\\/]/u
+const MERMAID_NODE_STRING_CHAR_RE = /[\p{L}0-9_!"#$%&'*+.`?\\/]/u
+
+/** The first character of `id` that our reader takes in an id and pinned
+ * Mermaid does not, if any: an id holding one draws, verify warns, and
+ * neither the typed body nor an edit writes it. */
+export function flowchartIdCharMermaidRejects(id: string): string | undefined {
+  for (const char of id) if (NODE_STRING_CHAR_RE.test(char) && !MERMAID_NODE_STRING_CHAR_RE.test(char)) return char
+  return undefined
+}
 
 /**
  * The length of the node id at `at`, as upstream's lexer reads one: a run of

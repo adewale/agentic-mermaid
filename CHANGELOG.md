@@ -422,7 +422,14 @@ read **Breaking changes** before upgrading.
   the drawing, the layout call and verify as the typed body refuses it, by
   one rule, with the message to rename it and put the punctuation in an
   alias; the SVG call and a plain layout used to draw it. 0 of the 657 real
-  diagrams declare one. Under `layoutSafety: 'strict'` with a sketched style the
+  diagrams declare one.
+  A Flowchart id holding a non-ASCII digit (`A¹ --> B`, `a٣`, `subgraph s¹`),
+  which pinned Mermaid rejects, still draws, and now `verifyMermaid` warns
+  `UNSUPPORTED_SYNTAX` (`flowchart_non_letter_id`) and the typed body keeps
+  the source as written, so `set_label`, `set_shape` and the other edits
+  refuse it instead of writing source Mermaid cannot read. Drawing, verify
+  and editing read one identifier rule in the Flowchart lexer. 0 of the 657
+  real diagrams have such an id. Under `layoutSafety: 'strict'` with a sketched style the
   layout call now certifies the sketched paint the SVG call draws, as that
   call does: it returns the layout where the SVG call draws and refuses with
   its error otherwise. It used to refuse every such diagram with "Final paint
