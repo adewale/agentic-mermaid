@@ -52,8 +52,8 @@ import { withRequestLocalCaches } from './shared/request-local.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
-import { servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
-import { graphicalStagingOutput } from './graphical-staging-policy.ts'
+import { servingStagedRenderer, stagedGraphicalRenderer, stagedWriterMayServe, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
+import { graphicalStagingEligible, graphicalStagingOutput } from './graphical-staging-policy.ts'
 
 export interface ResolvedGraphicalExecution {
   readonly svg: string
@@ -372,16 +372,24 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
  * resolved inputs, so a request with other inputs never reads the entry. The
  * drawing is the one the ordinary pipeline writes (the staged writer and the
  * Scene drawing agree, and Scene checks and an asked certificate change no
- * byte). Its certificate is not kept: verify's counts the work of its own
- * positioned path (`checks.operations`), which for the families Basalt's
- * writer draws differs from an ordinary render's, so a later receipt reads
- * its own, as it would after an uncached render. An entry already kept,
- * which may hold a certificate, stays.
+ * byte). Its certificate is kept where the ordinary request draws on the
+ * positioned path too, so a later receipt reads it without drawing again
+ * (plan decision 104(2)); the receipt names its own bytes (`outputDigest`).
+ * Not where a staged writer may draw it: verify's certificate counts the work
+ * of its own positioned path (`checks.operations`), which differs from the
+ * writer's, so a later receipt reads the writer's own, as after an uncached
+ * render. An entry already kept stays; verify's certificate is added to one
+ * that holds none (its bytes are verify's, as the key is the same), and one
+ * that holds a certificate keeps it.
  */
 export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): void {
   if (!verifyKeeping().svg) return
-  const key = graphicalOutputKey(request, [servingStagedRenderer(stagedRendererFor(request)), stagedGraphLayout()], sceneAssertionsEnabled())
-  if (key !== undefined) retainGraphicalOutput(key, { svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout) }, true)
+  const staged = stagedRendererFor(request)
+  const key = graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout()], sceneAssertionsEnabled())
+  if (key === undefined) return
+  const family = resolvedRenderExecutionPlanOf(request).family.id
+  const layoutCertification = stagedWriterMayServe(staged, family, graphicalStagingEligible(request, family)) ? undefined : rendered.layoutCertification
+  retainGraphicalOutput(key, { svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout), ...(layoutCertification ? { layoutCertification } : {}) }, true)
 }
 
 function retainRenderedOutput(request: ResolvedRenderRequest, key: string, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): GraphicalOutput {
