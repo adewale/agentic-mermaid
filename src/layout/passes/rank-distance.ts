@@ -401,15 +401,24 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
     return false
   }
   // A rebuilt route passes through no group frame that holds neither of its
-  // ends, read 1px inside the frame as final admission reads it
-  // (foreignGroupPass): official flowchart.md #100's outside ---> top2,
-  // stretched with subgraph2's move, cut the corner of subgraph1 beside it.
+  // authored ends, read 1px inside the frame as the rubric's and audit:ugly's
+  // foreignGroupPass finding reads it (certification does not check this):
+  // official flowchart.md #100's outside ---> top2, stretched with
+  // subgraph2's move, cut the corner of subgraph1 beside it. Which groups are
+  // foreign to a route does not change in the pass, so each route's set is
+  // read once; the frames are read at each check, as the pass moves them.
+  const foreignGroups = new Map<Edge, Group[]>()
   const foreignFramesClear = (points: readonly Point[], edge: Edge): boolean => {
-    const { source, target } = access.edge(edge)
-    for (const [id, group] of groupMap) {
+    let foreign = foreignGroups.get(edge)
+    if (foreign === undefined) {
+      const { source, target } = access.edge(edge)
+      foreign = [...groupMap].flatMap(([id, group]) => id === source || id === target
+        || containsEndpoint(id, source) || containsEndpoint(id, target) ? [] : [group])
+      foreignGroups.set(edge, foreign)
+    }
+    for (const group of foreign) {
       const frame = access.group(group)
-      if (frame.concurrencyRegion || !(frame.width > 0 && frame.height > 0) || id === source || id === target
-        || containsEndpoint(id, source) || containsEndpoint(id, target)) continue
+      if (frame.concurrencyRegion || !(frame.width > 0 && frame.height > 0)) continue
       const box = rectangleFromSize(frame.x, frame.y, frame.width, frame.height)
       for (let index = 1; index < points.length; index++) {
         const a = points[index - 1]!, b = points[index]!
