@@ -343,8 +343,13 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   else throw new Error('ELK TypeScript port: cycle strategy ' + cycle + ' is not implemented yet')
   const centerLabels = nodes.some(node => node.ports.some(port => port.outgoing.some(edge => edge.source.node !== edge.target.node && edge.labels.some(label => enumOption(label.options, 'edgeLabels.placement', ['CENTER', 'HEAD', 'TAIL'] as const, 'CENTER') === 'CENTER')))) ? insertLabelDummies(nodes, state.options) : undefined
   const layererNodes = nodes.slice()
-  const hiddenLayers = hideSeparateLayers(layererNodes)
+  // Agentic Mermaid: ELK runs the partition midprocessor after the layer
+  // constraint preprocessor, which hides the separate layers and pins a node
+  // left without edges to the last (or first) layer: a group member whose
+  // only links leave the group lost its rank. The partition constraints join
+  // first, so such a member keeps them.
   const partitions = partitioning ? addPartitionConstraints(layererNodes) : undefined
+  const hiddenLayers = hideSeparateLayers(layererNodes)
   const besideParent = booleanOption(state.options, 'agentic.layered.layering.freeChildBesideParent', false) ? (node: LayoutNode) => node.type === 'NORMAL' : undefined
   const layers = assignNetworkSimplexLayers(layererNodes, integerOption(state.options, 'layered.thoroughness', 7), besideParent)
   if (booleanOption(state.options, 'layered.highDegreeNodes.treatment', false)) applyHighDegreeLayers(layers, state.options)

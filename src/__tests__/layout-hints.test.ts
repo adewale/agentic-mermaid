@@ -237,6 +237,9 @@ test.each(['TD', 'LR', 'BT', 'RL'].flatMap((direction): Array<{ direction: strin
   { direction, body: 'U --> K', out: 'U --> X', ranks: { U: 1 }, nested: true },
   { direction, body: 'U --> K', out: 'U --> X', ranks: { U: 1 }, nested: true, within: direction === 'LR' || direction === 'RL' ? 'TB' : 'LR' },
   { direction, body: 'U --> K', out: 'U --> X', ranks: { U: 1 }, nested: true, state: true },
+  // Members whose only links leave the group kept no link for the rank
+  // constraint, so A shared C's layer whatever its rank.
+  { direction, body: 'A\n C', out: 'A --> B\n C --> B', ranks: { A: 1 }, nested: true },
   // State diagrams share the hints and both defects.
   { direction, body: 'mul --> div\n mul --> three\n div --> six\n div --> two', ranks: { mul: 1 }, state: true },
   { direction, body: 'A --> B\n B --> C\n A --> D', ranks: { A: 0, B: 1, C: 2, D: 2 }, state: true },
