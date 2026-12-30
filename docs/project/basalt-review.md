@@ -6948,7 +6948,10 @@ clean. Two findings, both minor, confirmed by cross-examination (both narrowed).
   mark (spelling at two sites) would make the records equal by convention rather than by construction.
 - **Suggested change:** keep the code, record the class (generated widths over 12 significant digits, sketched
   looks, G1b), and scope the "0 SVG changes" claim to real input.
-- **Response:**
+- **Response:** recorded, no code (agreed). The Scene mark keeps the width written at 12 significant digits, so
+  the records stay equal by construction; the claim is scoped to 0 SVG changes on real input in every look, and
+  generated widths over 12 significant digits in sketched looks (about 1e-11, G1b) are recorded in `e976e131f`'s
+  commit message.
 
 ### R93-2. Minor. The public viewBox takes a connector's stroke from one of two records, chosen by whether certification was asked
 
@@ -6961,5 +6964,64 @@ clean. Two findings, both minor, confirmed by cross-examination (both narrowed).
   markers are the same objects on both sides; labels and invisible links add no bounds); no input differs
   today; sketched looks never reach this writer.
 - **Suggested change:** the envelope always reads `mark.painted`; the Scene mark feeds only the record.
+- **Response:** fixed in `e976e131f` (agreed): `connectorPaintReadBounds` and the single-cubic stroke width read
+  `mark.painted` on every render; the paragraph about two envelope sources is gone. Frozen digest
+  `ef13a3d4f6884726` unchanged; plain against certify byte-identical over 4,592 real renders in 7 looks; complete
+  unit suite on the merge shows only the two failures already on `basalt-backend`. Merged as `6919782f5`.
+
+## Round 94 (30 December 2026, about 15:16-15:25 UTC, pre-merge)
+
+Pre-merge round on `e6fffbca2` (`basalt/link-admission`: `6e9dff83e`, `456ab77c7`, `7bc1f84fc`, `e6fffbca2`)
+against `f41303290`: decision 111 items 3 and 4. One link-target check (`drawableLinkTarget`) replaces five
+per-family scheme checks; parsers keep targets as written; a `LINK_NOT_DRAWN` warning; C4 keeps an HTML
+character reference whole in links; Sequence links decided by the same check; serializers write numbers
+through `mermaidNumber`, with a writer-reader closure property. Both reviewers found no dangerous scheme the
+check passes (case, whitespace, control characters, decimal, hex and named references, Mermaid codes,
+`data:`, `vbscript:`, `//host`, backslashes, strict mode, PNG and ASCII paths). Four findings; the two
+reviewers' reports of the second overlapped and the integrator confirmed its Gantt case, so no
+cross-examination was run. Not merged yet.
+
+### R94-1. Important. Flowchart and Class writers drop a link whose target is empty
+
+- **Where:** `src/agent/flowchart-body.ts` (`if (node.href)`, about 620); `src/agent/class-body.ts` (about 588
+  and 644); reachable since `src/parser.ts` and `src/class/parser.ts` keep every target, including `""`.
+- **Claim:** `click A href ""` now parses into a typed body with `href: ''`, and the writers test truthiness,
+  so serializing or any accepted edit silently removes the statement and its tooltip; the base refused the
+  edit. The property excluded empty targets. Introduced.
+- **Suggested change:** write the link whenever it is present; remove the property's empty-target filter.
 - **Response:**
 
+### R94-2. Important. Verify and the actions sidecar read link targets with their own reader
+
+- **Where:** `src/agent/analyze.ts` (`collectActionRecords`, `collectFlowchartActions`,
+  `collectSequenceActions`, `actionRecord`, `firstActionToken`, `looksLikeHref`) against the readers the
+  drawing uses (`src/gantt/layout.ts`, `src/parser.ts`, `src/kanban/layout.ts`) and the render cleanup's
+  reference decoding (`src/shared/mermaid-cleanup.ts`).
+- **Claim:** the one check judges different strings on different surfaces. Gantt
+  `click t1 href 'https://example.com'` is drawn with the quotes kept (a broken link) while the sidecar says
+  safe, and a single-quoted `javascript:` target is drawn as inert text while verify says not drawn (both
+  introduced); a numeric Kanban ticket under an unsafe base URL is reported nowhere (introduced; the base
+  reported `INEFFECTIVE_CONFIG`); a reference that decodes to a line break or quote is judged on one reading
+  by verify and another by the drawing; an unquoted Flowchart `href docs/page` is sidecar-safe but not drawn
+  (already present). The property's carriers all used double quotes and string tickets.
+- **Suggested change:** one target reading per family, at its parser or model, which drawing, verify and the
+  sidecar consume; a law that the drawn links equal the sidecar's safe records and `LINK_NOT_DRAWN` the
+  unsafe ones, over domains that reach these cases.
+- **Response:**
+
+### R94-3. Minor. The link check runs at about 12 consumer sites, twice on one value in four families
+
+- **Where:** Kanban `layout.ts` and `renderer.ts`; Sequence `geometry.ts`; Flowchart `positioned-metadata.ts`
+  and `basalt/paint/nodes.ts`; Class `positioned.ts` and `paint.ts`.
+- **Claim:** each consumer re-decides instead of the link being decided once where it is read. Introduced; no
+  user-visible failure beyond R94-2.
+- **Suggested change:** decide once with the reading from R94-2; paint applies only the security mode.
+- **Response:**
+
+### R94-4. Minor. `c4LinkArgument` near-copies `c4DisplayArgument`
+
+- **Where:** `src/c4/parser.ts` (about 157-163 and 179-184).
+- **Claim:** the two share the last-match loop and the `$name=` strip and differ only in the final decode;
+  `fields.link` is computed and no longer read. Introduced.
+- **Suggested change:** one raw-argument reader plus the two decodes; drop the unused reads.
+- **Response:**

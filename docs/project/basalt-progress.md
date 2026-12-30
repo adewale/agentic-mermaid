@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 30 December 2026, about 09:30 UTC, by the integrator (owner's
+Updated 30 December 2026, about 16:00 UTC, by the integrator (owner's
 session). Decisions 1-108 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -170,6 +170,20 @@ session). Decisions 1-108 (plan §10) set the rules; the performance programme
   `5858019d7`: paired 0.639 [0.629, 0.649], 0 beyond the band, G8 passes. CI machine
   2: correctness pass `abcce41a7` against `a9146058d`, 457,168 answers a side, every
   difference classed; the pass on `5858019d7` is running.
+- **Merged at about 16:00:** `basalt/scene-written-connector` (rounds 91 and 93): verify's connector and State
+  note-leader records and the Basalt writer's certify records are one function's output, and a connector's
+  envelope always reads the stroke it is written with (R93-2); R93-1 recorded (generated widths over 12
+  significant digits in sketched looks, about 1e-11, G1b). Digest `ef13a3d4f6884726` unchanged; the complete unit
+  suite on the merge: 21,877 pass, 2 fail (the two above). Implicit state machines (owner's request, two
+  read-only investigators): no reachable invariant break in the render pipeline; one real race, the CLI deadline
+  supervisor, which can write a success and a timeout envelope for one `--json --timeout` call (1 in 25 runs at a
+  deadline equal to the render time; awaits the owner); hygiene: a late certificate read cannot retry after its
+  first read throws, a late read inside verify inherits its refuse ask, the slab journal does not check that
+  checkpoints close in order (await the owner). Round 94 on `basalt/link-admission`: four findings, the lane is
+  fixing them. `basalt/reference-content` (`eaa848ec3`): decision 110 items 2 and 5 at the header and decision 111
+  items 1 and 2 done, its complete suite green; properties (A) and (B) still fail on 12 families each because the
+  render path decodes body references before grammars, the rest of decision 110(5), which is a follow-up branch
+  after this one and `basalt/link-admission` merge.
 - **Gates.** G1: digest `ef13a3d4f6884726` over 1,312 renders since #636 (`ea5180c20df5db26` from edge names,
   decision 94; `6025a75ffcc61603` before). Perf check 22:21 on `08308d1bc`: paired
   0.643 [0.633, 0.654] of public, 0 of 217 beyond the A/A band; G8 passes
