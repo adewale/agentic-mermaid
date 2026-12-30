@@ -18,7 +18,8 @@ import { CLEARANCE } from '../route-geometry.ts'
 import { graphEdgeTextBlock } from '../../graph-text.ts'
 import { resolveLabelContent } from '../../shared/display-text.ts'
 import { LABEL_PILL_PADDING } from '../../shared/edge-label-geometry.ts'
-import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
+import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../../shared/rectangle.ts'
+import { segmentEntersBox } from '../../shared/frame-containment.ts'
 
 /** What a rank move does when no reconnect route after it is proven: refuse
  * the placement, or restore the placement as it was before the move. */
@@ -399,6 +400,24 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
     for (let parent = groupParents.get(endpoint); parent !== undefined; parent = groupParents.get(parent)) if (parent === group) return true
     return false
   }
+  // A rebuilt route passes through no group frame that holds neither of its
+  // ends, read 1px inside the frame as final admission reads it
+  // (foreignGroupPass): official flowchart.md #100's outside ---> top2,
+  // stretched with subgraph2's move, cut the corner of subgraph1 beside it.
+  const foreignFramesClear = (points: readonly Point[], edge: Edge): boolean => {
+    const { source, target } = access.edge(edge)
+    for (const [id, group] of groupMap) {
+      const frame = access.group(group)
+      if (frame.concurrencyRegion || !(frame.width > 0 && frame.height > 0) || id === source || id === target
+        || containsEndpoint(id, source) || containsEndpoint(id, target)) continue
+      const box = rectangleFromSize(frame.x, frame.y, frame.width, frame.height)
+      for (let index = 1; index < points.length; index++) {
+        const a = points[index - 1]!, b = points[index]!
+        if (segmentEntersBox(a.x, a.y, b.x, b.y, box, 1)) return false
+      }
+    }
+    return true
+  }
   const clearBodies = (points: Point[], ends: ReadonlySet<string>): boolean => {
     let near = nodes
     if (access.nearNodes && points.length) {
@@ -501,7 +520,7 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
       || points.at(-1)![f.main] !== originalPoints.at(-1)![f.main] + targetDelta) return null
     if (contacts && !contactsClear(points, edge, contacts === 'frames')) return null
     const ends = new Set([access.edge(edge).source, access.edge(edge).target])
-    return clearBodies(points, ends) && headersClear(points) ? points : null
+    return clearBodies(points, ends) && headersClear(points) && foreignFramesClear(points, edge) ? points : null
   }
 
   const translatedContact = (id: string, old: Point | undefined): Point | null => {
@@ -669,7 +688,7 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
     // entry port, threadable only through the channel beside it). If every
     // variant is blocked, keep the midpoint for the post-freeze net to repair.
     const ends = new Set([access.edge(edge).source, access.edge(edge).target])
-    const clear = (pts: Point[]): boolean => clearBodies(pts, ends) && headersClear(pts) && outsideOwnBodies(pts, edge) && (!preserveContacts || contactsClear(pts, edge) && ownBodiesClear(pts, edge))
+    const clear = (pts: Point[]): boolean => clearBodies(pts, ends) && headersClear(pts) && foreignFramesClear(pts, edge) && outsideOwnBodies(pts, edge) && (!preserveContacts || contactsClear(pts, edge) && ownBodiesClear(pts, edge))
     const lo = Math.min(start[f.main], end[f.main]), hi = Math.max(start[f.main], end[f.main])
     const outside = (points: Point[]): Point[] => preserveContacts ? points : trimOwnBodies(points, edge)
     let route = outside(doglegBetween(start, end, graph.direction, (lo + hi) / 2))

@@ -7,6 +7,7 @@ import { keepRouteGroupEndsOffCorners } from '../basalt/graph/route/extract.ts'
 import { type RouteStorage } from '../basalt/graph/route/model.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
+import { segmentEntersBox } from '../shared/frame-containment.ts'
 import { withPlacedRoutes } from './helpers/placed-routes.ts'
 import { shapeRoutingProfile } from '../shape-outline.ts'
 
@@ -389,16 +390,22 @@ test('official flowchart100 regrows the moved container and preserves fractional
   alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state)
   const group = state.groups.find(group => group.source.id === 'subgraph2')!, before = state.geometry.snapshot(), rows = [...state.edges]
   const resized = state.edges.find(edge => edge.presentation.source === 'top2' && edge.presentation.target === 'bottom2')!, oldStart = state.geometry.paths.pointStart[resized.path]!
-  expect(state.box(group.box)).toEqual(rectangleFromSize(176, 249.8125, 132.703125, 181.8125))
-  expect(state.geometry.paths.pointCount[resized.path]).toBe(4)
+  expect(state.box(group.box)).toEqual(rectangleFromSize(152.75, 249.8125, 118.09375, 229.8125))
+  expect(state.geometry.paths.pointCount[resized.path]).toBe(2)
   const frame = state.checkpoint()
   honorRouteRanks(state)
-  expect(state.box(group.box)).toEqual(rectangleFromSize(209.5625, 249.8125, 132.703125, 181.8125))
-  expect(state.pathPoints(resized.path)).toEqual([{ x: 273.080078125, y: 330.71875 }, { x: 273.080078125, y: 378.71875 }])
-  expect(Array.from({ length: 4 }, (_, at) => state.geometry.points.active[oldStart + at])).toEqual([0, 0, 0, 0])
+  expect(state.box(group.box)).toEqual(rectangleFromSize(230.41796875, 249.8125, 118.09375, 229.8125))
+  expect(state.pathPoints(resized.path)).toEqual([{ x: 286.341796875, y: 378.71875 }, { x: 286.341796875, y: 426.71875 }])
+  // The straight route moves with its container in its own slots.
+  expect(state.geometry.paths.pointStart[resized.path]).toBe(oldStart)
   const hierarchy = state.edges.find(edge => edge.presentation.source === 'outside' && edge.presentation.target === 'top2')!
-  expect(state.pathPoints(hierarchy.path)).toEqual([{ x: 128, y: 292.4140625 }, { x: 188.53466796875, y: 292.4140625 }, { x: 188.53466796875, y: 441.625 }, { x: 321.65625, y: 441.625 }, { x: 321.65625, y: 431.625 }, { x: 321.65625, y: 343.09375 }, { x: 305.5078125, y: 343.09375 }, { x: 305.5078125, y: 330.71875 }])
-  expect(Number.isSafeInteger(state.pathPoints(hierarchy.path)[1]!.x * 128)).toBe(false)
+  const route = state.pathPoints(hierarchy.path)
+  expect(route).toEqual([{ x: 128, y: 218.5078125 }, { x: 152, y: 218.5078125 }, { x: 152, y: 360.265625 }, { x: 264, y: 360.265625 }])
+  // Stretched with subgraph2's move, its elbow sat at x 179, cutting the
+  // corner of subgraph1 beside outside; the reconnect now proves it clear.
+  const other = state.box(state.groups.find(group => group.source.id === 'subgraph1')!.box)
+  expect(route.slice(1).some((point, at) => segmentEntersBox(route[at]!.x, route[at]!.y, point.x, point.y, other, 1))).toBe(false)
+  expect(Number.isSafeInteger(state.box(group.box).x * 128)).toBe(false)
   state.rollback(frame)
   const restored = state.geometry.snapshot()
   expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths })

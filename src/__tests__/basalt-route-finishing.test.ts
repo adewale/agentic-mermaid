@@ -16,7 +16,7 @@ const cases = [
   { name: 'mermaid-5094', look: undefined, closed: [2], clipped: [0] },
   { name: 'pele-100', look: undefined, closed: [9, 14], clipped: [0, 0] },
   { name: 'cyclic-labelled-9-chains', look: undefined, closed: [0, 0], clipped: [1, 1] },
-  { name: 'frankenmermaid-14', look: undefined, closed: [2, 3], clipped: [0, 0] },
+  { name: 'frankenmermaid-14', look: undefined, closed: [1, 1], clipped: [0, 0] },
   { name: 'mermaid-v13-674-flowchart-markers', look: 'look:tufte', closed: [2], clipped: [0] },
   // Through the public request, as the old pipeline also laid it out at the
   // reference revision; the deleted bare entry measured it as [2, 4] and [0, 6].

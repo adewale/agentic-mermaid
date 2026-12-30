@@ -28,7 +28,7 @@ test('actual crossing candidate survives a later producer failure without reprod
     expect(calls).toEqual(['first', 'alternative'])
     expect(selected).toBe(first)
     expect(facts(selected).retained.certification).toMatchObject({ status: 'passed', strategy: 'actual-crossing', attempts: 2, hardViolations: 0,
-      preference: { reason: 'alternative-invalid', compared: [{ strategy: 'actual-crossing' }], selectedScore: { edgeCrossings: 31 } },
+      preference: { reason: 'alternative-invalid', compared: [{ strategy: 'actual-crossing' }], selectedScore: { edgeCrossings: 36 } },
     })
     for (const [at, points] of routes.entries()) expect(first.state.sourceReferences(at).points).toBe(points)
   })
