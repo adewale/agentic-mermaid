@@ -371,18 +371,16 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   type Connector = Readonly<Pick<Mark, 'id' | 'costs' | 'identity' | 'svg' | 'hidden' | 'gaps' | 'markerStart' | 'markerEnd'>> & Readonly<{
     painted: Painted; node?: ConnectorMark; route: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>; at: readonly Point[]; oriented: boolean; singleCubic?: () => Rectangle | undefined }>
   /** A written connector as one mark. Its envelope, which the viewBox joins
-   * on every render, is read from its written operands and its stroke and
-   * markers. When the request keeps paint records, `node` is the Scene's own
+   * on every render, reads its written route, stroke and markers (`painted`).
+   * When the request keeps paint records, `node` is the Scene's own
    * connector mark, drawn by the Scene's function in this document's
-   * spelling: the envelope reads its stroke and markers, and its record holds
-   * that mark's stroke, markers, endpoints and marker regions, so verify's
-   * drawing and this one record the same connector (plan decision 106(3)).
-   * Otherwise no record is kept, and the envelope reads `painted`, the same
-   * stroke and markers as written. */
+   * spelling, and the record holds that mark's stroke, markers, endpoints and
+   * marker regions, so verify's drawing and this one record the same
+   * connector (plan decision 106(3)). */
   const connectorMark = (mark: Connector): Mark => {
     const { node, route, at, oriented, singleCubic } = mark
     const joins = route.kind === 'path' || at.length !== 2, anchors = { starts: [at[0]!], ends: [at.at(-1)!] }
-    const bounds = mark.hidden ? undefined : connectorPaintReadBounds(node ?? mark.painted, { bounds: () => route.bounds(), hasJoins: () => joins, anchors: () => anchors, midpoints: () => [], singleCubic: singleCubic ?? (() => undefined) }, undefined)
+    const bounds = mark.hidden ? undefined : connectorPaintReadBounds(mark.painted, { bounds: () => route.bounds(), hasJoins: () => joins, anchors: () => anchors, midpoints: () => [], singleCubic: singleCubic ?? (() => undefined) }, undefined)
     const regions = !node || mark.hidden || !oriented ? [] : connectorMarkerPaintRegions(node, WORLD)
     return { id: mark.id, identity: mark.identity, svg: mark.svg, hidden: mark.hidden, gaps: mark.gaps, costs: mark.costs, markerStart: mark.markerStart, markerEnd: mark.markerEnd,
       group: false, kind: 'connector', role: 'edge', elements: 1, text: false, ...(bounds ? { bounds } : {}), route,
@@ -458,7 +456,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     return connectorMark({ id: r.id, identity: { id: r.publicId, role: 'edge' }, svg, hidden: invisible, ...(gaps.length ? { gaps } : {}), costs: { ...(label ? { text: label } : {}), samples, contours: declared, anchored },
       ...(resources?.start ? { markerStart: resources.start } : {}), ...(resources?.end ? { markerEnd: resources.end } : {}),
       painted, ...(node ? { node } : {}), route: read, at, oriented,
-      singleCubic: () => only?.kind === 'cubic' ? ribbonCubicPointBounds(at[0]!, only.control1, only.control2, only.end, Number.parseFloat(String((node ?? painted).stroke.width)) / 2) : undefined })
+      singleCubic: () => only?.kind === 'cubic' ? ribbonCubicPointBounds(at[0]!, only.control1, only.control2, only.end, Number.parseFloat(String(painted.stroke.width)) / 2) : undefined })
   }
 
   /** An attached State note's dashed leader, from its target to the note. */
