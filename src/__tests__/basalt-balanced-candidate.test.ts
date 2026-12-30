@@ -29,11 +29,24 @@ function nonRegressingAlternative(first: PositionedGraph, other: PositionedGraph
   })
 }
 
+// frankenmermaid-14 pays for one alternative and keeps the default, which is
+// strictly better at the criterion that decided; the other two are clear
+// (no crossing), so no alternative is produced. A clear first candidate is
+// the skip's own condition, so 0 crossings is the contract there, not a count.
 test('actual balanced source preserves paid unselected work and clear real-input skips', () => {
-  for (const [name, extra, crossings] of [['frankenmermaid-14', 1, 31], ['pele-3-grouped-fan-in', 0, 0], ['mermaid-2131', 0, 0]] as const) {
+  for (const [name, extra] of [['frankenmermaid-14', 1], ['pele-3-grouped-fan-in', 0], ['mermaid-2131', 0]] as const) {
     const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8'), options = { graphLayout: { quality: 'balanced' as const } }
     const result = graphLayout(source, options, source.includes('stateDiagram') ? 'state' : 'flowchart').layout.positioned, budget = onBasalt(() => renderMermaidSVGWithReceipt(source, options)).receipt.layoutOptimization
-    expect(result.certification?.preference.selectedScore.edgeCrossings).toBe(crossings)
+    const preference = result.certification!.preference, selected = preference.selectedScore
+    expect(preference.compared.find(entry => entry.strategy === result.certification!.strategy)?.score).toEqual(selected)
+    const unselected = preference.compared.filter(entry => entry.strategy !== result.certification!.strategy)
+    expect(unselected).toHaveLength(extra)
+    if (extra === 0) expect(selected.edgeCrossings).toBe(0)
+    else {
+      const criterion = preference.reason as keyof typeof selected
+      expect(typeof selected[criterion]).toBe('number')
+      for (const other of unselected) expect(other.score![criterion] as number).toBeGreaterThan(selected[criterion] as number)
+    }
     expect(budget?.additionalProducerCalls).toBe(extra)
     expect(budget?.selected).toEqual([])
   }

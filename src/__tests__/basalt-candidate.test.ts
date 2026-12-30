@@ -17,7 +17,7 @@ function withProducer<T>(source: string, use: (producer: RouteGraphProducer) => 
 
 test('actual crossing candidate survives a later producer failure without reproduction or geometry cloning', () => {
   withProducer(fixture('frankenmermaid-14'), producer => {
-    // The candidate the public layout selects for this source.
+    // The candidate without co-ranked fan-ins (unselected: it draws more crossings).
     const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost), recipe = policy.recipes.find(recipe => recipe.strategy === 'without-corank')!
     const { facts, authority } = createRouteCandidateRead(producer), first = producer.produce(recipe.options()), calls: string[] = []
     const routes = first.state.edges.map((_, at) => first.state.sourceReferences(at).points)
@@ -27,9 +27,13 @@ test('actual crossing candidate survives a later producer failure without reprod
     ])
     expect(calls).toEqual(['first', 'alternative'])
     expect(selected).toBe(first)
-    expect(facts(selected).retained.certification).toMatchObject({ status: 'passed', strategy: 'actual-crossing', attempts: 2, hardViolations: 0,
-      preference: { reason: 'alternative-invalid', compared: [{ strategy: 'actual-crossing' }], selectedScore: { edgeCrossings: 31 } },
+    const certification = facts(selected).retained.certification!
+    expect(certification).toMatchObject({ status: 'passed', strategy: 'actual-crossing', attempts: 2, hardViolations: 0,
+      preference: { reason: 'alternative-invalid', compared: [{ strategy: 'actual-crossing' }] },
     })
+    // The survivor keeps its own score, crossings and all.
+    expect(certification.preference.selectedScore).toEqual(certification.preference.compared[0]!.score!)
+    expect(certification.preference.selectedScore.edgeCrossings).toBeGreaterThan(0)
     for (const [at, points] of routes.entries()) expect(first.state.sourceReferences(at).points).toBe(points)
   })
 })

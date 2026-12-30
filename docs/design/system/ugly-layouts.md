@@ -205,7 +205,12 @@ which the SVG lays out as its own ELK run, with S, E and P in its first layer,
 a column; the terminal placed them from their outside parent, in a row. It
 now places a subgraph laid across the chart's flow as a unit: its members no
 member links to start it together, across its own direction, and what it
-links to follows all of it (ebed8d4ea).
+links to follows all of it (ebed8d4ea). Since #636 the SVG takes such a
+subgraph's routes to and from its members on the chart's flow faces, so its
+parts (the members its own links join) sit side by side along its direction,
+S with H, then E, then P in a row; the terminal starts each part after the
+last, and places a member after its deepest forward parent inside it
+(`EDUCATION`'s V2 after V1).
 
 ## Running the audit
 

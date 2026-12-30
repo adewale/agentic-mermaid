@@ -12,7 +12,7 @@ import { describe, test, expect } from 'bun:test'
 import { parseRegisteredMermaid as parseMermaid, layoutMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { renderMermaidASCII, renderMermaidASCIIWithReceipt } from '../index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
-import { assessLayout, hardViolations, onShapeOutline } from '../layout-rubric.ts'
+import { assessLayout, countEdgeCrossings, hardViolations, onShapeOutline } from '../layout-rubric.ts'
 import { parseMermaid as parseGraph } from '../parser.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -103,6 +103,94 @@ Y`
       expect(ab.points[0]!.x).toBeCloseTo(a.x + a.width, 1)
       expect(ab.points.at(-1)!.x).toBeCloseTo(b.x, 1)
     }
+  })
+
+  // frankenmermaid#14: an LR group in a TB chart, fed from above and feeding
+  // below. Its crossing routes took the group's own flow faces (in on the
+  // west, out on the east), side faces in the chart, so everything the group
+  // fed started past its east side and the chart stepped right band by band.
+  test('a group turned against its parent meets crossing routes on the parent\'s flow faces', () => {
+    const layout = layoutOf(`flowchart TB
+  O[Offer]
+  subgraph CH[Channels]
+    direction LR
+    S[SMS] --> H[Call]
+    E[Email]
+  end
+  O --> S
+  O --> E
+  S --> B[Booked]
+  E --> B
+  H --> D[Reached?]
+`)
+    const group = layout.groups.find(g => g.id === 'CH')!
+    const inside = (p: readonly number[]) => p[0]! >= group.x - 0.5 && p[0]! <= group.x + group.w + 0.5 && p[1]! >= group.y - 0.5 && p[1]! <= group.y + group.h + 0.5
+    // The face of the group's frame a route crosses, read from the member end.
+    const face = (path: readonly (readonly number[])[]) => {
+      const [x = 0, y = 0] = path[path.findIndex(p => !inside(p))]!
+      return y > group.y + group.h ? 'S' : y < group.y ? 'N' : x > group.x + group.w ? 'E' : 'W'
+    }
+    const members = new Set(['S', 'H', 'E'])
+    const crossing = layout.edges.filter(e => members.has(e.from) !== members.has(e.to))
+    expect(crossing.map(e => `${e.from}-${e.to}`).sort()).toEqual(['E-B', 'H-D', 'O-E', 'O-S', 'S-B'])
+    for (const edge of crossing) {
+      const departs = members.has(edge.from), path = departs ? edge.path : [...edge.path].reverse()
+      const member = node(layout, departs ? edge.from : edge.to)
+      // Departures leave by the bottom, member and frame alike; arrivals enter by the top.
+      expect(face(path)).toBe(departs ? 'S' : 'N')
+      expect(path[0]![1]).toBeCloseTo(departs ? member.y + member.h : member.y, 1)
+    }
+    // What the group feeds lies under it, not past its far side.
+    for (const id of ['B', 'D']) {
+      const fed = node(layout, id)
+      expect(fed.x).toBeLessThan(group.x + group.w)
+      expect(fed.x + fed.w).toBeGreaterThan(group.x)
+    }
+  })
+
+  // rs-renderer#152: a turned group's member orders its ports alone, and
+  // ELK reads a west or south face's ports clockwise (bottom to top, right to
+  // left). In edge order the far ends were seated against authored order, so
+  // Page A's arrival ran below Page B's and the two crossed into one trunk.
+  test.each([
+    { face: 'west', source: `flowchart LR
+  A[Page A]
+  B[Page B]
+  subgraph GW[Gateway]
+    direction TB
+    EDGE[Chat API] --> IDP[Identity]
+  end
+  A --> EDGE
+  B --> EDGE`, first: 'A', second: 'B', axis: 'y' as const },
+    { face: 'south', source: `flowchart TB
+  subgraph G[Group]
+    direction LR
+    X[Source] --> Y[Other]
+  end
+  X --> P[Left]
+  X --> Q[Right]`, first: 'P', second: 'Q', axis: 'x' as const },
+  ])('routes on a turned member\'s $face face keep their far ends in authored order', ({ source, first, second, axis }) => {
+    const layout = layoutOf(source)
+    expect(node(layout, first)[axis]).toBeLessThan(node(layout, second)[axis])
+  })
+
+  // rs-renderer#152: exits from a turned group's member row left a rank
+  // above the members (Memory's route to SQL Server rose past Agent Loop) and
+  // crossed one another on their way to the face.
+  test('routes leaving a turned group\'s member row leave beside their members and cross nothing', () => {
+    const layout = layoutOf(`flowchart LR
+  subgraph G[Gateway]
+    direction TB
+    L[Loop] --> A[Alpha] & B[Beta] & C[Gamma]
+  end
+  A --> X[Ex]
+  B --> Y[Why]
+  C --> Z[Zed]`)
+    for (const [member, target] of [['A', 'X'], ['B', 'Y'], ['C', 'Z']] as const) {
+      const route = layout.edges.find(edge => edge.from === member && edge.to === target)!.path
+      expect(Math.min(...route.map(([, y]) => y))).toBeGreaterThanOrEqual(node(layout, member).y)
+    }
+    expect(countEdgeCrossings(layout.edges.map(edge => ({ style: 'solid' as const, points: edge.path.map(([x, y]) => ({ x, y })) })))).toBe(0)
   })
 
   test('nested subgraph-id edges under direction overrides attach to the container', () => {
@@ -563,8 +651,9 @@ describe('the terminal arranges a group\'s members as the SVG layout does', () =
       name: 'frankenmermaid#14: an LR subgraph in a TB chart is laid out as a unit, in its own direction',
       source: () => fixture('frankenmermaid-14.mmd'),
       groups: ['EDUCATION', 'CHANNELS'],
-      svg: [{ axis: 'y', order: ['S', 'E', 'P'] }, { axis: 'x', order: ['S', 'H'] }],
-      levelGap: 'the SVG puts V2 a layer after V1 for the dotted V1 -.-> V2; the terminal levels both from EDU',
+      // Its parts (S with H, E, P) side by side across the chart's flow,
+      // where its crossing routes leave and enter.
+      svg: [{ axis: 'x', order: ['S', 'H', 'E', 'P'] }, { axis: 'x', order: ['EDU', 'V1', 'V2'] }],
     },
   ]
 
