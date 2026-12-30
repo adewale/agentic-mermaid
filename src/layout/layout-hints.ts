@@ -65,16 +65,14 @@ export function resolveLayoutHints(graph: MermaidGraph, hints: GraphLayoutHints 
   return { ranks, adjacent, shortEdges }
 }
 
-/** The hints of a part of the resolved graph laid out on its own (a Swimlane
- * lane): the ranks and adjacency of its own nodes, and its own edges, where
- * `edges[i]` is the resolved graph's index of the part's edge `i`. */
-export function partLayoutHints(hints: ResolvedLayoutHints | undefined, nodes: ReadonlyMap<string, unknown>, edges: readonly number[]): ResolvedLayoutHints | undefined {
+/** The hints a Swimlane lane's own layout takes: the adjacency groups of its
+ * nodes, which order them in the layout's output as in other families. The
+ * lane grid places every task from the whole graph's ranks and adjacency, and
+ * a lane's layout only measures, so it takes no ranks; Swimlane ignores short
+ * edges. */
+export function laneLayoutHints(hints: ResolvedLayoutHints | undefined, nodes: ReadonlyMap<string, unknown>): ResolvedLayoutHints | undefined {
   if (!hints) return undefined
-  return {
-    ranks: new Map([...hints.ranks].filter(([id]) => nodes.has(id))),
-    adjacent: hints.adjacent.filter(ids => ids.every(id => nodes.has(id))),
-    shortEdges: new Set(edges.flatMap((index, local) => hints.shortEdges.has(index) ? [local] : [])),
-  }
+  return { ranks: new Map(), adjacent: hints.adjacent.filter(ids => ids.every(id => nodes.has(id))), shortEdges: new Set() }
 }
 
 /** Hints only change layout metadata. Authored nodes and relationships are never removed. */

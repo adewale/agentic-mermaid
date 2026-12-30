@@ -406,7 +406,8 @@ Treatment seam is a separate decision and is not implied by B4.
 
 ## Graph layout hints
 
-Flowchart and State graphical renders accept explicit deterministic preferences:
+Flowchart, State, Use Case, AgentFlow and Swimlane graphical renders accept
+explicit deterministic preferences:
 
 ```ts
 const options = {
@@ -422,7 +423,9 @@ Ranks are ordered ELK partitions, with unlisted nodes in partition zero; they
 are not absolute pixel positions. Adjacency prefers consecutive sibling model
 order within one container. Short-edge preferences use authored IDs or
 `from->to` / `from->to#k` occurrence IDs. All references are checked; unknown
-identities and conflicting adjacency groups fail explicitly. These preferences
+identities and conflicting adjacency groups fail explicitly. A Swimlane places
+its tasks by rank and adjacency across all lanes and ignores short-edge
+preferences, though it still checks their references. These preferences
 never delete relationships, remain subject to geometry certification, and do not
 guarantee a shortest route or fixed positions. Retain render options beside the
 Mermaid source; hints participate in request digests, editor config, and receipts.
