@@ -427,7 +427,8 @@ its own `direction` where it sets one (a group whose members no link touches
 lines them up along it; a rank orders them along it), except that a group
 whose members are linked from outside it but not to each other is drawn, and
 ranked, along its parent's direction, as without hints. Adjacency prefers consecutive sibling model
-order within one container. Short-edge preferences use authored IDs or
+order within one container: it orders nodes within a rank and never turns a
+link around, so nodes on different ranks stay on them. Short-edge preferences use authored IDs or
 `from->to` / `from->to#k` occurrence IDs. All references are checked; unknown
 identities and conflicting adjacency groups fail explicitly. A Swimlane places
 its tasks by rank and adjacency across all lanes and ignores short-edge
