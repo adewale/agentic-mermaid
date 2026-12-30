@@ -185,7 +185,9 @@ describe('FamilyDescriptor.verify dispatcher', () => {
       const parsed = parseMermaid('classDiagram\n  class Example')
       expect(parsed.ok).toBe(true)
       if (!parsed.ok) return
-      expect(() => layoutMermaid(parsed.value)).toThrow(/class.*layout hook failed: intentional layout fault/i)
+      // The layout call throws the hook's own error, as the SVG call does;
+      // verify names the family whose hook failed.
+      expect(() => layoutMermaid(parsed.value)).toThrow(/^intentional layout fault$/)
       const verified = verifyMermaid(parsed.value)
       expect(verified.ok).toBe(false)
       expect(verified.warnings).toContainEqual(expect.objectContaining({

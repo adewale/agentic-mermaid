@@ -6390,7 +6390,7 @@ one (A/A 1.006). Two minor findings, one found by both reviewers. Not merged yet
   question on aligning the layout and SVG calls' errors); for this merge, state in the CHANGELOG that these
   sources lay out only without regions, actions or debug, and add the enriched variants to the test as the
   stated remaining gap.
-- **Response:** stated, not fixed (`17020c40b`, merged in `88e89617d`): the CHANGELOG and the test say these sources lay out only without regions, actions or debug, which still read the typed parse; the test asserts today's refusal under each option, naming this finding. The fix (the typed parse detecting the header as the request does) waits on the owner's question about aligning the layout and SVG calls' errors.
+- **Response:** stated, not fixed (`17020c40b`, merged in `88e89617d`): the CHANGELOG and the test say these sources lay out only without regions, actions or debug, which still read the typed parse; the test asserts today's refusal under each option, naming this finding. Then fixed under decision 106(5) (`af1a67288`, merged in `5dcc75d69`): the typed parse decodes an entity-spelled header separator as the request does, so these sources lay out under every ask, and verify warns `UNSUPPORTED_SYNTAX` (`entity_separated_header`). Sequence colon IDs still refuse regions, actions and debug (the typed body requires a portable ID), stated in the test.
 
 ### R82-2. Minor. A flowchart over the work budgets gets the layout hook's wrapper instead of the SVG call's message
 
@@ -6486,5 +6486,111 @@ admissible under diagram-quality §2. Five findings, one important. Not merged y
   over four back links (`REM->V2` loses its straight run); no real shared run. `rs-renderer#152`'s new
   shared run is a different case (two forward arrivals into one target).
 - **Suggested change:** none without a real diagram; recorded.
+- **Response:**
+
+## Round 84 (30 December 2026, about 04:40-05:00 UTC, pre-merge)
+
+Pre-merge round on `af1a67288` (`basalt/layout-error-parity`, decision 106(5)) against `091f662de`. Both
+reviewers: the reordered layout call is sound (no new work on the plain path, enriched calls parse once,
+codes and origins kept, the error cause chain kept); SVG byte-identical on 61 header variants; serialise
+and reparse hold for the newly accepted forms; verify's new warning has no false positive (pinned Mermaid
+12.2.0 rejects every entity-separated header tried, including `pie&#32;title Foo`). Three findings, two
+important. Not merged.
+
+### R84-1. Important. An entity-spelled header separator parses in quadratic time, before any hosted budget
+
+- **Where:** `src/agent/parse.ts:189-198` (`authoredPrefix` in `semanticFamilyLineSource`).
+- **Claim:** it decodes `authoredHeader.slice(0, end)` for every `end`, and its early stop grows with the
+  target, so `'erDiagram' + '&#32;'.repeat(n) + 'A ||--o{ B : r'` costs O(n²): n=1,000 0.24 s, 4,000 3.2-4.6
+  s, 16,000 (80 KB) 59 s (base 4-16 ms); `&#x0000000020;` x4,000 (56 KB) 15-20 s; State too. Reached by
+  verify, layout with regions/actions/debug, MCP parse and verify, and `hostedToolNeedsIsolate`
+  (`src/mcp/hosted-tool-runtime.ts:132`), which parses inline in the Worker before the isolate and its 10 s
+  budget; a hosted verify parses twice (about 40 s), bounded only by the Worker's 30 s CPU limit; the
+  hosted source cap is 64 KB. The SVG call and the plain layout call are unaffected. A reachable denial of
+  service (invariant break).
+- **Suggested change:** one linear walk: a sticky reference regex
+  `/&(?:#(?:x[0-9a-f]+|\d+)|[a-z][a-z0-9]*);/iy` at each position, a match is one token only when
+  `decodeXML(match) !== match`, otherwise one literal character; accumulate the decoded text; return at the
+  first exact match; stop when the decoded length reaches the target's. Trialled: 0 differences from the
+  old walk over 50,523 whitespace-ending targets of 200,000 fuzzed headers; 60 KB decimal and 168 KB hex
+  forms parse in 28-108 ms; no other quadratic path on the route. Confirm at the parse boundary: 8,000
+  references parse as `er` within a small factor of 2,000.
+- **Response:** fixed (`a5d62e088`, merged in `5dcc75d69`): one linear walk over the authored header. A 61 KB ER source parses in 48 ms (30.1 s before), verify 157 ms, `hostedToolNeedsIsolate` 38 ms; 55 KB padded hex 18 ms (16.6 s); State 61 KB 40 ms (36.9 s). A decimal and a padded-hex row (4x the references in under 8x the time) fail at `af1a67288` (14.2 s, 16.6 s) and pass. The typed parse is identical on all 18,190 harness sources.
+
+### R84-2. Important. The split header statement is not matched to its authored line: a missing warning, wrong lines, and a State comment silently lost
+
+- **Where:** `src/agent/source-map-spans.ts:102-108` (`authoredLineMap`), `src/family-detection.ts:195`
+  (`sourcePreservationSpans`), `src/agent/parse.ts` (`meta = extractMeta(authoredEnvelope)`),
+  `src/agent/upstream-rejected-syntax.ts:55-80` (`entitySeparatedHeaderWarnings`).
+- **Claim:** the entity branch normalises a rewritten source, while the authored-side consumers read the
+  raw header line, where nothing splits. (a) verify's `entity_separated_header` warning is missing when
+  front matter, an init directive, a comment or blank lines come before the header (the warning reads
+  authored line 1 by coincidence); (b) a finding on the split statement is one line late
+  (`er_trailing_comment:2`, `er_statement:2` on a one-line source); (c) `stateDiagram-v2&#32;A --> B %% c`
+  serialises without `%% c` and verify reports no `COMMENT_DROPPED` (the authored envelope has no comments,
+  and State's `markDroppedComments` passes them through); ER, gitGraph and Class keep it. verify also
+  re-detects the header instead of using the parse's decision; it is right to warn on `pie&#32;title Foo`
+  and the `&#32;;` State and Quadrant forms, which the parse's `entitySeparated` leaves unset. 0 real
+  diagrams; introduced (base refused these sources).
+- **Suggested change:** `semanticFamilyLineSource` returns the authored offset where the statement starts;
+  `authoredLineMap` and `sourcePreservationSpans` use it, so canonical header and statement map to the
+  authored header line; meta comments come from the semantic envelope when the header is entity-separated
+  (trialled: `%% c` restored, written as `...\n%% c\n`); verify's warning reads the parse's recorded fact
+  and position (covering the pie-title and semicolon forms) instead of decoding again. Confirm: warnings at
+  authored lines 2 and 4 after a comment and front matter; `er_trailing_comment` at line 1 on the one-line
+  source; the State serialisation keeps `%% c`; the pie and semicolon warnings stay.
+- **Response:** fixed (`e6715de94`): `semanticFamilyLineSource` returns the statement's authored offset and an `entitySeparatedLine` fact (covering the pie-title and `&#32;;` forms); `sourcePreservationSpans` and `authoredLineMap` split there; meta comments come from the semantic envelope; verify's warning reads the parse's recorded line, and the early exit is back. Rows: the warning at authored lines 2 and 4 after a comment and front matter, `er_trailing_comment` at line 1, the State `%% c` kept (4 red at `af1a67288`), and the pie and semicolon warnings kept.
+
+### R84-3. Minor. The work-limit rethrow in the family hook now serves verify only, and its comment says otherwise
+
+- **Where:** `src/agent/family-layouts.ts:135-137`.
+- **Claim:** `core.ts` now unwraps every `FamilyLayoutError` for the layout call, so this rethrow no longer
+  decides the layout call's error (deleting it keeps the R82-2 table and every layout-call diagnostic
+  identical on 15 over-limit sources). It still makes verify's reason for a work limit equal the SVG call's
+  message in 10 families (a work limit is the host's refusal, not a hook fault); its comment states the old
+  purpose.
+- **Suggested change:** keep the behaviour and rewrite the comment to say it keeps verify's work-limit reason
+  equal to the SVG call's message; one verify assertion on an over-limit ER source pins it.
+- **Response:** kept and commented (`4568b3140`): the rethrow keeps verify's work-limit reason equal to the SVG call's message; a verify assertion on a 65-deep ER source pins it (it fails with the rethrow removed while the R82-2 table still passes).
+
+## Round 85 (30 December 2026, about 05:15-05:35 UTC, pre-merge)
+
+Pre-merge round on `3bdcfce7e` (`basalt/staged-cert-reuse`, decision 106(3)) against `4a681af80`, and its
+merge onto `cc05d5d45`. Reviewer A: no findings. On 50 constructed inputs across the four staged families
+(hints, viewports, themes and style stacks, self-loops, nested clusters, a 400-edge graph, the writer-declines
+cases) and with parsed-diagram input, verify followed by plain and certify reads equals an uncached
+`certify: true` render byte for byte with nothing drawn again; public SVG, receipts and errors are identical
+to the base on 24 inputs (hand-drawn, strict, seven that throw); the rebased count is exact (the check reads
+its allowance only through `exhausted`); a rebuilt `checks` or an exhausted check falls back to drawing
+again; the merge is clean (763 tests pass). `serves` costs 1.6% of verify on the 254 staged real diagrams.
+Two minor findings from B, both diagnostics or cleanup. Not merged yet.
+
+### R85-1. Minor. Three old staging entry points are kept for tests only
+
+- **Where:** `src/basalt/graph/resolved-candidate.ts:110-116` (`withResolvedCertifiedRouteGraph`, its comment
+  "Internal public-render staging continuation"), `src/basalt/families/swimlane/svg.ts:53-56`
+  (`renderSwimlaneSvg`), `src/basalt/families/agentflow/svg.ts:55-58` (`renderAgentflowSvg`).
+- **Claim:** this change moved every production caller to the writers' `serves`/`draw`; the three now have
+  only test callers (`helpers/drawn-limits-child.ts`, the two family tests) and appear in no bundle or
+  package export. The installed `render` closure beside `writer` is used by the dispatch, so it is a
+  simplification, not dead code. The family tests use the two functions because the unit preload's
+  assertions switch makes `serves` decline Swimlane and Agentflow.
+- **Suggested change:** delete the three; `drawn-limits-child.ts` composes the exported
+  `writableRouteGraphRequest` and `withRouteGraphSvgContinuation`; the family tests switch assertions off
+  (the `asPackaged` spy) or call `draw` with an exported plan builder. Optional: the dispatch calls
+  `serves`/`draw` directly, and the installer is named for what it installs.
+- **Response:**
+
+### R85-2. Minor. Staged families' source preparation counts toward no render stage
+
+- **Where:** `src/render-options-snapshot.ts:114-118` (`stagedWriterRenderer` calls `serves` before `draw`
+  opens the 'layout' stage); `eval/benchmark/pipeline-audit.ts:47-60`.
+- **Claim:** preparation moved into `serves`, outside every stage, so stage observers under-count layout:
+  depth-0 layout share over the 254 real staged diagrams 0.817-0.826 at base, 0.761-0.791 at head; on the
+  examples, unattributed time Agentflow 0.027 to 0.295, Swimlane 0.033 to 0.110. Diagnostics only: stages go
+  only to eval observers, and receipts carry no timings. A new 'graph-preparation' stage would fall out of
+  the pipeline audit's table (it has no such column; Other is total minus measured).
+- **Suggested change:** time `serves` as 'layout' inside `stagedWriterRenderer`, so the audit and
+  render-stage-bench totals return to base; confirm the depth-0 layout share is back to about 0.82.
 - **Response:**
 

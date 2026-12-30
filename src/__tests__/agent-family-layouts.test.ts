@@ -17,14 +17,7 @@ import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import * as assertions from '../scene/assertions.ts'
-import * as familyLayouts from '../agent/family-layouts.ts'
 import * as typedParse from '../agent/parse.ts'
-import { BasaltInvariantError } from '../basalt/invariant-error.ts'
-import { LayoutCertificationError } from '../layout/certification-error.ts'
-import { RenderConfigError } from '../render-options-snapshot.ts'
-import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
-import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
-import { MermaidSyntaxError } from '../shared/syntax-error.ts'
 import type { RenderOptions } from '../types.ts'
 
 const EPS = 1
@@ -498,13 +491,14 @@ describe('a late read of a layout certificate', () => {
 
 // Owner decision 104(3): the layout call of a built-in family's source reads
 // only the family the request resolved, so it parses the source only when
-// regions, actions or debug read the diagram, or to diagnose a failed layout.
-describe('a layout call parses its source only to read or diagnose it', () => {
+// regions, actions or debug read the diagram.
+describe('a layout call parses its source only to read it', () => {
   const parses = <T>(run: () => T): number => {
     const spy = spyOn(typedParse, 'parseRegisteredMermaid')
     try { run(); return spy.mock.calls.length } finally { spy.mockRestore() }
   }
   const laidOut = BUILTIN_FAMILY_METADATA.filter(family => family.example && (() => { try { layoutMermaidWithReceipt(family.example!); return true } catch { return false } })())
+  const ASKS: Array<Parameters<typeof layoutMermaidWithReceipt>[1]> = [{}, { regions: true }, { actions: true }, { debug: true }]
 
   it('a plain layout does not parse; regions, actions and debug do', () => {
     const counts = (options: Parameters<typeof layoutMermaidWithReceipt>[1]) => Object.fromEntries(laidOut.map(family => [family.id, parses(() => layoutMermaidWithReceipt(family.example!, options))]))
@@ -513,61 +507,57 @@ describe('a layout call parses its source only to read or diagnose it', () => {
     for (const ask of ['regions', 'actions', 'debug']) expect(counts({ [ask]: true })).toEqual(Object.fromEntries(laidOut.map(family => [family.id, 1])))
   })
 
-  // A source the typed parse rejects fails with the parse's message, the SVG
-  // call's, never the family hook's wrapper.
-  it.each([
-    'flowchart TD\n  A --> B[unclosed',
-    'gitGraph\n  commit\n  checkout nowhere',
-    'mindmap\n  root\n    a\n   b\n  c',
-  ])('a broken source fails with the SVG call\'s message: %p', source => {
-    const failure = (run: () => unknown): Error => { try { run() } catch (error) { return error as Error } throw new Error('expected a failure') }
-    const svg = failure(() => renderMermaidSVGWithReceipt(source))
-    const layout = failure(() => layoutMermaidWithReceipt(source))
-    expect({ name: layout.name, message: layout.message }).toEqual({ name: 'Error', message: svg.message })
+  // Owner decision 106(5): a source both calls refuse fails the layout call
+  // with the SVG call's error class and message, asked or not: never the
+  // family hook's wrapper, nor the typed parse's errors.
+  const failure = (run: () => unknown): { name: string; message: string } | 'drawn' => { try { run() } catch (error) { return { name: (error as Error).name, message: (error as Error).message } } return 'drawn' }
+  it.each<[string, string, RenderOptions?]>([
+    ['Flowchart syntax', 'flowchart TD\nA -->'],
+    ['GitGraph syntax', 'gitGraph\n  com'],
+    ['Mindmap syntax', 'mindmap'],
+    ['a Quadrant coordinate', 'quadrantChart\n  A: [1.5, 0.5]'],
+    ['a Sequence participant ID', 'sequenceDiagram\nactor @'],
+    ['a syntax error the typed parse keeps', 'pie titl'],
+    ['a grammar reader', 'wardley-beta\nt'],
+    ['an untyped parser Error', 'block'],
+    ['a Usecase grammar', 'usecase-beta\n%'],
+    ['a Gantt directive', 'gantt\n  ti'],
+    ['an authored colour', 'block\n  A\n  style A fill:#969,stroke:#33'],
+    ['a Quadrant colour', 'quadrantChart\n  A: [0.5, 0.5] color: "x;{}"'],
+    ['a decoded body', 'gitGraph\n  commit\n  branch devel&#32;op'],
+    ['an entity-separated header', 'pie&#32;title'],
+    ['a layout certification', 'quadrantChart\n  P: [1, 1] radius: 30'],
+    ['an ER route', 'erDiagram\ndirection BT\nsubgraph outer\nsubgraph inner\nend\nend\ninner ||--o| inner : ""\ninner }|..|{ inner : r\nouter ||..o{ E : r'],
+    ['a Flowchart layout hint', 'flowchart LR\n  A --> B', { layoutHints: { ranks: { Zq: 1 } } }],
+    ['a State layout hint', 'stateDiagram-v2\n  A --> B', { layoutHints: { adjacent: [['A', 'Zq']] } }],
+  ])('%s refusal is the SVG call\'s', (_name, source, options = {}) => {
+    const svg = failure(() => renderMermaidSVGWithReceipt(source, options))
+    expect(svg).not.toBe('drawn')
+    for (const ask of ASKS) expect({ ask, failure: failure(() => layoutMermaidWithReceipt(source, { ...options, ...ask })) }).toEqual({ ask, failure: svg })
   })
 
-  // The typed parse refused these, though the SVG call draws them: a header
-  // separated by an entity, and colon participant IDs read as authored. A
-  // plain layout draws them. Regions, actions and debug read the typed parse,
-  // which still refuses them: the remaining gap (review R82-1), closed only
-  // when that parse detects the header as the request does.
-  const colonIds = 'Sequence participant ID "B:start" is read as authored, but pinned Mermaid rejects colons in declaration IDs. Typed editing and serialization require a portable ID; rename this ID and its references, and put display punctuation in an alias'
+  // An entity spelling the space before a header-line statement: the request
+  // reads a space, and so does the typed parse that regions, actions and
+  // debug read (review R82-1); verify says pinned Mermaid rejects it.
   it.each([
-    ['erDiagram&#32;A ||--o{ B : r', 'er', ['A', 'B'], 'Resolved request planned family er, not family:unknown'],
-    ['pie&#32;"a": 1', 'pie', ['slice#0:a'], 'Resolved request planned family pie, not family:unknown'],
-    ['sequenceDiagram\nparticipant B:start\nA->>C: hi', 'sequence', ['B:start', 'A', 'C'], colonIds],
-  ])('lays out what the SVG call draws: %p', (source, kind, ids, enrichedRefusal) => {
+    ['erDiagram&#32;A ||--o{ B : r', 'er', ['A', 'B']],
+    ['pie&#32;"a": 1', 'pie', ['slice#0:a']],
+    ['gitGraph&#32;  commit\n  commit', 'gitgraph', ['c0', 'c1']],
+  ])('lays out what the SVG call draws, asked or not: %p', (source, kind, ids) => {
     expect(() => renderMermaidSVGWithReceipt(source)).not.toThrow()
-    const { layout } = layoutMermaidWithReceipt(source)
-    expect({ kind: layout.kind as string, ids: layout.nodes.map(node => node.id) }).toEqual({ kind, ids })
-    for (const ask of ['regions', 'actions', 'debug']) expect(() => layoutMermaidWithReceipt(source, { [ask]: true })).toThrow(enrichedRefusal)
+    for (const ask of ASKS) {
+      const { layout } = layoutMermaidWithReceipt(source, ask)
+      expect({ kind: layout.kind as string, ids: layout.nodes.map(node => node.id) }).toEqual({ kind, ids })
+    }
+    expect(verifyMermaid(source).warnings).toEqual([expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'entity_separated_header', line: 1 })])
   })
 
-  // A typed refusal of the layout passes unchanged even when the source also
-  // fails the typed parse; only a parser's rejection is diagnosed.
-  const broken = 'flowchart TD\n  A --> B[unclosed'
-  const wrapped = (cause: Error) => new familyLayouts.FamilyLayoutError('flowchart', 'layout', cause)
-  it.each<[string, () => Error]>([
-    ['a configuration', () => wrapped(new RenderConfigError('LAYOUT_HINT_INVALID: unknown node "Z"'))],
-    ['a work budget', () => wrapped(new DiagramWorkLimitError('nodes', 5_001))],
-    ['an engine invariant', () => wrapped(new BasaltInvariantError('broken invariant'))],
-    ['a layout certification', () => wrapped(new LayoutCertificationError([{ strategy: 'default', violations: ['A: overlap'] }]))],
-    ['a paint certification', () => new PaintLayoutCertificationError({ status: 'failed', issues: [{ code: 'PAINT_OVERLAP', id: 'A', message: 'overlaps B' }] } as never)],
-  ])('%s refusal is not replaced by a syntax diagnosis', (_name, refusal) => {
-    const thrown = refusal()
-    const spy = spyOn(familyLayouts, 'finishedFamilyLayout').mockImplementation(() => { throw thrown })
-    try {
-      expect(() => layoutMermaidWithReceipt(broken)).toThrow(thrown)
-      let caught: unknown
-      try { layoutMermaidWithReceipt(broken) } catch (error) { caught = error }
-      expect(caught).toBe(thrown)
-    } finally { spy.mockRestore() }
-  })
-
-  it('a parser\'s rejection is diagnosed by the typed parse', () => {
-    const spy = spyOn(familyLayouts, 'finishedFamilyLayout').mockImplementation(() => { throw wrapped(new MermaidSyntaxError('hook rejection')) })
-    try {
-      expect(() => layoutMermaidWithReceipt(broken)).toThrow(/^Invalid flowchart statement "A --> B\[unclosed"/)
-    } finally { spy.mockRestore() }
+  // Colon participant IDs: the SVG call and a plain layout draw them, but the
+  // typed Sequence body refuses them, so regions, actions and debug do: a
+  // remaining gap.
+  it.each(['sequenceDiagram\nparticipant B:start\nA->>C: hi'])('regions, actions and debug still refuse colon participant IDs: %p', source => {
+    expect(() => renderMermaidSVGWithReceipt(source)).not.toThrow()
+    expect(layoutMermaidWithReceipt(source).layout.nodes.map(node => node.id)).toEqual(['B:start', 'A', 'C'])
+    for (const ask of ASKS.slice(1)) expect(() => layoutMermaidWithReceipt(source, ask)).toThrow('pinned Mermaid rejects colons in declaration IDs')
   })
 })
