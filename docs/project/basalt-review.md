@@ -6179,3 +6179,85 @@ change certificate on the real diagrams). Three minor findings, all narrowed in 
   deferred. Behaviour-preserving: receipts table and digest unchanged.
 - **Response:** fixed in the same commit: the `admitted` parameter is gone (the check works out the sketch
   case itself), one branch in `index.ts`; renaming "marker admission" is TRANS-19 in `TODO.md`.
+
+## Round 79 (30 December 2026, about 01:55-02:20 UTC, pre-merge)
+
+Pre-merge round on `basalt/layout-hints` `cb38a26f9` (decision 104(4), the port of PR #646) against
+`e5ee3dad4`. Reviewer A ran 748 rank-hint sets over the 257 real Flowchart, State, Use-case and
+AgentFlow diagrams; reviewer B 168 real Flowchart and State diagrams under two hints each, with
+ablations of each setting the PR adds. Seven findings, merged into five; all confirmed in
+cross-examination. Not merged: the port goes back to its lane.
+
+### R79-1. Important. A valid rank on a group member with a link across the group's border now fails as INTERNAL_ERROR
+
+- **Where:** `src/layout/layout-hints.ts:59` (`GREEDY_MODEL_ORDER`), `src/elk-layered/kernel/partitions.ts:20-31`
+  (`mustReverse`), the throw at `src/elk-layered/kernel/constraints.ts:49-50`.
+- **Claim:** partitioning reverses the member's link into the hierarchy-port dummy (no partition,
+  `LAST_SEPARATE`); the base's model-order breaker reversed it back, the greedy breaker keeps it, and
+  every candidate fails with `Node '-1' has its layer constraint set to LAST_SEPARATE`.
+- **Evidence:** `flowchart LR / subgraph C / U --> K / end / U --> X` with `{ranks:{U:1}}`: base exit 0,
+  head exit 4 and verify `INTERNAL_ERROR`; the same with a subgraph `direction` and in a State composite.
+  Real: 14 of A's 748 hint sets fail, 7 of which (5 diagrams: official `flowchart.md#6`, `#7`, `#96`,
+  `#98`, `mermaid-660`) drew at the base; B's `flowchart.md#100` with `{top2:1}` too. Introduced by the port.
+- **Suggested change:** R79-2's breaker cures it (MODEL_ORDER restores the link); a guard in `mustReverse`
+  never reversing an edge into a `LAST_SEPARATE` dummy is a harmless extra. Confirm: a nested row in the
+  "ranks order the drawn nodes" table whose ranked member links out of its group.
+- **Response:**
+
+### R79-2. Important. The greedy breaker draws unranked flow backwards in a container with one rank
+
+- **Where:** `src/layout/layout-hints.ts:59`; `src/elk-layered/kernel/cycle-breaking.ts:237-243`.
+- **Claim:** a container with any nonzero rank switches its whole cycle breaking to the greedy breaker,
+  which reverses links between unranked nodes on no cycle; the certificate still passes.
+- **Evidence:** `fixture/mermaid-3856.mmd` (State, LR) with `{VOIDED:1}`: INITIAL→SAVED and SAVED→POSTED
+  run right to left and the start node sits mid-diagram; the base keeps the flow and honours the rank.
+  Under a "last node rank 1" hint the head flips 6 forward same-rank links in 2 real diagrams, base none.
+  Introduced by the port.
+- **Suggested change:** keep MODEL_ORDER and make `breakModelOrderCycles` partition-aware (reverse exactly
+  when the target's partition is lower, otherwise model order), with the partition read once per node
+  into a typed field. Trialled by both reviewers: 0 errors, the 4 cases the greedy breaker fixed still
+  fixed, 77 of 77 tests. Confirm: forward links of unhinted `mermaid-3856` stay forward with `{VOIDED:1}`.
+- **Response:**
+
+### R79-3. Important (present at the base). A group member whose only links leave the group loses its rank
+
+- **Where:** `src/elk-layered/kernel/layout.ts:346-347`; `src/elk-layered/kernel/constraints.ts:57-60`.
+- **Claim:** `hideSeparateLayers` runs before `addPartitionConstraints`, so such a member has no links
+  left, is given `LAST`, and shares one layer with its siblings whatever its rank. The port's claim that
+  ranks order the drawing does not hold for it.
+- **Evidence:** `flowchart LR / subgraph S / A / C / end / A --> B / C --> B` with `{A:1}`: A and C both at
+  x=56 on base and head. Real: `mermaid-3739`, `-4790`, `-7964-flowchart`, `pele-128` and others; with
+  the swap out-of-order drawings fall from 8 to 5 and 4 to 2 under the two hints of B's probe. Unhinted
+  layout cannot change (partition constraints run only with hints; 0 of 168 unhinted drawings differ).
+- **Suggested change:** call `addPartitionConstraints` before `hideSeparateLayers`. Confirm: a nested row
+  whose group's members only link out of the group.
+- **Response:**
+
+### R79-4. Important (present at the base). Hint names are resolved per lane and per attempt: a valid hint on a Swimlane fails, now blamed on the caller
+
+- **Where:** `src/basalt/swimlane/lanes.ts:146`; `src/layout/layout-hints.ts:9-18`, `:41`;
+  `src/basalt/graph/production.ts:109`; `src/layout/certification.ts:429`.
+- **Claim:** each Swimlane lane is laid out with the whole `layoutHints`, so a name from another lane is
+  `unknown node`; the port reports it as `origin: config` (base: `source`; the CLI exits 2 in both).
+  More generally names are resolved inside every candidate and degradation rung, which is why the port
+  adds `LayoutHintError` and a `RenderConfigError` rethrow in the generic attempt loop; the range check at
+  `:41` is dead (admission refuses every bad rank, run for 1.5, -1, 10001, NaN, Infinity, '1', null).
+- **Evidence:** 20 of 21 real Swimlanes fail with one valid rank on base and head; a same-lane `adjacent`
+  pair fails too.
+- **Suggested change:** resolve hint names once per request at each family's boundary against its whole
+  authored graph (Swimlane before it splits into lanes), throwing a plain `RenderConfigError` before the
+  attempt loop; lanes get resolved data, not raw names (the trial that only dropped hints per lane lets
+  `{Zq:1}` through). Remove the dead check, the rethrow and probably `LayoutHintError`. Confirm: a
+  two-lane Swimlane with valid ranks, `adjacent` and `shortEdges` renders; a typo stays `origin: config`.
+- **Response:**
+
+### R79-5. Minor (narrowed). Post-compaction NONE lengthens hinted drawings already in rank order
+
+- **Where:** `src/layout/layout-hints.ts:62`.
+- **Claim:** NONE applies to every node of a container with any rank. With R79-2's breaker, NONE repairs
+  rank order in 48 of A's 748 hint sets and breaks none, but lengthens 49 sets already in order by more
+  than 1% (e.g. `flowchart.md#99` 308→416 px, `merman-183` `{C:1}` 471→539 px). Introduced by the port.
+- **Narrowed:** NONE cannot simply go: with compaction kept, 22 of the port's 77 tests fail.
+- **Suggested change:** later, make post-compaction respect partitions (`src/elk-layered/kernel/compaction.ts`:
+  never move a node past an adjacent partition's band), then drop NONE. Not a merge blocker.
+- **Response:**
