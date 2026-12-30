@@ -1,3 +1,5 @@
+import { directEmissionWorkOf } from './direct-paint-emission.ts'
+import { stagedLabelCount, stagedCheckerOperations } from './staged-paint.ts'
 import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { finalizeOwnedScene } from './owned-data.ts'
 import { isBuiltinDefaultBackend } from './backend.ts'
@@ -217,6 +219,26 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
   const supported = !request.appearance.colors.shadow && (plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default')
   const paint = entry.inspection ??= inspectScenePaintGeometry(scene)
   return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, labels(), { outputSupported: supported }), paint), layout)
+}
+
+/** A staged graph writer checks the same ordered paint and projected
+ * labels as the original direct draw, but starts the checker at zero
+ * (decision 15). Its receipt can use a completed predicate traversal
+ * without charging the direct producer's capture. Neither allowance is
+ * reset. If capture or either checker limit was reached, the ordinary
+ * writer must make its own decision, even if the issues list is full. */
+export function stagedDrawingCertificate(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification | undefined {
+  const entry = direct.get(layout)?.get(request), proof = entry?.certification, paint = entry?.drawing.paint
+  if (!proof || !paint || !entry?.drawing.written || !entry.drawing.preparedText) return undefined
+  const capture = directEmissionWorkOf(paint)
+  if (!capture || capture.header !== entry.drawing.header || capture.uncertain || capture.exhausted || capture.operations === undefined) return undefined
+  const { checks, coverage } = proof
+  if (coverage.unmeasured || coverage.conditional || coverage.fallbackText || unfinishedLayoutChecks(layout.positioned).length) return undefined
+  const operations = stagedCheckerOperations.get(paint)
+  if (operations === undefined) return undefined
+  if (stagedLabelCount.get(layout.positioned) !== checks.labels) return undefined
+  if (request.renderOptions.graphLayout?.viewport && resolvedRenderExecutionPlanOf(request).family.id === 'agentflow') return undefined
+  return Object.freeze({ ...proof, checks: Object.freeze({ ...checks, operations }) })
 }
 
 /** The viewport the drawing is written with when its paint reaches past the

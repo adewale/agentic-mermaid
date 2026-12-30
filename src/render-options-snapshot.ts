@@ -127,14 +127,15 @@ export function installStagedGraphicalRenderer(renderer: StagedGraphicalRenderer
   if (!stagedWriters.some(writer => writer.render === renderer)) stagedWriters.push({ render: renderer, families })
 }
 
-/** Whether a request of `family` staged on `renderer` may be drawn by a staged
- * writer rather than on the positioned path: a writer installed for the
- * family, where the request is `eligible` for one (the shared staging
- * predicate each installed writer asks first), or a renderer in scope, whose
- * families and predicate are not known. */
-export function stagedWriterMayServe(renderer: StagedGraphicalRenderer | undefined, family: string, eligible: boolean): boolean {
+/** The producer of a following SVG receipt. Only the installed pipeline
+ * dispatches on these family lists. A scoped renderer has its own rules.
+ * A staged family can still decline a particular source, so its own proof
+ * must also establish admission before the cache can use it. */
+export function svgCertificationSource(renderer: StagedGraphicalRenderer | undefined, family: string, eligible: boolean): 'positioned' | 'staged' | 'unknown' {
   const serving = servingStagedRenderer(renderer)
-  return serving !== undefined && (serving !== graphKitRenderer || eligible && stagedWriters.some(writer => writer.families.includes(family)))
+  if (!serving) return 'positioned'
+  if (serving !== graphKitRenderer) return 'unknown'
+  return eligible && stagedWriters.some(writer => writer.families.includes(family)) ? 'staged' : 'positioned'
 }
 
 /** The staging scope now in force, to restore around a later render of the

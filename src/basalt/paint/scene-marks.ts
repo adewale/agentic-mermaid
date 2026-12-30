@@ -3,6 +3,8 @@
 // strict safety, sketch looks, the resolved Scene). The programs and the rows
 // they read are the SVG writer's, and so are the group tags, which the
 // constructors take as text; only the marks differ.
+import { stagedLabelCount } from '../../scene/staged-paint.ts'
+import { writtenPoint } from '../../scene/marks.ts'
 import { graphMarkerDefinitions } from '../../graph-edge-drawing.ts'
 import { connectorPolylineGeometry, projectConnectorPath } from '../../scene/connector-path-projection.ts'
 import { serializeConnectorPathCommands } from '../../scene/rounded-connector-path.ts'
@@ -95,7 +97,7 @@ function sceneConnectorFields(recipe: GraphConnectorRecipe, edge: GraphEdgeDrawi
 }
 
 /** Draw prepared rows with the Scene's marks. */
-export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectangleDrawing): DrawingDocument<T> {
+export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectangleDrawing, staged?: object): DrawingDocument<T> {
   // A part takes the writer's name for it, in the drawing and in every report.
   const partId = partNames(native), marks: DrawingFactory<T> = partId ? { ...plain,
     shape: fields => plain.shape({ ...fields, id: partId(fields.id, fields.role) }), text: fields => plain.text({ ...fields, id: partId(fields.id, fields.role) }) } : plain
@@ -119,10 +121,23 @@ export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectang
   }, iconGroupTag(icon, x, y, scale, sceneAttribute), '</g>')
   const groups: GraphGroupDrawingFactory<T, number> = { ...reads.groups, shape: (marks, _at, fields) => marks.shape(fields), text: (marks, _at, fields) => marks.text(fields), band: (marks, _at, recipe) => band(marks, recipe) }
   const style = native.appearance.style
+  let labels = 0, complete = true
   const edges: ConnectorSource<T> = { ...reads.edges, text: (marks, _at, fields) => marks.text(fields),
     connector(reference, recipe) {
       const fields = sceneConnectorFields(recipe, reads.edges.metadata(reference), reads.edges.points(reference), reads.edges.anchor(reference), style)
       const { geometry } = recipe
+      // A marked route must supply both source and written tangents. A
+      // change of coordinates between two emitted vertices proves a
+      // nonzero segment on each path. Leave degenerate routes to the
+      // staged writer, including its own gap and zero-length rules.
+      if (staged && (recipe.markers?.start || recipe.markers?.end)) {
+        const first = writtenPoint(geometry.kind === 'polyline' ? geometry.points[0]! : geometry.commands.start)
+        const moved = (point: Readonly<Point>): boolean => {
+          const next = writtenPoint(point)
+          return next.x !== first.x || next.y !== first.y
+        }
+        if (!(geometry.kind === 'polyline' ? geometry.points.some(moved) : geometry.commands.segments.some(segment => moved(segment.end)))) complete = false
+      }
       if (geometry.kind === 'polyline') return marks.connector(fields(connectorPolylineGeometry(geometry.points)))
       const { commands } = geometry, projected = projectConnectorPath(serializeConnectorPathCommands(commands), commands.start, commands.segments)
       return marks.connector(fields(projected.geometry, projected.contours))
@@ -137,5 +152,9 @@ export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectang
       leader: (marks, _at, recipe) => marks.connector(noteLeaderFields(recipe, connectorPolylineGeometry(recipe.points))) }, title: fields => marks.text(fields),
   }
   const { width, height, colors, transparent } = native.header
-  return { family: 'flowchart', width, height, colors, transparent, parts: lowerRouteRectangleDrawing(sceneMarks(marks), factories, native) }
+  const drawing = sceneMarks(marks)
+  if (staged) drawing.projectedLabel = () => { labels++ }
+  const parts = lowerRouteRectangleDrawing(drawing, factories, native)
+  if (staged && complete) stagedLabelCount.set(staged, labels)
+  return { family: 'flowchart', width, height, colors, transparent, parts }
 }

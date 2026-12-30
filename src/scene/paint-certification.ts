@@ -10,6 +10,7 @@ import { inspectScenePaintGeometry, paintFindingNames, paintPrimitiveReadSource,
 import type { SceneDoc, SceneOwner, ScenePoint, SceneTransform } from './ir.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from './transforms.ts'
 import { type MarkerPaintPiece } from './marker-paint-pieces.ts'
+import { stagedCheckerOperations } from './staged-paint.ts'
 import { createPaintWork, directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 import { leastStretch, MIN_DEVICE_SCALE, skippableSegment } from './stroke-joins.ts'
 import { paintViewport, PAINT_ARITHMETIC_NOISE as ARITHMETIC_NOISE, type PaintViewport } from './paint-viewport.ts'
@@ -691,6 +692,12 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       if (result === 'covered' && !budget.exhausted) issue({ code: 'MARKER_OCCLUDED', id: earlier.primitive.id, by: later.primitive.id, message: 'Later opaque endpoint-marker fill covers actual stroke ink of a distinct marker.' }, true)
       else if (result === 'unknown') potentialOcclusion(earlier.primitive.id, later.primitive.id, 'Distinct endpoint-marker envelopes overlap; actual marker ink separation is unverified.')
     }
+  }
+  // Record only a completed traversal. An index over emitted marker or
+  // text bounds can visit a different number of branches after rounding
+  // even when the same pairs meet. Let those writers check independently.
+  if (!budget.exhausted && !indexedText && !indexedMarkers && emissionWork?.operations !== undefined) {
+    stagedCheckerOperations.set(inspection, budget.operations - emissionWork.operations)
   }
   if (budget.exhausted) issue({ code: 'CHECK_BUDGET', message: `Occlusion checking reached its ${MAX_OCCLUSION_PAIRS}-pair or ${MAX_OCCLUSION_OPERATIONS}-operation limit` })
   // Mandatory final certification of the chosen viewport, including markers.

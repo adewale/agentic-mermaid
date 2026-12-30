@@ -1,9 +1,10 @@
 import type { DrawingProducer } from '../../scene/drawing.ts'
 import { retainedRows, retainLayout } from '../../shared/retained-layout.ts'
-import type { PositionedGraph } from '../../types.ts'
+import type { MermaidGraph, PositionedGraph } from '../../types.ts'
 import { drawRouteScene } from '../paint/scene-marks.ts'
 import { drawingAppearance, keptDrawing, prepareRouteDrawing, type RouteDrawingData } from '../svg/route-graph-source.ts'
 import type { CertifiedRouteRead } from './candidate-selection.ts'
+import { authoredWidthsWritable } from './authored-widths.ts'
 import { routePositionedGraph } from './final-fields.ts'
 
 // The rows a positioned Flowchart, State, Swimlane or Agentflow view was
@@ -12,17 +13,20 @@ import { routePositionedGraph } from './final-fields.ts'
 // these, and with them the route paint.
 
 /** Keep the rows of the layout's view for its drawing; the canvas is the view's own. */
-export function retainRouteDrawing(data: RouteDrawingData, positioned: PositionedGraph): PositionedGraph {
-  return retainLayout(positioned, ['nodes', 'edges', 'groups', 'title', 'notes'], keptDrawing(data))
+export function retainRouteDrawing(data: RouteDrawingData, positioned: PositionedGraph, graph?: MermaidGraph): PositionedGraph {
+  // Even an unused width can make the staged writer decline. Only the
+  // original source, before the drawing discards unused styles, knows.
+  const rows = { ...keptDrawing(data), staged: graph !== undefined && authoredWidthsWritable(graph) }
+  return retainLayout(positioned, ['nodes', 'edges', 'groups', 'title', 'notes'], rows)
 }
 
 /** The selected slab's positioned graph, keeping the rows it was written from. */
-export function retainedRoutePositionedGraph(read: CertifiedRouteRead): PositionedGraph {
-  return retainRouteDrawing({ drawing: read.state.drawing, groupRoots: read.state.groupRoots, canvas: read.canvas, ...(read.title ? { title: read.title } : {}) }, routePositionedGraph(read))
+export function retainedRoutePositionedGraph(read: CertifiedRouteRead, graph?: MermaidGraph): PositionedGraph {
+  return retainRouteDrawing({ drawing: read.state.drawing, groupRoots: read.state.groupRoots, canvas: read.canvas, ...(read.title ? { title: read.title } : {}) }, routePositionedGraph(read), graph)
 }
 
 /** Draws a view from the rows it was written from, on the view's canvas. */
 export const drawRetainedRoute: DrawingProducer<PositionedGraph> = (marks, { positioned, colors, resolved }) => {
-  const data = retainedRows<RouteDrawingData>(positioned, positioned.nodes)
-  return drawRouteScene(marks, prepareRouteDrawing(data, drawingAppearance(resolved, colors), positioned))
+  const data = retainedRows<RouteDrawingData & { staged: boolean }>(positioned, positioned.nodes)
+  return drawRouteScene(marks, prepareRouteDrawing(data, drawingAppearance(resolved, colors), positioned), data.staged ? positioned : undefined)
 }
