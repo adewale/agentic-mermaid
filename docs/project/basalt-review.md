@@ -6116,7 +6116,11 @@ second, older gap. Merged as `cd4a11683` on the integrator's own check.
   every family on the sketch backends.
 - **Suggested change:** an owner decision first: whether verify reports a failed drawable paint proof
   on the built-in sketch backends as it does on the default one.
-- **Response:**
+- **Response:** fixed (decision 104(1), merged in `f3c0510e4`, review round 80). Before the change: over the 656
+  real diagrams under all 11 built-in sketch looks (7,216 verifies) no verify answer flips, because no
+  real certificate fails there. Verify now reports a failed, drawable paint certificate on every built-in
+  backend; the duplicate LAYOUT_UNCERTIFIED for one Class cover is dropped per covering pair of
+  relationships, so parallel and self covers still warn.
 
 ## Round 78 (30 December 2026, about 01:35-02:00 UTC, scheduled)
 
@@ -6202,7 +6206,7 @@ cross-examination. Not merged: the port goes back to its lane.
 - **Suggested change:** R79-2's breaker cures it (MODEL_ORDER restores the link); a guard in `mustReverse`
   never reversing an edge into a `LAST_SEPARATE` dummy is a harmless extra. Confirm: a nested row in the
   "ranks order the drawn nodes" table whose ranked member links out of its group.
-- **Response:**
+- **Response:** fixed by R79-2's breaker (`5a1a4cdc0`, merged in `c8aca14d4`); no `mustReverse` guard (with the breaker it is not needed, and it changed the 14 crash cases' drawings). 0 of the 748 real hint sets fail (14 before); rows for a ranked member linking out of its group, plain, with a subgraph `direction` and in a State composite, four directions.
 
 ### R79-2. Important. The greedy breaker draws unranked flow backwards in a container with one rank
 
@@ -6217,7 +6221,7 @@ cross-examination. Not merged: the port goes back to its lane.
   when the target's partition is lower, otherwise model order), with the partition read once per node
   into a typed field. Trialled by both reviewers: 0 errors, the 4 cases the greedy breaker fixed still
   fixed, 77 of 77 tests. Confirm: forward links of unhinted `mermaid-3856` stay forward with `{VOIDED:1}`.
-- **Response:**
+- **Response:** fixed (`5a1a4cdc0`): MODEL_ORDER kept; cross-partition edges are left as preprocessing oriented them (R81-3 removed the branch's dead inner reversal); 0 backwards same-rank links over 748 sets (6 before); `mermaid-3856` row.
 
 ### R79-3. Important (present at the base). A group member whose only links leave the group loses its rank
 
@@ -6231,7 +6235,7 @@ cross-examination. Not merged: the port goes back to its lane.
   layout cannot change (partition constraints run only with hints; 0 of 168 unhinted drawings differ).
 - **Suggested change:** call `addPartitionConstraints` before `hideSeparateLayers`. Confirm: a nested row
   whose group's members only link out of the group.
-- **Response:**
+- **Response:** fixed (`fa9455a6d`): partition constraints are added before separate layers are hidden (our order, not upstream ELK's, noted in the code). The remaining case of this class, a group whose members are linked only from outside, was R81-1. Out-of-order pairs over 748 sets: 23 → 2 after both; the 2 left are `flowchart.md#92`/`#93`, where an authored long edge conflicts with the ranks.
 
 ### R79-4. Important (present at the base). Hint names are resolved per lane and per attempt: a valid hint on a Swimlane fails, now blamed on the caller
 
@@ -6249,7 +6253,7 @@ cross-examination. Not merged: the port goes back to its lane.
   attempt loop; lanes get resolved data, not raw names (the trial that only dropped hints per lane lets
   `{Zq:1}` through). Remove the dead check, the rethrow and probably `LayoutHintError`. Confirm: a
   two-lane Swimlane with valid ranks, `adjacent` and `shortEdges` renders; a typo stays `origin: config`.
-- **Response:**
+- **Response:** fixed (`6461ba50b`, R81-4 `756580f9a`): names resolved once per request at each family's boundary against the whole authored graph (Swimlane before splitting into lanes), a plain `RenderConfigError` before any attempt; `LayoutHintError`, the rethrow in `src/layout/certification.ts` and the dead range check removed. 21 of 21 real Swimlanes draw with a valid rank; typos are origin config, CLI exit 2, in all five families.
 
 ### R79-5. Minor (narrowed). Post-compaction NONE lengthens hinted drawings already in rank order
 
@@ -6260,4 +6264,227 @@ cross-examination. Not merged: the port goes back to its lane.
 - **Narrowed:** NONE cannot simply go: with compaction kept, 22 of the port's 77 tests fail.
 - **Suggested change:** later, make post-compaction respect partitions (`src/elk-layered/kernel/compaction.ts`:
   never move a node past an adjacent partition's band), then drop NONE. Not a merge blocker.
+- **Response:** kept for now, as the finding says: compaction that respects partitions is the later fix; not started.
+
+## Round 80 (30 December 2026, about 02:30-03:10 UTC, pre-merge)
+
+Pre-merge round on `basalt/verify-cached-certificate` `c2fee9eb0` (decision 104(1)-(2); it contains
+`basalt/verify-sketch-paint` `38f85389c`) against `e42b7ae97`. Reviewer A: no findings (5,248
+diagram-and-option pairs in two orders, every cached certificate equal to a fresh uncached request,
+2,985 re-renders for 10,496 reads; 7,216 sketch-look verifies identical to the base; digest
+`ea5180c20df5db26`). Reviewer B: two minor findings, both upheld in cross-examination, one narrowed.
+Merged as `f3c0510e4` on the integrator's check.
+
+### R80-1. Minor (narrowed). A hit on an entry verify wrote copies its certificate even when the receipt is never read
+
+- **Where:** `src/output-cache.ts` (`cachedGraphicalOutput`, store, `evidenceCopy`); the upgrade path
+  (`retainLayoutOutput`); `src/scene/paint-certification.ts:62` (`leaveUnverified`) and its callers.
+- **Claim:** each hit deep-copies the certificate: 4-8 µs a hit against an A/A gap of at most 1 µs
+  (about 0.05% of the render the certificate saves). The upgrade path re-copies and re-weighs the whole
+  held layout to attach about 0.9 KB.
+- **Narrowed:** not new: the base already pays it for any entry whose certificate was read once. The
+  copy is needed today: 2 of 401 real certificates (from `leaveUnverified`, e.g. `mindmap.md#14`) are
+  not deep-frozen, and sharing them would let one caller's `issues.push` reach every later receipt.
+- **Suggested change:** freeze every certificate where it is made first, then share it by reference;
+  in upgrades add only the certificate and its weight. Confirm: hit medians equal for plain and verify
+  entries; a deep frozen walk over every real certificate finds nothing unfrozen; receipts and digest
+  unchanged.
+- **Response:** fixed (`6b17ab60e`, merged in `c16204ce2`): `leaveUnverified` returns a certificate frozen through (the 378 of 18,364 real unfrozen certificates were all its), and the composed geometry certificate stores frozen copies of its receipts; the output cache then shares the certificate by reference on store and hit, and an upgrade adds only it and its weight. A verify-written hit now sits inside the A/A spread (base: about +5 µs). The receipt test writes into a layout receipt served from verify's certificate; it fails with sharing but no freeze. Digest and the equality probe (5,248 cases) unchanged.
+
+### R80-2. Minor. The staged-writer guard keeps a second copy of each writer's family list
+
+- **Where:** `src/render-options-snapshot.ts:107-131` (`stagedFamilies`, `stagedWriterMayServe`); the
+  install calls in `src/basalt/flowchart-state.ts:13`, `families/agentflow/install.ts:8`,
+  `families/swimlane/install.ts:8`; `src/graphical-render.ts:391`; `src/__tests__/output-cache.test.ts:107`;
+  `src/graphical-staging-policy.ts:15`.
+- **Claim:** the install lists repeat each writer's own eligibility (they agree today); if they drifted,
+  a receipt would carry verify's operation count instead of the writer's. The family clause at
+  `graphical-render.ts:391` is always true; the policy comment "Verify never asks it" now misleads.
+- **Evidence:** over all 254 real staged-family diagrams (Flowchart 180, State 37, Swimlane 21,
+  Agentflow 16) verify's certificate and the writer's differ only in `checks.operations`; status, issues
+  and their order are identical.
+- **Suggested change:** let `installStagedGraphicalRenderer(renderer, families)` own the list, the
+  writers drop their own family clause, the test derives it; fix the comment. Behaviour-preserving.
+- **Response:** fixed (`1cb6de26b`): each staged writer is installed with its family list, the dispatch asks a writer only for its own families, and `stagedWriterMayServe` reads the same lists; `graphicalStagingEligible` no longer takes a family list, so the writers' and `retainVerifiedSvg`'s family clauses are gone. The unit preload's stand-in writer now names the four writer families.
+
+## Round 81 (30 December 2026, about 03:00-03:35 UTC, pre-merge)
+
+Pre-merge round on `basalt/layout-hints` `6461ba50b` (the fixes of R79-1..R79-4) against `cb38a26f9`.
+Reviewer A found nothing the fixes introduced (all 656 real diagrams byte-identical unhinted; over 748
+real rank-hint sets 0 errors, 0 backwards same-rank links, 9 out-of-order pairs against 23; 6,000
+generated hinted Flowchart and State diagrams with no non-configuration error; 21 real Swimlanes under 82
+hint sets) and one minor older gap, which B isolated in cross-examination. B found three minor design
+points, narrowed in cross-examination. Not merged yet: the fixes go back to the lane.
+
+### R81-1. Minor (present at the base). A ranked group whose members are linked only from outside packs them by component and ignores ranks
+
+- **Where:** `src/elk-layered/kernel/layout.ts:79-82` (`splitComponents`, `layoutComponent`,
+  `packComponents`), reached from `src/basalt/graph/production.ts:126` through
+  `layoutIndependentDescendants`; `src/layout/layout-hints.ts` (~:106, the ranked parent's options).
+- **Claim:** a group laid out on its own graph is split into connected components; members linked only
+  from outside are single-node components, laid out separately and packed by aspect ratio, so partition
+  order is lost and the certificate passes.
+- **Evidence:** `flowchart LR / subgraph G / A / R / Z / B / end / Y --> B / X --> A` with `{R:1}`: R and Z in
+  one column in LR, RL and TD, Flowchart and a State composite (BT happens to order). `pele-100` `{t03:1}`:
+  7 of the 9 remaining out-of-order pairs. The raw kernel path orders it because `INCLUDE_CHILDREN` never
+  splits components.
+- **Suggested change:** set `elk.separateConnectedComponents: false` on a ranked parent with a nonzero
+  rank, beside `postCompaction NONE`. Trialled: all 8 direction cases ordered, `pele-100` 7 → 0, 102 of 102
+  tests, 0 errors over 748 sets; 17 of the 748 hinted drawings change (7 grow, 6 shrink by more than 1%),
+  unhinted drawings cannot change. Confirm: the row above in the "ranks order the drawn nodes" table.
+- **Response:** fixed (`81bc7bb06`): a ranked parent with a nonzero rank sets `elk.separateConnectedComponents: false`. 8 rows (Flowchart and State, four directions; 6 fail without it, BT orders by chance). Over 748 sets out-of-order pairs 9 → 2; 17 hinted drawings change (by node-box area 10 grow, largest ×1.40 on `mermaid-8066`; 4 shrink, largest ×0.56 on `xmiksay-397`); unhinted drawings cannot change (digest holds).
+
+### R81-2. Minor (narrowed). Per-lane Swimlane ranks and short edges change nothing; per-lane adjacency only sets output order
+
+- **Where:** `src/basalt/swimlane/lanes.ts:22`, `:67-72`, `:147-151`; `src/layout/layout-hints.ts:68-77`
+  (`partLayoutHints`).
+- **Claim:** lane measures supply sizes; `swimlaneGrid` places cells from the whole graph's ranks and
+  adjacency. Over 112 hint sets no box moves without per-lane hints. Per-lane adjacency only orders nodes
+  in layout JSON and paint, as Flowchart and State do. Short edges change nothing on a Swimlane (older).
+- **Suggested change:** keep only per-lane adjacency (for consistent output order across families) and
+  drop the per-lane ranks and short-edge renumbering; refuse `shortEdges` for Swimlane at resolution or
+  document it as ignored. Confirm: 0 box differences over the 112 sets; adjacency order unchanged.
+- **Response:** fixed (`f8d334514`): a lane gets only the adjacency groups of its own nodes; ranks and short-edge renumbering removed (0 box or SVG differences over 112 Swimlane sets). `shortEdges` documented as ignored on Swimlane in `docs/api-advanced.md` (no family refuses a well-formed hint it cannot honour; names are still checked).
+
+### R81-3. Minor (narrowed). Dead code in the cycle breaker
+
+- **Where:** `src/elk-layered/kernel/cycle-breaking.ts:247-250` and `:264-287`; `layout.ts:14`, `:342`.
+- **Claim:** the reversal inside the new cross-partition branch never fires (0 times over 748 real sets
+  and 3,000 generated diagrams): preprocessing has already oriented those edges. The branch's `continue`
+  is load-bearing (without it ranks are lost or layout fails). `breakGreedyModelOrderCycles` has no
+  caller since `5a1a4cdc0`.
+- **Suggested change:** keep the condition and `continue` with a comment, delete the inner reversal;
+  delete the greedy breaker, its import and dispatch.
+- **Response:** fixed (`05b2b86a6`): the condition and `continue` kept with a comment, the inner reversal and `breakGreedyModelOrderCycles` (from the ELK port) deleted; 748 sets byte-identical.
+
+### R81-4. Minor. The adjacency container rule is checked twice, with a third copy of the node-to-group map
+
+- **Where:** `src/layout/layout-hints.ts:26-36`, `:52`, `:93`, `:113`; `src/layout/junction-contraction.ts:56`;
+  `buildNodeToSubgraphMap` in the placement setup.
+- **Claim:** admission checks the rule against `authoredContainers`; placement re-checks admitted data and
+  would throw `BasaltInvariantError`; neither reviewer could reach it. `authoredContainers` repeats
+  `buildNodeToSubgraphMap` (which placement uses) and `parentScopes`.
+- **Suggested change:** admission uses `buildNodeToSubgraphMap`, so both read one function; delete the
+  placement re-checks (§4.5). Confirm: the invalid-hint table still reports `adjacent nodes need the same
+  container` with origin config.
+- **Response:** fixed (`756580f9a`): admission reads the placement's `buildNodeToSubgraphMap`; `authoredContainers` and both placement re-checks deleted; the invalid-hint table unchanged.
+
+## Round 82 (30 December 2026, about 03:10-03:45 UTC, pre-merge)
+
+Pre-merge round on `2c70a83c8` (`basalt/layout-skip-parse`, option B, decision 104(3)) against
+`e42b7ae97`, and its merge onto `f3c0510e4`. Both reviewers: output and receipts byte-identical wherever
+both revisions lay out (16,735 sources: real, truncated, line-dropped, garbled, strict and every test
+literal); the merge with verify's cached certificates is clean and agrees on all 656 real diagrams in four
+configurations; speed re-measured independently at 0.837 [0.819, 0.851] with no receipt read and 0.873 with
+one (A/A 1.006). Two minor findings, one found by both reviewers. Not merged yet.
+
+### R82-1. Minor. A source option B now draws is still refused when regions, actions or debug are asked
+
+- **Where:** `src/agent/core.ts:497-503` (`family = kind ?? diagram?.kind ?? planned`);
+  `src/agent/family-layouts.ts:127-129`; `src/agent/parse.ts:216-311` (the typed parse's header detection).
+- **Claim:** `erDiagram&#32;…`, `pie&#32;…` and the two Sequence colon-ID literals lay out on a plain call
+  but throw with `{regions|actions|debug}` ("Resolved request planned family er, not family:unknown", or the
+  colon-ID message); at the base all four variants agreed (refused). The typed parse does not decode the
+  entity-separated header the request's resolution decodes. 0 of 656 real diagrams; test literals only.
+- **Suggested change:** at the owning boundary, the typed parse detects the header as the request does (owner
+  question on aligning the layout and SVG calls' errors); for this merge, state in the CHANGELOG that these
+  sources lay out only without regions, actions or debug, and add the enriched variants to the test as the
+  stated remaining gap.
+- **Response:** stated, not fixed (`17020c40b`, merged in `88e89617d`): the CHANGELOG and the test say these sources lay out only without regions, actions or debug, which still read the typed parse; the test asserts today's refusal under each option, naming this finding. The fix (the typed parse detecting the header as the request does) waits on the owner's question about aligning the layout and SVG calls' errors.
+
+### R82-2. Minor. A flowchart over the work budgets gets the layout hook's wrapper instead of the SVG call's message
+
+- **Where:** `src/agent/family-layouts.ts:134-138` (`positionResolvedFamilyArtifact`'s catch);
+  `src/agent/core.ts:543-558` (`syntaxDiagnosable`).
+- **Claim:** at the base Flowchart's typed parse refused a work limit first, so the layout call threw the SVG
+  call's exact message; now it throws `FamilyLayoutError` "Mermaid family "flowchart" layout hook failed:
+  DIAGRAM_WORK_LIMIT: …". Confined to Flowchart; 11 other families (State, Kanban, Class, ER, Block,
+  Requirement, Architecture, Treemap, Treeview, Packet, Ishikawa) already wrapped it at the base. MCP and CLI
+  diagnostic codes are unchanged.
+- **Suggested change:** rethrow a `DiagramWorkLimitError` unwrapped in that catch: the layout call's class and
+  message then equal the SVG call's for every family (trialled on 21 over-budget sources; verify unchanged;
+  the other families' diagnostic messages lose the "layout hook failed:" prefix). Confirm: a table of
+  over-budget sources asserting the layout call's `{name, message}` equals the SVG call's.
+- **Response:** fixed (`17020c40b`): the layout hook's catch rethrows a `DiagramWorkLimitError` unwrapped, so the layout call's class and message equal the SVG call's in every family; 13-row table (red at `2c70a83c8`). Verify, CLI and MCP codes, origins and exit statuses unchanged; 10 families' verify and CLI/MCP messages lose the "layout hook failed:" prefix. Same gap found for invalid layout hints (the hook wraps a `RenderConfigError`); not fixed here.
+
+## Round 83 (30 December 2026, about 03:45-04:05 UTC, pre-merge)
+
+Pre-merge round on `4b5e2169e` (`basalt/subgraph-sprawl`, #636, decision 105) against `36187075a`, and
+its merge onto `1b2d5c19b`. Both reviewers: no correctness or safety blocker. Only `flowchart.md#100`,
+`frankenmermaid-14` and `mermaid-6066` change over the 656 real diagrams (SVG, ASCII, Unicode, warm
+re-renders, no nondeterminism); the merge with the layout-hint port is clean and its 288 turned-group hint
+cases certify; 304 generated turned-group cases certify before and after; crossing routes entering a
+turned group off the pinned face drop from 39 to 4 of 60 on the five real diagrams it reaches (the commit
+says four; `mermaid-8066` and `pele-82` get member ports but draw identically, `mermaid-6337` gets none).
+The `frankenmermaid-14` trade (2 fewer crossings, 46 more bends, sprawl cleared, a sibling row split) is
+admissible under diagram-quality §2. Five findings, one important. Not merged yet.
+
+### R83-1. Important. Node port decisions have two owners, and the first one's stated rule is now false
+
+- **Where:** `src/basalt/graph/place/setup.ts` (`memberPort`, about 436-479; `buildRoutePortHints`,
+  about 814-925, its relax of cross-hierarchy routes as `unsupported-route-class`; `turned` decided at
+  about 441 from `subgraphToParent` and at about 1218 from a new positional `parentDirection`).
+- **Claim:** `buildRoutePortHints` still records every cross-hierarchy route as relaxed, while the edge
+  loop later appends FIXED_SIDE member ports into `byNode` (not `byEndpoint`) with its own numbering and a
+  third `classifyRoutes` call; leaf construction must read `byNode` after the edge loop, an order stated
+  nowhere; `route-contracts.test.ts` "pre-layout port hints skip nodes inside direction-override
+  subgraphs" no longer describes placement input. Cross-examination: the two "turned" decisions agree on
+  every pair (304 generated, 656 real, both hierarchy modes); the relax record has no non-test consumer;
+  so design, not correctness.
+- **Suggested change:** `buildRoutePortHints` owns the member hints (turned groups decided once, hints in
+  `byEndpoint` and `byNode` before the relax, ids through `allocateId`), `memberPort` and the extra
+  `classifyRoutes` go, `subgraphToPlacement` takes the same turned-group map. A trial refactor kept SVG,
+  ASCII and Unicode byte-identical on all real diagrams. Confirm at the owning boundary in
+  `route-contracts.test.ts`: `byEndpoint` holds the member hints and no relaxation for those endpoints.
 - **Response:**
+
+### R83-2. Minor. A third copy of the foreign-frame rule, attributed to a check that does not run it
+
+- **Where:** `src/layout/passes/rank-distance.ts` (`foreignFramesClear`, about 403-420) beside
+  `src/layout/route-lanes.ts` (about 272-300) and `src/family-rubric.ts` (`foreignGroupPass`, about 240).
+- **Claim:** each decides "holds an end" differently (authored membership; endpoint centre inside the box
+  plus clearance; occupants); the comment says final admission reads it, but `foreignGroupPass` is an
+  `audit:ugly` and rubric finding, not certification; the per-edge membership is recomputed per candidate.
+  Cross-examination: the definitions agree wherever no node already intrudes into a group, and never
+  disagree on real input (0 `foreignGroupPass` at base and head); but the head creates 4 certified
+  `foreignGroupPass` drawings on generated input (base 0; `flowchart LR` with RL groups, a route straight
+  through one), so no copy guards the placement path. 0 real diagrams.
+- **Suggested change:** correct the comment; compute the per-edge foreign set once outside the candidate
+  loop. One shared predicate in `src/shared/frame-containment.ts` is the cleaner home; it is not required
+  for this merge.
+- **Response:**
+
+### R83-3. Minor. A re-pinned test keeps a name whose contract it no longer exercises
+
+- **Where:** `src/__tests__/basalt-route.test.ts` (about 386-408), "official flowchart100 regrows the
+  moved container and preserves fractional hierarchy contacts with journal rollback".
+- **Claim:** on the new geometry the route has no fractional contact (every coordinate is a multiple of
+  1/128); the fractional assertion moved to the group box. `mermaid-5094` `tproxy->ProxyServer#1` keeps a
+  non-dyadic bend through a rank stretch at base and head.
+- **Suggested change:** rename to what it checks; if the fractional rank-stretch contract is wanted,
+  assert it on `mermaid-5094`.
+- **Response:**
+
+### R83-4. Minor. A turned group with a title wider than its content can still be entered by a side face
+
+- **Where:** `src/basalt/graph/place/setup.ts` (the port block's comment, about 1205-1216); the commit
+  message ("with or without a title band").
+- **Claim:** the face is pinned, but when the reached member sits under a title wider than the group's
+  content, route finishing brings the route round to a side face (`flowchart TB`, `subgraph G[Turned
+  group with a long title]`, `direction LR`: 8 bends against 3, `underGroupTitle` 0 to 1). Short titles
+  and `[" "]` keep the pinned faces. 0 real diagrams (including `frankenmermaid-14`'s long-titled groups).
+- **Suggested change:** narrow the comment and commit wording to "the face is pinned; under a title wider
+  than the content, route finishing can still enter by a side face", naming this case. No code.
+- **Response:**
+
+### R83-5. Minor. A link back against the parent's flow is pinned to the flow face
+
+- **Where:** the same port rule.
+- **Claim:** a back link can lie along a forward route (`flowchart LR`, a BT group, reciprocal links: a
+  shared run that reads as a branch, against 4 crossings at base); on generated input misleading findings
+  are 11 worse and 8 better. On real input the cause shows only on `frankenmermaid-14`, as 3 more bends
+  over four back links (`REM->V2` loses its straight run); no real shared run. `rs-renderer#152`'s new
+  shared run is a different case (two forward arrivals into one target).
+- **Suggested change:** none without a real diagram; recorded.
+- **Response:**
+

@@ -22,7 +22,7 @@ import { agentflowRouteSource } from './layout.ts'
  * Agentflow has no viewport search of its own, so a viewport request takes
  * the Scene drawing. */
 export function agentflowStagingEligible(request: ResolvedRenderRequest): boolean {
-  return graphicalStagingEligible(request, 'agentflow') && !sceneAssertionsEnabled(request) && !request.renderOptions.graphLayout?.viewport
+  return graphicalStagingEligible(request) && !sceneAssertionsEnabled(request) && !request.renderOptions.graphLayout?.viewport
 }
 
 export function renderStagedAgentflow(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {

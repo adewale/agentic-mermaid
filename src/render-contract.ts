@@ -1,5 +1,5 @@
 import type { StagedGraphicalRenderer } from './render-options-snapshot.ts'
-import { capturedOptionStyle, RenderConfigError } from './render-options-snapshot.ts'
+import { capturedOptionStyle, installRequestFamilyReader, RenderConfigError } from './render-options-snapshot.ts'
 export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 import { DEFAULTS } from './layout/defaults.ts'
@@ -753,6 +753,8 @@ export function resolvedRenderExecutionPlanOf(
   if (!plan) throw new Error('Resolved render request has no internal execution plan')
   return plan
 }
+// The staged-writer dispatch asks a writer only for its installed families.
+installRequestFamilyReader(request => resolvedRenderExecutionPlanOf(request).family.id)
 
 export interface RenderArtifactDiagnostic {
   readonly code: string

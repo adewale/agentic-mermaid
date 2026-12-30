@@ -19,7 +19,7 @@ import { swimlaneDrawing, swimlaneGraph } from './layout.ts'
 /** The shared staging predicate. Scene assertions switched on for the whole
  * process also decline, so those runs cross-check the family's Scene. */
 export function swimlaneStagingEligible(request: ResolvedRenderRequest): boolean {
-  return graphicalStagingEligible(request, 'swimlane') && !sceneAssertionsEnabled(request)
+  return graphicalStagingEligible(request) && !sceneAssertionsEnabled(request)
 }
 
 export function renderStagedSwimlane(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {

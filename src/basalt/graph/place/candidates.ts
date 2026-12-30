@@ -106,7 +106,7 @@ export function graphCandidateProduction(graph: MermaidGraph, requestOptions: La
   // candidate is expanded back onto the authored edges before certification.
   // Short-edge hints name authored edges, so they keep the authored graph.
   const authoredCost = layoutCostReceipt(graph)
-  const contraction = authoredCost && !requestOptions.layoutHints?.shortEdges?.length ? contractBipartiteBlocks(graph) : undefined
+  const contraction = authoredCost && !requestOptions.placementHints?.shortEdges.size ? contractBipartiteBlocks(graph) : undefined
   const layoutCost = contraction ? contractedLayoutCostReceipt(authoredCost!, contraction.graph) : authoredCost
   const options = !layoutCost ? requestOptions : contraction ? {
     ...requestOptions, layoutCost,
@@ -135,7 +135,7 @@ export function improveGraphCandidateOrder<Value>(graph: MermaidGraph, options: 
   const optimization = layoutOptimization()
   if (options.graphLayout?.quality === 'balanced' && optimization?.layoutOptimizationEnabled('elk-order') && optimization.canExploreLayout()
     && (before.edgeCrossings > 0 || before.labelConflicts > 0) && withinLayoutPreferenceBudget(graph)
-    && !options.preserveSubgraphChildOrder && !options.layoutHints?.adjacent?.length && !hasParallelPair(graph.edges)) {
+    && !options.preserveSubgraphChildOrder && !options.placementHints?.adjacent.length && !hasParallelPair(graph.edges)) {
     const result = read.certify({ strategy: 'prefer-model-order',
       produce: () => optimization.optionalLayout(() => read.produce({ ...options, preferModelOrder: true })) ?? selected,
       preferNext: read.preferNext,

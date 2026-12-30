@@ -37,7 +37,7 @@ function answer(asked: DrawnLimitsRequest): DrawnLimitsAnswer {
   if (asked.ask === 'drawings') return [withSceneDrawing, <T>(run: () => T): T => run()].map(drawn =>
     answerWith({ [asked.limit]: asked.value }, () => drawn(() => renderMermaidSVG(asked.source))))
   const request = resolveRenderRequestForExecution(asked.source, asked.options, 'svg')
-  if (!graphicalStagingEligible(request, 'flowchart', 'state')) return null
+  if (!graphicalStagingEligible(request)) return null
   // The writer walks its own marks when its bounds ask for it: ask always, and
   // keep the marks to walk them once more with the limits changed.
   const charge = drawnLimits.chargeDrawnGraph

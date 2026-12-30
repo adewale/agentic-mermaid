@@ -2814,6 +2814,19 @@ basalt-backend against 6182×2180 on main) is a Flowchart layout defect on a rea
 owns Flowchart layout, so it is fixed there as a lane; the PR into main waits for it, and the
 correctness and speed checks are rerun once on the head that includes it.
 
+**106. Staged-writer repeats, error alignment, and #636's second example (owner, 30 December, about
+04:05 UTC: "3- yes / 5- yes / 6- investigate more").** (3) Of the 2,119 receipt reads that still draw
+again after verify (Flowchart 1,448, State 333, Swimlane 189, Agentflow 144), the first step is to find
+why the staged writers' certificate and verify's differ (on every real staged-family diagram they differ
+only in `checks.operations`) and whether making them agree lets the output cache serve verify's
+certificate for those families without storing geometry; a placement-reuse prototype only if that fails.
+(5) The layout call gives the SVG call's error class and message for every source both refuse, the typed
+parse detects a header as the request's resolution does (R82-1), and an invalid layout hint reaches the
+layout call unwrapped; a "surfaces disagree" invariant, so it needs no real-input count. (6) Before the
+#636 fix merges, investigate `rs-renderer#152` (a turned group in an LR chart: 8 crossings, and the fix
+adds a shared run) and what fixing it would take; whether #636 closes with the PR into main is decided on
+that evidence. Options A and C (decision 104) stay open.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

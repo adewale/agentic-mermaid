@@ -375,6 +375,26 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **Layout calls are faster, and lay out what the SVG call draws.**
+  `layoutMermaidWithReceipt` given a built-in family's source no longer
+  parses it into a typed diagram first unless `regions`, `actions` or `debug`
+  is asked; it parses only to report a failed layout, so a broken source fails
+  with the message it gave before, the SVG call's. A refusal of the layout
+  itself (configuration, a work limit, certification, an engine check) is
+  reported unchanged even when the source also fails that parse. Over the 656
+  real diagrams a layout call takes about 18% less time (13% with the
+  receipt's certificate read), and layout JSON and receipts are byte-identical.
+  A header separated by an entity (`erDiagram&#32;A`, `pie&#32;"a": 1`) and
+  Sequence participant IDs with a colon, which the SVG call draws, now lay out
+  instead of being refused, but only without `regions`, `actions` or `debug`:
+  those still read the typed parse, which still refuses them. `pie&#32;title`
+  fails with the Pie parser's message instead of "Resolved request planned
+  family pie, not family:unknown". A diagram over a work limit now fails the
+  layout call with the SVG call's `DiagramWorkLimitError` and message, without
+  the "Mermaid family … layout hook failed:" prefix, in every family; `verify`
+  reports it with the same code and origin, its reason losing that prefix.
+  Extension families, and parsed diagrams, are laid out as before.
+
 - **Drawing is faster.** Building and writing the drawn marks costs less:
   mark fields are set directly, identity attributes are read with fixed
   expressions, derived chart palettes and contrast answers are kept in small
@@ -1008,6 +1028,31 @@ read **Breaking changes** before upgrading.
   viewer's fallback face drew it and its certificate was `unverified`; these
   diagrams now certify as `passed`. Nothing moves, and terminal output is
   unchanged.
+- `layoutHints.ranks` order the drawn nodes as documented, in Flowchart and
+  State diagrams. A rank on a node with an unranked successor
+  (`{ ranks: { mul: 1 } }` on an expression tree) failed with
+  `INTERNAL_ERROR … backward edge remains after cycle breaking`, or drew an
+  arrow within one rank sideways; and a sink with a later rank
+  (`{ A: 0, B: 1, C: 2, D: 2 }` on `A-->B-->C`, `A-->D`) was drawn on the
+  earlier rank's row; a group member whose only links leave the group shared
+  its siblings' layer whatever its rank, and members linked only from outside
+  their group were packed side by side as separate components. Model-order
+  cycle breaking now keeps the reversals partitioning makes (an edge between
+  two ranks runs from the lower to the higher; within one rank model order
+  decides, so unranked flow keeps its direction), partition constraints join
+  before ELK sets separate layers aside, and hinted containers skip
+  post-compaction, which ignored partitions, and keep their components
+  together. Ranks that leave every node in rank zero still leave the drawing
+  unchanged.
+- Layout hints are resolved once per render, against the whole diagram,
+  before any layout attempt. An invalid hint (an unknown node or edge,
+  conflicting or repeated adjacency) is a configuration error in every family
+  that takes hints: `verify` reports `RENDER_FAILED` with `origin: "config"`
+  and `am render` exits 2. It was reported as `INTERNAL_ERROR` (exit 4) after
+  failing every layout attempt. A Swimlane hint may now name tasks and links
+  of any lane: each lane was laid out with every hint, so a name from another
+  lane failed the render as an unknown node (20 of the 21 real Swimlanes
+  failed with one valid rank).
 - Graph-family geometry leaves ELK on a 1/128 px layout grid. Sizes handed
   to ELK (cards, captions, ports) round up to a multiple of 1/64 px, never
   narrower than their measured text; every coordinate ELK returns snaps to the

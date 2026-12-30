@@ -441,10 +441,11 @@ function withRenderParity(result: VerifyResult, opts: VerifyOptions, positioned:
  * the same inputs, which follow verify in an agent's step. Verify's drawing
  * is the one an ordinary request makes, charged every budget it is (plan
  * decision 95), so a source that request refuses fails verify before this
- * and nothing is kept. Not where the request draws a checked Scene: under
- * strict layout safety, which is in the key, every strict request asks for
- * its certificate, which the entries do not hold, so it draws and lays out
- * again and never reads them; under the assertions switch, verify's Scene is
+ * and nothing is kept. Each entry holds verify's certificate where it is the
+ * one that entry's own request computes (plan decision 104(2)). Not where the
+ * request draws a checked Scene: under strict layout safety, which is in the
+ * key, a strict request is never answered from an entry verify kept; under
+ * the assertions switch, verify's Scene is
  * not charged the byte budgets Basalt's writer charges an ordinary SVG
  * (review R61-2). (`certify: true` is a control option outside the key: a
  * following request without it reads the entries.) */
@@ -452,7 +453,7 @@ function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: Resolv
   const keeping = verifyKeeping()
   if ((!keeping.svg && !keeping.layout) || drawsCheckedScene(artifact.request)) return
   retainVerifiedSvg(artifact.request, rendered, diagnostics)
-  retainVerifiedLayout(artifact)
+  retainVerifiedLayout(artifact, rendered.layoutCertification)
 }
 
 /**

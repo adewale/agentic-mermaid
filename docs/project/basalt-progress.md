@@ -6,8 +6,8 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 30 December 2026, about 02:00 UTC, by the integrator (owner's
-session). Decisions 1-105 (plan §10) set the rules; the performance programme
+Updated 30 December 2026, about 03:50 UTC, by the integrator (owner's
+session). Decisions 1-106 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 `basalt-backend` has not been merged into the main branch, and no PR is open.
@@ -51,6 +51,18 @@ session). Decisions 1-105 (plan §10) set the rules; the performance programme
   base (a shared-machine review run could not resolve the whole-render gain). CI machine 2: `6db8658ff` against `424f7d0b0` clean, 457,168 answers
   a side; drawing-wins colour-order check clean. Perf check 14:21 on `def210ae0`: paired
   0.646 [0.635, 0.657], 0 beyond the band, G8 passes, heap after GC 60.7 MB.
+- **Merged 30 December, 02:00-03:50 UTC:** R78-1/R78-3 (a Class marker cover is a verdict; strict refuses it
+  through the paint refusal, origin source). Decision 104(1)-(2) (`f3c0510e4`, review round 80): verify
+  reports a failed drawable paint certificate on every built-in backend (0 of 7,216 real sketch-look
+  verifies flip); one Class cover warns once; cache entries verify writes carry its certificate, guarded
+  separately for SVG (not where a staged writer may draw) and layout (default backend only): the
+  verify-first workflow solves 910 layouts instead of 1,966 in the default look, 0.72 [0.70, 0.74] of its
+  time. Decision 104(4) (`c8aca14d4`, rounds 79 and 81): PR #646 ported: rank hints are honoured
+  (MODEL_ORDER with partitions, partition constraints before separate layers, no component packing in a
+  ranked group), hint names resolved once per request against the whole graph (Swimlane included), typos
+  are configuration errors; over 748 real hint sets 0 errors (14 on the first port), 2 out-of-order pairs
+  (authored long edges), 21 of 21 real Swimlanes draw. Open: option B (round 82 fixes), R80-1/R80-2
+  (certificate by reference), #636 (decision 105).
 - **Merged 30 December, about 02:00 UTC:** decision 101's last refit of the keep rule
   (`src/shared/late-certificate.ts`): drawn rows that are not elements (class members, ER attributes,
   requirement fields) are charged as source lines past the element count; 1.375 KiB an element,

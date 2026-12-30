@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 
 import {
   createExtensionIdentity,
@@ -14,6 +14,7 @@ import {
   type FamilyDescriptor,
   type ParsedDiagram,
 } from '../agent/index.ts'
+import * as typedParse from '../agent/parse.ts'
 import { executeInSandbox } from '../mcp/sandbox.ts'
 import {
   renderMermaidASCIIWithReceipt as renderRootASCIIWithReceipt,
@@ -105,6 +106,17 @@ describe('open parsed-diagram render composition', () => {
       expect({ layouts, projections, renders }).toEqual({ layouts: 1, projections: 1, renders: 1 })
       expect(debugOption).toBe(true)
     } finally { unregister() }
+  })
+
+  // A built-in family's plain layout skips the typed parse (owner decision
+  // 104); an extension family's source is still admitted by it first.
+  test('a layout of its source parses it first', () => {
+    const unregister = registerFamily(descriptor())
+    const parses = spyOn(typedParse, 'parseRegisteredMermaid')
+    try {
+      expect(layoutMermaidWithReceipt(SOURCE).layout.nodes.map(node => node.id)).toEqual(['future-node'])
+      expect(parses).toHaveBeenCalledTimes(1)
+    } finally { parses.mockRestore(); unregister() }
   })
 
   test('strict action projection rejects an external family before any render hook', () => {

@@ -24,6 +24,7 @@ import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
 import type { RenderOptions } from '../types.ts'
 import { createTracingMermaid } from '../mcp/facade.ts'
+import { stagedGraphicalRenderer, stagedWriterMayServe } from '../render-options-snapshot.ts'
 import { runSourceTool } from '../mcp/source-tools.ts'
 import { HOSTED_CODE_MODE_HOST_POLICY } from '../render-host-policy.ts'
 
@@ -100,16 +101,30 @@ const codeModeStep = (sdk: typeof local) => (source: string) => {
 }
 const mcp = (name: Parameters<typeof runSourceTool>[0], args: Record<string, unknown>) => json(runSourceTool(name, args))
 const families = ['flowchart', 'state', 'swimlane', 'class', 'c4', 'architecture']
-const agentSteps: { shape: string, layouts: number, entries: number, families?: string[], step: (source: string) => Record<string, unknown> }[] = [
+// Verify's certificate answers a later receipt where that receipt's drawing
+// is certified on verify's positioned path: on the installed pipeline, for
+// a family no staged writer is installed for (in the default look; the
+// writers draw no sketch). A scope's own renderer may draw any.
+const installedWriters = stagedGraphicalRenderer()
+const verifiedSvgCertificate = (id: string, pipeline: string) => pipeline === 'staged' && !stagedWriterMayServe(installedWriters, id, true)
+const agentSteps: { shape: string, layouts: number | ((id: string, pipeline: string) => number), entries: number, families?: string[], step: (source: string) => Record<string, unknown> }[] = [
   // Receipts read after the step, outside the count.
   { shape: 'library', layouts: 1, entries: 2, step: source => {
     const verify = json(verifyMermaid(source)), svg = renderMermaidSVGWithReceipt(source), layout = layoutMermaidWithReceipt(source)
     return { verify, svg: svg.svg, layout: json(layout.layout), receipts: () => json([svg.receipt, layout.receipt]) }
   } },
-  // Verify's certificate records its own path's work, not a render's, and a
-  // layout's is its Scene's: the entries hold neither, and reading each
-  // certificate lays the source out again, as an uncached read does.
-  { shape: 'library, receipts read', layouts: 3, entries: 2, step: source => ({ verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source)), layout: json(layoutMermaidWithReceipt(source)) }) },
+  // The entries hold verify's certificate where it is the one each receipt
+  // computes (plan decision 104(2)): always the layout's (the default look);
+  // the SVG's where no staged writer may draw it, whose certificate records
+  // its own work. Elsewhere reading it lays the source out again, as an
+  // uncached read does.
+  { shape: 'library, receipts read', layouts: (id, pipeline) => verifiedSvgCertificate(id, pipeline) ? 1 : 2, entries: 2, step: source => ({ verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source)), layout: json(layoutMermaidWithReceipt(source)) }) },
+  // A sketch look's layout certificate reads no sketched paint, so verify's,
+  // which does, is not the layout's; no staged writer draws a sketch.
+  { shape: 'library, hand-drawn, receipts read', layouts: (_, pipeline) => pipeline === 'staged' ? 2 : 3, entries: 2, step: source => {
+    const options: RenderOptions = { style: 'hand-drawn' }
+    return { verify: json(verifyMermaid(source, { renderOptions: options })), svg: json(renderMermaidSVGWithReceipt(source, options)), layout: json(layoutMermaidWithReceipt(source, options)) }
+  } },
   // Every strict request asks for its certificate, which no kept entry
   // holds, so verify under strict layout safety keeps nothing; the SVG keeps
   // its own, certificate included.
@@ -126,8 +141,8 @@ const agentSteps: { shape: string, layouts: number, entries: number, families?: 
   } },
   // Code Mode's receipt calls ask for a certificate, so they draw and lay
   // out again: verify keeps only the SVG, which a plain render reads and an
-  // asked one replaces.
-  { shape: 'Code Mode', layouts: 3, entries: 1, step: codeModeStep(local) },
+  // asked one replaces, unless it holds verify's certificate.
+  { shape: 'Code Mode', layouts: (id, pipeline) => verifiedSvgCertificate(id, pipeline) ? 2 : 3, entries: 1, step: codeModeStep(local) },
   // Every hosted render takes the host policy and verify the caller's
   // options: nothing verify finished is read, so it keeps nothing.
   { shape: 'hosted Code Mode', layouts: 3, entries: 1, step: codeModeStep(hosted) },
@@ -158,7 +173,7 @@ test("an agent's step answers as uncached calls do, lays the source out as often
     const pipeline = pipelines[name]!, unique = `${example(id)}\n%% agent step ${shape} ${name}`, label = `${shape}: ${id} on ${name}`
     const { layouts: _, entries: __, ...cold } = pipeline(() => withCache(false, () => counted(unique, step)))
     const { layouts, entries, ...cached } = pipeline(() => withCache(true, () => counted(unique, step)))
-    expect({ label, layouts, entries, ...cached }).toEqual({ label, layouts: expectedLayouts, entries: expectedEntries, ...cold })
+    expect({ label, layouts, entries, ...cached }).toEqual({ label, layouts: typeof expectedLayouts === 'number' ? expectedLayouts : expectedLayouts(id, name), entries: expectedEntries, ...cold })
   })
 }, 180_000)
 
@@ -251,6 +266,18 @@ test("a receipt is the caller's own: as mutable with the cache on as off, and wr
       expect({ label, receipt: later.receipt }).toEqual({ label, receipt: coldJson })
     })
   }
+  // A layout answer verify kept holds verify's certificate, which every later
+  // layout receipt reads.
+  const unique = 'flowchart LR\nA[wide 界 text] --> B\nB --> A\n%% layout'
+  const receipt = () => layoutMermaidWithReceipt(unique).receipt
+  const cold = withCache(false, receipt)
+  withCache(true, () => asPackaged(() => {
+    verifyMermaid(unique)
+    const served = receipt(), servedJson = JSON.parse(JSON.stringify(served)) as unknown
+    expect(frozenness(served)).toEqual(frozenness(cold))
+    scribble(served)
+    expect(JSON.parse(JSON.stringify(receipt()))).toEqual(servedJson)
+  }))
 })
 
 test('a layout has the shape of a cold one: no two labels share a container object', () => {
@@ -351,6 +378,40 @@ test('a cache entry holds a certificate only once a caller asks, and an ask on a
   }
   expect(() => renderMermaidSVGWithReceipt('flowchart LR\n  A --> B', { certify: 'yes' as unknown as boolean })).toThrow('certify must be a boolean')
 }, 60_000)
+
+// Plan decision 104(2): an entry kept without a certificate (an SVG or layout
+// JSON answered before verify) is given verify's where it is the one that
+// entry's receipt computes, so a later read draws nothing again and equals an
+// up-front ask; an entry holding a staged writer's own proof keeps it.
+test("verify gives an entry kept without a certificate its own, never replacing a writer's proof", () => asPackaged(() => {
+  const certificates = (source: string, options: RenderOptions = {}) => ({
+    svg: JSON.stringify(renderMermaidSVGWithReceipt(source, { ...options, certify: true }).receipt.layoutCertification),
+    layout: JSON.stringify(layoutMermaidWithReceipt(source, { ...options, certify: true }).receipt.layoutCertification),
+  })
+  for (const id of ['class', 'er', 'flowchart']) {
+    const unique = `${example(id)}\n%% upgrade`
+    const fresh = withCache(false, () => certificates(unique))
+    withCache(true, () => {
+      renderMermaidSVGWithReceipt(unique), layoutMermaidWithReceipt(unique)
+      verifyMermaid(unique)
+      let drawnAgain = 0
+      const read = withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'certificate-rerender') drawnAgain += event.units }, () => ({
+        svg: JSON.stringify(renderMermaidSVGWithReceipt(unique).receipt.layoutCertification),
+        layout: JSON.stringify(layoutMermaidWithReceipt(unique).receipt.layoutCertification),
+      }))
+      // Flowchart's SVG is the staged writer's, whose certificate is its own.
+      expect({ id, drawnAgain, ...read }).toEqual({ id, drawnAgain: id === 'flowchart' ? 1 : 0, ...fresh })
+    })
+    // An asked render's certificate stays the entry's after verify.
+    const asked = `${example(id)}\n%% asked first`
+    const proof = withCache(false, () => certificates(asked)).svg
+    withCache(true, () => {
+      renderMermaidSVGWithReceipt(asked, { certify: true })
+      verifyMermaid(asked)
+      expect({ id, svg: JSON.stringify(renderMermaidSVGWithReceipt(asked).receipt.layoutCertification) }).toEqual({ id, svg: proof })
+    })
+  }
+}))
 
 // Review R72-1: the byte bound is judged from what a render would keep, so a
 // route nothing draws (an invisible link) counts as a drawn one does. At a
