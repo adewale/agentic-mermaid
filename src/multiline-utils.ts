@@ -191,22 +191,7 @@ function renderDisplayRuns(segments: readonly DisplayRun[], fontWeight = 400, ob
 /** Tracking and fallback shaping are not uniformly included in textLength by
  * SVG rasterizers. Position these graphemes in the measured band explicitly;
  * ordinary untracked single-font runs keep their continuous shaping. */
-export interface PreparedTextEmission {
-  readonly kind: 'root' | 'line' | 'fragment' | 'shaped-line'
-  readonly strategy: 'continuous-fit' | 'positioned-fragments' | 'viewer-shaping'
-  readonly block: PixelTextBlock
-  readonly line?: number
-  readonly fragment?: number
-  readonly x: string
-  readonly y?: string
-  readonly dy?: string
-  readonly textLength?: string
-  readonly anchor: string
-  readonly text: string
-}
-export type PreparedTextEmissionObserver = (emission: PreparedTextEmission) => void
-
-function renderPreparedLine(block: PixelTextBlock, index: number, cx: number, anchor: string, baseline?: number, observer?: PreparedTextEmissionObserver, xml?: XmlScalarObserver): string {
+function renderPreparedLine(block: PixelTextBlock, index: number, cx: number, anchor: string, baseline?: number, xml?: XmlScalarObserver): string {
   const line = block.lineBlocks[index]!
   // Keep the complete logical line in one shaping context. In particular,
   // spaces do not separate RTL words into left-to-right positioned fragments,
@@ -214,17 +199,15 @@ function renderPreparedLine(block: PixelTextBlock, index: number, cx: number, an
   if (/[^\x20-\x7e]/u.test(line.runs.map(run => run.text).join(''))) {
     const center = anchor === 'start' ? cx + line.width / 2 : anchor === 'end' ? cx - line.width / 2 : cx
     const x = formatSvgNumber(center), y = baseline === undefined ? undefined : formatSvgNumber(baseline)
-    observer?.(Object.freeze({ kind: 'shaped-line', strategy: 'viewer-shaping', block, line: index, x, ...(y !== undefined ? { y } : {}), anchor: 'middle', text: line.runs.map(run => run.text).join('') }))
     return `<tspan x="${x}"${y === undefined ? '' : ` y="${y}"`} text-anchor="middle" data-text-fragment="true">${renderDisplayRuns(line.runs, block.fontWeight, xml)}</tspan>`
   }
   if (block.letterSpacing === 0 && !line.fragments) return renderDisplayRuns(line.runs, block.fontWeight, xml)
   if (!line.fragments) throw new TypeError('Tracked text requires retained fragment allocations')
   const origin = (anchor === 'middle' ? cx - line.width / 2 : anchor === 'end' ? cx - line.width : cx) + line.originX
-  return line.fragments.map((fragment, fragmentIndex) => {
+  return line.fragments.map(fragment => {
     const style = displayRunAttributes(line.runs[fragment.runIndex]!, block.fontWeight)
     const whitespace = /^ | $/.test(fragment.text) ? ' xml:space="preserve"' : ''
     const x = formatSvgNumber(origin + fragment.x), textLength = formatSvgNumber(Math.max(0, fragment.glyphWidth ?? fragment.width))
-    observer?.(Object.freeze({ kind: 'fragment', strategy: 'positioned-fragments', block, line: index, fragment: fragmentIndex, x, textLength, anchor: 'start', text: fragment.text }))
     return `<tspan x="${x}" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="${textLength}" lengthAdjust="spacingAndGlyphs"${whitespace}${style.length ? ` ${style.join(' ')}` : ''}>${escapeXml(fragment.text, xml)}</tspan>`
   }).join('')
 }
@@ -256,7 +239,6 @@ export function renderMultilineText(
   attrs: string,
   baselineShift: number = 0.35,
   literalText = false,
-  observer?: PreparedTextEmissionObserver,
   xml?: XmlScalarObserver,
 ): string {
   const block = typeof text === 'string' ? undefined : text
@@ -273,7 +255,7 @@ export function renderMultilineText(
   // line stays open on the next until its closing tag.
   const formattedLines = !block && display !== 'literal' && HAS_FORMAT_TAGS.test(value) ? prepareDisplayText(value, display).lines : undefined
   const renderLine = (line: string, index: number) => block
-    ? renderPreparedLine(block, index, cx, anchor, undefined, observer, xml)
+    ? renderPreparedLine(block, index, cx, anchor, undefined, xml)
     : formattedLines ? renderDisplayRuns(formattedLines[index]!, undefined, xml) : renderDisplayLine(line, display, xml)
   const literal = display === 'literal' && HAS_FORMAT_TAGS.test(value) && !hasAttribute('data-literal-text')
   if (literal) attrs += ' data-literal-text="true"'
@@ -284,7 +266,6 @@ export function renderMultilineText(
   const advanceLength = (i: number) => block && !fragmented && !block.lineBlocks[i]!.fragments ? formatSvgNumber(block.lineBlocks[i]!.glyphWidth ?? block.lineBlocks[i]!.width) : undefined
   const advanceAttrs = (length: string | undefined) => length === undefined ? '' : ` textLength="${length}" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"`
   const x = formatSvgNumber(cx), y = formatSvgNumber(cy)
-  const strategy = viewerShaping ? 'viewer-shaping' : block?.lineBlocks.some(line => line.fragments) ? 'positioned-fragments' : 'continuous-fit'
   // Both byte streams share this actual payload/fragment walk. Only the
   // caller's root attributes differ; automatic text attributes stay identical.
   const beforeAttributes = `<text x="${x}" y="${y}" `
@@ -293,9 +274,8 @@ export function renderMultilineText(
   if (lines.length === 1) {
     const dy = fontSize * baselineShift
     const writtenDy = viewerShaping ? undefined : formatSvgNumber(dy), textLength = advanceLength(0)
-    if (block) observer?.(Object.freeze({ kind: 'root', strategy, block, x, y, ...(writtenDy !== undefined ? { dy: writtenDy } : {}), ...(textLength !== undefined ? { textLength } : {}), anchor, text: block.text }))
     if (viewerShaping) {
-      const afterAttributes = `>${renderPreparedLine(block, 0, cx, anchor, cy + dy, observer, xml)}</text>`
+      const afterAttributes = `>${renderPreparedLine(block, 0, cx, anchor, cy + dy, xml)}</text>`
       return beforeAttributes + attrs + afterAttributes
     }
     const afterAttributes = ` dy="${writtenDy}"${advanceAttrs(textLength)}>${renderLine(value, 0)}</text>`
@@ -306,7 +286,6 @@ export function renderMultilineText(
   const lineHeight = block?.lineHeight ?? fontSize * LINE_HEIGHT_RATIO
   // First line dy: shift up by (n-1)/2 line heights, then add baseline shift
   const firstDy = -((lines.length - 1) / 2) * lineHeight + fontSize * baselineShift
-  if (block) observer?.(Object.freeze({ kind: 'root', strategy, block, x, y, anchor, text: block.text }))
 
   const tspans = lines.map((line, i) => {
     const dy = i === 0 ? firstDy : lineHeight
@@ -315,7 +294,6 @@ export function renderMultilineText(
     const writtenY = viewerShaping ? formatSvgNumber(cy + firstDy + i * lineHeight) : undefined
     const writtenDy = viewerShaping ? undefined : formatSvgNumber(dy), textLength = advanceLength(i)
     const position = writtenY === undefined ? `dy="${writtenDy}"` : `y="${writtenY}"`
-    if (block) observer?.(Object.freeze({ kind: 'line', strategy, block, line: i, x, ...(writtenY !== undefined ? { y: writtenY } : {}), ...(writtenDy !== undefined ? { dy: writtenDy } : {}), ...(textLength !== undefined ? { textLength } : {}), anchor, text: block.lineBlocks[i]!.runs.map(run => run.text).join('') }))
     return `<tspan x="${x}" ${position}${advanceAttrs(textLength)}>${renderLine(line, i)}</tspan>`
   }).join('')
 
