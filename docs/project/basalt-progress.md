@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 29 December 2026, about 23:30 UTC, by the integrator (owner's
+Updated 29 December 2026, about 00:40 UTC (30 December), by the integrator (owner's
 session). Decisions 1-103 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -62,6 +62,10 @@ session). Decisions 1-103 (plan §10) set the rules; the performance programme
     solved again on the receipt read. Not built.
   - Option B: the layout call 0.82-0.88 of head's time, but 1,241 broken sources change their
     error; parsing only after a failure leaves 6 differences. Not built.
+- **Shared marker check (decision 103(3)):** the paint proof compares a connector's own start and
+  end markers; a Class marker cover under report safety is drawn and recorded uncertified instead of
+  refused. Real certificates changed: `classDiagram.md#14` and `mermaid-6024` under
+  `accessible-high-contrast` (both real overlaps); drawings unchanged. Open: R77-2.
 - **Class marker-ink certification (TRANS-11, closed):** a Class certificate is unverified, never
   passed, when the marker-ink check did not finish or did not run (markers not admitted under a
   sketch backend with notes, or a paint backend it does not read); rounded routes are checked like

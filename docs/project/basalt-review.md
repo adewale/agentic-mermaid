@@ -6077,3 +6077,43 @@ TRANS-11's failure class. Three findings, each cross-examined by the other revie
   real diagrams (default and hand-drawn) are byte-identical to `34a615261`.
   `paintCertificationAtDeviceScale` keeps its own copy, because it also adds its issue to a failed or
   full list.
+
+## Round 77 (30 December 2026, about 00:25-00:40 UTC, pre-merge)
+
+Pre-merge round on `basalt/class-marker-followups` `62934ed60` (decision 103(3)) against `e07a94088`.
+Reviewer A: no findings (3,280 real renders under five looks with SVG identical to the base and only
+the two named status changes, both real overlaps; Class line-width grids, 800 generated marker pairs,
+self-loops and two-way edges in nine families, report against strict, caches, and verify agreeing with
+both receipts). Reviewer B: one finding, narrowed in cross-examination; cross-examination found a
+second, older gap. Merged as `cd4a11683` on the integrator's own check.
+
+### R77-1. Minor (narrowed from important). The Class marker-ink check changes no certificate status now that the shared proof compares a connector's own markers
+
+- **Where:** `src/basalt/families/class/marker-ink.ts`, `index.ts:48-51` and `:78-81`, `place.ts`
+  (`markerInk`), `src/class/types.ts` (`uncertifiedLayout`).
+- **Claim:** after the fix to `certifyPaintReads`, the shared proof lowers every certificate the Class
+  check could lower (570 sources, the check against a mock returning 'passed', Scene assertions on and
+  off: 0 status differences), while the Class check costs about 2.2% of a Class render.
+- **Narrowed:** the check is not redundant. A certificate is computed only when asked; the check is
+  what gives a default render (CLI `am render`, MCP) its `uncertifiedLayout` `markerCovers` warning
+  for a Class marker cover, and what makes `verifyMermaid` fail on the rough and hybrid backends
+  (R77-2). With it mocked out, `official/class:classDiagram.md#0` under hand-drawn at line width 5
+  verifies `ok: true` while its own certificate is failed. It does not feed layout
+  (`classMarkerMinimums` sizes the layout independently).
+- **Response:** kept. Removing it needs R77-2 resolved and an owner decision on whether a marker cover
+  warns on the default path for every family (decision 63 covers final family checks, not paint).
+
+### R77-2. Important. Verify passes a drawing whose paint certificate failed on the sketch backends
+
+- **Where:** `src/graphical-render.ts:147-149` (`reportedPaintFailure`).
+- **Claim:** verify reports a failed, drawable paint proof only when the paint backend is the default
+  one; on the rough and hybrid backends a failed certificate leaves `verify.ok` true unless a family
+  check of its own (the Class marker-ink check) reports it.
+- **Evidence:** run by reviewer A in cross-examination, mocking the Class check: `classDiagram.md#0`
+  with `['hand-drawn', { roles: { edge: { lineWidth: 5, bendRadius: 0 } } }]` verifies `ok: true`
+  with no warnings while its `layoutCertification` is failed with two `MARKER_OCCLUDED`; the
+  integrator read the backend condition in the code. Present long before this change; it reaches
+  every family on the sketch backends.
+- **Suggested change:** an owner decision first: whether verify reports a failed drawable paint proof
+  on the built-in sketch backends as it does on the default one.
+- **Response:**
