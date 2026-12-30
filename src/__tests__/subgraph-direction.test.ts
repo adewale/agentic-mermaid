@@ -148,6 +148,32 @@ Y`
     }
   })
 
+  // rs-renderer#152: a turned group's member orders its ports alone, and
+  // ELK reads a west or south face's ports clockwise (bottom to top, right to
+  // left). In edge order the far ends were seated against authored order, so
+  // Page A's arrival ran below Page B's and the two crossed into one trunk.
+  test.each([
+    { face: 'west', source: `flowchart LR
+  A[Page A]
+  B[Page B]
+  subgraph GW[Gateway]
+    direction TB
+    EDGE[Chat API] --> IDP[Identity]
+  end
+  A --> EDGE
+  B --> EDGE`, first: 'A', second: 'B', axis: 'y' as const },
+    { face: 'south', source: `flowchart TB
+  subgraph G[Group]
+    direction LR
+    X[Source] --> Y[Other]
+  end
+  X --> P[Left]
+  X --> Q[Right]`, first: 'P', second: 'Q', axis: 'x' as const },
+  ])('routes on a turned member\'s $face face keep their far ends in authored order', ({ source, first, second, axis }) => {
+    const layout = layoutOf(source)
+    expect(node(layout, first)[axis]).toBeLessThan(node(layout, second)[axis])
+  })
+
   test('nested subgraph-id edges under direction overrides attach to the container', () => {
     const source = `flowchart LR
   X --> Pipeline

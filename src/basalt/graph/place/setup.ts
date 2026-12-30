@@ -845,7 +845,7 @@ export function buildRoutePortHints(graph: MermaidGraph, subgraphIds: Set<string
   // section runs straight between the two instead of turning onto the
   // member's own flow face. Only the SEPARATE hierarchy crosses a boundary
   // through ports, and a turned group always selects it (usesSeparateHierarchy).
-  const memberHinted = new Set<number>()
+  const memberHinted = new Set<number>(), memberHints = new Set<RoutePortHint>()
   if (turned.size) {
     const nodeAncestors = buildNodeSubgraphAncestorsMap(graph.subgraphs), groupAncestors = buildSubgraphAncestorsMap(graph.subgraphs)
     for (let edgeIndex = 0; edgeIndex < graph.edges.length; edgeIndex++) {
@@ -855,9 +855,11 @@ export function buildRoutePortHints(graph: MermaidGraph, subgraphIds: Set<string
         const group = scopes.length > commonDepth ? scopes.at(-1)! : undefined, parent = group === undefined ? undefined : turned.get(group)
         if (parent === undefined || !graph.nodes.has(node) || subgraphIds.has(node)) continue
         const flow = layoutFlow(parent)
-        drafts.push({ nodeId: node, portId: allocateId(`mp_${safeId(node)}_${edgeIndex}_${endpoint === 'source' ? 's' : 't'}`),
+        const hint: RoutePortHint = { nodeId: node, portId: allocateId(`mp_${safeId(node)}_${edgeIndex}_${endpoint === 'source' ? 's' : 't'}`),
           side: endpoint === 'source' ? flow.sourceSide : flow.targetSide, edgeIndex, sourceId: edge.source, targetId: edge.target, endpoint,
-          slotIndex: 0, routeClass: classes[edgeIndex] ?? 'primary-forward', labeled: Boolean(edge.label), constraint: 'FIXED_SIDE' })
+          slotIndex: 0, routeClass: classes[edgeIndex] ?? 'primary-forward', labeled: Boolean(edge.label), constraint: 'FIXED_SIDE' }
+        drafts.push(hint)
+        memberHints.add(hint)
         memberHinted.add(edgeIndex)
       }
     }
@@ -921,8 +923,21 @@ export function buildRoutePortHints(graph: MermaidGraph, subgraphIds: Set<string
     entries.push(draft)
     byNode.set(draft.nodeId, entries)
   }
+  // ELK numbers a face's ports clockwise: top to bottom on the east face and
+  // left to right on the north, but bottom to top on the west and right to
+  // left on the south. A member hint's order is settled inside its turned
+  // group, which is laid out on its own and never sees the route's other
+  // end, and the group's boundary port follows it; the faces those routes
+  // meet outside list them in edge order, top to bottom or left to right. So
+  // a member lists its west and south routes in reverse edge order, and both
+  // ends read alike. In edge order, rs-renderer#152's Chat API took Page A's
+  // arrival below Page B's, though Page A sits above: the two crossed, the
+  // bundler merged them with Page B's straight on the hub lane, and the
+  // side-entry repair slid the junction out to Page B, so Page B's whole
+  // line was the shared trunk.
+  const along = (hint: RoutePortHint): number => memberHints.has(hint) && (hint.side === 'W' || hint.side === 'S') ? -1 : 1
   for (const entries of byNode.values()) {
-    entries.sort((a, b) => sideSort(a.side) - sideSort(b.side) || a.edgeIndex - b.edgeIndex || endpointSort(a.endpoint) - endpointSort(b.endpoint))
+    entries.sort((a, b) => sideSort(a.side) - sideSort(b.side) || along(a) * (a.edgeIndex - b.edgeIndex) || endpointSort(a.endpoint) - endpointSort(b.endpoint))
     const perSide = new Map<string, number>()
     for (const entry of entries) {
       const next = perSide.get(entry.side) ?? 0
