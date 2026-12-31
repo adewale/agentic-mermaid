@@ -178,7 +178,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   let bundleTokens: object[] = [], bundleMembers = new Set<number>()
   const setupStyle = setup.style
   const lineWidth = setupStyle.lineWidth
-  let bends = 0, straight = 0, selfLoops: number[] = []
+  let bends = 0, straight = 0, selfLoops: number[] = [], readingCapture = false
   // Created at first use; the junction publication drops them with the rows.
   let counters: RouteCounters | undefined
   const addContributions = (visible: boolean, count: number, sign: 1 | -1): void => { if (visible) { bends += sign * routePointBends(count); straight += sign * routePointStraight(count) } }
@@ -282,9 +282,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       }
     },
     get preContractMetrics() { return { bends, straight } },
-    // The only rows whose claim can alter the running bend count.
-    get bendInputs(): { bends: number; bundled: ReadonlySet<number>; loops: readonly number[] } {
-      return { bends, bundled: bundleMembers, loops: selfLoops }
+    // A captured construction can outlive its membership after rollback.
+    // Only then can a bundle claim outside the roster affect the budget.
+    get bendInputs(): { bends: number; bundled: ReadonlySet<number> | undefined; loops: readonly number[] } {
+      return { bends, bundled: readingCapture ? undefined : bundleMembers, loops: selfLoops }
     },
     /** Port, endpoint-approach and crossing counts of the current routes. */
     get counters(): RouteCounters {
@@ -398,7 +399,8 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     /** Read the drawing with its captured routes put back; the current ones
      * return with the frame's rollback. */
     readRoutes<T>(captured: readonly CapturedRoute[], read: () => T): T {
-      const frame = storage.checkpoint()
+      const frame = storage.checkpoint(), previous = readingCapture
+      readingCapture = true
       try {
         for (const [at, row] of captured.entries()) {
           const current = edges[at]!
@@ -411,7 +413,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
           remember(() => { undo(); bends -= delta })
         }
         return read()
-      } finally { storage.rollback(frame) }
+      } finally { readingCapture = previous; storage.rollback(frame) }
     },
     /** Move or resize a node's body. Its source contacts and reserved label
      * frames follow it (placement's kernel pieces stay as placed), and the

@@ -526,6 +526,23 @@ test('claimed bends follow sibling loop nesting and bundle overrides across nest
   expect(bends()).toBe(0)
 })
 
+test('a captured bundle claim keeps its construction even after membership rollback', async () => {
+  const { measureRouteFinishingMetrics } = await import('../basalt/graph/route/contract-metrics.ts')
+  const state = routeSource('flowchart LR\nA --> B\nA --> C')
+  const bends = () => measureRouteFinishingMetrics(state).bends
+  for (const at of [0, 1]) state.setRoute(at, [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 + at }])
+  state.setRouteCertificate(0, { edgeIndex: 0, routeClass: 'primary-forward', invariant: 'bundle', bendCount: 1 })
+  const frame = state.checkpoint()
+  state.retainBundles([0, 1])
+  const held = state.captureRoutes()
+  expect(bends()).toBe(0)
+  state.rollback(frame)
+  expect(bends()).toBe(2)
+  // The claim needs construction and the unclaimed edge also needs membership.
+  expect(state.readRoutes(held, bends)).toBe(1)
+  expect(bends()).toBe(2)
+})
+
 test('official flowchart83 constructs the actual four-route bus and restores trial ranges plus ownership on rollback', async () => {
   const { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } = await import('../basalt/graph/route/index.ts')
   const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#83')!.source

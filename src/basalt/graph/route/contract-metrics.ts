@@ -14,13 +14,15 @@ export interface RouteContractMetrics { straight: number; hard: number; crossing
 // sibling self-loops can change each other's cost when a route is rewritten.
 function claimedBends(storage: RouteStorage): number {
   const { bends, bundled, loops } = storage.bendInputs
-  if (!bundled.size && loops.length < 2) return bends
+  if (bundled?.size === 0 && loops.length < 2) return bends
   const input = storage.lanes
   let total = bends
-  for (const at of bundled) {
+  for (const at of bundled ?? input.edges.keys()) {
     const { presentation, path } = input.edges[at]!, claim = presentation.routeCertificate
-    if (claim && claim.invariant !== 'bundle' && presentation.style !== 'invisible' && input.hasConstructed(at)) {
-      total += routePointBends(input.geometry.paths.pointCount[path]!)
+    if (!claim || presentation.style === 'invisible') continue
+    const member = bundled !== undefined || input.isBundled(at)
+    if (member !== (claim.invariant === 'bundle') && input.hasConstructed(at)) {
+      total += (member ? 1 : -1) * routePointBends(input.geometry.paths.pointCount[path]!)
     }
   }
   if (loops.length >= 2) {
