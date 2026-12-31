@@ -55,16 +55,16 @@ export interface ShapeRoutingProfile {
 function routingInputs(node: ShapeRoutingInput) {
   const { x, y, width, height, shape, semanticShape, borders, inlineStyle } = node
   return { x, y, width, height, shape, semanticShape, borders,
-    inlineStyle: inlineStyle === undefined ? undefined : recordRevision(inlineStyle),
-  } satisfies Record<keyof ShapeRoutingInput, unknown>
+    inlineStyle, styleFields: inlineStyle === undefined ? undefined : recordRevision(inlineStyle),
+  } satisfies Record<keyof ShapeRoutingInput | 'styleFields', unknown>
 }
 
 function sameRoutingInputs(prior: ReturnType<typeof routingInputs>, node: ShapeRoutingInput): boolean {
   return Object.is(node.x, prior.x) && Object.is(node.y, prior.y)
     && Object.is(node.width, prior.width) && Object.is(node.height, prior.height)
     && node.shape === prior.shape && node.semanticShape === prior.semanticShape && node.borders === prior.borders
-    && (prior.inlineStyle === undefined ? node.inlineStyle === undefined
-      : node.inlineStyle !== undefined && sameRevision(prior.inlineStyle, node.inlineStyle))
+    && prior.inlineStyle === node.inlineStyle
+    && (prior.styleFields === undefined || sameRevision(prior.styleFields, node.inlineStyle!))
 }
 
 interface CachedShapeRoutingProfile {
