@@ -380,7 +380,17 @@ function layoutArchitecture(
       const pass = (others: readonly Point[][]) => routeOnce(index => others.filter((_, other) => other !== index), (index, routed) =>
         routed.filter((_, other) => !sharesContact(diagram.edges[index]!, diagram.edges[other]!)).map(edge => edge.points))
       const second = pass(others)
-      return pass(second.map(edge => edge.points))
+      // The only input from the previous pass is its ordered polylines.
+      // With identical input, this deterministic pass builds the same prefix
+      // at every edge, including the same contact and terminal decisions.
+      // A changed spread starts routeEdges afresh. Keep the second pass's
+      // complete rows, and reprice any change, even below ROUTE_EPSILON.
+      for (let i = 0; i < second.length; i++) {
+        const a = others[i]!, b = second[i]!.points
+        const changed = a.length !== b.length || a.some((p, j) => !Object.is(p.x, b[j]!.x) || !Object.is(p.y, b[j]!.y))
+        if (changed) return pass(second.map(edge => edge.points))
+      }
+      return second
     }
     // Routing passes produce candidates; the final pass's routes become the
     // relations' rows.
