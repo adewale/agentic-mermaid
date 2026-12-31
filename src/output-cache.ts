@@ -1,6 +1,6 @@
 // One process-wide cache of finished outputs: graphical renders (the secured
-// SVG) and layout JSON. An entry is plain data: the output and what a receipt
-// reports about the layout and drawing that produced it. A later request with
+// SVG), layout JSON and successful wrapper checks. A drawing entry holds
+// the output and its receipt evidence. A later request with
 // the same key, on the same pipeline, is answered from it without laying out,
 // drawing or certifying again.
 //
@@ -94,8 +94,21 @@ export function verifyKeeping(): VerifyKeeping { return keeping ?? KEEP_NOTHING 
 
 const MAX_ENTRIES = 256
 const MAX_WEIGHT = 32 * 1024 * 1024
-// Graphical and layout keys are disjoint: a layout key names its output.
-const outputs = new WeightedLru<string, GraphicalOutput | LayoutOutput>(MAX_ENTRIES, MAX_WEIGHT)
+// Graphical and layout keys start with a pipeline identity. A wrapper
+// entry has its own prefix and is charged against the same limits.
+const outputs = new WeightedLru<string, GraphicalOutput | LayoutOutput | true>(MAX_ENTRIES, MAX_WEIGHT)
+
+/** A completed canonical wrapper check, independent of the diagram body.
+ * Only the exact captured YAML and pinned scope answer another check.
+ * Keep no source substring that might hold a large diagram alive. A
+ * refusal or an interrupted validation never publishes a success. */
+export function checkWrapperOutput(family: string, revision: number, wrapper: string, check: () => void): void {
+  if (wrapper.length > 4096 || !performanceExperimentEnabled('output-cache') || sceneAssertionsEnabled()) return check()
+  const key = `wrapper|${revision}|${family}|${JSON.stringify(wrapper)}`
+  if (outputs.get(key) === true) return
+  check()
+  outputs.set(key, true, key.length * 2 + 256)
+}
 
 // Small numbers for the objects a key must tell apart by identity: the
 // pipeline's staged producers, the family descriptor and the paint backend.

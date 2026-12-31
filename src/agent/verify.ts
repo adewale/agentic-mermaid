@@ -21,7 +21,7 @@ import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
-import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
+import { checkWrapperOutput, verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf, drawsCheckedScene } from '../scene/assertions.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import type { OutputSecurityDiagnostic } from '../output-security.ts'
@@ -76,25 +76,18 @@ import type { PositionedC4Diagram } from '../basalt/families/c4/layout.ts'
 import { c4DiagnosticMessage } from '../c4/parser.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 
-// For a captured wrapper without directives, canonicalWrapperConfig reads
-// only the authored wrapper and the pinned family. Consecutive body edits
-// often keep both. Remember one completed success, never the parsed graph,
-// config, warnings or an interrupted result. Only freshly read source is
-// eligible. Caller-owned metadata and directive callbacks still run in full.
-let acceptedWrapper: string | undefined
-
-function familyConfigShapeWarnings(d: ValidDiagram, fromSource: boolean): LayoutWarning[] {
+function familyConfigShapeWarnings(d: ValidDiagram, reuseWrapper: boolean): LayoutWarning[] {
   const roots: unknown[] = [d.meta.frontmatter, ...d.meta.initDirectives.map(directive => directive.parsed)]
   const family = getFamily(d.kind)
   const warnings: LayoutWarning[] = familyConfigDiagnostics(d.kind, roots, family?.config, family?.configDiagnostics)
-  const wrapper = fromSource && family && isOwnedFamily(family) && d.meta.frontmatter && d.meta.initDirectives.length === 0
-    ? d.meta.wrapperSource : undefined
-  // Serialize the bounded key so a captured substring cannot retain a large body.
-  const key = wrapper && wrapper.length <= 4096 ? `${familyRoutingRevision()}\u0000${d.kind}\u0000${JSON.stringify(wrapper)}` : undefined
-  if (key !== undefined && key === acceptedWrapper) return warnings
+  // Without directives a captured wrapper is the entire input to the
+  // pinned check for this family. Reuse only for a fresh library source.
+  // Caller-owned metadata and directive callbacks still run in full.
+  const wrapper = reuseWrapper && verifyKeeping() === LIBRARY_KEEPING && family && isOwnedFamily(family)
+    && d.meta.frontmatter && d.meta.initDirectives.length === 0 ? d.meta.wrapperSource : undefined
   try {
-    canonicalWrapperConfig(d.meta, d.kind)
-    if (key !== undefined) acceptedWrapper = key
+    if (wrapper) checkWrapperOutput(d.kind, familyRoutingRevision(), wrapper, () => canonicalWrapperConfig(d.meta, d.kind))
+    else canonicalWrapperConfig(d.meta, d.kind)
   } catch (error) { warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'mermaid_wrapper_config', message: error instanceof Error ? error.message : String(error) }) }
   return warnings
 }
@@ -272,9 +265,12 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
   // is refused before layout, so the tiers that measure the drawing have
   // nothing to measure and report the same refusal, which dedupes into this.
   let configRefusal: LayoutWarning | undefined
+  let reuseWrapper = false
   try {
     const authored = typeof input === 'string' ? input : serializeMermaid(parsed.value)
-    const source = normalizeMermaidSourceWithOverrides(authored, opts.renderOptions?.mermaidConfig ?? {})
+    const renderOptions = opts.renderOptions
+    reuseWrapper = typeof input === 'string' && renderOptions === undefined
+    const source = normalizeMermaidSourceWithOverrides(authored, renderOptions?.mermaidConfig ?? {})
     // The structured Architecture body may omit its authored theme envelope.
     // Resolve the authored request here so verify sees the same selected
     // visual/theme precedence as the render waist, before structural tiers.
@@ -289,7 +285,7 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
   }
   const refused = configRefusal ? [configRefusal] : []
   try {
-    const structured = verifyStructure(parsed.value, opts, positioned, typeof input === 'string' ? input : undefined)
+    const structured = verifyStructure(parsed.value, opts, positioned, reuseWrapper, typeof input === 'string' ? input : undefined)
     const result = withLayoutFindings(withUncertifiedLayout(withRenderParity(withBrandConstraints(structured, opts, positioned), opts, positioned, shared), opts, positioned), opts, positioned)
     return configRefusal ? { ...result, ...finalize(dedupedConcat(refused, result.warnings), result.layout, opts, false), checks: result.checks } : result
   } catch (error) {
@@ -855,7 +851,7 @@ export function configWarningsForDiagram(d: ParsedDiagram): LayoutWarning[] {
   return diagramConfigWarnings(d, false)
 }
 
-function diagramConfigWarnings(d: ParsedDiagram, fromSource: boolean): LayoutWarning[] {
+function diagramConfigWarnings(d: ParsedDiagram, reuseWrapper: boolean): LayoutWarning[] {
   if (d.body.kind === 'preserved') return []
   if (d.body.kind === 'extension') {
     const family = getFamily(d.kind)
@@ -863,7 +859,7 @@ function diagramConfigWarnings(d: ParsedDiagram, fromSource: boolean): LayoutWar
   }
   const builtin = d as ValidDiagram
   const familySpecific = builtin.kind === 'gantt' ? ganttTodayMarkerWarnings(builtin) : []
-  return dedupedConcat(familySpecific, familyConfigShapeWarnings(builtin, fromSource))
+  return dedupedConcat(familySpecific, familyConfigShapeWarnings(builtin, reuseWrapper))
 }
 
 /**
@@ -901,7 +897,7 @@ function commentLossWarnings(parsed: ParsedDiagram): LayoutWarning[] {
     : []
 }
 
-function verifyStructure(parsed: ParsedDiagram, opts: VerifyOptions, positioned: VerificationArtifact, authored?: string): VerifyResult {
+function verifyStructure(parsed: ParsedDiagram, opts: VerifyOptions, positioned: VerificationArtifact, reuseWrapper: boolean, authored?: string): VerifyResult {
   const cap = opts.labelCharCap ?? DEFAULT_LABEL_CHAR_CAP
 
   // FamilyDescriptor verify dispatcher pass: every registered family's `verify`
@@ -910,7 +906,7 @@ function verifyStructure(parsed: ParsedDiagram, opts: VerifyOptions, positioned:
   // dead-code gap where `FamilyDescriptor.verify` was declared but never invoked.
   const metaWarnings = cleanupWarningsForDiagram(parsed, authored)
   const dispatchedWarnings = dispatchFamilyVerify(parsed, opts, positioned)
-  const configWarnings = diagramConfigWarnings(parsed, authored !== undefined)
+  const configWarnings = diagramConfigWarnings(parsed, reuseWrapper)
   if (parsed.body.kind === 'extension') {
     return verifyExtension(parsed as ExtensionValidDiagram, cap, opts, dedupedConcat(dedupedConcat(metaWarnings, dispatchedWarnings), configWarnings), positioned)
   }

@@ -18,6 +18,7 @@ import '../basalt/graph-kit.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceExperiments } from '../experimental-performance.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
 import * as assertions from '../scene/assertions.ts'
+import { checkWrapperOutput } from '../output-cache.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
 import { withSceneDrawing } from './helpers/scene-drawing.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
@@ -39,6 +40,25 @@ function asPackaged<T>(run: () => T): T {
   const switched = spyOn(assertions, 'sceneAssertionsSwitch').mockImplementation(() => false)
   try { return run() } finally { switched.mockRestore() }
 }
+
+test('a wrapper check is reusable only on success in the same enabled output cache and family scope', () => asPackaged(() => {
+  const wrapper = '---\ntitle: interruption\n---\n'
+  let attempts = 0
+  const check = (family = 'state', revision = 1) => checkWrapperOutput(family, revision, wrapper, () => {
+    if (++attempts === 1) throw new Error('interrupted')
+  })
+  withCache(true, () => {
+    expect(() => check()).toThrow('interrupted')
+    check()
+    check()
+    expect(attempts).toBe(2)
+    check('flowchart')
+    check('state', 2)
+    expect(attempts).toBe(4)
+    withCache(false, () => check())
+    expect(attempts).toBe(5)
+  })
+}))
 
 const pipelines: Record<string, <T>(run: () => T) => T> = {
   scene: run => withSceneDrawing(run),
