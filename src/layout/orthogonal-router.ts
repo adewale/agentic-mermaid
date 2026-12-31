@@ -564,6 +564,10 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   // zero. Omit its unused slots without promoting sparse grids to dense.
   const fresh = multiple && sources.some(source => source.stub <= EPS) ? 2 : 1
   const key = (cell: number, d: number, k: number, run: number, first = false) => (((cell * 4 + d) * runs + (run < minRun - EPS ? 1 : 0)) * stages + k) * fresh + (first ? 1 : 0)
+  // Without stops, minimum-run classes or a distinct first state, a
+  // grid move needs only its destination cell and heading. Source slots
+  // still use the full key for their caller-supplied stubs.
+  const simple = runs === 1 && stages === 1 && fresh === 1
   const regularStates = xs.length * rows * 4 * runs * stages
   const states = regularStates * fresh
   const table = regularStates * (multiple ? 2 : 1) <= DENSE_EDGE_CACHE
@@ -745,7 +749,7 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
       const si = scratch.i[slot]!, sj = scratch.j[slot]!, sd = scratch.d[slot]!, sk = scratch.k[slot]!, scost = scratch.cost[slot]!, srun = scratch.run[slot]!
       const cell = si * rows + sj
       const noStub = scratch.previous[slot]! < 0 && sources[sourceOf.get(slot)!]!.stub <= EPS
-      const own = key(cell, sd, sk, srun, multiple && noStub)
+      const own = simple && scratch.previous[slot]! >= 0 ? cell * 4 + sd : key(cell, sd, sk, srun, multiple && noStub)
       if ((table ? (bestGeneration[own] === pass ? bestCost[own]! : Infinity) : map!.get(own) ?? Infinity) < scost - EPS) continue
       if (++expanded === hopeless && !bounded && !reachable()) return undefined
       if (sk === via.length && arrivesAt[cell]) {
@@ -761,13 +765,14 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
         if (ni < 0 || nj < 0 || ni >= xs.length || nj >= rows) continue
         const turned = d !== sd
         if (turned && srun < minRun - EPS) continue
-        const length = Math.abs(xs[ni]! - xs[si]!) + Math.abs(ys[nj]! - ys[sj]!)
+        const length = (d & 1) === 0 ? Math.abs(xs[ni]! - xs[si]!) : Math.abs(ys[nj]! - ys[sj]!)
         const edge = cell * 4 + d
         const crossed = dense && edgeGeneration[edge] === route ? edgeCost[edge]! : stepExtra(si, sj, d, length)
         if (crossed < 0) continue
         const cost = scost + length + (turned ? bendCost : 0) + crossed
         const run = turned ? length : srun + length
-        const passed = advance(sk, ni, nj), k = key(ni * rows + nj, d, passed, run)
+        const passed = simple ? 0 : advance(sk, ni, nj)
+        const k = simple ? (ni * rows + nj) * 4 + d : key(ni * rows + nj, d, passed, run)
         // A dominated state needs no estimate to the remaining stops.
         if (table ? bestGeneration[k] === pass && bestCost[k]! <= cost + EPS : (map!.get(k) ?? Infinity) <= cost + EPS) continue
         const least = ordered || bounded ? lowerBound(ni, nj, d, passed) : 0
