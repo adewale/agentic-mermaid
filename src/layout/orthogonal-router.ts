@@ -567,7 +567,7 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   // Without stops, minimum-run classes or a distinct first state, a
   // grid move needs only its destination cell and heading. Source slots
   // still use the full key for their caller-supplied stubs.
-  const simple = runs === 1 && stages === 1 && fresh === 1
+  const simple = runs === 1 && stages === 1 && fresh === 1 && sources.every(source => source.stub >= 0)
   const regularStates = xs.length * rows * 4 * runs * stages
   const states = regularStates * fresh
   const table = regularStates * (multiple ? 2 : 1) <= DENSE_EDGE_CACHE
