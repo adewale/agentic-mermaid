@@ -149,6 +149,34 @@ function constructedBus(): RouteStorage {
   return state
 }
 
+test('the contract allowance reads the original bus and anchors without losing the proposed identities', () => {
+  const state = constructedBus(), path = state.edges[0]!.path
+  const original = state.pathPoints(path), witness = state.bundleBeforeRewrite(0)
+  state.setLabel(0, original[1]!)
+  const captured = state.captureRoutes(), frame = state.checkpoint()
+  const replacement = original.map(({ x, y }) => ({ x, y }))
+  state.setRoute(0, replacement)
+  // The coordinates agree, but the old caption no longer aliases a vertex.
+  expect(state.sourceAnchorVertex(0)).toBeUndefined()
+  state.setLabel(0, replacement[1]!)
+  state.retainBundleAfterRewrite(0, witness)
+  const renewed = state.bundleBeforeRewrite(0)
+  expect(renewed).toBeDefined()
+  expect(renewed).not.toBe(witness)
+  state.readRoutes(captured, () => {
+    expect(state.pathPoints(path)).toBe(original)
+    expect(state.sourceAnchorVertex(0)).toBe(1)
+    expect(state.bundleBeforeRewrite(0)).toBe(witness)
+    expect(state.preContractMetrics).toEqual({ bends: 0, straight: 0 })
+  })
+  expect(state.pathPoints(path)).toBe(replacement)
+  expect(state.sourceAnchorVertex(0)).toBe(1)
+  expect(state.bundleBeforeRewrite(0)).toBe(renewed)
+  state.rollback(frame)
+  expect(state.pathPoints(path)).toBe(original)
+  expect(state.bundleBeforeRewrite(0)).toBe(witness)
+})
+
 test('actual constructed bus evidence survives representable origin translation without renewing invalid lanes', () => {
   const state = constructedBus(), first = state.edges[0]!
   state.setLabel(0, { x: 80, y: 50 })
