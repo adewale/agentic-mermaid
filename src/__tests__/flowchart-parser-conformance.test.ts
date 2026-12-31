@@ -594,6 +594,8 @@ describe('flowchart parser conformance safety floor (issue #36)', () => {
     expect(unknownDiagram.body.kind).toBe('opaque')
     expect(serializeMermaid(unknownDiagram)).toBe(unknown)
     expect(verifyMermaid(unknown).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'flowchart_node_metadata', line: 2 }))
+    const wrapped = '---\r\ntitle: Example\r\n---\r\n' + unknown.replace('LR\n', 'LR\n\n')
+    expect(verifyMermaid(wrapped).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'flowchart_node_metadata', line: 6 }))
 
     // Edge metadata must NOT be reclassified as node metadata.
     const edgeMeta = verifyMermaid('flowchart LR\n  A e1@==> B\n  e1@{ animate: true }\n').warnings

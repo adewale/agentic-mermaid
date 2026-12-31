@@ -505,11 +505,18 @@ function mapStatementSpans(locations: Map<string, SourceLocation>, lineStarts: r
  * `readableCanonical`, the canonical text with accessibility directives
  * blanked as the builders read it, and on authored lines with
  * `preserved.accessibilityDirectives` blanked the same way. */
-export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, statementGroups?: StatementGroups, readableCanonical?: string, statementStart?: number): SourceMap {
+export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, statementGroups?: StatementGroups, readableCanonical?: string, statementStart?: number, linesOnly = false): SourceMap {
   authoredSourceBySourceMap.set(sourceMap, authoredSource)
   const authored = authoredSourceMapSpans.get(sourceMap)
   const lineStarts = sourceLineStarts(authoredSource)
   const lines = authoredLineMap(canonicalSource, authoredSource, preserved, statementStart)
+  authoredLinesBySourceMap.set(sourceMap, new Map([...lines].map(([canonicalLine, authoredLine]) => [
+    canonicalLine,
+    { line: sourcePointAt(lineStarts, authoredLine.start).line, text: authoredLine.text },
+  ])))
+  // Verification diagnostics use authored line numbers and text. Only editing
+  // and comment anchoring need the per-element statement and label spans.
+  if (linesOnly) return sourceMap
   const canonicalLines = physicalLines(canonicalSource)
   // A flowchart statement read across lines is analysed across them.
   const statementLines = statementGroups ? flowchartStatementLines(canonicalLines, lines, authoredSource, statementGroups) : new Map<number, PhysicalLine>()
@@ -610,10 +617,6 @@ export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: stri
     if (authored.metadata) spans.metadata = authored.metadata
   }
   sourceMap.spans = spans
-  authoredLinesBySourceMap.set(sourceMap, new Map([...lines].map(([canonicalLine, authoredLine]) => [
-    canonicalLine,
-    { line: sourcePointAt(lineStarts, authoredLine.start).line, text: authoredLine.text },
-  ])))
   return sourceMap
 }
 

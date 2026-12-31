@@ -59,7 +59,7 @@ import { labelOverflowWarning } from './label-metrics.ts'
 import { admitVerifyOptions } from './verify-options.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { emptyRenderedLayout } from './layout-to-rendered.ts'
-import { parseRegisteredMermaid } from './parse.ts'
+import { parseForVerification, parseRegisteredMermaid } from './parse.ts'
 import { prepareRenderInput } from './render-input.ts'
 import { sequenceMessages, sequenceNoteContexts, sequencePreservedConstructs, sequencePreservedLines, sequenceTimeline } from './sequence-body.ts'
 import { authoredLineForCanonical, sourceCleanup } from './source-map-spans.ts'
@@ -161,7 +161,7 @@ function roundtripFaithfulnessWarnings(d: ParsedDiagram): LayoutWarning[] {
   try {
     const before = countStructuralElements(d)
     if (!before) return []
-    const reparsed = parseRegisteredMermaid(serializeMermaid(d))
+    const reparsed = parseForVerification(serializeMermaid(d), 'reread')
     const after = reparsed.ok ? countStructuralElements(reparsed.value) : null
     // A blank-slate scaffold below its family's source floor (an empty
     // Sankey) re-reads as preserved source by design (EMPTY_DIAGRAM).
@@ -222,7 +222,7 @@ function verifyMermaidInternal(input: ParsedDiagram | string, opts: VerifyOption
   logToolInvocation('verify')
   let parsed: ReturnType<typeof parseRegisteredMermaid>
   try {
-    parsed = typeof input === 'string' ? parseRegisteredMermaid(input) : { ok: true as const, value: input }
+    parsed = typeof input === 'string' ? parseForVerification(input, 'verify') : { ok: true as const, value: input }
   } catch (error) {
     if (!(error instanceof DiagramWorkLimitError)) throw error
     const failed = finalize([renderFailureWarning(error, () => 'fails')], emptyRenderedLayout(typeof input === 'string' ? 'flowchart' : input.kind), opts, false)

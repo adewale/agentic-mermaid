@@ -127,8 +127,9 @@ function universalDirectiveSpans(
   const frontmatter = matchMermaidFrontmatter(source)
   const frontmatterEnd = frontmatter?.source.length ?? 0
   const accessibilityDirectives = accessibilityDirectiveSpans(source, frontmatterEnd, lineStarts, header, capturedFamily)
-  const grammar = source.split('')
+  let grammar: string[] | undefined
   for (const span of accessibilityDirectives) if (/^\s*%% agentic-mermaid (?:accTitle|accDescr):/.test(source.slice(span.start.offset, span.end.offset))) {
+    grammar ??= source.split('')
     for (let offset = span.start.offset; offset < span.end.offset; offset++) if (grammar[offset] !== '\r' && grammar[offset] !== '\n') grammar[offset] = ' '
   }
   const initDirectives = matchingSpans(
@@ -136,7 +137,7 @@ function universalDirectiveSpans(
     // after frontmatter, not only in the leading wrapper. Trace the same
     // admitted directives so meta.initDirectives and preserved spans cannot
     // disagree for an in-body directive.
-    grammar.join('').slice(frontmatterEnd),
+    (grammar?.join('') ?? source).slice(frontmatterEnd),
     new RegExp(INIT_DIRECTIVE_REGEX.source, 'gm'),
     frontmatterEnd,
     lineStarts,
@@ -152,6 +153,7 @@ function universalDirectiveSpans(
 
 /** Blank accessibility directives without changing line/column coordinates. */
 export function maskAccessibilityDirectivesForSourceMap(source: string, capturedFamily?: FamilyDescriptor | null): string {
+  if (!/acc(?:Title|Descr)/i.test(source)) return source
   const chars = source.split('')
   const lineStarts = sourceLineStarts(source)
   for (const directive of accessibilityDirectiveSpans(source, matchMermaidFrontmatter(source)?.source.length ?? 0, lineStarts, undefined, capturedFamily)) {

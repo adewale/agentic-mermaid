@@ -1,3 +1,4 @@
+import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { authoredSyntaxLocation } from '../shared/parser-source.ts'
 // ============================================================================
@@ -212,7 +213,13 @@ export function parseRegisteredMermaid(source: string): Result<ParsedDiagram, Pa
   return withRequestLocalCaches(() => parseRegistered(source))
 }
 
-function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
+/** Internal to verify. The diagram stays local, with no public edit targets.
+ * A canonical reread supplies only counts and facts, never authored lines. */
+export function parseForVerification(source: string, purpose: 'verify' | 'reread'): Result<ParsedDiagram, ParseError[]> {
+  return withRequestLocalCaches(() => parseRegistered(source, purpose))
+}
+
+function parseRegistered(source: string, purpose: 'publish' | 'verify' | 'reread' = 'publish'): Result<ParsedDiagram, ParseError[]> {
   const errors: ParseError[] = []
   let capturedDetection: ReturnType<typeof classifyMermaidFamilyDescriptorFromFirstLine> | undefined
   const captureFamily = (firstLine: string): FamilyDescriptor | null => {
@@ -289,8 +296,12 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
     : capturedFamily && INDENTED_GRAMMARS.has(capturedFamily.id)
     ? indentedCanonicalText(authoredEnvelope.body)
     : authoredEnvelope.text
+  // Comments can require exact element spans during serialization. Keep the
+  // full path for those, accessibility directives and replacement descriptors.
+  const projection = purpose !== 'publish' && capturedFamily && isOwnedFamily(capturedFamily)
+    && !source.includes('%%') && !/acc(?:Title|Descr)/i.test(source) ? purpose : 'publish'
   const sourceMapCanonicalSource = maskAccessibilityDirectivesForSourceMap(canonicalSource, capturedFamily)
-  const documentSpans = sourcePreservationSpans(
+  const documentSpans = projection === 'reread' ? undefined : sourcePreservationSpans(
     source,
     authoredHeader || semanticHeader,
     familyLineBoundary,
@@ -298,8 +309,9 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
     statementStart,
   )
   const tracedSourceMap = (map: SourceMap, statementGroups?: StatementGroups): SourceMap => {
+    if (!documentSpans) return map
     if (authoredEnvelope.cleanup) recordSourceCleanup(map, authoredEnvelope.cleanup)
-    return attachSourceMapSpans(map, canonicalSource, source, documentSpans, statementGroups, sourceMapCanonicalSource === canonicalSource ? undefined : sourceMapCanonicalSource, statementStart)
+    return attachSourceMapSpans(map, canonicalSource, source, documentSpans, statementGroups, sourceMapCanonicalSource === canonicalSource ? undefined : sourceMapCanonicalSource, statementStart, projection === 'verify')
   }
   // Opaque and extension bodies own the exact authored bytes AFTER the leading
   // wrapper. The wrapper is retained separately in meta.wrapperSource, so
@@ -449,7 +461,10 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
     // opaque instead of escaping the reader as an exception.
     let body: typeof parsed.value = parsed.value, built: ReturnType<NonNullable<typeof plugin.buildSourceMap>> | undefined
     try {
-      built = plugin.buildSourceMap?.(parsed.value, sourceMapCanonicalSource, Object.freeze({
+      // The three graph hooks only index already parsed nodes and edges.
+      // Other hooks can reject authored syntax and must run even on reread.
+      const indexOnly = kind === 'flowchart' || kind === 'agentflow' || kind === 'swimlane'
+      if (projection === 'publish' || !indexOnly) built = plugin.buildSourceMap?.(parsed.value, sourceMapCanonicalSource, Object.freeze({
         originalText: authoredEnvelope.originalText,
         wrapperSource: authoredEnvelope.wrapperSource,
         authoredWrapperLength: authoredEnvelope.authoredWrapperLength,
