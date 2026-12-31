@@ -9,19 +9,29 @@ import { routeHardRecordCount } from './hard-metrics.ts'
 
 export interface RouteContractMetrics { straight: number; hard: number; crossings: number; endpointApproaches: number; bends: number; portRate: number; opposingOverlaps: number }
 
-/** Bends of visible routes, less those a constructed bundle route explains. */
+// The journal already maintains the visible bend sum, excluding current
+// bundle constructions. A non-bundle claim overrides that exemption. Only
+// sibling self-loops can change each other's cost when a route is rewritten.
 function claimedBends(storage: RouteStorage): number {
-  const input = storage.lanes, edges = input.edges.map((_, at) => at), points = (at: number) => input.pathPoints(input.edges[at]!.path)
-  const data = (at: number) => input.edges[at]!.presentation
-  const claim = (at: number) => input.edges[at]!.presentation.routeCertificate
-  const invariant = (at: number) => { const value = claim(at); return value === undefined ? undefined : value['invariant'] }
-  const nested = nestedGeometrySelfLoops(edges, data, points, invariant)
-  return edges.reduce((sum, at) => {
-    if (data(at).style === 'invisible') return sum
-    const saved = claim(at)
-    if (saved ? invariant(at) === 'bundle' && input.hasConstructed(at) : input.isBundled(at) && input.hasConstructed(at)) return sum
-    return sum + routePointBends(input.geometry.paths.pointCount[input.edges[at]!.path]!, nested.has(at))
-  }, 0)
+  const { bends, bundled, loops } = storage.bendInputs
+  if (!bundled.size && loops.length < 2) return bends
+  const input = storage.lanes
+  let total = bends
+  for (const at of bundled) {
+    const { presentation, path } = input.edges[at]!, claim = presentation.routeCertificate
+    if (claim && claim.invariant !== 'bundle' && presentation.style !== 'invisible' && input.hasConstructed(at)) {
+      total += routePointBends(input.geometry.paths.pointCount[path]!)
+    }
+  }
+  if (loops.length >= 2) {
+    const data = (at: number) => input.edges[at]!.presentation
+    const nested = nestedGeometrySelfLoops(loops, data, at => input.pathPoints(input.edges[at]!.path), at => data(at).routeCertificate?.invariant)
+    for (const at of nested) {
+      const count = input.geometry.paths.pointCount[input.edges[at]!.path]!
+      total -= routePointBends(count) - routePointBends(count, true)
+    }
+  }
+  return total
 }
 
 /** Only the readings actually requested by source12/13; no hard-audit work

@@ -178,7 +178,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   let bundleTokens: object[] = [], bundleMembers = new Set<number>()
   const setupStyle = setup.style
   const lineWidth = setupStyle.lineWidth
-  let bends = 0, straight = 0
+  let bends = 0, straight = 0, selfLoops: number[] = []
   // Created at first use; the junction publication drops them with the rows.
   let counters: RouteCounters | undefined
   const addContributions = (visible: boolean, count: number, sign: 1 | -1): void => { if (visible) { bends += sign * routePointBends(count); straight += sign * routePointStraight(count) } }
@@ -230,6 +230,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     const anchor = label ? appendPoint({ owner: value.owner, role: 'text-anchor', ...label }, label) : undefined
     const visible = value.presentation.style !== 'invisible'
     addContributions(visible, pointCount, 1)
+    if (value.presentation.source === value.presentation.target) {
+      selfLoops.push(at)
+      remember(() => { selfLoops.pop() })
+    }
     remember(() => { edges.length = at; bundleTokens.length = at; bundleMembers.delete(at); addContributions(visible, pointCount, -1) })
     bundleTokens.push({})
     const row = { ...value, path, labelPositionPresent: true, ...(anchor !== undefined ? { label: anchor } : {}), data: createRouteEdgeData(value.presentation, value.labelBlock) }
@@ -278,6 +282,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       }
     },
     get preContractMetrics() { return { bends, straight } },
+    // The only rows whose claim can alter the running bend count.
+    get bendInputs(): { bends: number; bundled: ReadonlySet<number>; loops: readonly number[] } {
+      return { bends, bundled: bundleMembers, loops: selfLoops }
+    },
     /** Port, endpoint-approach and crossing counts of the current routes. */
     get counters(): RouteCounters {
       // Counters made inside a journal frame never saw the frame's earlier
@@ -452,11 +460,11 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   // remains in this slab, with removed route ranges explicitly retired.
   function publishJunctionExpansion(): void {
     const { authored, contraction, owners } = pendingJunction!, authoredIds = graphEdgePublicIds(authored)
-    const frame = storage.checkpoint(), before = { graph, nodes, groups, edges, bundleTokens, bundleMembers, bends, straight, counters, sourceRoster, layout: storage.layout, lanes: storage.lanes, final: storage.final, noteInputs: storage.noteInputs, drawing: storage.drawing }
+    const frame = storage.checkpoint(), before = { graph, nodes, groups, edges, bundleTokens, bundleMembers, bends, straight, selfLoops, counters, sourceRoster, layout: storage.layout, lanes: storage.lanes, final: storage.final, noteInputs: storage.noteInputs, drawing: storage.drawing }
     let closed = false
     remember(() => {
       graph = before.graph; nodes = before.nodes; groups = before.groups; edges = before.edges; bundleTokens = before.bundleTokens; bundleMembers = before.bundleMembers
-      bends = before.bends; straight = before.straight; counters = before.counters; sourceRoster = before.sourceRoster
+      bends = before.bends; straight = before.straight; selfLoops = before.selfLoops; counters = before.counters; sourceRoster = before.sourceRoster
       storage.graph = graph; storage.nodes = nodes; storage.groups = groups; storage.edges = edges
       storage.layout = before.layout; storage.lanes = before.lanes; storage.final = before.final; storage.noteInputs = before.noteInputs; storage.drawing = before.drawing
     })
@@ -506,8 +514,12 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       edges = expanded
       sourceRoster = edges.map((_, at) => at)
       bundleTokens = expanded.map(row => tokens.get(row)!); bundleMembers = new Set(expanded.flatMap((row, at) => memberRows.has(row) ? [at] : []))
-      bends = 0; straight = 0; counters = undefined
-      for (const [at, edge] of edges.entries()) { addContributions(edge.presentation.style !== 'invisible', geometry.paths.pointCount[edge.path]!, 1); if (bundleJustifiesBends(at) && edge.presentation.style !== 'invisible') bends -= routePointBends(geometry.paths.pointCount[edge.path]!) }
+      bends = 0; straight = 0; selfLoops = []; counters = undefined
+      for (const [at, edge] of edges.entries()) {
+        if (edge.presentation.source === edge.presentation.target) selfLoops.push(at)
+        addContributions(edge.presentation.style !== 'invisible', geometry.paths.pointCount[edge.path]!, 1)
+        if (bundleJustifiesBends(at) && edge.presentation.style !== 'invisible') bends -= routePointBends(geometry.paths.pointCount[edge.path]!)
+      }
       const indices = new Map(edges.map((edge, at) => [edge, at]))
       for (const fan of fans) retainBundles(fan.map(row => indices.get(row)!))
       storage.graph = graph; storage.nodes = nodes; storage.groups = groups; storage.edges = edges
