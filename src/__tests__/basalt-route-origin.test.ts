@@ -149,6 +149,21 @@ function constructedBus(): RouteStorage {
   return state
 }
 
+test('a budget reread restores the captured slab values even when a source copy kept the original references', () => {
+  const state = routeSource(simple), path = state.edges[0]!.path
+  state.setRoute(0, [{ x: 0, y: 1 }, { x: 10, y: 1 }])
+  state.setLabel(0, { x: 0, y: 1 })
+  const copy = state.beginSourceValueCopy()
+  state.setRoute(0, [{ x: -0, y: 1 }, { x: 10, y: 1 }])
+  state.setLabel(0, { x: -0, y: 1 })
+  // Port-lane publication compares coordinates with !== and keeps the old references.
+  copy.publish(() => false, () => false)
+  const slabX = () => [state.geometry.points.x[state.geometry.paths.pointStart[path]!], state.geometry.points.x[state.edges[0]!.label!]]
+  expect(slabX()).toEqual([-0, -0])
+  state.readRoutes(state.captureRoutes(), () => expect(slabX()).toEqual([0, 0]))
+  expect(slabX()).toEqual([-0, -0])
+})
+
 test('the contract allowance reads the original bus and anchors without losing the proposed identities', () => {
   const state = constructedBus(), path = state.edges[0]!.path
   const original = state.pathPoints(path), witness = state.bundleBeforeRewrite(0)

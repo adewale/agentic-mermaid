@@ -405,8 +405,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         for (const [at, row] of captured.entries()) {
           const current = edges[at]!
           if (current !== row.edge) { remember(() => { edges[at] = current }); edges[at] = row.edge }
-          if (row.points !== pathValues[row.edge.path]) storage.setRoute(at, row.points)
-          if (row.label && row.label !== pointValues[row.edge.label!]) setPoint(row.edge.label!, { owner: row.edge.owner, role: 'text-anchor', x: row.label.x, y: row.label.y }, row.label)
+          // A port-lane source copy may keep an old reference for -0 vs +0.
+          // Let the slab check exact coordinates before reusing counts.
+          storage.setRoute(at, row.points)
+          if (row.label) setPoint(row.edge.label!, { owner: row.edge.owner, role: 'text-anchor', x: row.label.x, y: row.label.y }, row.label)
           const undo = checkpointConstructedGeometry(bundleTokens[at]!), oldBends = bendContribution(at)
           row.restoreConstruction()
           const delta = bendContribution(at) - oldBends; bends += delta
