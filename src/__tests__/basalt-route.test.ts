@@ -494,6 +494,38 @@ test('constructed slab bundle evidence follows stable path ownership through lab
   expect(state.bundleBeforeRewrite(0)).toBe(witness)
 })
 
+test('claimed bends follow sibling loop nesting and bundle overrides across nested rollbacks', async () => {
+  const { measureRouteFinishingMetrics } = await import('../basalt/graph/route/contract-metrics.ts')
+  const state = routeSource('flowchart LR\nA --> A\nA --> A')
+  const bends = () => measureRouteFinishingMetrics(state).bends
+  const loop = (width: number, height: number) => [
+    { x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height },
+    { x: width / 2, y: height }, { x: width / 2, y: height / 2 }, { x: 0, y: height / 2 },
+  ]
+  state.setRoute(0, loop(40, 40))
+  state.setRoute(1, loop(20, 20))
+  expect(bends()).toBe(8)
+  state.retainBundles([0, 1])
+  expect(bends()).toBe(0)
+  for (const edgeIndex of [0, 1]) {
+    state.setRouteCertificate(edgeIndex, { edgeIndex, routeClass: 'self-loop', invariant: 'self-loop', bendCount: 4 })
+    expect(bends()).toBe(4) // One full loop, then two nested loops capped at two each.
+  }
+  const outer = state.checkpoint()
+  state.setRoute(1, loop(60, 20)) // Same vertex count, neither loop encloses the other.
+  expect(bends()).toBe(8)
+  const inner = state.checkpoint()
+  state.clearRouteCertificate(0)
+  expect(bends()).toBe(4)
+  state.commit(inner)
+  state.rollback(outer)
+  expect(bends()).toBe(4)
+  state.clearRouteCertificate(1)
+  expect(bends()).toBe(4)
+  state.clearRouteCertificate(0)
+  expect(bends()).toBe(0)
+})
+
 test('official flowchart83 constructs the actual four-route bus and restores trial ranges plus ownership on rollback', async () => {
   const { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } = await import('../basalt/graph/route/index.ts')
   const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#83')!.source
