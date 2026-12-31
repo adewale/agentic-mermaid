@@ -46,6 +46,7 @@ import { accessibilitySerializationProblem, ensureAccessibilityLines } from './a
 import { renderErrorOrigin } from './error-origin.ts'
 import { builtinFamilyMetadata, extractLabelsGeneric, getFamily } from './families.ts'
 import { detectsFlowchartFamily, familyRoutingRevision } from '../shared/family-router.ts'
+import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact, retainVerifiedLayout } from './family-layouts.ts'
 import { flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
@@ -75,12 +76,26 @@ import type { PositionedC4Diagram } from '../basalt/families/c4/layout.ts'
 import { c4DiagnosticMessage } from '../c4/parser.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 
-function familyConfigShapeWarnings(d: ValidDiagram): LayoutWarning[] {
+// For a captured wrapper without directives, canonicalWrapperConfig reads
+// only the authored wrapper and the pinned family. Consecutive body edits
+// often keep both. Remember one completed success, never the parsed graph,
+// config, warnings or an interrupted result. Only freshly read source is
+// eligible. Caller-owned metadata and directive callbacks still run in full.
+let acceptedWrapper: string | undefined
+
+function familyConfigShapeWarnings(d: ValidDiagram, fromSource: boolean): LayoutWarning[] {
   const roots: unknown[] = [d.meta.frontmatter, ...d.meta.initDirectives.map(directive => directive.parsed)]
   const family = getFamily(d.kind)
   const warnings: LayoutWarning[] = familyConfigDiagnostics(d.kind, roots, family?.config, family?.configDiagnostics)
-  try { canonicalWrapperConfig(d.meta, d.kind) }
-  catch (error) { warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'mermaid_wrapper_config', message: error instanceof Error ? error.message : String(error) }) }
+  const wrapper = fromSource && family && isOwnedFamily(family) && d.meta.frontmatter && d.meta.initDirectives.length === 0
+    ? d.meta.wrapperSource : undefined
+  // Serialize the bounded key so a captured substring cannot retain a large body.
+  const key = wrapper && wrapper.length <= 4096 ? `${familyRoutingRevision()}\u0000${d.kind}\u0000${JSON.stringify(wrapper)}` : undefined
+  if (key !== undefined && key === acceptedWrapper) return warnings
+  try {
+    canonicalWrapperConfig(d.meta, d.kind)
+    if (key !== undefined) acceptedWrapper = key
+  } catch (error) { warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'mermaid_wrapper_config', message: error instanceof Error ? error.message : String(error) }) }
   return warnings
 }
 
@@ -837,6 +852,10 @@ function quadrantHiddenLabelWarnings(positioned: VerificationArtifact): LayoutWa
 }
 
 export function configWarningsForDiagram(d: ParsedDiagram): LayoutWarning[] {
+  return diagramConfigWarnings(d, false)
+}
+
+function diagramConfigWarnings(d: ParsedDiagram, fromSource: boolean): LayoutWarning[] {
   if (d.body.kind === 'preserved') return []
   if (d.body.kind === 'extension') {
     const family = getFamily(d.kind)
@@ -844,7 +863,7 @@ export function configWarningsForDiagram(d: ParsedDiagram): LayoutWarning[] {
   }
   const builtin = d as ValidDiagram
   const familySpecific = builtin.kind === 'gantt' ? ganttTodayMarkerWarnings(builtin) : []
-  return dedupedConcat(familySpecific, familyConfigShapeWarnings(builtin))
+  return dedupedConcat(familySpecific, familyConfigShapeWarnings(builtin, fromSource))
 }
 
 /**
@@ -891,7 +910,7 @@ function verifyStructure(parsed: ParsedDiagram, opts: VerifyOptions, positioned:
   // dead-code gap where `FamilyDescriptor.verify` was declared but never invoked.
   const metaWarnings = cleanupWarningsForDiagram(parsed, authored)
   const dispatchedWarnings = dispatchFamilyVerify(parsed, opts, positioned)
-  const configWarnings = configWarningsForDiagram(parsed)
+  const configWarnings = diagramConfigWarnings(parsed, authored !== undefined)
   if (parsed.body.kind === 'extension') {
     return verifyExtension(parsed as ExtensionValidDiagram, cap, opts, dedupedConcat(dedupedConcat(metaWarnings, dispatchedWarnings), configWarnings), positioned)
   }

@@ -293,6 +293,18 @@ describe('wrapper fidelity (1C): canonical synthesis on demand', () => {
     expect(() => canonicalWrapperConfig(meta, badFamily)).toThrow('family read too early')
   })
 
+  test('body edits keep independent wrapper, in-body init and syntax diagnostics', () => {
+    const wrapper = '---\ntitle: Example\nconfig:\n  theme: base\n---\n'
+    const bad = '  themeVariables:\n    primaryColor: notacolor'
+    const source = wrapper + 'flowchart LR\nA-->B'
+    const finding = expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'mermaid_wrapper_config' })
+    expect(verifyMermaid(source).ok).toBe(true)
+    expect(verifyMermaid(wrapper + 'flowchart LR\nA -->').ok).toBe(false)
+    expect(verifyMermaid(source + '\n%%{init: {"themeVariables":{"primaryColor":"notacolor"}}}%%').warnings).toContainEqual(finding)
+    expect(verifyMermaid(source.replace('  theme: base', '  theme: base\n' + bad)).warnings).toContainEqual(finding)
+    expect(verifyMermaid(source + '\nB-->C').ok).toBe(true)
+  })
+
   test('verification retains caller directive-array callback failures for empty wrappers', () => {
     const parsed = parseMermaid('flowchart LR\n  A --> B')
     if (!parsed.ok) throw new Error('Expected captured wrapper')
