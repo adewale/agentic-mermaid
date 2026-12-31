@@ -1283,7 +1283,9 @@ class HierarchicalLayerSweep {
     for (const record of this.records) record.getBestSweep()?.transfer(record.graph.layers!)
   }
   private setCurrentBest(): void { for (const record of this.changed) record.currentBest = new SweepCopy(record.order) }
-  private saveChangedGraphs(): void { for (const record of this.changed) record.best = new SweepCopy(record.currentBest!) }
+  // The next sweep replaces currentBest. The snapshot's rows and port
+  // order stay private and transfer writes only to the live graph.
+  private saveChangedGraphs(): void { for (const record of this.changed) record.best = record.currentBest }
   private count(record: GraphInfoHolder, modelOrder: boolean): number {
     let influence = 0
     if (modelOrder && record.context.strategy !== 'NONE') {
@@ -1475,23 +1477,19 @@ class SweepCopy {
   readonly firstLayer: readonly Node[]
   readonly lastLayer: readonly Node[]
   private readonly rows: readonly SavedSweepRow[]
-  private ports = new Map<Node, Port[]>()
-  constructor(order: Order | SweepCopy) {
-    if (order instanceof SweepCopy) {
-      this.firstLayer = order.firstLayer; this.lastLayer = order.lastLayer
-      this.rows = order.rows
-      this.ports = new Map(order.ports)
-    } else {
-      this.firstLayer = order[0]?.slice() ?? []
-      this.lastLayer = order.length > 1 ? order[order.length - 1]!.slice() : this.firstLayer
-      this.rows = order.map((layer, index) => {
-        if (index === 0) return this.firstLayer
-        if (index + 1 === order.length) return this.lastLayer
-        if (layer.length <= 1) return layer.slice()
-        return saveSweepRow(layer, order[index - 1]!)
-      })
-      for (const layer of order) for (const node of layer) if (!canonicalLongEdgePorts(node)) this.ports.set(node, node.ports.slice())
-    }
+  private readonly ports: ReadonlyMap<Node, readonly Port[]>
+  constructor(order: Order) {
+    this.firstLayer = order[0]?.slice() ?? []
+    this.lastLayer = order.length > 1 ? order[order.length - 1]!.slice() : this.firstLayer
+    this.rows = order.map((layer, index) => {
+      if (index === 0) return this.firstLayer
+      if (index + 1 === order.length) return this.lastLayer
+      if (layer.length <= 1) return layer.slice()
+      return saveSweepRow(layer, order[index - 1]!)
+    })
+    const ports = new Map<Node, readonly Port[]>()
+    for (const layer of order) for (const node of layer) if (!canonicalLongEdgePorts(node)) ports.set(node, node.ports.slice())
+    this.ports = ports
   }
   transfer(order: Order): void {
     const update = new Set<Node>()
