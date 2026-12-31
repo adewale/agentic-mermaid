@@ -5,7 +5,7 @@ import type { Geometry, MarkPaint } from './scene/ir.ts'
 import { STROKE_WIDTHS } from './styles.ts'
 import { noteOutline } from './note-outline.ts'
 import type { Point, PortSide, PositionedNode } from './types.ts'
-import { recordRevision, sameRevision, type RecordRevision } from './shared/record-revision.ts'
+import { recordRevision, sameRevision } from './shared/record-revision.ts'
 import { rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
 import { visitTypedPathSegments } from './scene/bounds.ts'
 import { EXACT_INK, pointOnRoutingBoundary, type ExactInk, type ShapeRoutingBoundary } from './shape-boundary-contact.ts'
@@ -49,15 +49,33 @@ export interface ShapeRoutingProfile {
   sides: Readonly<Record<PortSide, ShapeSideAttachment>>
 }
 
+// Only these eight fields reach buildRoutingProfile. The node can also
+// carry large mutable text, placement and annotation records. Keep those
+// out of the invalidation walk. Inline styles can change in place.
+function routingInputs(node: ShapeRoutingInput) {
+  const { x, y, width, height, shape, semanticShape, borders, inlineStyle } = node
+  return { x, y, width, height, shape, semanticShape, borders,
+    inlineStyle: inlineStyle === undefined ? undefined : recordRevision(inlineStyle),
+  } satisfies Record<keyof ShapeRoutingInput, unknown>
+}
+
+function sameRoutingInputs(prior: ReturnType<typeof routingInputs>, node: ShapeRoutingInput): boolean {
+  return Object.is(node.x, prior.x) && Object.is(node.y, prior.y)
+    && Object.is(node.width, prior.width) && Object.is(node.height, prior.height)
+    && node.shape === prior.shape && node.semanticShape === prior.semanticShape && node.borders === prior.borders
+    && (prior.inlineStyle === undefined ? node.inlineStyle === undefined
+      : node.inlineStyle !== undefined && sameRevision(prior.inlineStyle, node.inlineStyle))
+}
+
 interface CachedShapeRoutingProfile {
   /** Absent for a fixed shape: the object is the check. */
-  revision?: RecordRevision
+  revision?: ReturnType<typeof routingInputs>
   profile: ShapeRoutingProfile
 }
 
 /** Route proofs ask for the same node profile many times. Positioned nodes do
  * move during layout, so identity alone is not a safe cache key: retain a weak
- * per-node entry and reuse it only while every field of the node is unchanged. */
+ * per-node entry and reuse it only while every routing input is unchanged. */
 const ROUTING_PROFILE_CACHE = new WeakMap<ShapeRoutingInput, CachedShapeRoutingProfile>()
 
 /** Shapes whose owner makes a new object when a field changes and never
@@ -352,9 +370,9 @@ function buildShapeOutline(node: ShapeRoutingInput, paint: Paint, cornerRadius?:
  */
 export function shapeRoutingProfile(node: ShapeRoutingInput): ShapeRoutingProfile {
   const cached = ROUTING_PROFILE_CACHE.get(node)
-  if (cached && (!cached.revision || sameRevision(cached.revision, node))) return cached.profile
+  if (cached && (!cached.revision || sameRoutingInputs(cached.revision, node))) return cached.profile
   const profile = buildRoutingProfile(node)
-  ROUTING_PROFILE_CACHE.set(node, FIXED_SHAPES.has(node) ? { profile } : { revision: recordRevision(node), profile })
+  ROUTING_PROFILE_CACHE.set(node, FIXED_SHAPES.has(node) ? { profile } : { revision: routingInputs(node), profile })
   return profile
 }
 
