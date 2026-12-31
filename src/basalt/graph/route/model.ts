@@ -368,6 +368,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     },
     bundleBeforeRewrite(at: number): BundleRouteGeometry | undefined { return constructedGeometryBeforeRewrite(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path)) },
     retainBundleAfterRewrite(at: number, before: BundleRouteGeometry | undefined): void {
+      if (!before) return
       const undo = checkpointConstructedGeometry(bundleTokens[at]!), oldBends = bendContribution(at)
       retainConstructedGeometryAfterRewrite(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path), before)
       const delta = bendContribution(at) - oldBends; bends += delta
@@ -376,7 +377,11 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     setRoute(at: number, values: readonly { x: number; y: number }[]): void {
       const edge = edges[at]!, count = geometry.paths.pointCount[edge.path]!, nextCount = values.length
       const beforeBends = bendContribution(at), visible = edge.presentation.style !== 'invisible'
+      const revision = geometry.revision
       replacePath(edge.path, edge.owner, values)
+      // Source identities still follow the write. The slab only advances its
+      // revision on an actual point count or coordinate change.
+      if (geometry.revision === revision) return
       const bendDelta = bendContribution(at) - beforeBends, straightDelta = visible ? routePointStraight(nextCount) - routePointStraight(count) : 0
       if (bendDelta || straightDelta) {
         bends += bendDelta; straight += straightDelta
@@ -397,9 +402,9 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       try {
         for (const [at, row] of captured.entries()) {
           const current = edges[at]!
-          remember(() => { edges[at] = current }); edges[at] = row.edge
-          storage.setRoute(at, row.points)
-          if (row.label) setPoint(row.edge.label!, { owner: row.edge.owner, role: 'text-anchor', x: row.label.x, y: row.label.y }, row.label)
+          if (current !== row.edge) { remember(() => { edges[at] = current }); edges[at] = row.edge }
+          if (row.points !== pathValues[row.edge.path]) storage.setRoute(at, row.points)
+          if (row.label && row.label !== pointValues[row.edge.label!]) setPoint(row.edge.label!, { owner: row.edge.owner, role: 'text-anchor', x: row.label.x, y: row.label.y }, row.label)
           const undo = checkpointConstructedGeometry(bundleTokens[at]!), oldBends = bendContribution(at)
           row.restoreConstruction()
           const delta = bendContribution(at) - oldBends; bends += delta
