@@ -82,9 +82,9 @@ function viewportCandidateBindings<T, Request extends ResolvedRenderRequest | un
  * optimization and decision observers around the hook. */
 export function layoutRouteGraphFromContext(family: 'flowchart' | 'state', context: FamilyLayoutContext): PositionedGraph {
   const scope = routeGraphContextScope(family, context)
-  if (scope.layoutKind === 'swimlane') return scope.withSwimlane(drawing => retainRouteDrawing(drawing, swimlanePositionedGraph(drawing)))
+  if (scope.layoutKind === 'swimlane') return scope.withSwimlane(drawing => retainRouteDrawing(drawing, swimlanePositionedGraph(drawing), scope.source()))
   const title = frontmatterTitle(context.source.frontmatter), padding = context.renderOptions.padding ?? DEFAULTS.padding
-  const search = viewportCandidateBindings<PositionedGraph, undefined>(trial => finishPositionedGraph(retainedRoutePositionedGraph(trial.selected().read())),
+  const search = viewportCandidateBindings<PositionedGraph, undefined>(trial => finishPositionedGraph(retainedRoutePositionedGraph(trial.selected().read(), scope.source())),
     produced => projectRouteTitle(produced.state, produced.canvas, title, padding))
   return scope.withViewportCandidateSearch(search.place, search.read, search.use)
 }

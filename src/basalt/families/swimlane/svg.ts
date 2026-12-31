@@ -11,7 +11,7 @@ import { familyLayoutPolicy, retainRequestGraphLayoutDecision, withRequestLayout
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
 import { measureRenderStage, withRenderStageContinuation } from '../../../render-stages.ts'
 import { observeCache } from '../../../performance-observations.ts'
-import { authoredWidthsWritable } from '../../graph/authored-widths.ts'
+import { authoredWidthsWritable, graphCertificateSource } from '../../graph/authored-widths.ts'
 import { swimlaneFinalCheck } from '../../graph/final-fields.ts'
 import { withWrittenGraphSvgPaint, writeRouteGraphSvg } from '../../svg/graph-document.ts'
 import { swimlaneDrawing, swimlaneGraph } from './layout.ts'
@@ -42,6 +42,7 @@ function swimlanePlan(request: ResolvedRenderRequest): SwimlanePlan | undefined 
  * write. */
 export const stagedSwimlaneWriter: StagedSvgWriter<SwimlanePlan> = {
   eligible: swimlaneStagingEligible,
+  certificateSource: graphCertificateSource,
   prepare: swimlanePlan,
   draw: drawSwimlaneSvg,
 }

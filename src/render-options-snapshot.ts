@@ -104,19 +104,15 @@ let scoped: StagedGraphicalRenderer | undefined
  * whether the writer draws a request: `prepare` returns what it prepared from
  * an eligible request's source, or undefined for a source the writer cannot
  * write. `draw` draws a request so prepared and cannot decline it. The
- * writer's renderer is `stagedWriterRenderer(writer)` and the dispatch asks
- * it through the same parts, so what the output cache asks about a request
- * (stagedWriterServes, stagedWriterDrawing) is the decision its render
- * makes. */
+ * writer's renderer is `stagedWriterRenderer(writer)`. Its certificate source
+ * for a positioned drawing follows that same preparation decision, where
+ * known, without preparing the source again. */
 export interface StagedSvgWriter<Plan> {
   eligible(request: ResolvedRenderRequest): boolean
   prepare(request: ResolvedRenderRequest): Plan | undefined
+  certificateSource?(request: ResolvedRenderRequest, positioned: object): 'writer' | 'positioned' | 'unknown'
   /** `closeLayout` ends the 'layout' stage, which preparing began. */
   draw(request: ResolvedRenderRequest, plan: Plan, diagnostics: OutputSecurityDiagnostic[], closeLayout: () => void): ResolvedGraphicalExecution
-}
-/** Whether `writer` draws `request`: what it prepared to, else undefined. */
-export function stagedWriterServes<Plan>(writer: StagedSvgWriter<Plan>, request: ResolvedRenderRequest): Plan | undefined {
-  return writer.eligible(request) ? writer.prepare(request) : undefined
 }
 /** The renderer of a writer: its drawing of a request it serves, else
  * undefined. Preparing an eligible request's source is layout work: the
@@ -160,17 +156,20 @@ export function installStagedGraphicalRenderer<Plan>(writer: StagedSvgWriter<Pla
   if (!stagedWriters.some(installed => installed.writer === writer)) stagedWriters.push({ writer: writer as StagedSvgWriter<unknown>, render: stagedWriterRenderer(writer), families })
 }
 
-/** What draws a request staged on `renderer`, without drawing it: an
- * installed writer that serves it (`writer`), the positioned path, where no
- * renderer is in force or none of the family's writers serves it
- * (`positioned`), or `unknown` for a renderer in scope, whose families and
- * decisions are not known. Each installed writer is asked its own decision,
- * the one its render makes, in dispatch order. */
-export function stagedWriterDrawing(renderer: StagedGraphicalRenderer | undefined, family: string, request: ResolvedRenderRequest): 'writer' | 'positioned' | 'unknown' {
+/** Ask eligible writers, in dispatch order, who can certify the drawing.
+ * A decline leaves the next writer to decide. A scoped renderer keeps its own
+ * proof. Missing evidence or different paint can also change the viewport,
+ * so the installed writer must then produce its own SVG. */
+export function stagedWriterDrawing(renderer: StagedGraphicalRenderer | undefined, family: string, request: ResolvedRenderRequest, positioned: object): 'writer' | 'positioned' | 'unknown' | 'scoped' {
   const serving = servingStagedRenderer(renderer)
   if (serving === undefined) return 'positioned'
-  if (serving !== graphKitRenderer) return 'unknown'
-  return stagedWriters.some(installed => installed.families.includes(family) && stagedWriterServes(installed.writer, request) !== undefined) ? 'writer' : 'positioned'
+  if (serving !== graphKitRenderer) return 'scoped'
+  for (const { families, writer } of stagedWriters) {
+    if (!families.includes(family) || !writer.eligible(request)) continue
+    const source = writer.certificateSource?.(request, positioned) ?? 'unknown'
+    if (source !== 'positioned') return source
+  }
+  return 'positioned'
 }
 
 /** The staging scope now in force, to restore around a later render of the

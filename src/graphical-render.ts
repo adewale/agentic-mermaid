@@ -378,22 +378,23 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
  * (`outputDigest`). Where that request draws on the positioned path, as verify
  * does, it is verify's. Where an installed staged writer serves it (asked with
  * the writer's own decision), it is verify's without its emission charge:
- * the writer's emission charges nothing, and the same check on the same paint
- * records, started from nothing, counts only its own work. Where a renderer in
- * scope may draw it, nothing is known of its certificate and none is kept, so
- * a later receipt draws again, as after an uncached render. An entry already
+ * the writer's emission charges nothing, and the same check on matching paint
+ * records, started from nothing, counts only its own work. A scoped renderer
+ * supplies its own certificate. If paint may differ, even the repaired
+ * viewport may change, so keep no SVG in that case. An entry already
  * kept stays; verify's certificate is added to one that holds none (its bytes
  * are verify's, as the key is the same), and one that holds a certificate
  * keeps it.
  */
-export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): void {
+export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[], positioned: PositionedDiagram): void {
   if (!verifyKeeping().svg) return
   const staged = stagedRendererFor(request)
   const key = graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout()], sceneAssertionsEnabled())
   if (key === undefined) return
   const certification = rendered.layoutCertification
-  const drawing = certification && stagedWriterDrawing(staged, resolvedRenderExecutionPlanOf(request).family.id, request)
-  const layoutCertification = drawing === 'writer' ? certificationWithoutEmissionCharge(certification!) : drawing === 'positioned' ? certification : undefined
+  const drawing = stagedWriterDrawing(staged, resolvedRenderExecutionPlanOf(request).family.id, request, positioned)
+  if (drawing === 'unknown') return
+  const layoutCertification = drawing === 'writer' && certification ? certificationWithoutEmissionCharge(certification) : drawing === 'positioned' ? certification : undefined
   retainGraphicalOutput(key, { svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout), ...(layoutCertification ? { layoutCertification } : {}) }, true)
 }
 

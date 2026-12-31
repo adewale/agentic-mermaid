@@ -9,6 +9,8 @@
 
 import { readFileSync } from 'node:fs'
 import { expect, spyOn, test } from 'bun:test'
+import fc from 'fast-check'
+import { fcParameters } from './helpers/fc-parameters.ts'
 import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
 import { applyOps, layoutMermaidWithReceipt, renderMermaidPNGWithReceipt, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
@@ -449,6 +451,43 @@ test.each<[string, string, RenderOptions]>([
     expect({ label, drawnAgain, ...read }).toEqual({ label, drawnAgain: 0, plain: cold, certify: cold })
   })
 }))
+
+// A staged writer can omit ink that the positioned draw counted before
+// resolving its colours. Both can write the same SVG. Test the full receipt
+// across lookup, promotion of an unread preview, and a second read.
+test('verify preserves cold staged receipts across paint changes and late reads', () => asPackaged(() => {
+  const graph = 'flowchart LR\nA-->|a|B', state = 'stateDiagram-v2\nA-->B: hi'
+  const lane = 'swimlane-beta\nsubgraph Sales\nA[Sales]\nB[Lead]\nend', agent = 'agentflow-beta TB\nA["A"] --> B["B"]'
+  const scenario = fc.record({
+    source: fc.constantFrom(graph, state, lane, agent, graph + '\nstyle A stroke-width:120px', graph + '\nlinkStyle 0 stroke-width:200px'),
+    key: fc.constantFrom('bg', 'fg', 'border', 'line', 'accent'),
+    paint: fc.constantFrom('#0000', '#fff8', 'transparent', 'none', 'rgba(0,0,0,0)', '#f00', '#000000'),
+    preview: fc.boolean(),
+  })
+  let id = 0
+  fc.assert(fc.property(scenario, ({ source, key, paint, preview }) => {
+    const unique = `${source}\n%% verify paint ${++id}`
+    const options: RenderOptions = { [key]: paint, padding: 0 }
+    const render = () => renderMermaidSVGWithReceipt(unique, options)
+    const cold = withCache(false, () => JSON.stringify(render()))
+    withCache(true, () => {
+      const earlier = preview ? render() : undefined
+      verifyMermaid(unique, { renderOptions: options })
+      expect(JSON.stringify(render())).toEqual(cold)
+      if (earlier) expect(JSON.stringify(earlier)).toEqual(cold)
+      expect(JSON.stringify(render())).toEqual(cold)
+    })
+  }), fcParameters({
+    numRuns: 32,
+    examples: [
+      [{ source: graph, key: 'bg', paint: '#0000', preview: false }],
+      [{ source: state, key: 'border', paint: 'transparent', preview: true }],
+      [{ source: lane, key: 'bg', paint: '#fff8', preview: false }],
+      [{ source: agent, key: 'line', paint: 'none', preview: true }],
+      [{ source: graph + '\nstyle A stroke-width:120px', key: 'border', paint: '#0000', preview: false }],
+    ],
+  }))
+}), 120_000)
 
 // Review R72-1: the byte bound is judged from what a render would keep, so a
 // route nothing draws (an invisible link) counts as a drawn one does. At a
