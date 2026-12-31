@@ -57,6 +57,12 @@ export interface CheckMermaidResult {
 
 /** Facts for a parsed diagram. Output is sorted, de-duplicated, and single-line. */
 export function describeMermaidFacts(d: ParsedDiagram): string[] {
+  return Array.from(mermaidFactSet(d)).sort()
+}
+
+/** Serialization compares membership. Ordering is observable only for the
+ * facts we publish or report as a difference. */
+export function mermaidFactSet(d: ParsedDiagram): Set<string> {
   const out: string[] = []
   add(out, `family ${d.kind}`)
   if (d.meta.accessibility.title) add(out, `accessibility title ${clean(d.meta.accessibility.title)}`)
@@ -304,7 +310,7 @@ export function describeMermaidFacts(d: ParsedDiagram): string[] {
       void _never
     }
   }
-  return Array.from(new Set(out)).sort()
+  return new Set(out)
 }
 
 /** Parse then emit facts. Parse failures are explicit Result errors. */
@@ -745,12 +751,13 @@ function edgeFact(from: string, to: string, label?: string): string {
 }
 
 function add(out: string[], fact: string): void {
-  out.push(fact.replace(/\s+$/g, ''))
+  out.push(fact.trimEnd())
 }
 
 function clean(value: unknown): string {
-  return String(value ?? '')
-    .trim()
+  const text = String(value ?? '').trim()
+  if (!/[\r\n\t]/.test(text)) return text
+  return text
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .replace(/\n/g, '\\n')

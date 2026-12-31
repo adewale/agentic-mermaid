@@ -8,7 +8,7 @@
 // a diagram it is given.
 // ============================================================================
 
-import { describeMermaidFacts } from './facts.ts'
+import { mermaidFactSet } from './facts.ts'
 import type { ParsedDiagram } from './types.ts'
 
 const SHOWN = 3
@@ -17,11 +17,12 @@ const SHOWN = 3
  * it) loses and the facts it gains; both empty when they state the same
  * diagram. Throws when the facts of `intended` cannot be read. */
 export function serializationFactDrift(intended: ParsedDiagram, reread: ParsedDiagram): { lost: string[]; gained: string[] } {
-  const expected = describeMermaidFacts(intended)
-  const actual = describeMermaidFacts(reread)
-  const have = new Set(actual)
-  const want = new Set(expected)
-  return { lost: expected.filter(fact => !have.has(fact)), gained: actual.filter(fact => !want.has(fact)) }
+  const want = mermaidFactSet(intended)
+  const have = mermaidFactSet(reread)
+  const lost: string[] = [], gained: string[] = []
+  for (const fact of want) if (!have.has(fact)) lost.push(fact)
+  for (const fact of have) if (!want.has(fact)) gained.push(fact)
+  return { lost: lost.sort(), gained: gained.sort() }
 }
 
 /** The lost and gained facts in words, a few of each. */
