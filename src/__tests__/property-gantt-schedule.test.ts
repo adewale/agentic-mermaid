@@ -101,7 +101,7 @@ describe('gantt scheduler properties (generated DAGs)', () => {
       tasks.forEach((t, i) => {
         if (!t.afterRefs || t.afterRefs.length === 0) return
         const latestRefEnd = Math.max(...t.afterRefs.map(r => s.tasks[r]!.end))
-        expect(s.tasks[i]!.start).toBe(latestRefEnd)
+        expect<number>(s.tasks[i]!.start).toBe(latestRefEnd)
       })
     }), fcParameters({ numRuns: 80 }))
   })
@@ -246,8 +246,8 @@ describe('gantt scheduler properties (generated DAGs)', () => {
       const analysis = s.analysis!
       const projectStart = Math.min(...s.tasks.map(t => t.start))
       const projectEnd = Math.max(...s.tasks.map(t => t.end))
-      expect(analysis.projectStart).toBe(projectStart)
-      expect(analysis.projectEnd).toBe(projectEnd)
+      expect<number>(analysis.projectStart).toBe(projectStart)
+      expect<number>(analysis.projectEnd).toBe(projectEnd)
 
       const successors = tasks.map((): number[] => [])
       const hasAfterDep = new Set<number>()

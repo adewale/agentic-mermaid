@@ -1,8 +1,8 @@
 import type { RouteStorage } from './model.ts'
-import { hasUnexplainedRouteBends, labelRouteRelation, nodeBodiesOverlap, onShapeOutline, rubricSegmentIsDiagonal } from '../../../layout-rubric.ts'
+import { hasUnexplainedRouteBends, labelRouteRelation, nodeBodiesOverlap, onShapeOutline, routeSegmentThroughNode, rubricSegmentIsDiagonal } from '../../../layout-rubric.ts'
 import { invalidEndpointApproaches } from '../../../layout/route-geometry.ts'
 import { findRouteHitchesGeometry } from '../../../route-finishing.ts'
-import { routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../../shape-footprint-crossing.ts'
+import { routeBounds, routeMissesShapeBox } from '../../../shape-footprint-crossing.ts'
 import { rectangleFromSize } from '../../../shared/rectangle.ts'
 import type { Rectangle } from '../../../shared/rectangle.ts'
 import { createRouteAuditLanes } from './contract-lanes.ts'
@@ -42,14 +42,15 @@ export function routeHardRecordCount(storage: RouteStorage): number {
       if (relation.best > relation.allow && !relation.beside) count++
     }
   }
-  // Exactly one record per foreign route/node pair with any interior segment.
+  // Exactly one record per route/node pair the route runs through, by the
+  // rubric's own rule (its end nodes included, but for their port segments).
   // Invisible routes remain in this and every outline/diagonal/raw-bend rule.
   for (const at of edges) {
     const row = input.edges[at]!, edge = row.presentation, points = input.pathPoints(row.path), bounds = routeBounds(points)
     for (const node of near(bounds)) {
       const body = shape(node), id = input.nodes[node]!.source.id
-      if (id === edge.source || id === edge.target || routeMissesShapeBox(bounds, body)) continue
-      for (let segment = 1; segment < points.length; segment++) if (segmentThroughShape(points[segment - 1]!, points[segment]!, body)) { count++; break }
+      if (routeMissesShapeBox(bounds, body)) continue
+      if (routeSegmentThroughNode(points, body, id === edge.source, id === edge.target) > 0) count++
     }
   }
   for (const at of nodes) {

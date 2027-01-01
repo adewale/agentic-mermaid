@@ -10,6 +10,7 @@ import type { PaintPathRingSegments } from './paint-certification.ts'
 import type { SketchPaintEvidence, SketchPaintLeaf } from './sketch-evidence.ts'
 import { conditionalPaint } from './paint-viewport.ts'
 import { hasDomSvgIdentityRole, inlineLabelDataId } from './identity.ts'
+import { CONNECTOR_LABEL_HALO } from './svg-writer.ts'
 
 export interface ScenePaintPrimitive {
   readonly key: string
@@ -430,7 +431,7 @@ export function leafPaintBounds(node: Exclude<SceneNode, { kind: 'group' }>, par
 
 /** An inline connector label's paint bounds under its connector's matrix. */
 function inlineLabelPaintBounds(label: ConnectorMark['labels'][number], matrix: AffineMatrix, groupOpacity: number) {
-  const paint = { ...label.paint, ...(label.halo ? { stroke: label.halo.color ?? 'var(--bg)', strokeWidth: String(label.halo.width) } : {}) }
+  const paint = { ...label.paint, ...(label.halo ? { stroke: label.halo.color ?? CONNECTOR_LABEL_HALO, strokeWidth: String(label.halo.width) } : {}) }
   const hidden = groupOpacity === 0 || !textPaints(hasDisplayedText(label.block, label.text), paint)
   const local = hidden ? undefined : connectorInlineLabelVisualBounds(label)
   const [la, lb, lc, ld, le, lf] = matrix

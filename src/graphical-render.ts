@@ -371,7 +371,9 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
  * answered without laying the source out again. The key holds the request's
  * resolved inputs, so a request with other inputs never reads the entry. The
  * drawing is the one the ordinary pipeline writes (the staged writer and the
- * Scene drawing agree, and Scene checks and an asked certificate change no
+ * Scene drawing agree: each reads every paint as the document writes it,
+ * resolved by the one colour resolution, so a paint written invisible is
+ * invisible to both; and Scene checks and an asked certificate change no
  * byte). Its certificate is kept where it is the one the ordinary request's
  * receipt computes, so a later receipt reads it without drawing again (plan
  * decisions 104(2) and 106(3)); the receipt names its own bytes

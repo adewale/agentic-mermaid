@@ -39,16 +39,21 @@ export function isForbiddenJsonConfigKey(key: string): boolean {
   return key === '__proto__' || key === 'prototype' || key === 'constructor'
 }
 
+/** Where a snapshot walk stores the copy of the value it visits. */
+type CopySlot = { readonly target: object; readonly key: string | number }
+
 type VisitFrame = {
   readonly kind: 'visit'
   readonly value: unknown
   readonly path: readonly (string | number)[]
   readonly depth: number
+  readonly into?: CopySlot
 }
 
 type ExitFrame = {
   readonly kind: 'exit'
   readonly value: object
+  readonly copy?: object
 }
 
 type AdmissionFrame = VisitFrame | ExitFrame
@@ -68,10 +73,39 @@ export function validateJsonConfigAdmission(
   initialPath: readonly (string | number)[] = [],
   options: JsonConfigAdmissionOptions = {},
 ): JsonConfigAdmissionProblem[] {
+  return walkJsonConfig(value, initialPath, options, undefined)
+}
+
+/**
+ * Admit a caller-owned JSON-shaped value and return a deep-frozen copy, in
+ * one walk under the same budget. Only own enumerable data properties are
+ * read, each once per occurrence and through its descriptor, so an accessor
+ * never runs and a Proxy cannot answer a second read differently: the copy
+ * is exactly what was checked. An accessor, a symbol key or a custom array
+ * property is refused.
+ */
+export function snapshotJsonConfigAdmission(value: unknown, context: string): unknown {
+  const holder: { root?: unknown } = {}
+  const problems = walkJsonConfig(value, [], {}, { target: holder, key: 'root' })
+  if (problems.length > 0) throw new JsonConfigAdmissionError(context, problems)
+  return holder.root
+}
+
+function placeCopy(slot: CopySlot | undefined, value: unknown): void {
+  if (slot) Object.defineProperty(slot.target, slot.key, { value, enumerable: true, writable: true, configurable: true })
+}
+
+function walkJsonConfig(
+  value: unknown,
+  initialPath: readonly (string | number)[],
+  options: JsonConfigAdmissionOptions,
+  root: CopySlot | undefined,
+): JsonConfigAdmissionProblem[] {
   const limits = JSON_CONFIG_ADMISSION_LIMITS
   const problems: JsonConfigAdmissionProblem[] = []
   const active = new WeakSet<object>()
-  const stack: AdmissionFrame[] = [{ kind: 'visit', value, path: initialPath, depth: 0 }]
+  const snapshot = root !== undefined
+  const stack: AdmissionFrame[] = [{ kind: 'visit', value, path: initialPath, depth: 0, into: root }]
   let nodes = 0
   let textCharacters = 0
   let textBytes = 0
@@ -121,10 +155,82 @@ export function validateJsonConfigAdmission(
     }
   }
 
+  const ownDataMessage = 'must contain only enumerable data properties'
+  // A snapshot reads each container through its own descriptors: once for
+  // its keys, once per key, and never through a getter.
+  const visitOwnArray = (frame: VisitFrame, current: object): void => {
+    const lengthDescriptor = Reflect.getOwnPropertyDescriptor(current, 'length')
+    const length = lengthDescriptor && 'value' in lengthDescriptor ? lengthDescriptor.value as unknown : undefined
+    if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+      addProblem('JSON_NON_PLAIN_OBJECT', frame.path, 'must be a plain JSON array')
+      return
+    }
+    if (length > limits.maxItemsPerContainer) {
+      addProblem('JSON_ITEM_LIMIT', frame.path, `must contain at most ${limits.maxItemsPerContainer} items`, true)
+      return
+    }
+    const keys = Reflect.ownKeys(current)
+    if (keys.length > length + 1 || keys.some(key => key !== 'length' && (typeof key !== 'string' || !/^(?:0|[1-9]\d*)$/.test(key) || Number(key) >= length))) {
+      addProblem('JSON_NON_PLAIN_OBJECT', frame.path, 'must not define custom array properties')
+      return
+    }
+    const copy = new Array<unknown>(length)
+    placeCopy(frame.into, copy)
+    active.add(current)
+    stack.push({ kind: 'exit', value: current, copy })
+    for (let index = length - 1; index >= 0; index--) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(current, String(index))
+      if (!descriptor) {
+        addProblem('JSON_SPARSE_ARRAY', [...frame.path, index], 'must not be a sparse array')
+        continue
+      }
+      if (!('value' in descriptor) || !descriptor.enumerable) {
+        addProblem('JSON_NON_PLAIN_OBJECT', [...frame.path, index], ownDataMessage)
+        continue
+      }
+      stack.push({ kind: 'visit', value: descriptor.value, path: [...frame.path, index], depth: frame.depth + 1, into: { target: copy, key: index } })
+    }
+  }
+  const visitOwnRecord = (frame: VisitFrame, current: object): void => {
+    if (!isPlainRecord(current)) {
+      addProblem('JSON_NON_PLAIN_OBJECT', frame.path, 'must be a plain JSON object')
+      return
+    }
+    const keys = Reflect.ownKeys(current)
+    if (keys.length > limits.maxItemsPerContainer) {
+      addProblem('JSON_ITEM_LIMIT', frame.path, `must contain at most ${limits.maxItemsPerContainer} properties`, true)
+      return
+    }
+    const copy: Record<string, unknown> = {}
+    placeCopy(frame.into, copy)
+    active.add(current)
+    stack.push({ kind: 'exit', value: current, copy })
+    for (let index = keys.length - 1; index >= 0; index--) {
+      const key = keys[index]!
+      if (typeof key !== 'string') {
+        addProblem('JSON_NON_PLAIN_OBJECT', frame.path, 'must not contain symbol keys')
+        continue
+      }
+      const childPath = [...frame.path, key]
+      chargeText(key, childPath)
+      if (isForbiddenJsonConfigKey(key)) {
+        addProblem('JSON_PROTOTYPE_KEY', childPath, 'uses a forbidden prototype key')
+        continue
+      }
+      const descriptor = Reflect.getOwnPropertyDescriptor(current, key)
+      if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) {
+        addProblem('JSON_NON_PLAIN_OBJECT', childPath, ownDataMessage)
+        continue
+      }
+      stack.push({ kind: 'visit', value: descriptor.value, path: childPath, depth: frame.depth + 1, into: { target: copy, key } })
+    }
+  }
+
   while (stack.length > 0 && !stopped) {
     const frame = stack.pop()!
     if (frame.kind === 'exit') {
       active.delete(frame.value)
+      if (frame.copy) Object.freeze(frame.copy)
       continue
     }
 
@@ -149,13 +255,18 @@ export function validateJsonConfigAdmission(
     }
 
     const current = frame.value
-    if (current === null || typeof current === 'boolean') continue
+    if (current === null || typeof current === 'boolean') {
+      placeCopy(frame.into, current)
+      continue
+    }
     if (typeof current === 'string') {
       chargeText(current, frame.path)
+      placeCopy(frame.into, current)
       continue
     }
     if (typeof current === 'number') {
       if (!Number.isFinite(current)) addProblem('JSON_NON_JSON_VALUE', frame.path, nonJsonValueMessage(current))
+      placeCopy(frame.into, current)
       continue
     }
     if (typeof current !== 'object') {
@@ -165,6 +276,12 @@ export function validateJsonConfigAdmission(
 
     if (active.has(current)) {
       addProblem('JSON_CYCLE', frame.path, 'must be acyclic')
+      continue
+    }
+
+    if (snapshot) {
+      if (Array.isArray(current)) visitOwnArray(frame, current)
+      else visitOwnRecord(frame, current)
       continue
     }
 

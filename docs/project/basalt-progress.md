@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 05:50 UTC, by the integrator (owner's
+Updated 1 January 2027, about 08:05 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -31,13 +31,30 @@ the remaining lanes merge and the gates are measured again on the final head.
     comparison over 31,963 sources, the Swimlane/Agentflow link check and the
     security scan pass; link warnings now name the right line in 15,048 of 15,048
     known positions (2,880 were wrong).
+- **Merged 1 January 2027, about 07:45 UTC (`basalt/admitted-values`; suite
+  22,129 pass, 0 fail; digest unchanged):**
+  - Gantt dates admitted within the Date range: every surface agrees on 2,163
+    swept sources (243 disagreed); 4 near the range end that were refused now draw.
+  - An extension parse result is read once and checked: its error list and the
+    text of any error it throws can no longer crash parse or verify (CI finding O,
+    review R100-1); its data is copied in one budgeted walk (R100-3).
+  - A route behind its own end node is uncertified (CI finding I); Basalt's
+    routing allowance uses the same rule (R100-2). A layout can be redrawn when a
+    first attempt fails: 4 real diagrams change under some options (CHANGELOG).
+- **Merged 1 January 2027, about 08:05 UTC (`basalt/settle-once` and
+  `basalt/paint-promotion` together; suite 22,150 pass, 0 fail; digest unchanged):**
+  - Decision 113(4): the CLI deadline supervisor, the MCP source executor and the
+    preview worker each settle a request exactly once, under one shared scheduler
+    property; `--output` is written in place and terminal colour survives the
+    supervisor (review round 98).
+  - Basalt's writer resolves colours through the Scene's shared functions, so a
+    render after verify returns the same public SVG as a cold one (owner's
+    correctness document P0-1; review round 99; TRANS-21 records the Scene
+    adapter's unresolved paint).
 - **Open lanes:**
-  - `basalt/settle-once` (decision 113(4)) and `basalt/paint-promotion` (P0-1):
-    done; fixing review rounds 98 and 99 before merge.
-  - Admitted values (Gantt time bounds, extension getter read once, finding I).
   - `basalt/reference-reading` (TRANS-20, with CI findings J, K, M1, M1b and the
     Flowchart `&#32;` node).
-  - Queued: decision 113(6) local Code Mode reuse.
+  - `basalt/codemode-reuse` (decision 113(6) local Code Mode reuse): started.
 
 - **State at `basalt-backend` (decisions up to 97).**
   - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,

@@ -13,9 +13,12 @@ import type { SourceEditPreservation } from '../agent/source-projection.ts'
 // ============================================================================
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, fstatSync, mkdtempSync, readFileSync, statSync, watch, writeFileSync, type Stats } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { detectColorMode } from '../ascii/ansi.ts'
+import type { ColorMode } from '../ascii/types.ts'
+import { CLI_STDOUT_TTY_ENV } from './deadline.ts'
 import { DESCRIBE_FORMATS, describeMermaid, describeMermaidTree, isDescribeFormat } from '../agent/describe.ts'
 import { describeMermaidFacts } from '../agent/facts.ts'
 import type { BuiltinFamilyId, FamilyConformanceReport } from '../agent/families.ts'
@@ -168,6 +171,16 @@ export function runPreparedCli({ args, json }: PreparedCli): number | Promise<nu
   } catch (e) {
     return reportCliFailure(args, json, e)
   }
+}
+
+/** Write an --output file in place. A name for this process's stdout
+ * (/dev/stdout) writes to the stream instead: under the deadline supervisor
+ * stdout is a socket, which cannot be opened by name. */
+function writeOutputFile(path: string, data: string | Uint8Array): void {
+  let target: Stats | undefined, stdout: Stats | undefined
+  try { target = statSync(path); stdout = fstatSync(1) } catch { /* a new file or no stdout */ }
+  if (target && stdout?.isSocket() && target.dev === stdout.dev && target.ino === stdout.ino) process.stdout.write(data)
+  else writeFileSync(path, data)
 }
 
 function reportCliFailure(args: ParsedArgs, json: boolean, e: unknown): number {
@@ -362,7 +375,7 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
   // file's bytes, it reports the write on stdout as the PNG path does.
   const artifact = typeof out === 'string' ? (out.endsWith('\n') ? out : out + '\n') : JSON.stringify({ ...out, receipt: rendered.receipt, ...layoutWarnings }) + '\n'
   if (outFile) {
-    writeFileSync(outFile, artifact)
+    writeOutputFile(outFile, artifact)
     if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: Buffer.byteLength(artifact), receipt: rendered.receipt, warnings }) + '\n')
     return EXIT_OK
   }
@@ -395,6 +408,13 @@ export interface RenderFormatResult {
   receipt: RenderRequestReceipt
 }
 
+/** Terminal colour follows the terminal the output reaches. Under the
+ * deadline supervisor stdout is a socket, so the supervisor says whether its
+ * own stdout is a terminal; TERM, COLORTERM and NO_COLOR keep their rules. */
+function cliColorMode(): ColorMode {
+  return detectColorMode({ isTTY: process.stdout.isTTY || process.env[CLI_STDOUT_TTY_ENV] === '1' })
+}
+
 export function renderSourceToFormatWithReceipt(source: string, format: string, opts: RenderFormatOptions = {}): RenderFormatResult {
   preflightCliRenderableSource(source)
   return renderPreflightedSourceToFormatWithReceipt(source, format, opts)
@@ -420,7 +440,7 @@ function renderPreflightedSourceToFormat(source: string, format: string, opts: R
   const descriptor = renderOutputForCliFormat(format)
   if (!descriptor) throw new Error(`unsupported render format: ${format}`)
   if (descriptor.id === 'ascii' || descriptor.id === 'unicode') {
-    const rendered = renderMermaidASCIIWithReceipt(source, { ...sharedOptions, useAscii: descriptor.id === 'ascii', targetWidth })
+    const rendered = renderMermaidASCIIWithReceipt(source, { ...sharedOptions, useAscii: descriptor.id === 'ascii', targetWidth, colorMode: cliColorMode() })
     return { output: rendered.text, receipt: rendered.receipt }
   }
   if (descriptor.id === 'layout') {
@@ -534,7 +554,7 @@ function cmdRenderWatch(file: string, format: string, args: ParsedArgs, json: bo
     const text = frame.output
     try {
       if (outFile) {
-        writeFileSync(outFile, text)
+        writeOutputFile(outFile, text)
         process.stderr.write(`rendered → ${outFile}\n`)
       } else process.stdout.write(text + (text.endsWith('\n') ? '' : '\n'))
     } catch (e) {
@@ -584,7 +604,7 @@ function renderPngSync(source: string, opts: PngOptions, outFile: string, json: 
   const png = rendered.png
   const drawn = drawnLayoutWarnings(rendered.receipt)
   const warnings: Array<PngRasterWarning | LayoutWarning> = [...configWarnings, ...rasterWarnings, ...drawn]
-  writeFileSync(outFile, png)
+  writeOutputFile(outFile, png)
   // The drawn layout's warnings go to stderr only without --json, as for
   // every other format; --json carries them in the envelope.
   for (const w of json ? [...configWarnings, ...rasterWarnings] : warnings) process.stderr.write(`am render --format png: warning ${w.code}: ${'message' in w ? w.message : 'configuration has no effect'}\n`)
@@ -845,7 +865,7 @@ function cmdPreview(args: ParsedArgs, json: boolean): number {
   if (!outFile && open) outFile = join(mkdtempSync(join(tmpdir(), 'am-preview-')), 'preview.html')
   if (outFile) {
     const path = resolve(outFile)
-    writeFileSync(path, html.value)
+    writeOutputFile(path, html.value)
     let opened = false
     if (open) {
       const openedResult = openPreviewFile(path)

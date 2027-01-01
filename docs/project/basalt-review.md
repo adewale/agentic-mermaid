@@ -7100,3 +7100,158 @@ R97-1 to R97-3 by probe at the head. The fixes merged on the integrator's check 
 ### R97-5. Minor (present). An optional `link` let a drawing-row producer leave it out
 - **Claim:** `RouteNode.link?` let Swimlane's hand-built rows compile without it (CI finding L).
 - **Response:** Fixed in `3f2ed1a6c`: `link: string | undefined` is a key every producer writes.
+
+## Round 98 (1 January 2027, about 04:58-05:20 UTC, pre-merge)
+
+Target: `basalt/settle-once` `b40dee42f` against `cb28bde26` (decision 113(4)). Both reviewers found the
+atomic `--output` write independently; every finding survived cross-examination.
+
+### R98-1. Important (introduced). The atomic `--output` write breaks writes that worked
+- **Where:** `src/cli/index.ts` `writeOutputFile` (temp file and rename).
+- **Claim:** a bind-mounted output file (EBUSY) and a writable file in a read-only directory now fail as
+  INTERNAL_ERROR, exit 4; the rename also replaces the owner and cuts hard links. Decision 113(4) did not ask
+  for atomic output.
+- **Response:** Fixed in `47ca006e0`: `--output` is written in place as at the base; only a path naming the
+  process's own stdout writes to the stream. A hard-link test (2 links, both names hold the new output) fails
+  at `b40dee42f`.
+
+### R98-2. Important (introduced). Terminal output loses its colour under the deadline supervisor
+- **Where:** `src/cli/deadline.ts` (child stdout piped); `detectColorMode` reads `process.stdout.isTTY`.
+- **Claim:** an interactive `am render --format unicode` draws 0 ANSI escapes with the default deadline, 40
+  with
+  `--timeout 0` and 40 at the base.
+- **Response:** Fixed in `47ca006e0`: the supervisor sets `AM_CLI_STDOUT_TTY=1` for the child only when its
+  own stdout is a terminal (and removes an inherited copy otherwise); the CLI's colour detection reads it.
+  stdout is still never inherited, so one envelope stands. An interactive unicode render draws 50 escapes with
+  the default deadline, as at the base; `NO_COLOR` and piped output draw none.
+
+### R98-3. Minor (introduced). `rasterCancelled` repeats what `superseded` records
+- **Where:** `src/browser-preview-client.ts`.
+- **Claim:** a second cancel can come only from a repeat invalidate of a superseded operation; a guard on
+  `superseded` replaces the fourth implicit boolean (decision 112(5)).
+- **Response:** Fixed in `a5326ee8f`: `rasterCancelled` is gone; `invalidate` is guarded by
+  `!active.superseded`.
+
+### R98-4. Minor (introduced). The shared preview property never makes a PNG export
+- **Where:** `src/__tests__/property-settle-once.test.ts`.
+- **Claim:** the raster handshake, where the fixed bug lived, is never generated, so the property passes at
+  the
+  base; with a weighted png action and one reply per raster it fails at the base in 300 runs.
+- **Response:** Fixed in `a5326ee8f`: a weighted `png` action, a fake worker that accepts one reply per
+  raster, and a drain loop. At the pinned seed the basalt-backend client fails after 74 cases (`raster reply 1
+  not awaited`).
+
+## Round 99 (1 January 2027, about 05:20-05:35 UTC, pre-merge)
+
+Target: `basalt/paint-promotion` `e6478a46c` against `cb28bde26` (the owner's correctness document, P0-1).
+Three findings; each survived cross-examination, which narrowed R99-1's severity from critical to important.
+
+### R99-1. Important (introduced). A compound's summary paint was written unresolved
+- **Where:** `src/basalt/svg/graph-document.ts` (the compound summary shape, about :261 and :311).
+- **Claim:** Basalt's writer wrote a compound's summary paint as recorded, not through the document's
+  colour resolver, so a render after verify returned different public SVG from a cold render (a cylinder
+  under `{border:'#0000', padding:0}`). Over the real corpus with `{fg:'#0000', line:'#0000'}`, 17 of 656
+  diagrams differed.
+- **Response:** Fixed in `ebaac552a` with R99-2: shapes and text resolve their fields once on entry through
+  the Scene's `writtenShapeFields` and `writtenTextFields`. 0 of 656 differ; three verify-then-render rows
+  and the paint property (now with compound sources) fail at `e6478a46c`.
+
+### R99-2. Minor (introduced). Colour resolution was written twice
+- **Where:** `src/basalt/svg/graph-document.ts` against `src/scene/marks.ts`.
+- **Claim:** Basalt kept its own spellings cache and resolution calls beside the Scene's, which is how
+  R99-1's site was missed.
+- **Response:** Fixed in `ebaac552a`: one per-document `writtenColours` cache; shapes, semantic paths,
+  connectors (invisible links included) and marker paint go through the Scene's functions; both `?? value`
+  fallbacks are gone (the resolver is typed to return a string). Basalt's marker-definitions builder
+  (`src/basalt/svg/marker-definitions.ts`) still makes its own resolution call; it was outside this finding.
+
+### R99-3. Minor (introduced). Two paint conventions with no open transition
+- **Claim:** the Scene adapter keeps unresolved paint while Basalt resolves it, and nothing recorded when
+  the old form goes.
+- **Response:** Fixed in `ebaac552a`: TODO.md TRANS-21 names the finishing condition and the strict refusal
+  that must then render.
+
+## Round 100 (1 January 2027, about 05:20-06:05 UTC)
+
+Target: `basalt/admitted-values` `ad0dcff49` against `cb28bde26`: Gantt dates admitted within the Date
+range, the extension parse result read once, and a route behind its own end node (CI finding I). Three
+findings; each survived cross-examination. CI machine 2 found R100-1 independently (its finding O). The
+fixes merged on the integrator's check as fixes of reviewed work.
+
+### R100-1. Important (present, partly introduced). An extension's failure result was read but not checked
+- **Where:** `src/agent/parse.ts`, the extension parse boundary and the parse hook's own catch.
+- **Claim:** the failure branch's error list was taken as it came: `error: []` or `{}` gave EMPTY_DIAGRAM
+  for a non-empty diagram, `[null]` gave a ParseError with no code, `'oops'` gave four errors, and an
+  error whose text cannot be read (a throwing `message` getter, a thrown `Object.create(null)`) still made
+  parse and verify throw at all four read sites. CI: 6 of 30 hostile results threw.
+- **Response:** Fixed in `ba94a7160`: one reason reader that cannot throw, used in the boundary and the
+  hook's catch; the error list is checked inside the boundary (`FAMILY_DESCRIPTOR_CONTRACT`, verify
+  `RENDER_FAILED` with origin config) and each error is built from checked fields. 13 of 22 table rows fail
+  at `ad0dcff49`.
+
+### R100-2. Minor (introduced). Basalt's hard-record count kept a second copy of the through-node rule
+- **Where:** `src/basalt/graph/route/hard-metrics.ts` against `layout-rubric.ts` `edgeThroughNode`.
+- **Claim:** after finding I the rubric checks a route's own end nodes, but Basalt's count, which feeds the
+  stage-14 allowance, still skipped them, so the two counted a route behind its own source differently.
+  No drawing or certificate changed (final certification catches the route).
+- **Response:** Fixed in `2a4b8eed6`: both use the exported `routeSegmentThroughNode`; a second equality
+  row fails at `ad0dcff49`. 0 of 657 real diagrams change.
+
+### R100-3. Minor (introduced). The extension result's data was walked four times
+- **Claim:** admission ran getters on the live value, the snapshot then refused the same accessor,
+  re-admitted the copy and froze it; "read once" held only for the outer fields. Not a correctness hazard:
+  the re-admission kept changed answers out.
+- **Response:** Fixed in `ba94a7160`: `snapshotJsonConfigAdmission` copies during the one budgeted walk,
+  reading each property once through its descriptor and freezing as it leaves each container; the
+  re-admission is gone. A shared reference inside data is now copied per occurrence, as the budget already
+  charged it. The counting-Proxy test reads each property 3 times at `ad0dcff49`, once now.
+
+CI machine 2 on `ad0dcff49`: finding I fixed (43 certified routes behind their own end node, 0 now; every
+new refusal a true fault). Where a pass's first attempt now fails certification another attempt may be
+chosen, so a layout can be redrawn: 42 of 25,623 real answers differ, on 4 diagrams, all named in the
+CHANGELOG. Two generated layouts are redrawn and still uncertified; generated only, so no selection rule.
+
+## Round 101 (1 January 2027, about 08:10-08:35 UTC)
+
+Target: basalt-backend `341752510` against `2a84bac16`: the fix commits of rounds 98-100, merged on the
+integrator's check (`ba94a7160`, `2a4b8eed6`, `47ca006e0`, `a5326ee8f`, `ebaac552a`), and the interaction
+of the three merged branches. Three findings, all minor; each survived cross-examination and the
+integrator's check. Reviewer A also checked hostile extension data, a 652-render paint differential (0 byte
+differences), CLI output to `/dev/stdout` and preview cancellation, and found them sound.
+
+### R101-1. Minor (introduced). A public SVG change is not in the CHANGELOG
+- **Where:** `src/basalt/svg/graph-document.ts` `shape` (through `writtenShapeFields`); `CHANGELOG.md`.
+- **Claim:** `ebaac552a` changes cold public SVG for constructed inputs: a compound shape whose wide stroke
+  is drawn in a transparent palette colour no longer counts that stroke as ink. `flowchart LR\n  A[(db)] -->
+  B\n  style A stroke-width:40px` with `{border:'transparent'}` drew `-40 -40 399.736452614 211` at
+  `2a84bac16` and `0 0 248 130.90625` now. The change is correct, but only the commit message names it; the
+  progress log says "digest unchanged", which holds over real input only. (Reviewer A's further claim that a
+  render after verify differed at the base did not reproduce: that difference existed only on the paint
+  branch before its round 99 fix.)
+- **Suggested change:** a CHANGELOG "Fixed" entry; qualify "digest unchanged" as over real input.
+- **Response:**
+
+### R101-2. Minor (introduced). The JSON admission module holds two rules for the same input
+- **Where:** `src/shared/json-config-admission.ts` (snapshot visitors :161-227, validate visitors :288-336);
+  `src/render-contract.ts:1490` `boundedImmutableJsonSnapshot` (a registered family's `normalizeRequest`
+  result, :1197).
+- **Claim:** `ba94a7160` moved the descriptor-reading copy into the shared module beside the existing
+  validate visitors instead of replacing them. A getter, a symbol key, a non-enumerable property and a custom
+  array property are accepted by `validateJsonConfigAdmission` and refused by `snapshotJsonConfigAdmission`;
+  a third walker accepts them for `normalizeRequest`. No current validate caller sees a live caller graph, so
+  there is no check-then-use hole: this is duplication, not a correctness fault.
+- **Suggested change:** one visitor pair (the descriptor-reading one), with validate-only callers discarding
+  the copy; move `normalizeRequest` onto it or record the third walker under "Open transitions".
+- **Response:**
+
+### R101-3. Minor (partly introduced). Basalt's writer still resolves paint on more than one path
+- **Where:** `src/basalt/svg/marker-definitions.ts:64`; `src/scene/marks.ts:218` (`resolvedMarkers`),
+  `:182` (`writtenShapeFields`); `src/basalt/svg/graph-document.ts` `shape` and `defined`.
+- **Claim:** marker bytes still resolve with `colors.attribute(source) ?? source`, whose fallback never runs
+  (present at the base); `defined()` passes already-written markers to `writtenConnectorFields`, which
+  re-resolves each to itself through a nested WeakMap; `shape()` runs all of `writtenShapeFields` for its
+  colours, rounding geometry that `geometryPiece` rounds again and a transform half that cannot run. No
+  output effect; negligible cost.
+- **Suggested change:** `shape()` resolves only its paint and child paints with `writtenPaint`; written
+  markers pass straight through; `buildMarker` uses the shared colour function; drop `?? source`.
+- **Response:**
