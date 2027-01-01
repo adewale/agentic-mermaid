@@ -47,13 +47,8 @@ import { appendAccessibilityLines } from './accessibility-envelope.ts'
 import { isValidPointClassName, renderPointStyleEntries } from '../quadrant/point-style.ts'
 import { parseQuadrantChart, QuadrantCoordinateError, quadrantPointIds, quadrantStatementEnds, quadrantTextSource, quadrantTextWritable } from '../quadrant/parser.ts'
 import { statementText } from '../shared/trailing-comment.ts'
+import { mermaidNumber } from '../shared/mermaid-number.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
-
-// ---- Number format ----------------------------------------------------------
-
-function formatNumber(n: number): string {
-  return String(n)
-}
 
 function isCoord(n: unknown): n is number {
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1
@@ -188,7 +183,7 @@ export function renderQuadrant(body: QuadrantBody): string {
   for (const p of body.points) {
     const cls = p.className !== undefined ? `:::${p.className}` : ''
     const tail = renderPointStyleEntries(p.style && canonicalStyle(p.style))
-    lines.push(`  ${renderText(p.label)}${cls}: [${formatNumber(p.x)}, ${formatNumber(p.y)}]${tail ? ` ${tail}` : ''}`)
+    lines.push(`  ${renderText(p.label)}${cls}: [${mermaidNumber(p.x)}, ${mermaidNumber(p.y)}]${tail ? ` ${tail}` : ''}`)
   }
   // classDefs after points (the upstream docs' canonical order).
   for (const [name, style] of Object.entries(body.classDefs ?? {})) {

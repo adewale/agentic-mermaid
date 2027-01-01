@@ -111,31 +111,10 @@ export function toMermaidLines(text: string | readonly string[]): string[] {
 // period Mermaid reads it as.
 const HEADER_WITH_STATEMENT_RE = /^[^\S\r\n]*(?:sequenceDiagram|stateDiagram(?:-v2)?|mindmap|architecture(?:-beta)?|gitGraph(?:[^\S\r\n]+(?:LR|TB|BT))?(?:[^\S\r\n]*:)?|gantt(?=[^\S\r\n]+(?:(?:dateFormat|inclusiveEndDates|topAxis|axisFormat|tickInterval|includes|excludes|todayMarker|weekday|weekend|title|accTitle|accDescr|section|click)\b|[^\r\n]*:))|journey|quadrantChart|timeline(?:[^\S\r\n]+(?:LR|TD))?(?=[^\S\r\n]+(?:(?:title|section|accTitle|accDescr)\b|[^\r\n]*:))|pie(?:[^\S\r\n]+showData)?|xychart(?:-beta)?(?:[^\S\r\n]+(?:horizontal|vertical))?|radar-beta(?:[^\S\r\n]*:)?|erDiagram)/i
 
-const KEYWORD_REFERENCE = /&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));/y
-
-/** The header a line opens with, as HEADER_WITH_STATEMENT_RE reads it once the
- * request has decoded the line, and its authored length. A keyword or option
- * letter may be spelled with a numeric reference (`&#106;ourney`), which the
- * request reads as that letter; the authored header keeps its spelling. One
- * walk over the line: only a reference to a keyword character is read. */
+/** The header a line opens with, as HEADER_WITH_STATEMENT_RE reads it. */
 function headerWithStatement(line: string): { readonly header: string; readonly length: number } | null {
-  if (!line.includes('&#')) {
-    const header = HEADER_WITH_STATEMENT_RE.exec(line)?.[0]
-    return header === undefined ? null : { header, length: header.length }
-  }
-  let decoded = ''
-  const authored: number[] = [0]
-  for (let end = 0; end < line.length;) {
-    KEYWORD_REFERENCE.lastIndex = end
-    const reference = line[end] === '&' ? KEYWORD_REFERENCE.exec(line) : null
-    const code = reference ? Number.parseInt(reference[1] ?? reference[2]!, reference[1] ? 16 : 10) : -1
-    const letter = code >= 0 && code < 128 && /[A-Za-z0-9-]/.test(String.fromCharCode(code)) ? String.fromCharCode(code) : undefined
-    decoded += letter ?? line[end]
-    end += letter ? reference![0].length : 1
-    authored.push(end)
-  }
-  const header = HEADER_WITH_STATEMENT_RE.exec(decoded)?.[0]
-  return header === undefined ? null : { header, length: authored[header.length]! }
+  const header = HEADER_WITH_STATEMENT_RE.exec(line)?.[0]
+  return header === undefined ? null : { header, length: header.length }
 }
 
 /** Move a statement written on the header line onto a line of its own, as
@@ -169,10 +148,23 @@ export function normalizeFamilyDetectionLine(firstLine: string): string {
   return firstLine.replace(/%%.*$/, '').split(';', 1)[0]!.trim().toLowerCase()
 }
 
+/** The line a grammar reads first, without its leading whitespace, and its
+ * authored line number (from 1): after frontmatter, with directives removed
+ * as detection removes them (each keeps its line breaks, so the number stays
+ * authored) and blank and comment lines skipped. Detection and header
+ * admission read the header from here. */
+export function mermaidHeaderLine(text: string): { readonly text: string; readonly line: number } | undefined {
+  const bodyStart = matchMermaidFrontmatter(text)?.source.length ?? 0
+  const breaksOnly = (directive: string) => directive.replace(/[^\r\n]/g, '')
+  const body = text.slice(bodyStart).replace(INIT_DIRECTIVE_REGEX, breaksOnly).replace(MERMAID_DIRECTIVE_REGEX, breaksOnly)
+  const lines = body.split(/\r\n?|\n/)
+  const at = lines.findIndex(line => line.trim() !== '' && !line.trim().startsWith('%%'))
+  return at < 0 ? undefined : { text: lines[at]!.trimStart(), line: text.slice(0, bodyStart).split(/\r\n?|\n/).length + at }
+}
+
 /** The first family line, lowercased: the line `normalizeMermaidSource`
  * reports as `firstLine`, found without parsing frontmatter or directives. */
 export function mermaidFirstLine(text: string): string {
-  return toMermaidLines(splitHeaderStatement(
-    stripMermaidDirectives(text.slice(matchMermaidFrontmatter(text)?.source.length ?? 0)),
-  ))[0]?.toLowerCase() ?? ''
+  const header = mermaidHeaderLine(text)
+  return header === undefined ? '' : toMermaidLines(splitHeaderStatement(header.text))[0]?.toLowerCase() ?? ''
 }

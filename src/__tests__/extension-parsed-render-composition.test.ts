@@ -203,42 +203,6 @@ describe('open parsed-diagram render composition', () => {
     } finally { removeUpgraded() }
   })
 
-  test('entity-encoded headers compose through parse and every renderer', async () => {
-    const authored = 'flowchart&#32;TD\n  A --> B'
-    const decoded = 'flowchart TD\n  A --> B'
-    const parsed = parseRegisteredMermaid(authored)
-    expect(parsed.ok).toBe(true)
-    if (!parsed.ok) return
-    expect(parsed.value.kind).toBe('flowchart')
-    expect(renderMermaidSVGWithReceipt(parsed.value).svg).toBe(renderMermaidSVGWithReceipt(decoded).svg)
-    expect(renderRootSVGWithReceipt(parsed.value).svg).toBe(renderRootSVGWithReceipt(decoded).svg)
-    expect(renderMermaidASCIIWithReceipt(parsed.value, { colorMode: 'none' }).text)
-      .toBe(renderMermaidASCIIWithReceipt(decoded, { colorMode: 'none' }).text)
-    expect(renderRootASCIIWithReceipt(parsed.value, { colorMode: 'none' }).text)
-      .toBe(renderRootASCIIWithReceipt(decoded, { colorMode: 'none' }).text)
-    expect(layoutMermaidWithReceipt(parsed.value).layout).toEqual(layoutMermaidWithReceipt(decoded).layout)
-    const native = renderMermaidPNGWithReceipt(parsed.value, { onWarning: () => {} })
-    expect(native.png).toEqual(renderMermaidPNGWithReceipt(decoded, { onWarning: () => {} }).png)
-
-    let projectedSvg = ''
-    await renderMermaidPNGInBrowserWithReceipt(parsed.value, {}, { scale: 1 }, async (svg, context) => {
-      projectedSvg = svg
-      return {
-        png: pngFixture(context.rasterDimensions.width, context.rasterDimensions.height),
-        fontSources: ['embedded-data-uri'],
-      }
-    })
-    let decodedProjectedSvg = ''
-    await renderMermaidPNGInBrowserWithReceipt(decoded, {}, { scale: 1 }, async (svg, context) => {
-      decodedProjectedSvg = svg
-      return {
-        png: pngFixture(context.rasterDimensions.width, context.rasterDimensions.height),
-        fontSources: ['embedded-data-uri'],
-      }
-    })
-    expect(projectedSvg).toBe(decodedProjectedSvg)
-  })
-
   test('rejects an extension serializer that changes the canonical example family identity', () => {
     const base = descriptor()
     const mismatched: FamilyDescriptor = {

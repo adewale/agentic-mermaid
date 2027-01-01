@@ -12,7 +12,6 @@ import { accessibilitySerializationProblem, AccessibilityTextError, metadataFrom
 import type { ExtensionIdentity } from '../shared/extension-identity.ts'
 import { sameExtensionIdentity } from '../shared/extension-identity.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
-import { entitySeparatedHeader } from '../shared/mermaid-cleanup.ts'
 import { mermaidInitDirectiveIdentity, mermaidInitDirectives, stripMermaidInitDirectives } from '../mermaid-source.ts'
 
 // Re-export for callers that used the previous in-tree serializer home.
@@ -88,14 +87,7 @@ export function wrapperPrefix(meta: RenderWrapperMetadata, mode: 'verbatim' | 'c
     const frontmatter = matchMermaidFrontmatter(meta.wrapperSource)
     // Mermaid requires a content line between delimiters, even if blank.
     // Adjacent delimiters carry no config; retain the rest of the wrapper.
-    const kept = frontmatter && frontmatter.yaml === '' ? meta.wrapperSource.slice(frontmatter.source.length) : meta.wrapperSource
-    // A separator a reference spells before the header (`&#10;kanban`) is
-    // written out, as the body writes the header's own, so Mermaid finds the
-    // header (entitySeparatedHeader decides which).
-    let wrapper = kept
-    for (const separator of entitySeparatedHeader(kept + bodySource).toReversed()) {
-      if (separator.end <= kept.length) wrapper = wrapper.slice(0, separator.start) + separator.text + wrapper.slice(separator.end)
-    }
+    const wrapper = frontmatter && frontmatter.yaml === '' ? meta.wrapperSource.slice(frontmatter.source.length) : meta.wrapperSource
     return wrapper + postWrapperInitDirectives(meta, bodySource)
   }
   return renderMeta(meta, family)

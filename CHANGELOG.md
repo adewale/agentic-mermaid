@@ -122,6 +122,29 @@ read **Breaking changes** before upgrading.
   `layoutCertification` are unchanged. Extension families still receive the
   admitted Scene connector projection. A fully consumed terminal render of
   the real diagrams takes 0.40× the time cold and 0.49× warm.
+- **A family has one header detector, `detect`, for every surface.** The
+  `detectLoose` field of a family descriptor is gone (`registerFamily` no
+  longer reads it), and so is the `mode` argument of
+  `detectRegisteredFamilyFromFirstLine` and
+  `classifyMermaidFamilyFromFirstLine`. The Flowchart, Swimlane, Agentflow,
+  XYChart, Pie and Radar detectors now claim a header line holding only the
+  keyword and the options its header takes (a direction, `horizontal`,
+  `showData`), as the others do. Words after a family's header that our
+  reader does not read on that line (`classDiagram foo`,
+  `classDiagram-v2 direction RL`, `stateDiagram-v2 direction LR`,
+  `gitGraph LR foo`, `gantt foo`, `sankey-beta foo`; and, until they are
+  read, `kanban foo` and `packet-beta title X`, which Mermaid reads) are
+  now refused at admission, the same on every surface (the SVG, ASCII and
+  async browser drawings, the layout call, `parseRegisteredMermaid` with
+  the error code `HEADER_WORDS_NOT_TAKEN`, and `verifyMermaid`), with one
+  message: ""foo" after the classDiagram header on line 1 is not read on the
+  header line; write it on a line of its own or remove it". Before, the
+  drawing reported a misleading `FAMILY_DESCRIPTOR_MISMATCH`, while the typed
+  parse read `classDiagram foo` as a Class diagram and wrote it back as
+  `classDiagram`, or kept the source as an opaque or preserved body. A
+  statement a family reads on its header line (`erDiagram A ||--o{ B : r`,
+  `journey title Day`, `wardley-beta title R&amp;D`) is read as before, a
+  character reference in it included. 0 of the 657 real diagrams change.
 
 ### Added
 
@@ -375,6 +398,33 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **A Flowchart, Class or Gantt link target in double quotes is read as
+  Mermaid 12.2.0 reads it: as written, with no escapes.** `click A href
+  "a\\b"` links to `a\\b` (two backslashes) in the drawing, the actions
+  sidecar and the typed body's `href`; before, Flowchart and Class read `\\`
+  and `\"` as escapes and the body held `a\b`. A quoted target with text
+  against its closing quote (`"a\"b"`), which Mermaid rejects, reads as no
+  link, is kept as authored and is reported. The writers write a target
+  between double quotes as it is, and refuse one holding `"`, which Mermaid
+  cannot spell; `rename_node` and `rename_class` refuse to move an empty link
+  target (Gantt `set_task_id` already refuses while a click names the task). verify reports every link spelling Mermaid
+  rejects (`gantt_click_href_spelling`, `flowchart_link_spelling`,
+  `class_link_form`), and the Gantt writer writes a single-quoted or unquoted
+  target in double quotes.
+
+- **Swimlane and Agentflow links are read as Flowchart's are.** A Swimlane
+  `click … href` draws its link again (the Swimlane drawing had stopped
+  carrying it), and verify reports an unsafe Swimlane or Agentflow target
+  (`LINK_NOT_DRAWN`) and a spelling Mermaid 12.2.0 rejects
+  (`flowchart_link_spelling`), as it does for Flowchart.
+
+- **An action record's `raw` is the whole authored payload after the target
+  id, as documented.** For `click A href "https://example.com" "Tip"` it is
+  now `href "https://example.com" "Tip"` in Flowchart and Class; before,
+  Flowchart dropped `href` and Class kept only the address. The record's
+  `href`, target, line and security are unchanged, and `raw` is still never
+  executed.
+
 - **Layout calls are faster, lay out what the SVG call draws, and fail as it
   fails.** `layoutMermaidWithReceipt` given a built-in family's source no
   longer parses it into a typed diagram unless `regions`, `actions` or `debug`
@@ -399,40 +449,41 @@ read **Breaking changes** before upgrading.
   hook failed:" prefix, and `pie&#32;title` with `debug` now reports the Pie
   parser's `MERMAID_SYNTAX_ERROR`, as without it. `verifyMermaid` still names
   the family whose hook failed.
-  A character reference that spells a separator around the header
-  (whitespace or a line break before it, `&#10;kanban`, also after
-  frontmatter; the space or `;` after it, `erDiagram&#32;A`,
-  `journey&#32;section Work`, `xychart-beta&#32;horizontal`,
-  `stateDiagram-v2&#59;A`; or the line break that ends its line,
-  `kanban&#10;a`, `C4Context&#10;  Person(…)`) is now read as that separator
-  written out by every surface: the SVG, ASCII and Unicode drawings, the
-  layout call with or without `regions`, `actions` and `debug`,
-  `parseRegisteredMermaid` and `verifyMermaid`. One reader decides it, finding
-  the header where the request does, and every view of the source reads its
-  decision. A keyword spelled with a numeric reference is read decoded with
-  the statement its header line holds (`&#106;ourney section Work`,
-  `&#101;rDiagram A ||--o{ B : r`). Before, the drawings of
-  `journey&#32;section Work` and `&#106;ourney section Work` lost the section
-  (and a title or task written there) while `verifyMermaid` passed it;
-  `kanban&#10;a`, `requirementDiagram&#10;…`, `block&#10;…`,
-  `stateDiagram-v2&#59;A`, `&#10;journey…` and `&#101;rDiagram A …` drew but
-  failed the layout call with `regions`, `actions` or `debug` with a plain
-  "Resolved request planned family …" error; `mindmap&#10;r`,
-  `treeView-beta&#10;…`, `C4Context&#10;…`, `&#10;C4Context…` and
-  `cynefin-beta&#32;complex` were refused while the same source written out
-  draws; `verifyMermaid('&#10;block\na')` threw. `verifyMermaid` now warns
-  `UNSUPPORTED_SYNTAX` (`entity_separated_header`) once for such a header,
-  on its authored line: pinned Mermaid rejects it, or reads the reference as
-  text of the first statement. A typed diagram, an opaque body and the
-  wrapper before the header write the separator itself; a keyword spelled
-  with references keeps its spelling in an opaque body, and verify gives it
-  no warning. TreeView, Event Modeling, Railroad, Use Case and Block still
-  refuse a keyword spelled with a reference in the typed parse and in
-  `verifyMermaid` (a plain error), where the drawing may read it. 0 of the
-  656 real diagrams have a character reference on or before the header line.
-  Sequence participant IDs with a colon, which the SVG call draws, lay out
-  only without `regions`, `actions` or `debug`: the typed Sequence body still
-  refuses them. Under `layoutSafety: 'strict'` with a sketched style the
+  A character reference in the header is now refused, the same on every
+  surface (the SVG, ASCII and Unicode drawings, the layout call with or
+  without `regions`, `actions` and `debug`, `parseRegisteredMermaid` with the
+  error code `REFERENCE_AS_SYNTAX`, and `verifyMermaid`), with one message
+  naming the reference and its authored line: "Character reference &#32; on
+  line 1 stands where Mermaid syntax is required; write the character
+  itself". That covers a reference in the family keyword or its options
+  (`&#106;ourney`, `xychart-beta&#32;horizontal`, `flowchart&#45;elk`), in the
+  space, `;` or whitespace after them (`erDiagram&#32;A`,
+  `stateDiagram-v2&#59;A`, `kanban;&#32;a`), a line break on the header line
+  (`kanban&#10;a`, `pie title Plans&#10;"a": 1`), and whitespace before the
+  keyword (`&#10;kanban`, also after frontmatter). A reference is content, as
+  pinned Mermaid reads it, so these were never the separators or letters they
+  spell; before, every surface read them written out and `verifyMermaid`
+  warned `entity_separated_header`, which is gone with the reader that wrote
+  them out. A reference after the header is the family's to read, as before.
+  0 of the 657 real diagrams have a character reference on or before the
+  header line.
+  A Sequence participant declared with an ID that cannot be written back
+  (`participant B:start`, a colon pinned Mermaid rejects) is now refused by
+  the drawing, the layout call and verify as the typed body refuses it, by
+  one rule, with the message to rename it and put the punctuation in an
+  alias; the SVG call and a plain layout used to draw it. 0 of the 657 real
+  diagrams declare one.
+  A Flowchart id holding a character pinned Mermaid does not read in an id
+  (a non-ASCII digit, `A¹ --> B`, `a٣`, `subgraph s¹`, or a letter outside
+  its fixed UNICODE_TEXT table, such as `A\u0528`), which Mermaid rejects,
+  still draws, and now `verifyMermaid` warns
+  `UNSUPPORTED_SYNTAX` (`flowchart_non_letter_id`) and the typed body keeps
+  the source as written, so `set_label`, `set_shape` and the other edits
+  refuse it instead of writing source Mermaid cannot read. Drawing, verify
+  and editing read one identifier rule in the Flowchart lexer, whose table is
+  generated from the pinned grammar (`bun run flowchart-unicode-text`), and
+  verify names the line the id stands on. 0 of the 657 real diagrams have
+  such an id. Under `layoutSafety: 'strict'` with a sketched style the
   layout call now certifies the sketched paint the SVG call draws, as that
   call does: it returns the layout where the SVG call draws and refuses with
   its error otherwise. It used to refuse every such diagram with "Final paint

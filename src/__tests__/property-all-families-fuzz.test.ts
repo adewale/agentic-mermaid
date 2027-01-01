@@ -546,8 +546,9 @@ const STRUCTURAL_EXAMPLES: Partial<Record<DiagramKind, string[]>> = {
   // relationships between the same two cards had no lane outside the
   // corridor their captions could not share.
   er: ['erDiagram\n  é0 {\n    int a\n  }', 'erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  CUSTOMER ||--o{ ORDER : "cancels many orders"'],
-  // Quadrant text holding `%%` was written bare.
-  quadrant: ['quadrantChart\n  x-axis "J%%" --> b\n  "a%%b": [0.3, 0.1]'],
+  // Quadrant text holding `%%` was written bare; a coordinate whose shortest
+  // JS spelling is an exponent was written as one.
+  quadrant: ['quadrantChart\n  x-axis "J%%" --> b\n  "a%%b": [0.3, 0.1]', 'quadrantChart\n  "A": [0.0000001, 0.0]'],
 }
 
 const opaqueBody = (d: ParsedDiagram): boolean => d.body.kind === 'opaque' || d.body.kind === 'preserved'

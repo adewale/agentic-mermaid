@@ -6,6 +6,8 @@ describe('analyzeMermaidSource', () => {
     const result = analyzeMermaidSource(`flowchart LR
   A --> B
   B -- retry --> A
+  C
+  D
   click A call doThing()
   click B href "javascript:alert(1)"
   click C href "data:text/html,<script>bad</script>"
@@ -124,13 +126,16 @@ describe('analyzeMermaidSource', () => {
   })
 
   test('does not report apparent actions after an unclosed accDescr opener', () => {
+    // The callback keeps the body opaque, so the unclosed opener reaches the
+    // sidecar rather than failing the parse.
     const analyzed = analyzeMermaidSource(`flowchart LR
   A
+  click A callback
   accDescr {
     click A href "javascript:alert(1)"`)
 
     expect(analyzed.ok).toBe(true)
-    if (analyzed.ok) expect(analyzed.value.actions).toEqual([])
+    if (analyzed.ok) expect(analyzed.value.actions.map(action => action.action)).toEqual(['callback'])
   })
 
   test('classifies entity- and control-obfuscated active schemes as unsafe', () => {
@@ -158,14 +163,15 @@ describe('analyzeMermaidSource', () => {
     if (analyzed.ok) expect(analyzed.value.actions).toEqual([])
   })
 
-  test('decodes quoted href escapes with the renderer grammar', () => {
+  test('reads a quoted href as Mermaid does, with no escapes', () => {
+    // `\\` is two backslashes; `\"` ends the string, leaving no link.
     for (const [authored, href] of [
-      ['https://example.com/a\\"b', 'https://example.com/a"b'],
-      ['https://example.com/a\\\\b', 'https://example.com/a\\b'],
+      ['https://example.com/a\\"b', undefined],
+      ['https://example.com/a\\\\b', 'https://example.com/a\\\\b'],
     ]) {
       const analyzed = analyzeMermaidSource(`flowchart LR\n  A\n  click A href "${authored}"`)
       expect(analyzed.ok).toBe(true)
-      if (analyzed.ok) expect(analyzed.value.actions[0]).toEqual(expect.objectContaining({ href, security: 'safe' }))
+      if (analyzed.ok) expect(analyzed.value.actions.filter(action => action.action === 'href')).toEqual(href === undefined ? [] : [expect.objectContaining({ href, security: 'safe' })])
     }
   })
 
@@ -209,8 +215,10 @@ describe('analyzeMermaidSource', () => {
       family: 'flowchart', target: 'A', action: 'href', href: 'click.html', security: 'safe',
     }))
 
-    for (const href of ['javascript:alert(1)', 'javascript&#58;alert(1)']) {
-      const unsafe = analyzeMermaidSource(`flowchart LR\n A\n click A "${href}"`)
+    // The record carries the target the drawing reads: the render view reads
+    // an XML reference before the Flowchart grammar does.
+    for (const [authored, href] of [['javascript:alert(1)', 'javascript:alert(1)'], ['javascript&#58;alert(1)', 'javascript:alert(1)']]) {
+      const unsafe = analyzeMermaidSource(`flowchart LR\n A\n click A "${authored}"`)
       expect(unsafe.ok).toBe(true)
       if (unsafe.ok) expect(unsafe.value.actions[0]).toEqual(expect.objectContaining({
         family: 'flowchart', target: 'A', action: 'href', href, security: 'unsafe',

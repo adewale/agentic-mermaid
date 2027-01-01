@@ -227,7 +227,6 @@ const descriptorData = Object.freeze({
   "example": "architecture-beta\n  group backend(cloud)[Backend]\n  service api(server)[API] in backend\n  service db(database)[Database] in backend\n  service cache(disk)[Cache] in backend\n  api:R --> L:db\n  api:B -[reads]-> T:cache"
 } as const),
   detect: familyDetection.detectsArchitectureFamily,
-  detectLoose: familyDetection.detectsArchitectureFamilyLoose,
 })
 
 export default descriptorData

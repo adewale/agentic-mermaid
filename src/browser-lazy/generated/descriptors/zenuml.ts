@@ -241,7 +241,6 @@ const descriptorData = Object.freeze({
   "example": "zenuml\nAlice->Bob: Hello\nBob->Alice: Reply"
 } as const),
   detect: familyDetection.detectsZenumlFamily,
-  detectLoose: familyDetection.detectsZenumlFamily,
 })
 
 export default descriptorData

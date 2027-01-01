@@ -318,7 +318,6 @@ const descriptorData = Object.freeze({
   "example": "journey\n  title Checkout\n  section Browse\n    Find product: 4: Shopper\n  section Buy\n    Pay: 3: Shopper"
 } as const),
   detect: familyDetection.detectsJourneyFamily,
-  detectLoose: familyDetection.detectsJourneyFamilyLoose,
 })
 
 export default descriptorData

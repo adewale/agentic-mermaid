@@ -126,9 +126,9 @@ describe('C4 authored semantics', () => {
     for (const [name, shape] of Object.entries({ Person: 'person', box: 'rectangle', rectangle: 'rectangle', cylinder: 'database', database: 'database', db: 'database', queue: 'queue', pipe: 'queue' } as const)) expect(c4ShapeOverride(` ${name} `)).toBe(shape)
     for (const alias of ['constructor', 'rounded', 'component']) expect(c4ShapeOverride(alias)).toBeUndefined()
   })
-  test('public routing decodes only encoded headers and preserves leading comments and case', () => {
+  test('public routing preserves leading comments and case', () => {
     // A `;` separator is written as the line break Mermaid reads.
-    for (const [source, written] of [['C4&#67;ontext\nSystem(a,"Visible")'], ['%% leading\nc4context\nSystem(a,"Visible")'], ['C4&#67;ontext; System(a,"Visible")', 'C4&#67;ontext\nSystem(a,"Visible")']] as const) {
+    for (const [source, written] of [['%% leading\nc4context\nSystem(a,"Visible")'], ['C4Context; System(a,"Visible")', 'C4Context\nSystem(a,"Visible")']] as const) {
       const parsed = parseRegisteredMermaid(source)
       expect(parsed.ok).toBe(true)
       if (!parsed.ok) throw new Error(parsed.error[0]?.message)

@@ -17,6 +17,7 @@
 // ============================================================================
 
 import { unknownOpMessage } from './mutation-ops.ts'
+import { mermaidNumber } from '../shared/mermaid-number.ts'
 import type {
   JourneyBody, JourneySection, JourneyTask, JourneyMutationOp,
   MutationError, Result, LayoutWarning, VerifyOptions,
@@ -124,7 +125,7 @@ export function renderJourney(body: JourneyBody): string {
     if (section.label !== undefined) lines.push(`  section ${serializeJourneyLabel(section.label, section.labelContent)}`)
     for (const task of section.tasks) {
       const actors = task.actors.length > 0 ? `: ${task.actors.map((actor, index) => serializeJourneyLabel(actor, task.actorContents?.[index])).join(', ')}` : ''
-      lines.push(`    ${serializeJourneyLabel(task.text, task.textContent)}: ${task.score}${actors}`)
+      lines.push(`    ${serializeJourneyLabel(task.text, task.textContent)}: ${mermaidNumber(task.score)}${actors}`)
     }
   }
   return lines.join('\n') + '\n'

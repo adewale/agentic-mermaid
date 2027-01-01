@@ -179,7 +179,6 @@ const descriptorData = Object.freeze({
   "example": "block\n  columns 2\n  A[\"API\"] B[\"Database\"]\n  A --> B"
 } as const),
   detect: familyDetection.detectsBlockFamily,
-  detectLoose: familyDetection.detectsBlockFamily,
 })
 
 export default descriptorData

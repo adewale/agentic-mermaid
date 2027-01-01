@@ -171,22 +171,20 @@ export function validatePositionedDrawing(request: ResolvedRenderRequest, layout
  * that drew `svgBytes` of SVG, when the layout's projection shows it fits the
  * byte bound (plan decision 98); else undefined. The drawing kept for that
  * render is released, so until the certificate is read the layout is what
- * stays; the read draws it again with its paint records, without laying out,
- * and lets it go. The labels it checks are its own rows, taken now: the
- * projection is the layout JSON a caller holds and may edit before the read
- * (review R72-5). Each row is one of the projection's nodes or labels the
+ * stays; the read draws it again with its paint records, without laying out.
+ * The result keeps the layout, and a read that throws can be made again; its
+ * holder lets it go once a read returns (`withLazyReceiptCertification`,
+ * `retainedPaintCertification`). The labels it checks are its own rows, taken
+ * now: the projection is the layout JSON a caller holds and may edit before
+ * the read (review R72-5). Each row is one of the projection's nodes or labels the
  * bound counts. Call the result inside `lateCertificateRead`. */
 export function retainedLayoutCertificate(request: ResolvedRenderRequest, layout: FamilyLayoutResult, svgBytes: number | undefined): (() => PaintLayoutCertification) | undefined {
   const view = retainedFamilyProjection(layout)
   if (!view || svgBytes === undefined || !keepsLateCertificate(request, view.nodes.length + view.edges.length + view.groups.length + (view.labels?.length ?? 0), svgBytes)) return undefined
   direct.get(layout)?.delete(request)
   retained.get(layout)?.delete(request)
-  let held: FamilyLayoutResult | undefined = layout, labels = paintLabelRows(view)
-  return () => {
-    const kept = held!, rows = labels
-    held = labels = undefined
-    return positionedPaintCertification(request, kept, rows)
-  }
+  const labels = paintLabelRows(view)
+  return () => positionedPaintCertification(request, layout, labels)
 }
 
 /** `kept` are the rows of the layout's labels the check reads, taken when the

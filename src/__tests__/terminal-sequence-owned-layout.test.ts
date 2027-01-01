@@ -449,21 +449,6 @@ A-xC: goodbye`, config)
     expect(render('A->>B: message').doc.diagnostics).toEqual([])
   })
 
-  test('built-in authored participant IDs cannot alias generated note or fragment IDs', () => {
-    const config: AsciiConfig = { useAscii: false, paddingX: 1, paddingY: 1, boxBorderPadding: 1, graphDirection: 'TD' }
-    const source = 'sequenceDiagram\nparticipant note:0 as Authored\nparticipant block:0 as Other\nparticipant A\nloop generated\nNote over A: Generated note\nend'
-    // Exercise the real accepted source grammar, rather than a fabricated model.
-    expect(parseSequenceDiagram(source.split('\n')).actors.map(actor => actor.id)).toEqual(['note:0', 'block:0', 'A'])
-    const artifact = renderSequenceAscii(source, config)
-    const output = serializeTerminalArtifact(artifact), regions = artifact.document.regions()
-    expect(output).toContain('Authored')
-    expect(output).toContain('Generated note')
-    expect(regions.find(item => item.kind === 'node' && item.id === 'note:0')?.projectedText).toBe('Authored')
-    expect(regions.find(item => item.kind === 'node' && item.id === 'note:0#1')?.projectedText).toBe('Generated note')
-    expect(regions.find(item => item.kind === 'compartment')?.id).toBe('block:0#1')
-    expect(regions.find(item => item.id === 'note:0#1')?.parentId).toBe('block:0#1')
-  })
-
   test('empty and title-only built-in diagrams retain drawings, including actor-free fragments', () => {
     for (const [source, required] of [['sequenceDiagram', ''], ['sequenceDiagram\ntitle Only title', 'Only title'], ['sequenceDiagram\nloop Empty fragment\nend', 'Empty fragment']] as const) {
       const config: AsciiConfig = { useAscii: false, paddingX: 1, paddingY: 1, boxBorderPadding: 1, graphDirection: 'TD' }

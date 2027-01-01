@@ -88,7 +88,7 @@ class SwimlaneGeometry {
       const nodes = input.nodes.map((row, at) => {
         const source = placedGraph.nodes.get(row.source.id)!
         const drawing = rows.nodes[at]!, text = placedText.nodes[at]!, classes = drawing.classNames ? [...drawing.classNames] : undefined
-        const metadata = graphNodeMetadata(source.id, source, drawing.inlineStyle, classes)
+        const metadata = graphNodeMetadata(source.id, source, drawing.inlineStyle, classes, drawing.link)
         const node: Node = { ...metadata.beforeGeometry, ...metadata.afterGeometry }
         const fields = [...Object.keys(metadata.beforeGeometry), 'x', 'y', 'width', 'height', ...Object.keys(metadata.afterGeometry)]
         this.#fields.set(node, fields)
@@ -268,7 +268,7 @@ class SwimlaneGeometry {
   drawing(): RouteDrawingInputs {
     if (this.#drawing) return this.#drawing
     const final = this.#final!, geometry = this.geometry
-    const nodes = final.nodes.map(source => ({ ...this.#body(source), source, labelBlock: source.labelBlock!, inlineStyle: source.inlineStyle, classNames: source.classNames, iconFallbackBlock: source.iconFallbackBlock }))
+    const nodes = final.nodes.map(source => ({ ...this.#body(source), source, ...(source.href !== undefined ? { link: source.href } : {}), labelBlock: source.labelBlock!, inlineStyle: source.inlineStyle, classNames: source.classNames, iconFallbackBlock: source.iconFallbackBlock }))
     const groups: RouteDrawingInputs['groups'][number][] = [], references = new Map<Group, number>()
     const group = (source: Group): number => {
       const previous = references.get(source); if (previous !== undefined) return previous

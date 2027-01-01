@@ -20,7 +20,7 @@ const OPAQUE_BY_FAMILY: Record<string, string> = {
   timeline: 'timeline EXTRA\n  2026 : Event', // diagnosed unsupported header suffix
   journey: 'journey EXTRA\n  Wake: 3: Me', // unmodeled header suffix
   architecture: 'architecture-beta\n  title First\n  title Second\n  service api(server)[API]',
-  gantt: 'gantt LR\n  Task :t1, 2026-01-01, 1d', // unmodeled header suffix
+  gantt: 'gantt\n  Task :t1, 2026-01-01, 1d\n  Other :t1, 2026-01-02, 1d', // duplicate task id: identity unsafe
   radar: 'radar-beta\n  axis a, b, c\n  curve x{1,2,3}\n  frobnicate every axis', // unmodeled statement
   sankey: 'sankey-beta\n  A,B,10\n  B,A,2', // cycle: rejected by the layered layout, preserved losslessly
 }

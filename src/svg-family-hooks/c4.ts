@@ -7,8 +7,6 @@ import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
 import type { PositionedC4Diagram } from '../basalt/families/c4/layout.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
 import { normalizerReadsDiagram } from '../experimental/owned-family.ts'
-import { headerSeparatedText } from '../shared/mermaid-cleanup.ts'
-import { sourceLineStarts, sourcePointAt } from '../shared/source-spans.ts'
 
 /** Parse authored identities once at the request boundary, before any output
  * display admission. Pixel and cell adapters consume this same semantic plan. */
@@ -18,26 +16,12 @@ export const C4_SVG_HOOKS = {
   normalizeRequest: normalizerReadsDiagram(ctx => {
     const wrapperLength = ctx.source.authoredWrapperLength ?? ctx.source.wrapperSource?.length ?? 0
     const wrapper = ctx.source.originalText.slice(0, wrapperLength)
-    // The authored bytes, with the header line's separators that
-    // references spell written out, as every view reads it; spans stay authored.
-    const separated = ctx.source.cleanup ? headerSeparatedText(ctx.source.cleanup) : undefined
-    const bodyStart = separated ? separated.separatedOffset(wrapperLength) : wrapperLength
-    const body = parseC4Diagram((separated?.text ?? ctx.source.originalText).slice(bodyStart))
+    const body = parseC4Diagram(ctx.source.originalText.slice(wrapperLength))
     const lineOffset = wrapper.split(/\r\n?|\n/).length - 1
-    const lineStarts = separated?.separators.length ? sourceLineStarts(ctx.source.originalText) : undefined
     for (const statement of body.statements) {
-      statement.span.start += bodyStart
-      statement.span.end += bodyStart
+      statement.span.start += wrapper.length
+      statement.span.end += wrapper.length
       statement.span.line += lineOffset
-      if (separated && lineStarts) {
-        statement.span.start = separated.authoredOffset(statement.span.start)
-        statement.span.end = separated.authoredOffset(statement.span.end)
-        const point = sourcePointAt(lineStarts, statement.span.start)
-        // A written-out separator moves only a statement on its own authored
-        // line to another column.
-        if (separated.separators.some(separator => separator.line === point.line)) statement.span.column = point.col
-        statement.span.line = point.line
-      }
     }
     const title = frontmatterTitle(ctx.source.frontmatter)
     if (body.title === undefined && title !== undefined) body.title = title

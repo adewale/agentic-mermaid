@@ -213,7 +213,6 @@ const descriptorData = Object.freeze({
   "example": "timeline\n  title Roadmap\n  2025 : Alpha : Beta\n  2026 : GA"
 } as const),
   detect: familyDetection.detectsTimelineFamily,
-  detectLoose: familyDetection.detectsTimelineFamilyLoose,
 })
 
 export default descriptorData

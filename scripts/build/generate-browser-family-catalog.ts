@@ -32,8 +32,8 @@ const descriptors = ids.map(id => {
   return descriptor
 })
 
-function detectorName(id: string, loose = false): string {
-  return `detects${id[0]!.toUpperCase()}${id.slice(1)}Family${loose ? 'Loose' : ''}`
+function detectorName(id: string): string {
+  return `detects${id[0]!.toUpperCase()}${id.slice(1)}Family`
 }
 
 const catalogRows = descriptors.map(descriptor =>
@@ -88,7 +88,6 @@ import * as familyDetection from '../../../shared/builtin-family-detection.ts'
 const descriptorData = Object.freeze({
   ...(${JSON.stringify(data, null, 2)} as const),
   detect: familyDetection.${detectorName(descriptor.id)},
-  detectLoose: ${'detectLoose' in descriptor ? `familyDetection.${detectorName(descriptor.id, true)}` : `familyDetection.${detectorName(descriptor.id)}`},
 })
 
 export default descriptorData

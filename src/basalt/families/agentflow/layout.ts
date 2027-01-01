@@ -1,7 +1,6 @@
 import { ownedAgentflowRenderGraph } from '../../../agent/owned-render-model.ts'
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
-import { parseAgentflow } from '../../../agentflow/parser.ts'
-import { projectAgentflowGraph } from '../../../agentflow/projection.ts'
+import { parseAgentflowDrawing } from '../../../agentflow/projection.ts'
 import { applyFlowchartLabelWrapping } from '../../../flowchart-config.ts'
 import { frontmatterTitle } from '../../../mermaid-source.ts'
 import { checkAllGraphAuthoredStyles } from '../../../shared/style-props.ts'
@@ -16,7 +15,7 @@ import { resolveLayoutHints } from '../../../layout/layout-hints.ts'
  * wrapping and the layout hints resolved against that graph. Unlike flowchart
  * there are no curved-port node sizes or subgraph directions. */
 export function agentflowRouteSource(context: FamilyLayoutContext): { graph: MermaidGraph; options: RouteProductionOptions } {
-  const graph = ownedAgentflowRenderGraph(context.source) ?? projectAgentflowGraph(parseAgentflow(context.source.authoredFamilyBody ?? context.source.familyBody, false))
+  const graph = ownedAgentflowRenderGraph(context.source) ?? parseAgentflowDrawing(context.source)
   checkAllGraphAuthoredStyles(graph)
   applyFlowchartLabelWrapping(graph, context.renderOptions, context.styleFace)
   const placementHints = resolveLayoutHints(graph, context.renderOptions.layoutHints)

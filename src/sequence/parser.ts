@@ -107,7 +107,7 @@ export function sequenceActorIdCanSerialize(id: string, context: 'declaration' |
   if (!id || id.trim() !== id || /[\r\n]/.test(id)) return false
   const token = toEntityMarkers(id)
   if (token.startsWith('#')) return false
-  if (context === 'declaration') return clearSequenceParticipantId(id) && !/:/.test(token) && !token.includes('%%{')
+  if (context === 'declaration') return sequenceParticipantIdProblem(id) === null
   if (token.startsWith('%') || token.includes('%%')) return false
   const keyword = token.toLowerCase()
   const leadingWord = /^(\w+)\b/.exec(keyword)?.[1]
@@ -696,8 +696,6 @@ export function readSequenceStatements(lines: readonly string[]): { statements: 
       issue(entry, 'sequence_unspaced_alias', 'Participant text immediately following as is read as its alias. Pinned Mermaid can reject this or read it as part of the ID; write as <label> with a separating space')
     }
     if (syntax.kind === 'declaration' || syntax.kind === 'create') {
-      const problem = sequenceParticipantIdProblem(syntax.declaration.id)
-      if (problem) issue(entry, 'sequence_participant_id_extension', problem)
       const { typeSpelling, type } = syntax.declaration
       if (typeSpelling !== undefined) issue(entry, 'sequence_participant_type_case', `Participant type "${typeSpelling}" is read as "${type}". Pinned Mermaid matches types exactly and draws neither its header nor its lifeline; ours draws a ${type} and writes "${type}"`)
     }
@@ -805,28 +803,26 @@ export type ParsedActorDeclaration = Pick<Actor, 'id' | 'label' | 'type' | 'wrap
   /** A known type spelled in another case, which Mermaid matches exactly. */
   typeSpelling?: string }
 
-function clearSequenceParticipantId(id: string): boolean {
-  // Mermaid protects entity tokens before lexing. Their terminator is not
-  // a declaration delimiter. A colon is also unambiguous in our declaration
-  // grammar; preserve that authored identity even though Mermaid rejects it.
-  return typeof id === 'string' && id !== '' && id.trim() === id && !/[<>,;@#\r\n]/.test(toEntityMarkers(id))
-}
-
-/** Strict admission for a newly written declaration. Parser reads keep clear
- * colon IDs, but encoding or replacing them would change authored identity. */
+/** The one rule for a declared participant ID, which the parser and the
+ * writer both apply: an ID that cannot be written back as itself is refused,
+ * for the drawing as for typed editing (owner decision 110(2)). Mermaid
+ * protects entity tokens before lexing, so their terminator is no delimiter;
+ * pinned Mermaid rejects a colon in a declaration ID. */
 export function sequenceParticipantIdProblem(id: string): string | null {
-  const clear = clearSequenceParticipantId(id)
-  if (clear && sequenceActorIdCanSerialize(id, 'declaration')) return null
+  const token = typeof id === 'string' ? toEntityMarkers(id) : ''
+  const clear = token !== '' && id.trim() === id && !/[<>,;@#\r\n]/.test(token)
+  if (clear && !token.includes(':') && !token.includes('%%{')) return null
   const reason = clear
-    ? 'is read as authored, but pinned Mermaid rejects colons in declaration IDs'
+    ? `cannot be written back: pinned Mermaid rejects ${token.includes(':') ? 'colons' : 'a directive opener'} in declaration IDs`
     : 'has ambiguous declaration delimiters or whitespace'
-  return `Sequence participant ID ${JSON.stringify(id)} ${reason}. Typed editing and serialization require a portable ID; rename this ID and its references, and put display punctuation in an alias`
+  return `Sequence participant ID ${JSON.stringify(id)} ${reason}. Rename this ID and its references, and put display punctuation in an alias`
 }
 
 export class SequenceParticipantIdError extends MermaidSyntaxError {}
 
 function assertSequenceParticipantId(id: string): void {
-  if (!clearSequenceParticipantId(id)) throw new SequenceParticipantIdError(sequenceParticipantIdProblem(id)!)
+  const problem = sequenceParticipantIdProblem(id)
+  if (problem) throw new SequenceParticipantIdError(problem)
 }
 
 export function parseActorDeclaration(line: string): ParsedActorDeclaration | null {
@@ -916,18 +912,20 @@ export function parseSequenceCreateLine(line: string): ParsedSequenceCreate | nu
   return { id, label: control?.text ?? id, type: keyword, keyword, ...(control?.wrap === undefined ? {} : { wrap: control.wrap }) }
 }
 
+/** A participant's menu links, as written: `link A: Label @ target` splits at
+ * the first `@`, as Mermaid does (the target may be empty, as when a `#`
+ * comment follows the `@`), and `links A: {"Label": "target"}` keeps each
+ * string target. The grammar recognises targets and does not judge them:
+ * drawableLinkTarget decides which are drawn. */
 export function parseActorLinks(line: string): { actorId: string; links: Record<string, string> } | null {
-  const single = line.match(/^link\s+(\S+)\s*:\s*(.+?)\s*@\s*(\S+)$/i)
-  if (single) {
-    if (!/^(?:https?:|mailto:)/i.test(single[3]!)) return null
-    return { actorId: single[1]!, links: { [single[2]!.trim()]: single[3]! } }
-  }
+  const single = line.match(/^link\s+(\S+)\s*:\s*([^@]*?)\s*@\s*(.*?)\s*$/i)
+  if (single) return { actorId: single[1]!, links: { [single[2]!]: single[3]! } }
   const multiple = line.match(/^links\s+(\S+)\s*:\s*(\{.*\})$/i)
   if (!multiple) return null
   try {
     const parsed = JSON.parse(multiple[2]!) as Record<string, unknown>
     const links: Record<string, string> = {}
-    for (const [label, href] of Object.entries(parsed)) if (typeof href === 'string' && /^(?:https?:|mailto:)/i.test(href)) links[label] = href
+    for (const [label, href] of Object.entries(parsed)) if (typeof href === 'string') links[label] = href
     return Object.keys(links).length > 0 ? { actorId: multiple[1]!, links } : null
   } catch { return null }
 }

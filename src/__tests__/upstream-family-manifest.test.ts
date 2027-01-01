@@ -39,7 +39,6 @@ function syntheticFamily(localId: string, header: string): FamilyDescriptor {
     maturity: 'experimental',
     collisionPriority: 0,
     detect: line => line === header.toLowerCase(),
-    detectLoose: line => line.startsWith(header.toLowerCase()),
     semanticRoles: [],
     semanticChannels: [],
     scenePrimitiveEvidence: [],
@@ -96,7 +95,7 @@ describe('forward-compatible family classification', () => {
     const unsupported = UPSTREAM_MERMAID_FAMILY_INDEX.families.flatMap(family => family.headers.filter(header => header.agenticStatus !== 'builtin').map(header => ({ family, header })))
     for (const { family, header } of unsupported) {
       const source = `${header.value}\n  preserved payload`
-      expect(detectRegisteredFamilyFromFirstLine(header.value, 'loose')).toBeNull()
+      expect(detectRegisteredFamilyFromFirstLine(header.value)).toBeNull()
       expect(detectDiagramType(source)).toBeNull()
       expect(findUpstreamFamilyByHeader(header.value)).toMatchObject({
         family: { id: family.id },

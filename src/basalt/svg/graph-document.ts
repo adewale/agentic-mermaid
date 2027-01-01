@@ -608,8 +608,9 @@ export function writtenGraphCertificate(output: Pick<WrittenGraphDocument, 'pain
 
 /** The checked paint, for a caller who asked (plan decision 45), then the
  * refusal and security the finished bytes pass before they are returned.
- * Unasked, the result's `certify` writes the paint again for one late read
- * (plan decision 98), keeping only the writer's input until then. */
+ * Unasked, the result's `certify` writes the paint again for a late read
+ * (plan decision 98), keeping only the writer's input until its holder, a
+ * receipt, lets it go once a read returns. */
 export function withWrittenGraphSvgPaint<T extends object>(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined,
   use: (paint: PaintLayoutCertification | undefined, secure: () => FinishedGraphSvg) => T): T {
   const request = output.request
@@ -635,12 +636,7 @@ function lateRepaint(data: RouteDrawingData, svgBytes: number, request: Resolved
   return { repaint: () => withTextMeasurementExecution(resolvedRenderExecutionPlanOf(request).textMeasurement, () => writeRouteGraphSvg(kept, request).paint!) }
 }
 function lateWrittenCertificate(repaint: () => WrittenGraphPaint, viewport: WrittenGraphDocument['viewport'], layout: GraphLayoutPaint | undefined): () => PaintLayoutCertification {
-  let held: (() => WrittenGraphPaint) | undefined = repaint
-  return () => {
-    const paint = held!()
-    held = undefined
-    return writtenGraphCertificate({ paint, viewport }, layout)()
-  }
+  return () => writtenGraphCertificate({ paint: repaint(), viewport }, layout)()
 }
 
 function labelVisitor(labels: readonly (readonly [string, Parameters<Parameters<PaintLabelVisitor>[0]>[1], Parameters<Parameters<PaintLabelVisitor>[0]>[2]])[]): PaintLabelVisitor {

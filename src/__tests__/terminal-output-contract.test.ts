@@ -536,17 +536,14 @@ describe('canonical terminal output policy', () => {
     expect(() => renderMermaidASCIIWithMeta(parsed.value, { colorMode: 'none' })).toThrow(MermaidFamilyDetectionError)
   })
 
-  test('model reuse respects admitted entity decoding in labels, headers and grammar', () => {
-    const encoded = 'flowchart&#32;LR\nA[&lt;b&gt;Start&lt;/b&gt;] --&gt; B[Finish]'
-    const decoded = 'flowchart LR\nA[<b>Start</b>] --> B[Finish]'
-    const actual = renderMermaidASCIIWithMeta(encoded, { colorMode: 'none' })
-    const expected = renderMermaidASCIIWithMeta(decoded, { colorMode: 'none' })
-    expect(actual.ascii).toBe(expected.ascii)
-    expect(actual.ascii).toContain('Start')
-    const labelOnly = renderMermaidASCIIWithMeta('flowchart&#32;LR\nA[&lt;b&gt;Start&lt;/b&gt;] --> B[Finish]', { colorMode: 'none' })
-    expect(labelOnly.ascii).toBe(expected.ascii)
+  // A character reference is content (owner decision 110): a label's
+  // references are its text, tags included. The same source with its header
+  // spelled by a reference is refused on every surface (agent-family-layouts).
+  test('a label reads its references as its text', () => {
+    const labelOnly = renderMermaidASCIIWithMeta('flowchart LR\nA[&lt;b&gt;Start&lt;/b&gt;] --> B[Finish]', { colorMode: 'none' })
+    expect(labelOnly.ascii).toContain('<b>Start</b>')
     expect(labelOnly.regions.find(region => region.id === 'A')?.sourceLine).toBe(2)
-    expect(actual.regions.filter(region => region.kind === 'edge')).toHaveLength(1)
+    expect(labelOnly.regions.filter(region => region.kind === 'edge')).toHaveLength(1)
   })
 
   test('the output registry records the terminal security gate', () => {

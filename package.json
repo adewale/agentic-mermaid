@@ -222,6 +222,7 @@
     "agent-doc-artifacts": "bun run scripts/generate-agent-doc-artifacts.ts",
     "style-spec-artifacts": "bun run scripts/generate-style-spec-artifacts.ts",
     "upstream-family-index": "bun run scripts/generate-upstream-family-index.ts",
+    "flowchart-unicode-text": "bun run scripts/generate-flowchart-unicode-text.ts",
     "lint": "bun run lint:biome",
     "lint:biome": "biome lint .",
     "lint:package": "publint --strict && attw --pack . --profile esm-only --exclude-entrypoints ./browser",

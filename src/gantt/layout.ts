@@ -22,6 +22,8 @@ import type { RenderOptions } from '../types.ts'
 import { DAY_MS, dayOfWeek, formatGanttInstant, ganttDependencyEdges, startOfDay, WEEKDAY_INDEX } from './schedule.ts'
 import { groupGanttTasksBySection } from './task-groups.ts'
 import { admitEpochMs, type EpochMs, type GanttBarLayout, type GanttDependencyLayout, type GanttDependencyLink, type GanttDrawingLayout, type GanttExcludedBand, type GanttLayoutResult, type GanttModel, type GanttRowLayout, type GanttSchedule, type GanttSectionBand, type GanttTick, type GanttTickUnit, type GanttVertLayout } from './types.ts'
+import { ganttTaskLinks } from './parser.ts'
+import { drawableLinkTarget } from '../output-security.ts'
 
 export const GANTT_MAX_TICKS = 120
 
@@ -776,17 +778,8 @@ export function layoutGantt(model: GanttModel, schedule: GanttSchedule, options:
   const dependencies = consumer === 'drawing' && !arrows
     ? { links: refs }
     : routeGanttDependencies(refs, bars, rows, rectangleFromSize(plotX, plotY, plotW, plotH), arrows)
-  const taskIndexById = new Map(model.tasks.flatMap(task => (task.id ? [[task.id, task.index] as const] : [])))
-  const links = model.clicks.flatMap(click => {
-    if (click.action !== 'href') return [] // callbacks are deliberately never executable
-    const taskIndex = taskIndexById.get(click.taskId)
-    const token = click.rest
-      .match(/^"((?:\\.|[^"])*)"|^(\S+)/)
-      ?.slice(1)
-      .find(Boolean)
-    if (taskIndex === undefined || !token || !/^(?:https?:|mailto:)/i.test(token)) return []
-    return [{ taskIndex, href: token.replace(/\\(["\\])/g, '$1') }]
-  })
+  // Callbacks are deliberately never executable; links are decided once here.
+  const links = ganttTaskLinks(model).flatMap(({ taskIndex, click }) => drawableLinkTarget(click.href) === undefined ? [] : [{ taskIndex, href: click.href }])
 
   return {
     ...(emptyLabel ? { emptyLabel } : {}),
