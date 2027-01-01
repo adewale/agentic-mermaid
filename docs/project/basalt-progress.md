@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 10:20 UTC, by the integrator (owner's
+Updated 1 January 2027, about 11:05 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -67,9 +67,16 @@ the remaining lanes merge and the gates are measured again on the final head.
   Basalt's writer, the transparent-stroke viewBox change in the CHANGELOG), and
   the output cache shares an uncertified receipt frozen once instead of copying it
   on every hit (beautiful-mermaid#25 repeat renders about 1.07x faster).
+- **Merged 1 January 2027, about 11:05 UTC (`basalt/reference-reading`; suite
+  22,247 pass, 0 fail; digest unchanged):** TRANS-20's first group. gitGraph,
+  Timeline, XYChart, Gantt, Block and ER read a character reference as content
+  through one reader; no control-character reference refuses a diagram; writers
+  write remaining controls back as `&#N;`; click targets are bounded in the
+  authored text before decoding (CI findings J, K, M1, M1b; review round 102's
+  five findings fixed before merge). Left: a `&#10;` in a Class link target, and
+  Block's typed body holds labels as written.
 - **Open lanes:**
-  - `basalt/reference-reading` (TRANS-20, with CI findings J, K, M1, M1b and the
-    Flowchart `&#32;` node): fixing pre-merge review round 102.
+  - `basalt/finding-p` (CI finding P: verify reads the admitted options snapshot).
   - `basalt/route-own-end` (decision 114: beautiful-mermaid#25's E->H route).
 
 - **State at `basalt-backend` (decisions up to 97).**

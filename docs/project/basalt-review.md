@@ -7265,6 +7265,53 @@ differences), CLI output to `/dev/stdout` and preview cancellation, and found th
   markers reach the connector unchanged; `buildMarker` resolves through `writtenColours`, and `?? source` is
   gone. `resolvedMarkers` stays for the direct writer.
 
+## Round 102 (1 January 2027, about 08:10-08:40 UTC, pre-merge)
+
+Target: `basalt/reference-reading` `bde503a44` (TRANS-20's first group: gitGraph, Timeline, XYChart, Gantt,
+Block and ER read the authored lines; CI findings J, K, M1, M1b and the Flowchart `&#32;` node) against its
+merge base. Five findings survived cross-examination and the integrator's check; the lane fixed them before
+merge.
+
+### R102-1. Important (introduced). gitGraph's writer put raw terminal controls into the source
+- **Where:** the gitGraph writer (commit messages, tags, branch names).
+- **Claim:** a reference such as `&#27;` was decoded into the typed body and written back raw, so
+  `am format` printed `ESC[2J` to the terminal.
+- **Response:** Fixed in `e1ce5897c`: every writer of the group writes a remaining control character back
+  as `&#N;` as its last step (gitGraph, Timeline, XY, Gantt, ER text and attributes, Class link text);
+  `am format` now writes `&#27;`.
+
+### R102-2. Important (introduced). A control-character reference refused the diagram
+- **Where:** Block, XYChart, Timeline and Gantt task readers.
+- **Claim:** `&#9;` or `&#10;` in a label made the family refuse the whole diagram, where the meaning is
+  clear; ER had lost its line break for `&#10;`.
+- **Response:** Fixed in `e1ce5897c`: one rule in `src/shared/character-references.ts`. A tab displays as
+  a space; `&#10;` and `&#13;` read as a line break where the field allows one and as a space elsewhere;
+  any other control displays as `?`, a noncharacter as U+FFFD; nothing is refused. NUL stays raw, since
+  `&#0;` reads back as U+FFFD (`b5671173e`).
+
+### R102-3. Minor (introduced). Five reference readers instead of one
+- **Where:** ER's token and name patterns, Block's decoder, Gantt's separator pattern,
+  `startsCharacterReference`, and the gitGraph and Timeline drawing hooks.
+- **Claim:** each family recognised references its own way, so they disagreed on `&foo;` and on where
+  a reference ends; two hooks duplicated `authoredFamilySource`.
+- **Response:** Fixed in `e1ce5897c`: every reader goes through `characterReferenceAt`; the hooks call
+  `authoredFamilySource` once. ER keeps a bare name only when each `&` starts a reference it can read,
+  so `A&foo;B` is refused, as Mermaid refuses it.
+
+### R102-4. Minor (introduced). ER verify reported a kept attribute as dropped
+- **Where:** `portableErAttributeText`.
+- **Claim:** an attribute holding a reference (`varchar&#40;10&#41;`) was drawn but reported as
+  CONTENT_DROPPED.
+- **Response:** Fixed in `445af7070`: the attribute is kept exactly as written.
+
+### R102-5. Important (already present). A click target holding `&quot;` was dropped silently
+- **Where:** Flowchart, Class and Gantt link readers.
+- **Claim:** the decoded `"` ended the target early and the link vanished without a warning.
+- **Response:** Fixed in `a8b60d5ce`: the target's bounds are found in the authored text and then decoded
+  with the shared reader; a target the safety check refuses reports LINK_NOT_DRAWN; the Class writer
+  writes `"` and controls in a target back as references. Still open, present at the base: a `&#10;` in a
+  Class link target splits the statement, because Class reads the decoded view (TRANS-20's next group).
+
 ## Round 103 (1 January 2027, about 08:55-09:10 UTC, pre-merge)
 
 Target: `basalt/codemode-reuse` `bff8eac33` against `db1fd96bb` (decision 113(6)). Reviewer A found nothing
