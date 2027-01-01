@@ -6,6 +6,7 @@ import { directionToElk } from '../../../layout/backend.ts'
 import type { LayoutOptions } from 'elkjs'
 import { generatedIds } from '../../../shared/generated-identity.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
+import { VISIBLE_SHAFT } from '../../../shared/edge-label-geometry.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../../../shared/rectangle.ts'
 import { diagramTitleBand, positionDiagramTitle, type PositionedDiagramTitle, titleOnlyCanvas } from '../../../styles.ts'
@@ -113,13 +114,21 @@ function namespaceHeaderHeight(model: ClassModel, title: string | undefined): nu
   return style.groupHeaderFontSize + 16 + (lines - 1) * style.groupHeaderFontSize * LINE_HEIGHT_RATIO
 }
 
-function terminalLead(model: ClassModel): number {
-  let lead = CLASS_PLAIN_TERMINAL_LEAD
+/** The stem each relationship end keeps before its first bend, and the
+ * layer gap a straight relationship needs between its two cards: each end's
+ * painted marker as the look scales it (the bounds the paint certificate
+ * pairs markers by) and one visible shaft between them. Each end's terminal
+ * clearance already counts a shaft. Official Class #14 in
+ * accessible-high-contrast drew two 2.6-wide inheritance heads across the
+ * 60px gap, one's fill over the other's stroke. */
+function terminalDemands(model: ClassModel): { lead: number; corridor: number } {
+  let lead = CLASS_PLAIN_TERMINAL_LEAD, corridor = 0
   for (const rel of model.diagram.relationships) {
     const terminal = classRelationshipTerminalClearance(rel, model.style)
     lead = Math.max(lead, terminal.start, terminal.end)
+    if (rel.from !== rel.to) corridor = Math.max(corridor, terminal.start + terminal.end - (terminal.start && terminal.end ? VISIBLE_SHAFT : 0))
   }
-  return lead + model.style.edgeBendRadius
+  return { lead: lead + model.style.edgeBendRadius, corridor }
 }
 
 function hierarchyFan(model: ClassModel): boolean {
@@ -168,9 +177,9 @@ export const routePoints = (slab: GeometrySlab<'raw-pixel'>, path: number): Poin
  * kernel, then the class geometry read off the placement slab. */
 export function placePass(model: ClassModel, state: ClassPlacementState): ClassPlacement {
   const { diagram, options, style } = model
-  const nodeSpacing = options.nodeSpacing ?? M.nodeSpacing, layerSpacing = options.layerSpacing ?? M.layerSpacing
+  const { lead, corridor } = terminalDemands(model)
+  const nodeSpacing = options.nodeSpacing ?? M.nodeSpacing, layerSpacing = Math.max(options.layerSpacing ?? M.layerSpacing, corridor)
   const namespaces = flattenNamespaces(diagram.namespaces, undefined, options.class?.hierarchicalNamespaces !== false)
-  const lead = terminalLead(model)
   const rootOptions: LayoutOptions = {
     'elk.spacing.edgeNode': String(lead),
     'elk.layered.spacing.edgeNodeBetweenLayers': String(lead),

@@ -241,6 +241,12 @@ expose membership (`class X in namespace P.A`).
 and mapped through `directionToElk`. Default stays TB. RenderOptions
 `nodeSpacing`/`layerSpacing` thread into `elk.spacing.nodeNode` /
 `elk.layered.spacing.nodeNodeBetweenLayers` (defaults 40/60 unchanged).
+The layer gap is never less than a relationship's two drawn markers, as the
+look scales them, plus one visible shaft between them (`terminalDemands` in
+`src/basalt/families/class/place.ts`, from the same painted marker bounds the
+paint certificate pairs markers by): official Class #14 in
+`accessible-high-contrast` draws its two 2.6-wide inheritance heads 82px
+apart, not across 60px.
 
 The agent body does NOT model `direction` (a `direction` line keeps the body
 opaque); rendering honors it regardless because layout reads the render
