@@ -1,14 +1,17 @@
 import { visitGraphMarkerDefinitionsParts } from '../../scene/drawing.ts'
 import type { MarkerDescriptor, MarkPaint } from '../../scene/ir.ts'
+import { writtenColours, type WrittenColour } from '../../scene/marks.ts'
 import { serializeMarkerResource, visitMarkerResource } from '../../scene/marker-resources.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
-import { buildShadowDefs, type createCommonPaletteCssResolver, type DiagramColors } from '../../theme.ts'
+import { buildShadowDefs, type DiagramColors } from '../../theme.ts'
 import { refuse } from '../paint/marks.ts'
 import { writtenMarker } from '../paint/markers.ts'
 import { svgShadowId } from './document.ts'
 import { attribute as spell } from './written-attributes.ts'
 
-type PaletteCss = ReturnType<typeof createCommonPaletteCssResolver>
+/** createCommonPaletteCssResolver over the document's stylesheets: every
+ * value has an attribute spelling. */
+type PaletteCss = Readonly<{ css: (value: string) => string; attribute: (value: string) => string }>
 type Writable<T> = { -readonly [K in keyof T]: T[K] }
 interface Attribute { readonly name: string; readonly value: string; readonly svg: string }
 
@@ -30,14 +33,16 @@ export interface WrittenMarkerDefinitions {
 
 /** A marker's build follows from its descriptor, the id prefix and the palette
  * function that spells its paints. Builds are kept per palette function (a
- * pure function, so one object gives one spelling), then by the descriptor and
- * prefix as JSON. A key holding `null` may stand for a non-finite number, so
+ * pure function, so one object gives one spelling, and the colours are written
+ * from the resolver it belongs to), then by the descriptor and prefix as JSON. A key holding `null` may stand for a non-finite number, so
  * such a marker is built every time. */
 const builtMarkers = new WeakMap<PaletteCss['css'], Map<string, BuiltMarker>>(), BUILT_MARKERS = 256
 
 export function writeMarkerDefinitions(markers: readonly MarkerDescriptor[], palette: DiagramColors, prefix: string, colors: PaletteCss): WrittenMarkerDefinitions {
   let builds = builtMarkers.get(colors.css)
   if (!builds) builtMarkers.set(colors.css, builds = new Map())
+  // The colours as every mark of the document writes them (writtenColours).
+  const colour = writtenColours(colors.attribute)
   const written = new Map<string, { source: MarkerDescriptor; written: MarkerDescriptor }>(), resources: string[] = []
   let sourceExcess = 0
   for (const marker of markers) {
@@ -45,7 +50,7 @@ export function writeMarkerDefinitions(markers: readonly MarkerDescriptor[], pal
     const key = JSON.stringify([marker, prefix])
     let built = builds.get(key)
     if (!built) {
-      built = buildMarker(marker, prefix, colors)
+      built = buildMarker(marker, prefix, colour)
       if (!key.includes('null')) { if (builds.size >= BUILT_MARKERS) builds.clear(); builds.set(key, built) }
     }
     written.set(marker.id, { source: marker, written: built.written })
@@ -59,9 +64,9 @@ export function writeMarkerDefinitions(markers: readonly MarkerDescriptor[], pal
   return { svg, characters: svg.length + sourceExcess + sourceShadow.length - shadow.length, markers: written }
 }
 
-function buildMarker(marker: MarkerDescriptor, prefix: string, colors: PaletteCss): BuiltMarker {
+function buildMarker(marker: MarkerDescriptor, prefix: string, colour: WrittenColour): BuiltMarker {
   const attribute = (name: string, source: string): Attribute => {
-    const value = name === 'fill' || name === 'stroke' ? colors.attribute(source) ?? source
+    const value = name === 'fill' || name === 'stroke' ? colour(source)
       : formatSvgNumericAttribute(name, name === 'id' && !source.startsWith(prefix) ? prefix + source : source)
     return { name, value, svg: spell(name, value) }
   }
