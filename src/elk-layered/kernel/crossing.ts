@@ -1352,8 +1352,10 @@ class HierarchicalLayerSweep {
   private sweepChildren(layer: Node[], forward: boolean, first: boolean): boolean {
     let improved = false
     for (const node of layer) if (node.nestedGraph !== undefined) {
-      // A child laid out on its own keeps no layers here; like a bottom-up
-      // child, it is placed whole and has no order to sweep into.
+      // This root-only processor runs after every included child is
+      // finished (layoutCompound), and finishing a child empties its layers:
+      // the switch has no order to sweep into there. elkjs keeps a child's
+      // order too (elk-layered-differential: a switch only inside a child).
       const record = this.byGraph.get(node.nestedGraph)!
       if (record.bottomUp || record.order.length === 0) continue
       const start = forward ? 0 : record.order.length - 1, nodes = record.order[start]!
@@ -1403,7 +1405,9 @@ export function minimizeHierarchicalCrossings(root: LayoutGraph): void {
   new HierarchicalLayerSweep(root, 'BARYCENTER').process()
 }
 
-/** The later hierarchy-aware greedy processor has its own dispatch barrier. */
+/** The later hierarchy-aware greedy processor has its own dispatch barrier:
+ * it runs on the root after every included child is finished, so it switches
+ * nodes in the root's layers only, as elkjs does. */
 export function minimizeHierarchicalGreedySwitch(root: LayoutGraph): void {
   if (root.layers === undefined || root.phaseOptions === undefined || root.random === undefined) throw new Error('Hierarchical greedy switch requires prepared root layers, phase options, and random stream.')
   const layers = root.layers, options = root.phaseOptions

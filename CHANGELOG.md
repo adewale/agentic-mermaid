@@ -1046,9 +1046,9 @@ read **Breaking changes** before upgrading.
   (`A --> C`, `A --> C`, `B --> C`), `b` now sits above `a`, and neither
   order draws a crossing. A crossing that no single switch removes stays:
   `graphLayout: { quality: 'balanced' }` still searches for an order without
-  it. A compound child that ELK lays out on its own holds no layers for the
-  switch to sweep, and is placed whole, as the crossing sweep already placed
-  it.
+  it. As in ELK, the switch runs on the top-level graph once every subgraph
+  it includes is finished, so it does not reorder nodes inside a subgraph:
+  there the crossing sweep's order stands.
 
 - **A diamond's two branches leave its lower facets, not its side
   vertices.** When a decision's two forward targets are too wide to sit
@@ -1063,19 +1063,29 @@ read **Breaking changes** before upgrading.
   Measured on the real diagrams in all 17 looks at four spacings (default;
   `nodeSpacing: 20`; `layerSpacing: 20`; `nodeSpacing: 24` with
   `layerSpacing: 40`), 44,676 renders against the previous release
-  candidate, these and the router change above change 454 renders of 12
+  candidate, with every measure of `measureQuality` and the quality
+  findings, these and the router change above change 451 renders of 11
   diagrams:
   - mermaid#4458, 68 renders: `I` moves under `H`. One crossing instead of
     two in 64 renders, with 4 to 13 fewer bends, 11% to 21% less route and
     7% to 10% less area. The 4 ops-schematic renders, which drew the
     separate-hierarchy layout before because the default one ran `M`→`F`
     back behind `M`, draw the default layout, with the same counts as
-    before. No render has a shaft along `M`'s face.
+    before. No render has a shaft along `M`'s face. Worse: in 16 renders a
+    caption sits up to 8 px nearer a route (the new order), and in 11 the
+    nearest two nodes are up to 2 px closer (`F` and `K` under the facets).
   - mermaid#3856, 68 renders: 3 to 6 crossings instead of 8. 44 have fewer
     bends or as many; 24 have 1 to 4 more, each with 2 to 5 fewer crossings.
+    Also worse, each with fewer crossings: 4 tufte renders with a short
+    shaft, 4 status-dashboard renders with an ambiguous caption, one
+    publication-figure render with a caption conflict, and 5 with a caption
+    up to 2 px nearer a route.
   - official Flowchart #92 and #93, 136 renders: `OK` and `End` are aligned
-    under `Is it?`'s facets instead of its vertices. 18 have one crossing
-    fewer, 40 two bends fewer, and 102 are 1% to 6% smaller; none is worse.
+    under `Is it?`'s facets instead of its vertices, though the drawn
+    branches still leave the facet midpoints: the lengthened `No` link
+    redraws them. 18 have one crossing fewer, 40 two bends fewer, and 102
+    are 1% to 6% smaller. Worse: in 110 the nearest two nodes are up to 8 px
+    closer, and in 128 a caption is nearer a route.
   - beautiful-mermaid#25, 25 renders: certified again; the `否` route steps
     down below the decision before turning. Its renders take one layout
     attempt instead of three.
@@ -1083,7 +1093,7 @@ read **Breaking changes** before upgrading.
     crossing. The route that had none, `E`→`B`, ran back across its source
     `E`; every seat of its arrival at `B` that keeps clear of `E` crosses a
     route.
-  - mermaid-rs-renderer#29, 12 renders in 8 looks: certified again, with one
+  - mermaid-rs-renderer#29, 13 renders in 9 looks: certified again, with one
     more crossing and 1 or 2 more bends (in publication-figure with
     `layerSpacing: 20`, 5 crossings where the uncertified drawing had none).
     `Ke2`→`Baldr` ran back across `Ke2`; its clear route keeps ELK's channel
@@ -1091,14 +1101,14 @@ read **Breaking changes** before upgrading.
   - frankenmermaid#16, 2 status-dashboard renders: certified again, with two
     more bends; port-lane alignment moved `Recording` over its own feedback
     riser.
-  - mermaid#5060, 3 renders with `layerSpacing: 20`: two more crossings and
-    two fewer bends. `C`→`D` was repaired through a seat that ran behind `D`;
-    its route then shared a 425 px run with the other `C`→`D` route. The two
-    now cross instead of overlapping.
-  - mermaid#8636 and official Flowchart #83 and #84, 102 renders: a node
-    moves by up to 6 px; no count changes.
+  - official Flowchart #83 and #84 in risograph, 8 renders: no crossing
+    instead of one, where `B`→`C` runs back along `A`→`D`'s bundled run
+    (an opposing overlap). The switch changes ELK's channels for the two
+    routes, and the bundle stage lays `A`→`D` on `B`→`C`'s.
+  - mermaid#8636 and official Flowchart #83 and #84 in the other looks, 94
+    renders: a node moves by up to 6 px; no measure is worse.
 
-  mermaid-rs-renderer#29 with `layerSpacing: 20` in the default look and 9
+  mermaid-rs-renderer#29 with `layerSpacing: 20` in the default look and 8
   others is worse: 6 crossings instead of 1. Its default layout, which ran
   `Ke2`→`Baldr` back behind `Ke2`, failed certification before, so the
   separate-hierarchy layout was drawn. The default layout now certifies and

@@ -24,6 +24,7 @@ import { measureMultilineText } from '../text-metrics.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { layoutMermaid, layoutMermaidWithReceipt, parseRegisteredMermaid as agentParse, verifyMermaid } from '../agent/index.ts'
 import { graphGeometryWarnings } from '../agent/verify.ts'
+import { measureQuality } from '../agent/quality.ts'
 import type { AnyPort, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, RenderOptions } from '../types.ts'
 import { EDGE_FORMS, renderEdgeLine } from './helpers/edge-vocabulary.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
@@ -4578,6 +4579,21 @@ it.each<[string, RenderOptions]>([
     }
   }
   expect(behind).toEqual([])
+})
+
+// A too-steep end's seat answers for its own node, and for the far end's node
+// only where the route did not already run behind it: that run is the far
+// end's seat to replace. mermaid#5060 with layerSpacing 20: C --> D's source
+// seat was refused because the route still ran behind D, which D's own seat
+// then replaced, and C --> D crossed its sibling twice instead.
+it.each<[string, number]>([
+  ['accessible-high-contrast', 5],
+  ['publication-figure', 4],
+  ['status-dashboard', 5],
+])('mermaid-5060 in %s with layerSpacing 20: seating C --> D\'s source does not wait on D', (look, crossings) => {
+  const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-5060.mmd', import.meta.url), 'utf8')
+  const layout = layoutMermaidWithReceipt(source, { style: [look], layerSpacing: 20 }).layout
+  expect(measureQuality(layout).edgeCrossings).toBe(crossings)
 })
 
 // The route contracts repair a route the certificate counts through a node

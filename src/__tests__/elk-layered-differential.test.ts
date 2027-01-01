@@ -234,6 +234,19 @@ const cases = [
       edges: [{ id: 'go', sources: ['gb'], targets: ['other'], labels: [{ text: 'cross', width: 34.6, height: 11.3 }] }],
     },
   },
+  // A --> F crosses B --> D inside the group, and switching D and F would
+  // remove it. ELK's hierarchical greedy switch runs on the root after the
+  // group is finished, so elkjs keeps the group's declared order D, E, F.
+  {
+    name: 'greedy switch with a crossing only a switch inside the group removes',
+    graph: {
+      id: 'root', layoutOptions: { 'elk.algorithm': 'layered', 'elk.hierarchyHandling': 'INCLUDE_CHILDREN', 'elk.direction': 'DOWN', 'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+        'elk.layered.crossingMinimization.forceNodeModelOrder': 'true', 'elk.layered.crossingMinimization.greedySwitchHierarchical.type': 'TWO_SIDED' },
+      children: [{ id: 'A', width: 60, height: 30 }, { id: 'B', width: 60, height: 30 },
+        { id: 'group', children: [{ id: 'D', width: 60, height: 30 }, { id: 'E', width: 60, height: 30 }, { id: 'F', width: 60, height: 30 }], edges: [{ id: 'DE', sources: ['D'], targets: ['E'] }] }],
+      edges: [{ id: 'AF', sources: ['A'], targets: ['F'] }, { id: 'BD', sources: ['B'], targets: ['D'] }],
+    },
+  },
   {
     name: 'ancestor endpoint with distinct parent and content padding',
     graph: {
