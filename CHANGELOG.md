@@ -488,6 +488,14 @@ read **Breaking changes** before upgrading.
   kept as preserved source by the typed parse); verify still reports the
   unquoted text Mermaid rejects. A literal reference in text is written
   back as `#amp;` (`"x #amp;amp; y"`), so it reads back as written.
+  Gantt: a reference in a date, a format, task data or between statements
+  (`:a1&#44; 2026-01-05, 5d`, `dateFormat YYYY&#45;MM-DD`, `5d&#59; Review
+  …`) is content on every surface, so the schedule the drawing refused to
+  resolve is refused by the layout call and verify too, where the drawing
+  used to read it as the character's syntax; a title or section shows its
+  reference once, as a task label does. Block: `A&#91;"API"]` is one block
+  with that text on every surface, as the typed parse read it, where the
+  drawing read a `[` shape.
   A Sequence participant declared with an ID that cannot be written back
   (`participant B:start`, a colon pinned Mermaid rejects) is now refused by
   the drawing, the layout call and verify as the typed body refuses it, by

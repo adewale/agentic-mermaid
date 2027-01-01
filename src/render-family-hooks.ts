@@ -237,7 +237,7 @@ export const SANKEY_RENDER_HOOKS = {
 export const GANTT_RENDER_HOOKS = {
   ...GANTT_SVG_HOOKS,
   renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx =>
-    renderGanttTerminal(ctx.source.familyLines, ctx.config, ctx.colorMode, ctx.theme, undefined, {
+    renderGanttTerminal(authoredFamilySource(ctx.source).familyLines, ctx.config, ctx.colorMode, ctx.theme, undefined, {
       maxWidth: ctx.options.maxWidth,
       today: ctx.options.ganttToday,
       resolvedConfig: (
@@ -300,7 +300,7 @@ export const TREEMAP_RENDER_HOOKS = /* @__PURE__ */ { ...TREEMAP_SVG_HOOKS, rend
 
 export const ISHIKAWA_RENDER_HOOKS = /* @__PURE__ */ { ...ISHIKAWA_SVG_HOOKS, renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderIshikawaTerminal(ctx)) }
 
-export const BLOCK_RENDER_HOOKS = /* @__PURE__ */ { ...BLOCK_SVG_HOOKS, renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderBlockTerminal(ctx.source.familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.source.frontmatter, ctx.options.targetWidth)) }
+export const BLOCK_RENDER_HOOKS = /* @__PURE__ */ { ...BLOCK_SVG_HOOKS, renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderBlockTerminal(authoredFamilySource(ctx.source).familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.source.frontmatter, ctx.options.targetWidth)) }
 
 export const CYNEFIN_RENDER_HOOKS = { ...CYNEFIN_SVG_HOOKS, renderAscii: directTerminalRenderer(renderCynefinTerminal) }
 export const VENN_RENDER_HOOKS = { ...VENN_SVG_HOOKS, renderAscii: directTerminalRenderer(renderVennTerminal) }

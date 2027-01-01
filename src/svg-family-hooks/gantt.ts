@@ -8,12 +8,13 @@ import { layoutGantt } from '../gantt/layout.ts'
 import { prepareGanttSchedule } from '../gantt/pipeline.ts'
 import { readsGanttTask, resolveGanttFrontmatterConfig } from '../gantt/parser.ts'
 import { lowerGanttScene } from '../gantt/renderer.ts'
+import { authoredFamilySource } from '../shared/family-parser-lines.ts'
 
 function layout(ctx: FamilyLayoutContext, drawing: boolean) {
   const config = (ctx.familyConfig as {
     config: ReturnType<typeof resolveGanttFrontmatterConfig>
   } | undefined)?.config ?? resolveGanttFrontmatterConfig(undefined)
-  const { model, schedule } = prepareGanttSchedule(ctx.source.familyLines, config, { today: ctx.renderOptions.ganttToday })
+  const { model, schedule } = prepareGanttSchedule(authoredFamilySource(ctx.source).familyLines, config, { today: ctx.renderOptions.ganttToday })
   const options = {
     today: schedule.today,
     renderOptions: ctx.renderOptions,

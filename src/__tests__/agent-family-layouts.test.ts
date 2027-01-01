@@ -690,6 +690,9 @@ describe('a layout call parses its source only to read it', () => {
     ['timeline\n  title R&amp;D Caf&eacute; &lt;b&gt; &#38;\n  2025 : A&amp;B\n  section S&amp;T\n  2026 : x', 'R&D Café <b> &'],
     ['xychart-beta\n  title R&amp;D\n  x-axis [A&amp;B, "Q&lt;2&gt;"]\n  bar "s&#59;1" [1 "p&amp;q", 2]', 'R&D'],
     ['xychart-beta\n  title "x &amp;amp; y"\n  x-axis [Q1, Q2]\n  bar [1, 2]', 'x &amp; y'],
+    ['gantt\n  title R&amp;D Caf&eacute;\n  dateFormat YYYY-MM-DD\n  section S&amp;T\n  Build &lt;x&gt; :a1, 2026-01-01, 3d', 'R&D Café'],
+    ['gantt\n  dateFormat YYYY-MM-DD\n  section S&amp;T\n  x &amp;amp; y :a1, 2026-01-01, 3d', 'x &amp; y'],
+    ['block-beta\n  A["x &amp;lt;y"] B["Caf&eacute; #35;"]', 'x &lt;y'],
   ])('%j draws its reference as content', (source, text) => {
     const svg = renderMermaidSVGWithReceipt(source).svg
     const texts = (drawn: string) => [...drawn.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
@@ -717,6 +720,11 @@ describe('a layout call parses its source only to read it', () => {
     'xychart-beta\n  x-axis [Q1&#44; Q2, Q3]\n  bar [1, 2]',
     'xychart-beta\n  x-axis [Q1, Q2&#44; Q3]\n  bar [1, 2]',
     'xychart-beta\n  title R&amp;D&#59; x-axis [A, B]\n  bar [1, 2]',
+    'gantt\n  dateFormat YYYY&#45;MM-DD\n  Implement :a1, 2026-01-05, 5d',
+    'gantt\n  dateFormat YYYY-MM-DD\n  Implement :a1&#44; 2026-01-05, 5d',
+    'gantt\n  dateFormat YYYY-MM-DD\n  Implement :a1, 2026-01-05, 5d\n  Review :after a1&#44; 2d',
+    'gantt\n  dateFormat YYYY-MM-DD\n  Implement :a1, 2026-01-05, 5d&#59; Review :a2, 2026-01-06, 2d',
+    'block-beta\n  A&#91;"API"] B["Database"]',
   ])('%j reads its body references with one reader on every surface', source => {
     const drawn = failure(() => renderMermaidSVGWithReceipt(source))
     expect(failure(() => renderMermaidASCIIWithReceipt(source))).toEqual(drawn)
@@ -728,11 +736,13 @@ describe('a layout call parses its source only to read it', () => {
       expect(renderMermaidSVGWithReceipt(parsed.value).svg).toBe(renderMermaidSVGWithReceipt(source).svg)
       expect(verified.ok).toBe(true)
     } else {
-      // The typed parse refuses with the drawing's message, or keeps the
-      // source as written (an opaque body) for verify to report.
-      expect(parsed.ok ? parsed.value.body.kind : parsed.error.map(error => error.message)).toEqual(parsed.ok ? 'opaque' : [drawn.message])
+      // The typed parse refuses with the drawing's message, keeps the source
+      // as written (an opaque body), or holds what the drawing refuses to
+      // schedule (a Gantt date); verify reports the drawing's refusal.
+      if (!parsed.ok) expect(parsed.error.map(error => error.message)).toEqual([drawn.message])
+      else if (parsed.value.body.kind !== 'opaque') expect(failure(() => renderMermaidSVGWithReceipt(parsed.value))).toEqual(drawn)
       expect(verified.ok).toBe(false)
-      expect(verified.warnings).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: expect.stringContaining(drawn.message) }))
+      expect(verified.warnings).toContainEqual(expect.objectContaining({ reason: expect.stringContaining(drawn.message) }))
     }
   })
 })

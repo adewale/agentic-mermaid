@@ -7,6 +7,7 @@ import type { Block, BlockBody } from '../../../block/types.ts'
 import { frontmatterTitle } from '../../../mermaid-source.ts'
 import type { InternalStyleFace } from '../../../scene/style-registry.ts'
 import { assertBlockDiagramWork } from '../../../shared/family-work-limits.ts'
+import { authoredFamilySource } from '../../../shared/family-parser-lines.ts'
 import { resolveRenderStyle, type ResolvedRenderStyle } from '../../../styles.ts'
 import type { RenderOptions } from '../../../types.ts'
 import { createIdentityTable } from '../../core/ids.ts'
@@ -30,7 +31,7 @@ export interface BlockModel {
 
 /** Parse exactly as the Block family's request does, then build the model. */
 export function admitBlockModel(ctx: FamilyLayoutContext): BlockModel {
-  const read = readBlockDiagram(ctx.source.familyLines), body = read.body
+  const read = readBlockDiagram(authoredFamilySource(ctx.source).familyLines), body = read.body
   body.title ??= frontmatterTitle(ctx.source.frontmatter)
   body.accessibilityTitle = ctx.source.accessibility.title
   body.accessibilityDescription = ctx.source.accessibility.descr

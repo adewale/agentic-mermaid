@@ -1,5 +1,6 @@
 import { encodeMermaidEntities } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
+import { toCharacterReferenceMarkers } from '../shared/character-references.ts'
 
 /** These INITIAL-state rules precede taskTxt. The `:` that ends a label can
  * complete an accessibility word. The bare colon-adjacent words
@@ -12,8 +13,10 @@ export function ganttTaskLabelNeedsShield(source: string): boolean {
   return INITIAL_TOKEN.test(source) || source.includes('%%{')
 }
 
+/** A task's text as shown: its entity codes and character references
+ * (content, owner decision 110), projected once. */
 export function readGanttTaskLabel(source: string): string {
-  return decodeMermaidEntities(source, { subject: 'Gantt task text entity', example: 'Task #35;1 : 1d' })
+  return decodeMermaidEntities(toCharacterReferenceMarkers(source), { subject: 'Gantt task text entity', example: 'Task #35;1 : 1d' })
 }
 
 /** A task's text is literal, independently of its ID and scheduling data. */

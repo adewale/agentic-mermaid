@@ -24,6 +24,8 @@ import { boolean, configValue, nonEmptyString, oneOfInsensitive, positiveSpacing
 import { parseAccessibilityDirective, type ParsedAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { stripTrailingComment, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { readGanttTaskLabel } from './task-text.ts'
+import { decodeXML } from 'entities'
+import { characterReferenceAt, decodeCharacterReferences } from '../shared/character-references.ts'
 import { parseTodayMarkerStyle } from './today-marker.ts'
 
 export const GANTT_TASK_TAGS: readonly GanttTaskTag[] = ['active', 'done', 'crit', 'milestone', 'vert']
@@ -160,11 +162,21 @@ const SEMICOLON_DIRECTIVE_RE = /^(?:dateFormat|axisFormat|tickInterval|excludes|
 const FREE_TEXT_STATEMENT_RE = /^(?:(?:title|section|click|todayMarker|weekday|weekend)\b|acc(?:Title\s*:|Descr\s*[:{]))/i
 
 /** Where `;` ends the statement on `line`, or -1. */
+/** The first `;` at or after `from` that separates statements: not the
+ * one ending a character reference, which is content (owner decision 110). */
+function separatorSemicolon(line: string, from: number): number {
+  for (let at = line.indexOf(';', from); at >= 0; at = line.indexOf(';', at + 1)) {
+    const code = /&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*)$/.exec(line.slice(Math.max(0, at - 40), at))
+    if (code === null || characterReferenceAt(line, at - code[0].length) === undefined) return at
+  }
+  return -1
+}
+
 function ganttSemicolonEnd(line: string): number {
-  if (SEMICOLON_DIRECTIVE_RE.test(line)) return line.indexOf(';')
+  if (SEMICOLON_DIRECTIVE_RE.test(line)) return separatorSemicolon(line, 0)
   const colon = line.indexOf(':')
   if (FREE_TEXT_STATEMENT_RE.test(line) || colon <= 0) return -1
-  const semicolon = line.indexOf(';', colon + 1)
+  const semicolon = separatorSemicolon(line, colon + 1)
   const comment = trailingCommentStart(line.slice(colon + 1))
   return comment >= 0 && semicolon > colon + comment ? -1 : semicolon
 }
@@ -185,8 +197,11 @@ export function ganttClickTarget(rest: string): { href: string; token: string; m
   return { href, token, mermaid: quoted?.[1] !== undefined && href !== '' && /^(?:\s*$|\s+call\s)/i.test(rest.slice(token.length)) }
 }
 
+/** The drawing's link: the target read on the statement with its XML
+ * references decoded, as every drawn link target is read (the render view's
+ * reading; see collectActionRecords). */
 const ganttClickHref = (rest: string): { href?: string } => {
-  const target = ganttClickTarget(rest)
+  const target = ganttClickTarget(decodeXML(rest))
   return target ? { href: target.href } : {}
 }
 
@@ -388,7 +403,7 @@ export function parseGanttModel(lines: string[]): GanttModel {
       else model.accDescr = statement.directive.value.replace(/\s*\n\s*/g, ' ')
       if (parserObservationActive('gantt')) observeParserMutation('gantt', statement.directive.title ? 'setAccessibilityTitle' : 'setAccessibilityDescription', statement.directive.title ? model.accTitle : model.accDescr, { line: lineNo, unit: 'normalized' })
     } else if (statement.kind === 'title') {
-      model.title = statement.value
+      model.title = decodeCharacterReferences(statement.value)
       if (parserObservationActive('gantt')) observeParserMutation('gantt', 'setTitle', model.title, { line: lineNo, unit: 'normalized' })
     }
     else if (statement.kind === 'directive') {
@@ -428,7 +443,7 @@ export function parseGanttModel(lines: string[]): GanttModel {
       model.clicks.push({ taskId: statement.taskId, action: statement.action, rest: statement.rest, ...(statement.action === 'href' ? ganttClickHref(statement.rest) : {}), line: lineNo })
       if (parserObservationActive('gantt')) observeParserMutation('gantt', 'addClick', model.clicks.at(-1), { line: lineNo, unit: 'normalized' })
     } else if (statement.kind === 'section') {
-      model.sections.push({ label: statement.value, taskIndexes: [], line: lineNo })
+      model.sections.push({ label: decodeCharacterReferences(statement.value), taskIndexes: [], line: lineNo })
       currentSection = model.sections.length - 1
       if (parserObservationActive('gantt')) observeParserMutation('gantt', 'addSection', { index: currentSection, ...model.sections[currentSection] }, { line: lineNo, unit: 'normalized' })
     } else if (statement.kind === 'task') {
