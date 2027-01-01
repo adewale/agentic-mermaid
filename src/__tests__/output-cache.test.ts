@@ -312,6 +312,9 @@ test("a receipt is the caller's own: as mutable with the cache on as off, and wr
     ['flowchart LR\n  ScribbleSecurityA --> ScribbleSecurityB', { embedFontImport: true, security: 'strict' }],
     // Certification issues in the receipt (a wide glyph has no fitted advance).
     ['flowchart LR\nA[wide 界 text] --> B\nB --> A', {}],
+    // An uncertified drawn layout in the receipt, which the cache shares
+    // frozen (N4->M0_0 runs behind its own source).
+    ['flowchart LR\nsubgraph G0\ndirection TB\nM0_0 --> M0_1\nM0_1 --> M0_2\nend\nM0_1 --> N4\nN4 --> N0\nN2 --> N0\nN3 --> N0\nN4 --> N3\nN4 --> M0_0', {}],
   ]
   for (const [source, options] of cases) for (const name of Object.keys(pipelines)) {
     const unique = `${source}\n%% ${name}`

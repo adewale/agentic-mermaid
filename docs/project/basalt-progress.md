@@ -42,7 +42,8 @@ the remaining lanes merge and the gates are measured again on the final head.
     routing allowance uses the same rule (R100-2). A layout can be redrawn when a
     first attempt fails: 4 real diagrams change under some options (CHANGELOG).
 - **Merged 1 January 2027, about 08:05 UTC (`basalt/settle-once` and
-  `basalt/paint-promotion` together; suite 22,150 pass, 0 fail; digest unchanged):**
+  `basalt/paint-promotion` together; suite 22,150 pass, 0 fail; digest unchanged over
+  real input):**
   - Decision 113(4): the CLI deadline supervisor, the MCP source executor and the
     preview worker each settle a request exactly once, under one shared scheduler
     property; `--output` is written in place and terminal colour survives the
@@ -50,7 +51,8 @@ the remaining lanes merge and the gates are measured again on the final head.
   - Basalt's writer resolves colours through the Scene's shared functions, so a
     render after verify returns the same public SVG as a cold one (owner's
     correctness document P0-1; review round 99; TRANS-21 records the Scene
-    adapter's unresolved paint).
+    adapter's unresolved paint). A compound shape's transparent wide stroke no
+    longer widens its viewBox (constructed input only; CHANGELOG, R101-1).
 - **Merged 1 January 2027, about 09:30 UTC (`basalt/codemode-reuse`; suite
   22,152 pass, 0 fail; digest unchanged):**
   - Decision 113(6): local Code Mode's verify keeps its layout, and a layout

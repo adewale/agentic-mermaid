@@ -3,6 +3,7 @@ import {
   JSON_CONFIG_ADMISSION_LIMITS,
   validateJsonConfigAdmission,
 } from '../shared/json-config-admission.ts'
+import { snapshotJsonConfigAdmission } from '../shared/json-config-snapshot.ts'
 
 describe('shared JSON/config admission budget', () => {
   test('accepts normal recursive Mermaid configuration', () => {
@@ -74,5 +75,33 @@ describe('shared JSON/config admission budget', () => {
     expect(validateJsonConfigAdmission(hostile)).toContainEqual(expect.objectContaining({
       code: 'JSON_PROTOTYPE_KEY', path: ['__proto__'],
     }))
+  })
+
+  // Validating and snapshotting are one rule: a value that cannot be copied
+  // as own JSON data is refused by both, whether or not a copy is kept.
+  test('validation reports an issue exactly when a snapshot refuses', () => {
+    const ROWS: Array<[name: string, make: () => unknown, refused: boolean]> = [
+      ['plain data', () => ({ list: [1, 'two', null], nested: { ok: true } }), false],
+      ['a getter', () => Object.defineProperty({}, 'value', { enumerable: true, get: () => 1 }), true],
+      ['a symbol key', () => ({ [Symbol('key')]: 1, value: 1 }), true],
+      ['a non-enumerable property', () => Object.defineProperty({ value: 1 }, 'hidden', { value: 2, enumerable: false }), true],
+      ['a custom array property', () => Object.assign([1, 2], { extra: true }), true],
+      ['a getter answering differently on its second read', () => {
+        let reads = 0
+        const cyclic: Record<string, unknown> = {}
+        cyclic.self = cyclic
+        return Object.defineProperty({}, 'value', { enumerable: true, get: () => reads++ === 0 ? 1 : cyclic })
+      }, true],
+    ]
+    const seen = ROWS.map(([name, make]) => {
+      let snapshotRefused = false
+      try {
+        snapshotJsonConfigAdmission(make(), 'test')
+      } catch {
+        snapshotRefused = true
+      }
+      return [name, validateJsonConfigAdmission(make()).length > 0, snapshotRefused]
+    })
+    expect(seen).toEqual(ROWS.map(([name, , refused]) => [name, refused, refused]))
   })
 })

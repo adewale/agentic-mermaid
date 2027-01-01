@@ -345,6 +345,18 @@ a legacy value that consumers still read, a model only partly migrated. List it
 here when a change leaves one, and remove the entry only when the old form is
 gone from code and current docs. Dated documents may keep old words.
 
+- [ ] **TRANS-22 — Two walkers admit caller JSON data** (`todo`, #651).
+  `validateJsonConfigAdmission` and `snapshotJsonConfigAdmission`
+  (`src/shared/json-config-snapshot.ts`) are one walk, `walkJsonConfig` in
+  `src/shared/json-config-admission.ts`: own enumerable data properties read
+  once through their descriptors, accessors, symbol keys, non-enumerable and
+  custom array properties refused. `boundedImmutableJsonSnapshot`
+  in `src/render-contract.ts` (RenderOptions, a registered family's
+  `normalizeRequest` result, the render-contract digest input) is a second
+  walker with its own family-data budget, receipt totals, undefined-field
+  omission, messages and accessor rules. Done when it
+  admits through the shared walk (the budget and omission as options of it)
+  and the second walker is gone.
 - [ ] **TRANS-21 — Scene marks hold two paint conventions** (`todo`, #651).
   Marks drawn by a built-in producer's direct writer and by Basalt's graph
   writer hold their fills and strokes resolved through the document's colour

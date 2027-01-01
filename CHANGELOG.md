@@ -398,6 +398,12 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **JSON admission reads only own data.** `validateSerializableRenderOptions`
+  and the configuration checks now apply the rule a registered family's parse
+  data already had: a value with a getter, a symbol key, a non-enumerable
+  property or a custom array property is reported instead of being read
+  through. JSON, parsed frontmatter and directives are unaffected.
+
 - **A Flowchart, Class or Gantt link target in double quotes is read as
   Mermaid 12.2.0 reads it: as written, with no escapes.** `click A href
   "a\\b"` links to `a\\b` (two backslashes) in the drawing, the actions
@@ -855,6 +861,14 @@ read **Breaking changes** before upgrading.
   as in MCP `verify`.
 
 ### Fixed
+
+- **A transparent stroke no longer widens a compound shape's frame.** A
+  cylinder, subroutine or double circle whose wide stroke is drawn in a
+  transparent palette colour counted that stroke as ink, so the SVG's
+  viewBox made room for it. `flowchart LR\n  A[(db)] --> B\n  style A
+  stroke-width:40px` with `{ border: 'transparent' }` was drawn in
+  `-40 -40 399.736452614 211` and is now drawn in `0 0 248 130.90625`.
+  Drawings of the real diagrams are unchanged.
 
 - **A registered family whose parse result cannot be read, or is malformed,
   is reported as a descriptor fault.** A `data`, `kind`, `family`, `ok` or
