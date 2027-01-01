@@ -353,7 +353,8 @@ export function linkStyleIndexWarnings(statements: readonly FlowchartStatement[]
 
 // A node name takes more only after a letter, `_`, `-` or `.`: Mermaid's lexer
 // reads a leading number or `*`, and each letter beyond ASCII, as a token.
-const FLOWCHART_WORD = /[A-Za-z_\-.][\w!#$%&'*+.`?\\/-]*$/
+/** The text before a word that the Flowchart lexer reads as more of one name. */
+export const FLOWCHART_WORD = /[A-Za-z_\-.][\w!#$%&'*+.`?\\/-]*$/
 
 /** Each statement naming a node or subgraph `accTitle` or `accDescr` where
  * Mermaid reads an accessibility line; label text is no name. */

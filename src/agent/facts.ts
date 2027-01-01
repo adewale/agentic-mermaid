@@ -558,8 +558,9 @@ function factsClass(out: string[], body: ClassBody): void {
   }
   body.relations.forEach((r, i) => {
     const cards = `${r.fromCardinality ? ` ${shown(r.fromCardinality)}` : ''}${r.toCardinality ? ` ${shown(r.toCardinality)}` : ''}`
-    add(out, `relation ${clean(r.from)} ${r.kind} ${clean(r.to)}${r.label ? ` : ${shown(r.label)}` : ''}`)
-    add(out, `relation#${i} ${clean(r.from)} ${r.kind} ${clean(r.to)}${cards}${r.label ? ` : ${shown(r.label)}` : ''}`)
+    // A relation label holds the text it shows.
+    add(out, `relation ${clean(r.from)} ${r.kind} ${clean(r.to)}${r.label ? ` : ${clean(r.label)}` : ''}`)
+    add(out, `relation#${i} ${clean(r.from)} ${r.kind} ${clean(r.to)}${cards}${r.label ? ` : ${clean(r.label)}` : ''}`)
     const markers = classRelationMarkers(r)
     add(out, `relation#${i} ${clean(r.from)} ${r.kind} ${clean(r.to)} marker ${markers.at}`)
     add(out, `relation#${i} ${clean(r.from)} ${r.kind} ${clean(r.to)} line ${classRelationLineStyle(r)}`)

@@ -803,6 +803,8 @@ xychart-beta
   })
 
   // Mermaid reads an accessibility line in mid-statement, and rejects it.
+  // The name is kept: the writer declares it where no accessibility line is
+  // read, so nothing is reported lost.
   test.each([
     ['flowchart TD\nA --> accDescr{x}', 'flowchart_accessibility_name'], ['flowchart TD\nA --> accTitle:::hot', 'flowchart_accessibility_name'],
     ['swimlane-beta\nsubgraph L\nA --> accDescr{x}\nend', 'flowchart_accessibility_name'], ['agentflow-beta\nA[a] --> accDescr{x}', 'agentflow_accessibility_name'],
@@ -818,6 +820,7 @@ xychart-beta
     ['flowchart LR\n&#32;A-->B', 'flowchart_non_letter_id'], ['flowchart LR\nA#1;B-->C', 'flowchart_non_letter_id'],
   ])('%j is drawn and reported', (source, syntax) => {
     expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: expect.arrayContaining([expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax })]) })
+    expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'CONTENT_DROPPED_ON_ROUNDTRIP')).toEqual([])
   })
 
   // A named reference's `;` where Mermaid's lexer reads it as syntax, judged

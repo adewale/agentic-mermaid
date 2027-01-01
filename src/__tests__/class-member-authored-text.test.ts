@@ -209,6 +209,17 @@ test('Class member entities expand after visibility, methods, modifiers and gene
   try { expect(await upstream.accepts(source)).toBe(true); expect(await upstream.accepts(written)).toBe(true) } finally { await upstream.close() }
 })
 
+// A host reads a member's text as it shows: a tilde a reference spells is a
+// tilde, in the parse and in the drawn identity.
+test('a member spelled with references is read once, for the host and the drawing', () => {
+  const source = 'classDiagram\nclass A {\n+&#126;T&#126;\n+List&#126;int&#126; items\n}'
+  const attributes = parseClassDiagram(source.split('\n')).classes[0]!.attributes
+  expect(attributes.map(member => [member.name, member.type])).toEqual([['~T~', undefined], ['items', 'List~int~']])
+  const svg = renderMermaidSVG(source)
+  expect([...svg.matchAll(/data-id="(member:[^"]*)"/g)].map(match => match[1])).toEqual(['member:A:~T~', 'member:A:items'])
+  expect(drawnTexts(source)).toEqual(['A', '+~T~', '+List~int~ items'])
+})
+
 test('Class body annotations decode their displayed text after the annotation grammar', () => {
   const source = 'classDiagram\nclass A {\n<<#lt;b#gt;tag#lt;/b#gt; #9829;>>\n}'
   const parsed = parseRegisteredMermaid(source)

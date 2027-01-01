@@ -548,6 +548,9 @@ function markDroppedComments(diagram: ValidDiagram, authoredSource: string, stat
     for (let index = 0; index < lines.length; index++) {
       const end = statementEndAt(ends, index, lines.length)
       const statement = statementText(lines, index, end)
+      // A Quadrant title owns the rest of its line, a `%%` included, as
+      // pinned Mermaid's title lexer state reads it.
+      if (diagram.kind === 'quadrant' && /^title\s/i.test(statement)) { index = end; continue }
       const stripped = diagram.kind === 'mindmap' ? stripMindmapComment(statement) : undefined
       const start = stripped === undefined ? trailingCommentStart(statement) : stripped.length < statement.length ? stripped.length : -1
       if (start > 0) {

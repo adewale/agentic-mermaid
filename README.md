@@ -140,7 +140,7 @@ am mutate diagram.mmd --op '{"kind":"set_label","target":"API","label":"API gate
 
 For an existing diagram, follow parse → narrow → mutate → verify → serialize. For a new diagram, author Mermaid source, then parse and verify it. To wire Agentic Mermaid into another repo, run `npx agentic-mermaid init-agent` (or `bun run bin/am.ts init-agent` from a source checkout); it writes a non-clobbering `AGENTS.md` section, root `skills/` bundle, and `.mcp.json` sample.
 
-Use strict `preview` for human inspection and `mutate --op/--ops` for verified one-shot or batched edits.
+Use strict `preview` for human inspection and `mutate --op/--ops` for verified one-shot or batched edits. A CI check, hook, script or agent loop over many diagrams runs one `am batch --jsonl` process and streams one JSON request per line to it instead of starting `am` once per file; the [CLI reference](./skills/agentic-mermaid-diagram-workflow/references/cli.md#many-diagrams-one-batch-process) has the request shape, limits and a complete CI recipe.
 
 For multi-step MCP edits, use Code Mode `execute(code)` with the same `mermaid.*` SDK names. See the [agent API cookbook](./docs/agent-api-cookbook.md) for library, CLI and MCP recipes.
 

@@ -5,10 +5,12 @@ import { renderMermaidASCII, renderMermaidASCIIWithReceipt } from '../ascii/inde
 import { renderXYChartTerminal as renderXYChartAscii } from '../ascii/xychart.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import type { AsciiConfig } from '../ascii/types.ts'
+import { normalizeMermaidSource } from '../mermaid-source.ts'
+import { authoredFamilySource, familyParserLines } from '../shared/parser-source.ts'
 
 function chart(source: string, useAscii = false) {
   const config: AsciiConfig = { useAscii, paddingX: 5, paddingY: 5, boxBorderPadding: 1, graphDirection: 'TD' }
-  const artifact = renderXYChartAscii(source, config, 'none', DEFAULT_ASCII_THEME)
+  const artifact = renderXYChartAscii(familyParserLines(authoredFamilySource(normalizeMermaidSource(source, {}, 'render'))), config, 'none', DEFAULT_ASCII_THEME)
   return { text: serializeTerminalArtifact(artifact), document: artifact.document }
 }
 

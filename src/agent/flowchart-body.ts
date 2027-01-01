@@ -16,13 +16,13 @@
 // ============================================================================
 
 import { parseMermaid as parseFlowchartLegacy } from '../parser.ts'
-import { flowchartIdsMermaidRejects } from './flowchart-unsupported.ts'
+import { FLOWCHART_WORD, flowchartIdsMermaidRejects } from './flowchart-unsupported.ts'
 import { MermaidSyntaxError } from '../shared/syntax-error.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { cleanupMermaidSource } from '../shared/mermaid-cleanup.ts'
 import { parseMutableStyleProps, unsafeStylePaintError } from '../shared/style-props.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
-import { normalizeV11Shape } from '../flowchart-shapes.ts'
+import { FLOWCHART_V11_SHAPES, normalizeV11Shape } from '../flowchart-shapes.ts'
 import {
   coalesceFlowchartLines,
   FLOWCHART_LINK_SOURCE,
@@ -49,6 +49,7 @@ import { graphClassNames } from '../shared/graph-classes.ts'
 import { edgeSelectorIndices } from '../shared/edge-selectors.ts'
 import { normalizeMermaidSource, normalizeMermaidRenderSource, preservedMermaidFamilySource } from '../mermaid-source.ts'
 import { sourceLineStarts } from '../shared/source-spans.ts'
+import { midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
 import { mermaidLinkTargetSpelling, writeMermaidLinkTarget } from '../shared/mermaid-link-target.ts'
 import { appendSourceStatement, applySourceEdits, sameSourceMeaning, type SourceEdit } from './source-mutation.ts'
 
@@ -549,7 +550,7 @@ function escapeRegex(s: string): string { return s.replace(/[.*+?^${}()|[\]\\]/g
 
 // ---- Serializer -------------------------------------------------------------
 
-export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | 'state'): string {
+export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | 'state', names: AccessibilityNameSpelling = 'metadata'): string {
   const invalidId = nonportableNodeId(graph)
   if (invalidId !== undefined) throw new Error(nodeIdError(invalidId)!.message)
   if (!portableGraphStyles(graph)) throw new Error('Flowchart style contains tokens that cannot be written as Mermaid style properties')
@@ -573,7 +574,7 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
     for (const nid of sg.nodeIds) {
       const node = graph.nodes.get(nid)
       if (node && needsExplicitDeclaration(node)) {
-        lines.push(`${indent}  ${node.id}${renderShape(node)}`)
+        lines.push(`${indent}  ${nodeDeclaration(node, names, true)}`)
         declaredInline.add(nid)
       } else {
         lines.push(`${indent}  ${nid}`)
@@ -590,11 +591,18 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
     if (edge.id) for (const id of [edge.source, edge.target]) {
       const node = graph.nodes.get(id)
       if (node && !declaredInline.has(id) && (node.authoredShape !== undefined || node.icon !== undefined || node.image !== undefined)) {
-        lines.push(`  ${id}${renderShape(node)}`)
+        lines.push(`  ${nodeDeclaration(node, names, true)}`)
         declaredInline.add(id)
       }
     }
-    lines.push('  ' + renderEdge(edge, graph.nodes, declaredInline))
+    // Where `&` is the spelling, a link's source that would start an
+    // accessibility line is declared on a line of its own first.
+    const source = graph.nodes.get(edge.source)
+    if (names === 'ampersand' && source && needsExplicitDeclaration(source) && !declaredInline.has(edge.source) && nodeDeclaration(source, names, true) !== nodeDeclaration(source, names, false)) {
+      lines.push(`  ${nodeDeclaration(source, names, true)}`)
+      declaredInline.add(edge.source)
+    }
+    lines.push('  ' + renderEdge(edge, graph.nodes, declaredInline, names))
     const metadata = renderEdgeMetadata(edge)
     if (metadata) lines.push('  ' + metadata)
   }
@@ -606,7 +614,7 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
     // text the `"` would be `#quot;`, which upstream keeps in its raw label.
     // No keyword holds a `"`, so the bare id is a node statement.
     if (orphan && !needsExplicitDeclaration(node) && node.id.includes('"')) lines.push(`  ${node.id}`)
-    else if (orphan || needsExplicitDeclaration(node)) lines.push('  ' + `${node.id}${renderShape(node)}`)
+    else if (orphan || needsExplicitDeclaration(node)) lines.push(`  ${nodeDeclaration(node, names, true)}`)
   }
 
   for (const [name, props] of graph.classDefs) lines.push(`  classDef ${name} ${styleProps(props, true)}`)
@@ -643,6 +651,30 @@ function nodesDeclaredFirst(graph: MermaidGraph): string[] {
   let first = 0
   for (let index = 0; index + 1 < table.length; index++) if (mentioned.get(table[index]!)! > mentioned.get(table[index + 1]!)!) first = index + 1
   return table.slice(0, first)
+}
+
+// The `@{ shape: … }` name of each geometry its bracket spelling draws.
+const METADATA_SHAPE = new Map<string, string>()
+for (const [name, shape] of Object.entries(FLOWCHART_V11_SHAPES)) if (shape.exact && !METADATA_SHAPE.has(shape.geometry)) METADATA_SHAPE.set(shape.geometry, name)
+
+/** How a node named so that its bracket spelling reads as an accessibility
+ * line is declared: in the `@{ shape: … }` form (Flowchart and Swimlane,
+ * whose reader is Mermaid's), or, in Agentflow, whose `@{ … }` is metadata,
+ * after an `&` where it starts a line, which only our reader reads. */
+export type AccessibilityNameSpelling = 'metadata' | 'ampersand'
+
+/** A node's declaration, wherever it is written. Pinned Mermaid's lexer reads
+ * `accDescr{` and `accTitle:` anywhere in a line as an accessibility line,
+ * so a node named so whose bracket spelling would read that way is declared
+ * in the `@{ shape: …, label: … }` form; a shape with no such name keeps the
+ * bracket spelling, which the edit's read-back refuses. */
+function nodeDeclaration(node: MermaidNode, names: AccessibilityNameSpelling, lineStart: boolean): string {
+  const declaration = `${node.id}${renderShape(node)}`
+  if (midlineAccessibilityWords(`- ${declaration}`, FLOWCHART_WORD).length === 0) return declaration
+  if (names === 'ampersand') return lineStart ? `${node.id} & ${declaration}` : declaration
+  const shape = METADATA_SHAPE.get(node.shape)
+  if (shape === undefined || node.borders !== undefined) return declaration
+  return `${node.id}@{ shape: ${shape}${node.label !== node.id ? `, label: ${quoteMetadataLabel(node.label, node.labelContent)}` : ''} }`
 }
 
 function needsExplicitDeclaration(node: MermaidNode): boolean {
@@ -752,9 +784,9 @@ function escapeNodeLabel(label: string, content?: LabelContent): string {
   return /;|^[-/\\]/.test(label) ? quoteLabel(label, content) : escapeLabel(label, content)
 }
 
-function renderEdge(edge: MermaidEdge, nodes: Map<string, MermaidNode>, declaredInline: Set<string>): string {
-  const src = inlineNodeRef(edge.source, nodes, declaredInline)
-  const dst = inlineNodeRef(edge.target, nodes, declaredInline)
+function renderEdge(edge: MermaidEdge, nodes: Map<string, MermaidNode>, declaredInline: Set<string>, names: AccessibilityNameSpelling): string {
+  const src = inlineNodeRef(edge.source, nodes, declaredInline, names)
+  const dst = inlineNodeRef(edge.target, nodes, declaredInline, names)
   const labelPart = edge.label ? `|${escapeLabel(edge.label, edge.labelContent)}|` : ''
   // v11.6 edge identity: the authored `id@` prefix round-trips verbatim.
   const idPrefix = edge.id ? `${edge.id}@` : ''
@@ -771,12 +803,12 @@ function renderEdgeMetadata(edge: MermaidEdge): string | null {
   return entries.length > 0 ? `${edge.id}@{ ${entries.join(', ')} }` : null
 }
 
-function inlineNodeRef(id: string, nodes: Map<string, MermaidNode>, declaredInline: Set<string>): string {
+function inlineNodeRef(id: string, nodes: Map<string, MermaidNode>, declaredInline: Set<string>, names: AccessibilityNameSpelling): string {
   const n = nodes.get(id)
   if (!n) return id
   if (needsExplicitDeclaration(n) && !declaredInline.has(id)) {
     declaredInline.add(id)
-    return `${id}${renderShape(n)}`
+    return nodeDeclaration(n, names, false)
   }
   return id
 }

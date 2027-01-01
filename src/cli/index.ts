@@ -34,15 +34,15 @@ import { synthesizeFromGraph } from '../agent/synthesize.ts'
 import { logToolInvocation } from '../agent/trace-log.ts'
 import type { AnyMutationOp, LayoutWarning, MutableValidDiagram, MutationError, ParsedDiagram, ParseError, Result, ValidDiagram, WarningCode, WarningOrigin, WarningSeverity } from '../agent/types.ts'
 import { WARNING_SEVERITY, WARNING_TIER } from '../agent/types.ts'
-import { renderConfigWarningsForMermaid, verifyMermaid } from '../agent/verify.ts'
+import { renderConfigWarningsForMermaid, verifyMermaid, verifyParsedSource } from '../agent/verify.ts'
 import { verifyOptionsProblem } from '../agent/verify-options.ts'
 import { WARNING_CATALOG } from '../agent/warning-catalog.ts'
-import { familyDetectionDiagnosticFromPreservedBody, MermaidFamilyDetectionError } from '../family-detection.ts'
+import { MermaidFamilyDetectionError } from '../family-detection.ts'
 import type { CliRenderFormat, RenderRequestReceipt } from '../render-contract.ts'
 import { CLI_RENDER_FORMATS, DEFAULT_CLI_RENDER_FORMAT, isCliRenderFormat, renderOutputForCliFormat, validateSerializableRenderOptions } from '../render-contract.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
-import { parseFailedDiagnostic, projectRenderErrorDiagnostic, type ParseFailedDiagnostic, type RenderErrorDiagnostic } from '../render-error-diagnostic.ts'
+import { classifyDrawableParse, classifyDrawableSource, parseFailedDiagnostic, projectRenderErrorDiagnostic, type ParseFailedDiagnostic, type RenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import type { StyleInput, StyleSpec } from '../scene/style-registry.ts'
 import { inferBackend, knownStyleDescriptors, resolveStyleStack, validateStyleSpec } from '../scene/style-registry.ts'
 import { collectBatched } from '../shared/batched.ts'
@@ -91,14 +91,12 @@ function renderFailureExitCode(failure: CliStructuredFailure): number {
 
 /** CLI render accepts installed extensions but cannot execute a source-only
  * preserved envelope. Keep that distinction structured instead of converting
- * unknown/future families into either a parse failure or an internal error. */
+ * unknown/future families into either a parse failure or an internal error;
+ * verify and batch report the same classification. */
 function preflightCliRenderableSource(source: string): ParsedDiagram {
-  const parsed = parseRegisteredMermaid(source)
-  if (!parsed.ok) throw parseErrorEnvelope(parsed.error)
-  if (parsed.value.body.kind === 'preserved') {
-    throw new MermaidFamilyDetectionError(familyDetectionDiagnosticFromPreservedBody(parsed.value.body))
-  }
-  return parsed.value
+  const drawable = classifyDrawableSource(source)
+  if (!drawable.ok) throw drawable.error.code === 'PARSE_FAILED' ? { ok: false, error: drawable.error } satisfies CliStructuredFailure : new MermaidFamilyDetectionError(drawable.error)
+  return drawable.value
 }
 
 function readSourceArg(arg: string | undefined): string {
@@ -1232,7 +1230,7 @@ you haven't inspected.
 - format — normalize / canonicalize source
 - describe [--format text|json|facts] — natural-language, AX-tree, or semantic facts summary
 - capabilities --json — machine-readable capability envelope incl. editPolicy + mutationOps
-- batch --jsonl — bulk render/verify/parse/serialize/mutate ops, one JSON envelope per line
+- batch --jsonl — one process for many diagrams (CI, hooks, scripts, agent loops): render/verify/parse/serialize/mutate ops, one JSON envelope per line in input order; check ok on each line
 - render-markdown <file.md> [--ascii] — render fenced mermaid blocks, skip invalid ones
 - llms-txt — this document
 - init-agent [--dir .] [--force] — write AGENTS.md section, root skills/ bundle, and .mcp.json sample
@@ -1471,12 +1469,14 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
         // malformed batch input is a documented PARSE_FAILED response, never
         // an INTERNAL failure that can poison an otherwise healthy JSONL run.
         preflightCliRenderableSource(parsed.source)
-        // #7540: auto-namespace SVG ids per batch line so the rendered
-        // diagrams can coexist on one HTML page without def-id collisions,
-        // while retaining a caller-provided suffix.
+        // #7540: without a caller's idPrefix, namespace SVG ids by batch line
+        // so the rendered diagrams can coexist on one HTML page without
+        // def-id collisions. A caller who names a prefix has said how ids are
+        // namespaced: it is used verbatim, so a diagram's SVG does not change
+        // with its line.
         const rendered = renderSourceToFormatWithReceipt(parsed.source, format, {
           ...sharedOptions,
-          ...(output.id === 'svg' ? { idPrefix: `d${lineIndex}-${sharedOptions.idPrefix ?? ''}` } : {}),
+          ...(output.id === 'svg' && sharedOptions.idPrefix === undefined ? { idPrefix: `d${lineIndex}-` } : {}),
           ...(certificates === undefined ? {} : { certificates }),
           ...(targetWidth === undefined ? {} : { targetWidth }),
         })
@@ -1495,7 +1495,13 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
         if (problem) {
           return { ok: false, op, error: { code: 'INVALID_OPTIONS', message: problem.field === 'labelCharCap' ? 'batch verify option "labelCharCap" must be a positive safe integer' : 'batch verify option "suppress" must be an array of known warning-code strings' } }
         }
-        const r = verifyMermaid(parsed.source, options as { suppress?: WarningCode[]; labelCharCap?: number })
+        // One parse: the classification's, which verify reads too.
+        const sourceParse = parseRegisteredMermaid(parsed.source)
+        const r = verifyParsedSource(parsed.source, sourceParse, options as { suppress?: WarningCode[]; labelCharCap?: number })
+        // Source no diagram can be drawn from fails with the code `am verify`
+        // and batch render report for it; the findings stay in `verify`.
+        const drawable = classifyDrawableParse(sourceParse)
+        if (!drawable.ok) return { ok: false, op, error: drawable.error, verify: JSON.parse(JSON.stringify(r, replacer)) }
         if (!r.ok) {
           const verify = JSON.parse(JSON.stringify(r, replacer))
           return {
@@ -1577,7 +1583,7 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
 }
 
 async function cmdBatch(): Promise<number> {
-  if (process.stdin.isTTY) throw new CliArgumentError('needs a file argument or piped stdin')
+  if (process.stdin.isTTY) throw new CliArgumentError('needs JSONL requests piped on stdin')
   const { streamJsonlBatch } = await import('./jsonl.ts')
   await streamJsonlBatch(process.stdin, process.stdout, runBatchLine)
   // Per-line failures don't abort; input/output transport failures do.

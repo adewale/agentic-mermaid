@@ -1,5 +1,5 @@
 import { MIDLINE_ACCESSIBILITY_MESSAGE, midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
-import { characterReferences, decodeCharacterReferences, projectCharacterReferenceMarkers, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
+import { characterReferences, decodeCharacterReferences, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
 import { classInterfaceSide, createClassInterfaceAllocator } from '../class/interface-occurrences.ts'
 
 // ============================================================================
@@ -36,8 +36,8 @@ import { classInterfaceSide, createClassInterfaceAllocator } from '../class/inte
 import { appendClassName } from '../shared/graph-classes.ts'
 import type { ClassStatementNode } from '../class/parser.ts'
 import type { ClassMember } from '../class/types.ts'
-import { CLASS_LINK_TEXT_AFTER_QUOTE, classCommentRejections, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassDrawing, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, shownClassMember, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
-import { classTextLabel, decodeClassText, hasClassDirectionToken, memberToString, writeClassText } from '../class/text.ts'
+import { CLASS_LINK_TEXT_AFTER_QUOTE, classCommentRejections, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassDrawing, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, shownAuthoredRelationText, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
+import { classTextLabel, hasClassDirectionToken, memberToString, showClassText, writeClassText } from '../class/text.ts'
 import { toMermaidLines } from '../mermaid-source-wrapper.ts'
 import { parseAccessibilityDirective, scanAccessibilityDirectives, statementEndAt, withAccessibilityFields } from '../shared/accessibility-directives.ts'
 import { normalizeMermaidSource, preservedMermaidFamilySource, withFrontmatterTitle } from '../mermaid-source.ts'
@@ -135,12 +135,14 @@ function classBodyWriteProblem(body: ClassBody): string | undefined {
 }
 
 function projectClassRelation(shared: NonNullable<ReturnType<typeof parseClassRelationship>>): ClassRelation & { fromGeneric?: string; toGeneric?: string } {
+  // A relation label holds the text it shows, as a note does.
+  const label = shared.label ? shownAuthoredRelationText(shared.label, shared.labelContent) : undefined
   return {
     from: shared.from,
     to: shared.to,
     kind: shared.type as ClassRelationKind,
-    ...(shared.label ? { label: shared.label } : {}),
-    ...(shared.labelContent ? { labelContent: shared.labelContent } : {}),
+    ...(label ? { label: label.label } : {}),
+    ...(label?.labelContent ? { labelContent: label.labelContent } : {}),
     ...(shared.fromCardinality ? { fromCardinality: shared.fromCardinality } : {}),
     ...(shared.toCardinality ? { toCardinality: shared.toCardinality } : {}),
     ...(shared.fromCardinalityContent ? { fromCardinalityContent: shared.fromCardinalityContent } : {}),
@@ -580,7 +582,7 @@ export function renderClass(body: ClassBody, writeTitle = true): string {
     const arrow = arrowForRelation(r)
     const left = r.fromCardinality ? `${from} "${writeClassText(r.fromCardinality, r.fromCardinalityContent)}"` : from
     const right = r.toCardinality ? `"${writeClassText(r.toCardinality, r.toCardinalityContent)}" ${to}` : to
-    const label = r.label ? ` : ${writeClassText(r.label, r.labelContent, ':;"')}` : ''
+    const label = r.label ? ` : ${writeClassText(r.label, r.labelContent, ':;"', true)}` : ''
     lines.push(`  ${left} ${arrow} ${right}${label}`)
   }
   for (const c of body.classes) {
@@ -1111,7 +1113,7 @@ function mutateClassBody(body: ClassBody, op: ClassMutationOp): Result<ClassBody
       const side = op.side ?? 'to',
         shaft = op.lineStyle === 'dashed' ? '..' : '--'
       const endpoints = side === 'from' ? `${quoteIfNeeded(op.label)} ()${shaft} ${quoteIfNeeded(target.id)}` : `${quoteIfNeeded(target.id)} ${shaft}() ${quoteIfNeeded(op.label)}`
-      const statement = endpoints + (op.relationLabel !== undefined ? ` : ${writeClassText(op.relationLabel, undefined, ':;"')}` : '')
+      const statement = endpoints + (op.relationLabel !== undefined ? ` : ${writeClassText(op.relationLabel, undefined, ':;"', true)}` : '')
       const syntax = parseClassRelationship(statement)
       if (!syntax || syntax[side] !== op.label || (side === 'from' ? syntax.fromGeneric : syntax.toGeneric) || (op.relationLabel !== undefined && syntax.label !== op.relationLabel)) {
         return err({ code: 'INVALID_OP', message: 'Interface label cannot be represented as an exact pinned Mermaid endpoint name' })
@@ -1582,11 +1584,11 @@ export function verifyClass(body: ClassBody, opts: VerifyOptions): LayoutWarning
   for (const c of body.classes) {
     if (c.label) overflow(c.id, resolveLabelContent(c.label, c.labelContent))
     for (let i = 0; i < c.members.length; i++) {
-      // Measured as the drawing shows it (shownClassMember).
+      // Measured as the drawing shows it (memberToString of the marked member).
       const marked = toCharacterReferenceMarkers(c.members[i]!)
       const annotation = parseClassBodyAnnotationToken(marked)
       const member = annotation === null ? parseClassMember(marked) : null
-      const text = annotation !== null ? `<<${projectCharacterReferenceMarkers(decodeClassText(annotation))}>>` : member ? memberToString(shownClassMember(member.member)) : ''
+      const text = annotation !== null ? `<<${showClassText(annotation)}>>` : member ? memberToString(member.member) : ''
       overflow(`${c.id}#m${i}`, prepareDisplayText(text, 'literal'))
     }
   }
@@ -1624,8 +1626,7 @@ function writeClassLinkText(text: string): string {
   return writeControlReferences(text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/[\t\n\r]/g, character => `&#${character.charCodeAt(0)};`))
 }
 
-/** A member's source text as the drawing reads it (shownClassMember). */
+/** A member's source text as the drawing holds it: marked. */
 function shownMember(text: string): ClassMember | undefined {
-  const parsed = parseClassMember(toCharacterReferenceMarkers(text))
-  return parsed ? shownClassMember(parsed.member) : undefined
+  return parseClassMember(toCharacterReferenceMarkers(text))?.member
 }

@@ -6,7 +6,7 @@
 import { inkOnNodeFill } from '../../../color-resolver.ts'
 import { classRelationshipLineStyle } from '../../../class/parser.ts'
 import { classMarkerResources, classRelationshipTerminalClearance, getMarkerDefId, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y } from '../../../class/relationship-paint.ts'
-import { decodeClassText, memberToString } from '../../../class/text.ts'
+import { memberToString, showClassText } from '../../../class/text.ts'
 import type { ClassMember, ClassNode, PositionedClassDiagram } from '../../../class/types.ts'
 import { escapeAttr, escapeDisplayAttr, escapeXml } from '../../../multiline-utils.ts'
 import { noteOutline } from '../../../note-outline.ts'
@@ -160,9 +160,9 @@ function drawCard<T>(marks: DrawingFactory<T>, placement: ClassPlacement, card: 
   children.push({ indent: 2, node: marks.text({ id: `class:${cls.id}:name`, role: 'label', text: labelBlock.text, block: labelBlock, x: x + width / 2, y: nameY, fontSize: style.nodeLabelFontSize, anchor: 'middle', paint: { fill: headerInk(style.nodeTextColor ?? 'var(--_text)') } }) })
   const attrTop = y + headerHeight, methodTop = attrTop + attrHeight
   children.push({ indent: 2, node: drawDivider(marks, cls.id, 'attrs', x, attrTop, width, style, local['stroke-dasharray']) })
-  cls.attributes.forEach((member, i) => children.push({ indent: 2, node: drawMember(marks, model, member, text.attributes[i]!, x + style.nodePaddingX, attrTop + 4 + i * MEMBER_ROW + MEMBER_ROW / 2, `member:${cls.id}:${member.name}`, ink) }))
+  cls.attributes.forEach((member, i) => children.push({ indent: 2, node: drawMember(marks, model, member, text.attributes[i]!, x + style.nodePaddingX, attrTop + 4 + i * MEMBER_ROW + MEMBER_ROW / 2, `member:${cls.id}:${showClassText(member.name)}`, ink) }))
   children.push({ indent: 2, node: drawDivider(marks, cls.id, 'methods', x, methodTop, width, style, local['stroke-dasharray']) })
-  cls.methods.forEach((member, i) => children.push({ indent: 2, node: drawMember(marks, model, member, text.methods[i]!, x + style.nodePaddingX, methodTop + 4 + i * MEMBER_ROW + MEMBER_ROW / 2, `member:${cls.id}:${member.name}`, ink) }))
+  cls.methods.forEach((member, i) => children.push({ indent: 2, node: drawMember(marks, model, member, text.methods[i]!, x + style.nodePaddingX, methodTop + 4 + i * MEMBER_ROW + MEMBER_ROW / 2, `member:${cls.id}:${showClassText(member.name)}`, ink) }))
   return marks.group({ id: `class:${cls.id}`, role: 'class-box', open, close: '</g>', children })
 }
 
@@ -183,8 +183,8 @@ function drawMember<T>(marks: DrawingFactory<T>, model: ClassModel, member: Clas
     else spans.push({ text: plain, fill: nameInk })
   } else {
     if (member.visibility) spans.push({ text: `${member.visibility} `, fill: ink('var(--_text-muted)') })
-    spans.push({ text: decodeClassText(member.isMethod ? `${member.name}(${member.params || ''})` : member.name), fill: nameInk })
-    if (member.type) spans.push({ text: ': ', fill: ink('var(--_text-faint)') }, { text: decodeClassText(member.type), fill: ink('var(--_text-muted)') })
+    spans.push({ text: showClassText(member.isMethod ? `${member.name}(${member.params || ''})` : member.name), fill: nameInk })
+    if (member.type) spans.push({ text: ': ', fill: ink('var(--_text-faint)') }, { text: showClassText(member.type), fill: ink('var(--_text-muted)') })
   }
   return marks.text({
     id, role: 'member', text: plain, block, x, y, fontSize: MEMBER_FONT_SIZE, anchor: 'start', paint: { fill: nameInk },

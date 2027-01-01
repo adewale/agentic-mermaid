@@ -22,7 +22,26 @@ hosted endpoint sends source to another service; package installation also
 makes network requests. Do not ask the user to perform work that your available
 channel can complete.
 
-CLI is convenient for one-shot work. In MCP, use the direct `verify`,
+Per-file `am render`, `am verify` and `am mutate` suit one-shot and interactive
+work. A workflow that handles more than one diagram without a person in the
+loop (a CI check, a pre-commit hook, a script over a docs tree, or your own loop
+that verifies or renders many diagrams) runs one long-lived `am batch --jsonl`
+process and writes one JSON request per line to it, instead of starting `am`
+once per file: start-up dominates per-file runs (40 diagrams took 22.6 s as 40
+`am verify` processes and 2.0 s through one batch process). Library callers and
+MCP servers already stay in one process. Batch envelopes come back one per line
+in input order with no request id, so pair them with requests by line.
+`am batch` exits 0 when lines fail: require `ok` on every envelope. Batch
+render refuses PNG (use per-file `am render --format png`) and batch has no
+`--timeout` (bound the process from outside). Batch SVG ids are namespaced by
+line for embedding several diagrams in one page, so a diagram's SVG depends on
+its line: when writing one SVG file per diagram, pass an `idPrefix` of your own
+(used verbatim, for example derived from the file path) or render per file.
+`am batch --help` gives the request shape; the
+[CLI reference](https://agentic-mermaid.dev/skills/agentic-mermaid-diagram-workflow/references/cli.md)
+has a complete CI recipe.
+
+In MCP, use the direct `verify`,
 `describe`, render, `mutate` or `build` tool when the connected server advertises
 it. Use `execute` for custom synchronous logic. The hosted and local tool lists
 differ: inspect the connected server instead of borrowing another channel's

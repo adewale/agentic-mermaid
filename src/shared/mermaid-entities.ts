@@ -26,8 +26,10 @@
 export const TERMINAL_CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/
 
 const ENTITY_CODE_RE = /#\w+;/g
-/** Upstream's markers: `ﬂ°°123¶ß` (digits) or `ﬂ°name¶ß`. */
-export const ENTITY_MARKER_RE = /ﬂ°°(\d+)¶ß|ﬂ°(\w+)¶ß/g
+/** Upstream's markers: `ﬂ°°123¶ß` (digits) or `ﬂ°name¶ß`, and the empty
+ * marker `ﬂ°¶ß`, which holds an authored `ﬂ°` (toEntityMarkers). A marker's
+ * name group is `''` for the empty one. */
+export const ENTITY_MARKER_RE = /ﬂ°°(\d+)¶ß|ﬂ°(\w*)¶ß/g
 
 import { characterReferenceAt } from './character-references.ts'
 
@@ -79,21 +81,18 @@ function stripEntityPrepassSemicolon(line: string, keyword: string): string {
   return line
 }
 
-/** Rewrite each `#name;` / `#123;` code to upstream's opaque marker. Two
- * spellings with one marker (`#35;` and a literal `ﬂ°°35¶ß`) are one key
- * upstream, so identity comparisons use this form. */
+/** Rewrite each `#name;` / `#123;` code to upstream's opaque marker, the
+ * form identity comparisons use. This module owns the marker alphabet: an
+ * authored `ﬂ°`, which would open a marker, is held as the empty marker
+ * `ﬂ°¶ß`, so authored text shaped like a marker (`ﬂ°°65¶ß`) is text and
+ * never the code it would spell to upstream, which reads it as `#65;`
+ * (docs/project/divergences.md). Apply it once: projectEntityMarkers
+ * shows what it marks. */
 export function toEntityMarkers(text: string): string {
-  return text.replace(ENTITY_CODE_RE, token => {
+  return (text.includes('ﬂ°') ? text.replaceAll('ﬂ°', 'ﬂ°¶ß') : text).replace(ENTITY_CODE_RE, token => {
     const inner = token.slice(1, -1)
     return /^\+?\d+$/.test(inner) ? `ﬂ°°${inner}¶ß` : `ﬂ°${inner}¶ß`
   })
-}
-
-/** Spell markers back as the `#…;` codes they came from, for a grammar that
- * must read markers (YAML, where a bare `#` starts a comment) but hands the
- * text on in authored form. */
-export function fromEntityMarkers(text: string): string {
-  return text.replace(ENTITY_MARKER_RE, (_token, numeric: string | undefined, named: string | undefined) => `#${numeric ?? named};`)
 }
 
 const NAMED_ENTITY: Readonly<Record<string, string>> = { '"': 'quot', '&': 'amp', '<': 'lt', '>': 'gt' }

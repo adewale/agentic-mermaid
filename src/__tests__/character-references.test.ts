@@ -77,6 +77,9 @@ describe('character references', () => {
     expect(failures).toEqual([])
     const authored = 'x\uFB02\u00A441\u00B6\u00DFy&amp;'
     expect(projectCharacterReferenceMarkers(toCharacterReferenceMarkers(authored))).toBe(decodeCharacterReferences(authored))
+    // A marker no reference makes (a point past U+10FFFF) shows U+FFFD, as
+    // such a reference does: projection never throws.
+    expect(projectCharacterReferenceMarkers('a\uFB02\u00A4110000\u00B6\u00DFb')).toBe('a\uFFFDb')
   })
 
   // What a writer writes reads back as the text, and holds nothing a field

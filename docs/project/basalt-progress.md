@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 18:30 UTC, by the integrator (owner's
+Updated 1 January 2027, about 22:45 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -110,6 +110,19 @@ the remaining lanes merge and the gates are measured again on the final head.
   diagrams identical in SVG, ASCII, typed body, written source and verify; link
   safety, call orders, layouts and Code Mode unchanged. Small generated-input
   gaps left for a follow-up are listed at the end of round 105.
+- **Merged 1 January 2027, about 22:45 UTC (`basalt/reference-reading-3`;
+  review rounds 108 and 109; suite 22,474 pass, 0 fail; digest unchanged;
+  CI machine 2: the 657 real diagrams identical on every surface, 5,130
+  marker sources throw nowhere):** entity codes and references read in one
+  pass in Class, Gantt, Timeline and XYChart; marker-shaped text is text;
+  writers read back what they write. Open: Timeline accessibility text and
+  State transition labels (`basalt/reference-reading-4`).
+- **Merged 1 January 2027, about 20:30 UTC (`basalt/batch-default`; decision
+  115; review round 108; suite 22,411 pass, 0 fail; digest unchanged):** one
+  `am batch --jsonl` process is the documented default for automated workflows,
+  with a CI recipe CI machine 2 ran verbatim on 362 files; batch verify reports
+  the codes `am verify` reports; every verify parses once; a caller's batch
+  `idPrefix` is kept.
 - **Open lanes:**
   - `basalt/route-own-end` (decision 114: beautiful-mermaid#25's E->H route):
     fixing review round 104; merge waits for the owner's decision on candidate

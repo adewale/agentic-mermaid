@@ -16,7 +16,7 @@ import { flowchartUsesSwimlaneLayout } from './swimlane/config.ts'
 import { TREEVIEW_SVG_HOOKS } from './svg-family-hooks/treeview.ts'
 import { renderTreeviewTerminal } from './ascii/treeview.ts'
 import { expandInlineNamespaceStatement } from './class/parser.ts'
-import { authoredFamilySource, withParserSource } from './shared/parser-source.ts'
+import { authoredFamilySource, familyParserLines, withParserSource } from './shared/parser-source.ts'
 import { ZENUML_SVG_HOOKS } from './svg-family-hooks/zenuml.ts'
 import { renderZenUMLTerminal } from './ascii/zenuml.ts'
 import { EVENTMODELING_SVG_HOOKS } from './svg-family-hooks/eventmodeling.ts'
@@ -88,7 +88,7 @@ import { JOURNEY_SVG_HOOKS } from './svg-family-hooks/journey.ts'
 import { MINDMAP_SVG_HOOKS } from './svg-family-hooks/mindmap.ts'
 import { PIE_SVG_HOOKS } from './svg-family-hooks/pie.ts'
 import { QUADRANT_SVG_HOOKS } from './svg-family-hooks/quadrant.ts'
-import { RADAR_SVG_HOOKS } from './svg-family-hooks/radar.ts'
+import { RADAR_SVG_HOOKS, radarDrawingLines } from './svg-family-hooks/radar.ts'
 import { SANKEY_SVG_HOOKS } from './svg-family-hooks/sankey.ts'
 import { SEQUENCE_SVG_HOOKS } from './svg-family-hooks/sequence.ts'
 import { STATE_SVG_HOOKS } from './svg-family-hooks/state.ts'
@@ -209,7 +209,7 @@ export const XYCHART_RENDER_HOOKS = {
   renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => {
     const config = (ctx.familyConfig as { config?: ReturnType<typeof resolveXYChartConfig> } | undefined)?.config
     const theme = (ctx.familyAppearance as { theme?: ReturnType<typeof resolveXYChartTheme> } | undefined)?.theme
-    return renderXYChartTerminal(authoredFamilySource(ctx.source).familyLines.join('\n'), ctx.config, ctx.colorMode, ctx.theme, {}, ctx.options.targetWidth, config && theme ? { config, theme } : undefined)
+    return renderXYChartTerminal(familyParserLines(authoredFamilySource(ctx.source)), ctx.config, ctx.colorMode, ctx.theme, {}, ctx.options.targetWidth, config && theme ? { config, theme } : undefined)
   }),
 } satisfies BuiltinRenderHooks
 
@@ -220,12 +220,12 @@ export const PIE_RENDER_HOOKS = {
 
 export const QUADRANT_RENDER_HOOKS = {
   ...QUADRANT_SVG_HOOKS,
-  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderQuadrantTerminal(authoredFamilySource(ctx.source).familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.options.targetWidth)),
+  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderQuadrantTerminal(familyParserLines(authoredFamilySource(ctx.source)), ctx.config, ctx.colorMode, ctx.theme, ctx.options.targetWidth)),
 } satisfies BuiltinRenderHooks
 
 export const RADAR_RENDER_HOOKS = {
   ...RADAR_SVG_HOOKS,
-  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderRadarTerminal(authoredFamilySource(ctx.source).familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.source.frontmatter, ctx.options.targetWidth, ctx.styleFace)),
+  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderRadarTerminal(radarDrawingLines(ctx.source), ctx.config, ctx.colorMode, ctx.theme, ctx.source.frontmatter, ctx.options.targetWidth, ctx.styleFace)),
 } satisfies BuiltinRenderHooks
 
 export const SANKEY_RENDER_HOOKS = {

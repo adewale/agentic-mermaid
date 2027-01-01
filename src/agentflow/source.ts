@@ -45,7 +45,7 @@ export function renderAgentflow(body: AgentflowBody): string {
   const declaration = (id: string): string[] => {
     const node = graph.nodes.get(id)
     if (!node) return []
-    const lines = protectLabelComments(renderFlowchart({ ...graph, nodes: new Map([[id, node]]), edges: [], subgraphs: [], classDefs: new Map(), classAssignments: new Map(), nodeStyles: new Map(), linkStyles: new Map(), linkCurves: new Map() }, 'flowchart'))
+    const lines = protectLabelComments(renderFlowchart({ ...graph, nodes: new Map([[id, node]]), edges: [], subgraphs: [], classDefs: new Map(), classAssignments: new Map(), nodeStyles: new Map(), linkStyles: new Map(), linkCurves: new Map() }, 'flowchart', 'ampersand'))
       .trimEnd()
       .split('\n')
       .slice(1)
@@ -54,7 +54,7 @@ export function renderAgentflow(body: AgentflowBody): string {
   }
   const connectors = [...body.connectors].flatMap(id => declaration(id).map(line => `  connector ${line.trimStart()}`))
   const globals = [...body.globals].filter(id => !body.connectors.has(id)).flatMap(id => declaration(id))
-  const source = protectLabelComments(renderFlowchart(graph, 'flowchart'))
+  const source = protectLabelComments(renderFlowchart(graph, 'flowchart', 'ampersand'))
     .trimEnd()
     .split('\n')
     .slice(1)

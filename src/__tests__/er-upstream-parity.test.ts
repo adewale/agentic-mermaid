@@ -14,9 +14,8 @@ import { parseErDiagram } from '../er/parser.ts'
 import { erAttributeBlocks } from '../basalt/families/er/place.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { displayText, escapeXml } from '../multiline-utils.ts'
-import { fromEntityMarkers } from '../shared/mermaid-entities.ts'
 import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
-import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
+import { fromEntityMarkers, startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import { renderMermaidASCII } from '../index.ts'
 
 const upstream = startUpstreamMermaid()
