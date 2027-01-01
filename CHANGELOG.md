@@ -503,6 +503,9 @@ read **Breaking changes** before upgrading.
   text shows its character once (`&eacute;` draws é, `&lt;br&gt;` draws the
   text `<br>`, not a line break), and one in an attribute type or name reads
   as its character.
+  Flowchart: an id that a `;` makes an entity code of for Mermaid
+  (`&#32;A-->B`) is reported as an id Mermaid rejects
+  (`flowchart_non_letter_id`), and the body is kept as written.
   A Sequence participant declared with an ID that cannot be written back
   (`participant B:start`, a colon pinned Mermaid rejects) is now refused by
   the drawing, the layout call and verify as the typed body refuses it, by
