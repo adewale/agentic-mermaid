@@ -977,9 +977,11 @@ read **Breaking changes** before upgrading.
   crossings at ELK's port order, which can differ from the drawn routes: in
   the contact sheet's duplicate pair into a shared hub
   (`A --> C`, `A --> C`, `B --> C`), `b` now sits above `a`, and neither
-  order draws a crossing. A compound child that ELK lays out on its own
-  holds no layers for the switch to sweep, and is placed whole, as the
-  crossing sweep already placed it.
+  order draws a crossing. A crossing that no single switch removes stays:
+  `graphLayout: { quality: 'balanced' }` still searches for an order without
+  it. A compound child that ELK lays out on its own holds no layers for the
+  switch to sweep, and is placed whole, as the crossing sweep already placed
+  it.
 
 - **A diamond's two branches leave its lower facets, not its side
   vertices.** When a decision's two forward targets are too wide to sit
@@ -987,7 +989,9 @@ read **Breaking changes** before upgrading.
   diamond's side vertices. Each branch then dropped straight from a vertex,
   along the side of the diamond's bounds, which route clearance reads as
   leaving along its face (mermaid#4458's `M`→`F` and `M`→`K`). Each now
-  leaves the lower facet the route clearance inside its vertex.
+  leaves the lower facet the route clearance inside its vertex. That point is
+  not one of the diamond's ports, so such an end no longer counts as seated
+  on a port.
 
   Measured on the real diagrams in all 17 looks at four spacings (default;
   `nodeSpacing: 20`; `layerSpacing: 20`; `nodeSpacing: 24` with
