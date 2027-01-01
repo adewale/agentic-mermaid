@@ -510,7 +510,7 @@ read **Breaking changes** before upgrading.
   break included, and reported as not drawn (LINK_NOT_DRAWN), where it was
   drawn with the break as `<br>`; a `"` inside an unquoted target no longer
   opens a string that took the next line into the `click` statement
-  (`click A href https://a.b/"x` then `B-->C` lost the link `B-->C`).
+  (`click A href https://a.b/"x` then `B-->C` lost the statement `B-->C`).
   A Sequence participant declared with an ID that cannot be written back
   (`participant B:start`, a colon pinned Mermaid rejects) is now refused by
   the drawing, the layout call and verify as the typed body refuses it, by
