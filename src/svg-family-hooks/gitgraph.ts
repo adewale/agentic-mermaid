@@ -2,7 +2,7 @@ import { withParserSource } from '../shared/parser-source.ts'
 import { diagnoseGitGraphConfig } from '../gitgraph/config-diagnostics.ts'
 import { projectGitGraphPositioned } from '../positioned-views/gitgraph.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
-import { gitGraphStatementEnds, parseGitGraph } from '../gitgraph/parser.ts'
+import { gitGraphDrawingBody, gitGraphStatementEnds, parseGitGraph } from '../gitgraph/parser.ts'
 import { positionGitGraph, resolveGitGraphPositionConfig } from '../gitgraph/position.ts'
 import { lowerGitGraphScene, resolveGitGraphThemeProjection } from '../gitgraph/renderer.ts'
 import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
@@ -29,7 +29,7 @@ export const GITGRAPH_SVG_HOOKS = {
       title?: string
     } | undefined
     const config = familyConfig?.position ?? resolveGitGraphPositionConfig(undefined)
-    const diagram = withAccessibilityFields(withParserSource(ctx.source, () => ctx.source.familyBody.split('\n'), () => parseGitGraph(ctx.source.familyBody, {
+    const diagram = withAccessibilityFields(withParserSource(ctx.source, () => gitGraphDrawingBody(ctx.source).split('\n'), () => parseGitGraph(gitGraphDrawingBody(ctx.source), {
       mainBranchName: config.mainBranchName,
       mainBranchOrder: config.mainBranchOrder,
       title: familyConfig?.title,

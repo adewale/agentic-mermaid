@@ -1,3 +1,4 @@
+import { characterReferenceAt } from '../shared/character-references.ts'
 import { LocatedParserError } from '../shared/syntax-error.ts'
 import { scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
@@ -41,6 +42,12 @@ const QUOTED_TEXT: QuotedTextRule = { spanning: '"\'', wholeLine: line => /^titl
 /** For each line, the last line of the statement that starts there. */
 export function gitGraphStatementEnds(lines: readonly string[]): number[] {
   return quotedTextEnds(lines, QUOTED_TEXT)
+}
+
+/** The drawing's one reading: the authored lines, the same the typed parse
+ * reads, so a reference never acts as the syntax it spells. */
+export function gitGraphDrawingBody(source: { readonly familyBody: string; readonly authoredFamilyBody?: string }): string {
+  return source.authoredFamilyBody ?? source.familyBody
 }
 
 export function parseGitGraph(source: string, options: GitGraphParseOptions = {}): GitGraphDiagram {
@@ -269,7 +276,7 @@ function parseAttrs(source: string, line: number, allowed: string[]): ParsedAttr
     if (!match) throw new GitGraphParseError(`Invalid gitGraph attribute syntax near '${source.slice(cursor)}'.`, line)
     const key = match[1]!.toLowerCase()
     if (!allowed.includes(key)) throw new GitGraphParseError(`Attribute '${key}' is not valid for this gitGraph statement.`, line)
-    const value = unquote(match[2]!)
+    const value = key === 'type' ? unquoteKeyword(match[2]!) : unquote(match[2]!)
     if (key === 'id') attrs.id = value
     else if (key === 'msg') attrs.msg = value
     else if (key === 'tag') attrs.tags.push(value)
@@ -284,14 +291,39 @@ function parseAttrs(source: string, line: number, allowed: string[]): ParsedAttr
   return attrs
 }
 
+/** A name or text field as written: a STRING or a bare token. A character
+ * reference in it is content (owner decision 110), read here once with the
+ * escapes, so `\&amp;` is the text `&amp;`; the grammar has already found
+ * the field's bounds in the authored line. */
 function unquote(value: string): string {
   // Langium's STRING converter recognizes these controls and otherwise drops
   // the backslash. It does not interpret JavaScript Unicode or hex escapes.
   // A generous bare-token extension may start with an unmatched quote; only
   // a complete STRING has delimiters or escapes to decode.
-  if (!/^(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')$/.test(value)) return value
+  const quoted = /^(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')$/.test(value)
+  const body = quoted ? value.slice(1, -1) : value
+  if (!body.includes('&') && !(quoted && body.includes('\\'))) return body
   const controls: Record<string, string> = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', 0: '\0' }
-  return value.slice(1, -1).replace(/\\(.)/g, (_, char: string) => controls[char] ?? char)
+  let read = ''
+  for (let index = 0; index < body.length; index++) {
+    if (quoted && body[index] === '\\' && index + 1 < body.length) {
+      read += controls[body[++index]!] ?? body[index]
+      continue
+    }
+    const reference = characterReferenceAt(body, index)
+    if (reference === undefined) read += body[index]
+    else {
+      read += reference.value
+      index = reference.end - 1
+    }
+  }
+  return read
+}
+
+/** A keyword value (`type:`): read as written, so a reference is no keyword. */
+function unquoteKeyword(value: string): string {
+  if (!/^(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')$/.test(value)) return value
+  return value.slice(1, -1).replace(/\\(.)/g, (_, char: string) => char)
 }
 
 function quoteToken(value: string): string {
@@ -371,6 +403,8 @@ export function quoteGitGraphString(value: string): string {
   // prepass also strips a semicolon from strings containing these keywords.
   const escaped = value.replace(/[\\"%\b\f\n\r\t\v\0]/g, char => `\\${escapes[char] ?? char}`)
     .replace(/#\w+;/g, entity => `${entity.slice(0, -1)}\\;`)
+    // The reader decodes a character reference; keep a literal one literal.
+    .replace(/&/g, (amp, offset: number, text: string) => characterReferenceAt(text, offset) ? '\\&' : amp)
     .replace(/style/g, 'sty\\le')
     .replace(/classDef/g, 'class\\Def')
   return `"${escaped}"`

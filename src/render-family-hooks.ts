@@ -63,7 +63,7 @@ import { renderStateTerminal } from './ascii/state.ts'
 import { renderTimelineTerminal } from './ascii/timeline.ts'
 import { renderXYChartTerminal } from './ascii/xychart.ts'
 import { resolveGanttFrontmatterConfig } from './gantt/parser.ts'
-import { parseGitGraph } from './gitgraph/parser.ts'
+import { gitGraphDrawingBody, parseGitGraph } from './gitgraph/parser.ts'
 import { resolveGitGraphPositionConfig } from './gitgraph/position.ts'
 import { parseMindmap } from './mindmap/parser.ts'
 import { parseMermaid } from './parser.ts'
@@ -266,7 +266,7 @@ export const GITGRAPH_RENDER_HOOKS = {
         }
       | undefined
     return renderGitGraphTerminal(
-      withParserSource(ctx.source, () => ctx.source.familyBody.split('\n'), () => parseGitGraph(ctx.source.familyBody, {
+      withParserSource(ctx.source, () => gitGraphDrawingBody(ctx.source).split('\n'), () => parseGitGraph(gitGraphDrawingBody(ctx.source), {
         mainBranchName: familyConfig?.position?.mainBranchName,
         mainBranchOrder: familyConfig?.position?.mainBranchOrder,
         title: familyConfig?.title,

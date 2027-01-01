@@ -11,6 +11,7 @@
 // ============================================================================
 
 import { describe, expect, it, spyOn } from 'bun:test'
+import { decodeXML } from 'entities'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import type { RenderedLayout } from '../agent/index.ts'
@@ -569,7 +570,8 @@ describe('a layout call parses its source only to read it', () => {
     ['a Gantt directive', 'gantt\n  ti'],
     ['an authored colour', 'block\n  A\n  style A fill:#969,stroke:#33'],
     ['a Quadrant colour', 'quadrantChart\n  A: [0.5, 0.5] color: "x;{}"'],
-    ['a decoded body', 'gitGraph\n  commit\n  branch devel&#32;op'],
+    ['a reference read as content', 'gitGraph\n  commit\n  branch devel&#32;op', {}, 'drawn'],
+    ['a reference where syntax is required', 'gitGraph\n  commit\n  branch devel op&#32;'],
     ['an entity-separated header', 'pie&#32;title'],
     ['a layout certification', 'quadrantChart\n  P: [1, 1] radius: 30'],
     ['an ER route', 'erDiagram\ndirection BT\nsubgraph outer\nsubgraph inner\nend\nend\ninner ||--o| inner : ""\ninner }|..|{ inner : r\nouter ||..o{ E : r'],
@@ -676,15 +678,49 @@ describe('a layout call parses its source only to read it', () => {
     expect(failure(() => renderMermaidSVGWithReceipt(`${header} ${title}`))).not.toEqual(expect.objectContaining({ name: 'MermaidReferenceSyntaxError' }))
   })
 
-  // A reference after the header is the family's content, on every surface.
+  // A reference after the header is the family's content, on every surface:
+  // the drawing, the terminal text, and the typed body, drawn as parsed and
+  // as written back.
   it.each([
     ['sequenceDiagram\n  A->>B: x&#59;y', 'x;y'],
     ['%% c&#10;\nflowchart LR\n  A[x&#59;y] --> B', 'x;y'],
     ['journey\ntitle Day&#32;one\nsection Work\nShip: 5: Me', 'Day one'],
+    ['gitGraph\n  commit id:"R&amp;D" tag:"v&lt;1&gt; Caf&eacute;"\n  branch f&amp;g\n  commit msg:"a&#58;b"\n  checkout main\n  merge "f&amp;g"', 'v<1> Café'],
+    ['gitGraph\n  commit id:"x\\&amp;y"', 'x&amp;y'],
   ])('%j draws its reference as content', (source, text) => {
     const svg = renderMermaidSVGWithReceipt(source).svg
-    expect([...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => match[1]!.replace(/<[^>]*>/g, '')).some(drawn => drawn.includes(text))).toBe(true)
+    const texts = (drawn: string) => [...drawn.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
+    expect(texts(svg).some(drawn => drawn.includes(text))).toBe(true)
     expect(renderMermaidASCIIWithReceipt(source).text).toContain(text)
-    expect(parseMermaid(source).ok).toBe(true)
+    const parsed = parseMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(texts(renderMermaidSVGWithReceipt(parsed.value).svg)).toEqual(texts(svg))
+    expect(texts(renderMermaidSVGWithReceipt(serializeMermaid(parsed.value)).svg)).toEqual(texts(svg))
+  })
+
+  // A reference in the body is content to the family's one reader, so where
+  // the grammar needs syntax it spells none: every surface reads the source
+  // the same way, and refuses it with one message where it refuses.
+  it.each([
+    'gitGraph\n&#99;ommit\ncommit',
+    'gitGraph\n&#32;commit\ncommit',
+    'gitGraph\n  commit id&#58;"base"',
+    'gitGraph\n  commit id:"base&#34;',
+    'gitGraph\n  branch b\n  commit\n  checkout main\n  commit\n  merge b id&#58;"m"',
+    'gitGraph\n  commit type:&#72;IGHLIGHT',
+  ])('%j reads its body references with one reader on every surface', source => {
+    const drawn = failure(() => renderMermaidSVGWithReceipt(source))
+    expect(failure(() => renderMermaidASCIIWithReceipt(source))).toEqual(drawn)
+    for (const ask of ASKS) expect({ ask, failure: failure(() => layoutMermaidWithReceipt(source, ask)) }).toEqual({ ask, failure: drawn })
+    const parsed = parseMermaid(source)
+    const verified = verifyMermaid(source)
+    if (drawn === 'drawn') {
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+      expect(renderMermaidSVGWithReceipt(parsed.value).svg).toBe(renderMermaidSVGWithReceipt(source).svg)
+      expect(verified.ok).toBe(true)
+    } else {
+      expect(parsed.ok ? [] : parsed.error.map(error => error.message)).toEqual([drawn.message])
+      expect(verified.warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: drawn.message })])
+    }
   })
 })

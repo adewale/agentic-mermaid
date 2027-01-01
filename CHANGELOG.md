@@ -467,6 +467,15 @@ read **Breaking changes** before upgrading.
   them out. A reference after the header is the family's to read, as before.
   0 of the 657 real diagrams have a character reference on or before the
   header line.
+  In the body, a family's drawing now reads the authored lines its typed
+  parse reads, so a reference there is content on every surface and never
+  the syntax it spells (TRANS-20). GitGraph: `&#99;ommit`,
+  `commit id&#58;"base"` and `type:&#72;IGHLIGHT` are refused by the
+  drawing, the terminal text and the layout call as the typed parse and
+  verify refuse them, where the drawing used to read them as `commit`,
+  `id:` and `HIGHLIGHT`; a reference in a name, id, tag or message is read
+  once with the string's escapes (`\&amp;` stays `&amp;`), and written back
+  escaped where it would read as one.
   A Sequence participant declared with an ID that cannot be written back
   (`participant B:start`, a colon pinned Mermaid rejects) is now refused by
   the drawing, the layout call and verify as the typed body refuses it, by
