@@ -1579,7 +1579,7 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
 }
 
 async function cmdBatch(): Promise<number> {
-  if (process.stdin.isTTY) throw new CliArgumentError('needs a file argument or piped stdin')
+  if (process.stdin.isTTY) throw new CliArgumentError('needs JSONL requests piped on stdin')
   const { streamJsonlBatch } = await import('./jsonl.ts')
   await streamJsonlBatch(process.stdin, process.stdout, runBatchLine)
   // Per-line failures don't abort; input/output transport failures do.

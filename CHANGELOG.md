@@ -950,6 +950,10 @@ read **Breaking changes** before upgrading.
   `VERIFY_FAILED`. The three surfaces take the classification from one
   function.
 
+- **`am batch` on a terminal says what it reads.** It said it "needs a file
+  argument or piped stdin", but it takes no file argument; it now says it
+  needs JSONL requests piped on stdin.
+
 - **A transparent stroke no longer widens a compound shape's frame.** A
   cylinder, subroutine or double circle whose wide stroke is drawn in a
   transparent palette colour counted that stroke as ink, so the SVG's
