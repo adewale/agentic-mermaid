@@ -4,7 +4,7 @@ import type { FamilyOperations } from './families.ts'
 import type { DiagramBody, LayoutWarning, MutationError, ParseError, Result } from './types.ts'
 import { err, ok } from './types.ts'
 import { buildFlowchartSourceMap, edgeSourceMapKey, mutateFlowchart } from './flowchart-body.ts'
-import { flowchartStatements, linkStyleIndexWarnings, flowchartAccessibilityNameWarnings } from './flowchart-unsupported.ts'
+import { flowchartLinkSpellingWarning, flowchartStatements, linkStyleIndexWarnings, flowchartAccessibilityNameWarnings } from './flowchart-unsupported.ts'
 import { agentflowRejectedSyntaxWarnings } from './agentflow-unsupported.ts'
 import { parseAgentflow, agentflowMetadata, agentflowRole, agentflowShapeRole } from '../agentflow/parser.ts'
 import { renderAgentflow } from '../agentflow/source.ts'
@@ -131,7 +131,8 @@ function agentflowShapeWarnings(body: AgentflowBody): LayoutWarning[] {
 
 /** A colonless `accTitle`/`accDescr` line Mermaid reads as a statement, the
  * first line Mermaid's AgentFlow grammar rejects (agentflow-unsupported.ts,
- * which leaves accessibility lines alone), and each `linkStyle` index past the links
+ * which leaves accessibility lines alone), a link target spelled as
+ * Mermaid's Flowchart `click` grammar rejects it, and each `linkStyle` index past the links
  * above its line, one warning per line. A flow or global block still open
  * there has no `end` to read, and no block changes how many links there are,
  * so the count leaves blocks out. */
@@ -139,7 +140,8 @@ export function agentflowUnsupportedSyntaxWarnings(canonicalSource: string): Lay
   const statements = flowchartStatements(canonicalSource.replace(/^\s*agentflow-beta\b/i, 'flowchart'), coalesceAgentflowLines)
   const rejected = agentflowRejectedSyntaxWarnings(canonicalSource)
   const lines = new Set(rejected.map(found => found.line))
-  return [...flowchartAccessibilityNameWarnings(statements, 'agentflow_accessibility_name'), ...rejected, ...linkStyleIndexWarnings(statements, before =>
+  return [...flowchartAccessibilityNameWarnings(statements, 'agentflow_accessibility_name'), ...rejected,
+    ...statements.flatMap(({ text, line }) => flowchartLinkSpellingWarning(text, line)), ...linkStyleIndexWarnings(statements, before =>
     parseAgentflow(['agentflow-beta', ...before.filter(text => !/^(?:(?:flow|global)\b|end\s*$)/i.test(text))].join('\n'), false).graph.edges.length, 'agentflow_link_style_index')
     .filter(found => !("line" in found && found.line !== undefined && lines.has(found.line)))]
 }
