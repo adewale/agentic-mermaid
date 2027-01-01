@@ -3,7 +3,7 @@ import { paintContainerTitle } from './container-title.ts'
 import { classRoutesDecision, classLinkFooterText, namespaceHeaderLabel } from './class-route-contract.ts'
 // Class layout keeps integer cards, endpoint demand and label rectangles
 // authoritative before emitting owned terminal primitives.
-import { classRelationshipLineStyle, parseClassDiagram } from '../class/parser.ts'
+import { classRelationshipLineStyle, readClassDrawingLines } from '../class/parser.ts'
 import { memberToString } from '../class/text.ts'
 import type { ClassNamespace, ClassNode, ClassRelationship, RelationshipType } from '../class/types.ts'
 import { displayText, normalizeBrTags } from '../multiline-utils.ts'
@@ -79,7 +79,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
       .split('\n')
       .map(line => line.trim())
       .filter(line => line && !line.startsWith('%%'))
-  const diagram = parseClassDiagram(lines(text), authoredText === undefined ? undefined : lines(authoredText))
+  const diagram = readClassDrawingLines(lines(authoredText ?? text))
   diagram.title ??= config.title
   checkAllClassLikeAuthoredStyles(diagram.classDefs, diagram.classes)
   if (!diagram.classes.length && !diagram.namespaces.length && !diagram.notes.length) {

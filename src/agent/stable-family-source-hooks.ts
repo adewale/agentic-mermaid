@@ -84,7 +84,8 @@ export function stableFamilyCount(body: StableBody): { nodes: number; edges: num
   }
 }
 
-/** Domain read-back retains quantities, membership and ordered records. */
+/** Domain read-back retains quantities, membership and ordered records;
+ * text held as written reads as it is shown. */
 export function stableFamilyFacts(body: StableBody): string[] {
   const facts: string[] = []
   const text = (value: unknown) => JSON.stringify(value)
@@ -115,8 +116,8 @@ export function stableFamilyFacts(body: StableBody): string[] {
     case 'block':
       facts.push(`columns root ${body.root.columns ?? -1}`)
       for (const { node, parentId } of blockEntries(body))
-        facts.push(`block ${text(node.id)} parent ${text(parentId ?? null)} type ${node.type === 'na' ? 'square' : (node.type ?? 'square')} span ${node.widthInColumns ?? 1} columns ${node.columns ?? -1} label ${text(node.label ?? '')}${node.directions ? ` directions ${text(node.directions)}` : ''}`)
-      body.edges.forEach((edge, index) => facts.push(`edge#${index} ${text(edge.start)} -> ${text(edge.end)} label ${text(edge.label ?? '')} markers ${edge.arrowTypeStart ?? 'none'} ${edge.arrowTypeEnd ?? 'none'}`))
+        facts.push(`block ${text(node.id)} parent ${text(parentId ?? null)} type ${node.type === 'na' ? 'square' : (node.type ?? 'square')} span ${node.widthInColumns ?? 1} columns ${node.columns ?? -1} label ${text(node.label === undefined ? '' : blockReadBackText(node.label))}${node.directions ? ` directions ${text(node.directions)}` : ''}`)
+      body.edges.forEach((edge, index) => facts.push(`edge#${index} ${text(edge.start)} -> ${text(edge.end)} label ${text(edge.label === undefined ? '' : blockReadBackText(edge.label))} markers ${edge.arrowTypeStart ?? 'none'} ${edge.arrowTypeEnd ?? 'none'}`))
       break
     case 'treemap':
       body.nodes.forEach((node, index) => facts.push(`node#${index} ${node.id} parent ${node.parentId ?? 'root'} : ${text(node.label)}${node.value === undefined ? ' section' : ` value ${node.value}`}${node.className ? ` class ${node.className}` : ''}`))

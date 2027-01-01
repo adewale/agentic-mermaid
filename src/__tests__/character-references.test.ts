@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { decodeHTMLStrict } from 'entities/decode'
 
-import { characterReferenceAt, characterReferences, spelledCharacters } from '../shared/character-references.ts'
+import { characterReferenceAt, characterReferences, decodeCharacterReferences, markCharacterReferences, projectCharacterReferenceMarkers, spelledCharacters, toCharacterReferenceMarkers, writeReferenceText } from '../shared/character-references.ts'
 
 // The specification, written independently of the state machine: the
 // leftmost-longest reading of the reference grammar, each match spelling what
@@ -16,11 +16,11 @@ const specDecode = (text: string) => text.replace(SPEC, match => decodeHTMLStric
 const CLASSES = ['&', '#', ';', 'x', '1', 'a', 'l', 't'] as const
 const MARK = '\uE000'
 
-function* strings(maxLength: number): Generator<string> {
+function* strings(maxLength: number, classes: readonly string[] = CLASSES): Generator<string> {
   let level = ['']
   for (let length = 1; length <= maxLength; length++) {
     const next: string[] = []
-    for (const prefix of level) for (const char of CLASSES) next.push(prefix + char)
+    for (const prefix of level) for (const char of classes) next.push(prefix + char)
     yield* next
     level = next
   }
@@ -55,6 +55,41 @@ describe('character references', () => {
     }
     expect(failures).toEqual([])
     expect(count).toBe(299592)
+  })
+
+  // The marker alphabet's pieces beside the reference classes: authored text
+  // shaped like a marker is text, so the one inverse shows every string as
+  // the reader reads it, and each marked offset maps back in order.
+  test('every string of up to five characters over the classes and the marker pieces is marked and shown as it is read', () => {
+    const failures: string[] = []
+    for (const text of strings(5, ['&', '#', '4', '1', ';', 'a', '\uFB02', '\u00A4', '\u00B6', '\u00DF'])) {
+      const { marked, unmarked } = markCharacterReferences(text)
+      if (marked !== toCharacterReferenceMarkers(text) || projectCharacterReferenceMarkers(marked, true) !== decodeCharacterReferences(text, true)) failures.push(`${JSON.stringify(text)}: shown as ${JSON.stringify(projectCharacterReferenceMarkers(marked, true))}`)
+      let last = 0
+      for (let offset = 0; offset <= marked.length; offset++) {
+        const at = unmarked(offset)
+        if (at < last || at > text.length) failures.push(`${JSON.stringify(text)}: offset ${offset} maps to ${at}`)
+        last = at
+      }
+      if (unmarked(marked.length) !== text.length) failures.push(`${JSON.stringify(text)}: end maps to ${unmarked(marked.length)}`)
+      if (failures.length > 5) break
+    }
+    expect(failures).toEqual([])
+    const authored = 'x\uFB02\u00A441\u00B6\u00DFy&amp;'
+    expect(projectCharacterReferenceMarkers(toCharacterReferenceMarkers(authored))).toBe(decodeCharacterReferences(authored))
+  })
+
+  // What a writer writes reads back as the text, and holds nothing a field
+  // reads as syntax: a `%%` (a comment or a directive), a `<br>` tag, a raw
+  // line break or control.
+  test('every string of up to five characters over the syntax classes is written as references that read back to it', () => {
+    const failures: string[] = []
+    for (const text of strings(5, ['&', '#', '3', ';', '%', '<', 'b', 'r', '>', '\n', '\x1b'])) {
+      const written = writeReferenceText(text)
+      if (spelledCharacters(written) !== text || /%%|<br\s*\/?>|[\r\n\x1b]/i.test(written)) failures.push(`${JSON.stringify(text)}: written ${JSON.stringify(written)}`)
+      if (failures.length > 5) break
+    }
+    expect(failures).toEqual([])
   })
 
   test.each([

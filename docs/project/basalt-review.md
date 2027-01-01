@@ -7376,3 +7376,79 @@ diagrams drawn through the lazy bundle match the source build. Reviewer B's two 
 - **Response:** Fixed in `1b970108b`: one constructor, `uncertifiedLayoutReceipt`, returns it frozen; all
   four producers use it and every receipt shares it by reference; the brand is deleted. A deep walk over the
   receipts of every uncertified real diagram (beautiful-mermaid#25) finds nothing unfrozen.
+
+## Round 107 (1 January 2027, about 15:20-15:40 UTC, pre-merge)
+
+Target: `basalt/ci-hygiene` `c96f790c2` (the stale browser admission table, payload measurement of main, a
+colonless `accTitle`/`accDescr` on the header line, the `ws` advisories) and `basalt/class-marker-gap`
+`dafe6467b` (the Class layer gap holds both ends' markers plus a visible shaft), merged together onto
+`a81493227`. Reviewer A found nothing wrong: about 110 header-line inputs differ from the base only where
+the base refused and the head reads with the `accessibility_missing_colon` warning, and 21 header forms by
+14 statements agree with the own-line form; about 1,700 Class renders in 17 looks down to `layerSpacing: 0`
+draw no `MARKER_OCCLUDED` (the base failed certification in 30 at 0); the default look is byte-identical.
+One behaviour change was judged a fix, not a defect: a Mindmap with its root on the header line and a
+colonless `accTitle X` below it now draws `accTitle X` as a child node, as the own-line form, the render
+reader and Mermaid do.
+
+### R107-1. Minor (introduced by `dafe6467b`). The Class layer-gap change had no CHANGELOG entry
+- **Where:** `src/basalt/families/class/place.ts` (`terminalDemands`, the `layerSpacing` floor);
+  `docs/design/families/class.md`; `src/__tests__/basalt-class-paint.test.ts`.
+- **Claim:** public SVG changes for Class in looks that scale markers, and an explicit `layerSpacing`
+  below the markers' painted depth is widened, with no CHANGELOG entry. The design note said the two heads
+  stand 82px apart (the classes do; the heads stand one shaft apart), and a test comment still described
+  the old two-headed fixture.
+- **Response:** Fixed in `797f70a64`: a CHANGELOG "Fixed" entry, the design note and the comment corrected.
+
+## Round 105 (1 January 2027, about 13:00-13:30 UTC, pre-merge)
+
+Target: `basalt/reference-reading-2` `4d1701359` (TRANS-20's second group: Class, Radar, Quadrant and
+Requirement read character references through the one reader; CI finding Q and the writer fixes) against
+`b7ae54c8f`. All 657 real diagrams were unchanged on both sides. Both reviewers found R105-1; the integrator
+reproduced R105-1, R105-3 and R105-5. CI machine 2's sweep of the same head added four writer breaks (R, S,
+T, U: a reference-spelled `<br>` or `%%` written back raw, a Class note's named reference escaped on
+writing, and two forms Mermaid 12.2.0 accepts written as source it rejects), fixed in the same commit.
+
+### R105-1. Important (introduced by `8ed8c116e`). Authored marker-shaped text is read as a character
+- **Where:** `src/shared/character-references.ts` (the marker alphabet and its inverse).
+- **Claim:** text an author writes in the reader's internal marker spelling, such as `xﬂ¤41¶ßy`, is
+  projected as the character it encodes, so the drawing shows `xAy`.
+- **Response:** Fixed in `29312735d`: `markCharacterReferences` owns the alphabet, escapes an authored
+  opener and returns its offset map; `projectCharacterReferenceMarkers` is the only inverse. An exhaustive
+  check over short strings and one render row per family fail at the base.
+
+### R105-2. Important (introduced by `8ed8c116e`). Class projects markers at several layers
+- **Where:** `projectClassMarkers` in the Class parser and analyser.
+- **Claim:** Class fields were marked and projected at more than one layer, so a field could be shown twice
+  or marked again; `note for A&#66;` attached to class `AB` instead of being refused.
+- **Response:** Fixed in `29312735d`: `projectClassMarkers` is deleted, each field is shown once where the
+  drawing's grammar finishes reading it, and a note target holding a reference is refused, as a relation
+  end is.
+
+### R105-3. Important (present before). Class notes decode references with another reader
+- **Where:** the Class parser's note reading and `class-body.ts` (`decodeXML`).
+- **Claim:** notes did not use the one reader, so a named reference outside XML's five read differently in
+  a note than elsewhere, and the writer escaped it (CI machine 2's S).
+- **Response:** Fixed in `29312735d`: notes use the one reader and hold the text they show; the `entities`
+  import is gone from the Class parser.
+
+### R105-4. Important (introduced by `8ed8c116e`). False CONTENT_DROPPED blocks edits
+- **Where:** `src/agent/facts.ts` (`factsClass`), Quadrant's unquoted text.
+- **Claim:** a Class relation label or Quadrant text holding a named reference reported
+  CONTENT_DROPPED_ON_ROUNDTRIP although nothing was lost, which blocked `applyOps`, and no
+  UNSUPPORTED_SYNTAX said Mermaid reads the reference differently.
+- **Response:** Fixed in `29312735d`: facts compare shown text; named references warn
+  `class_relation_label_named_reference` or `quadrant_unquoted_text`.
+
+### R105-5. Minor (introduced by `8ed8c116e`). Radar accessibility text is escaped twice
+- **Where:** the Radar parser's `accTitle`/`accDescr`.
+- **Claim:** `accTitle: A &amp; B` drew `A &amp;amp; B` in the SVG title.
+- **Response:** Fixed in `29312735d`: Radar stores the shown text, decoded once.
+
+CI machine 2 on the fixed head `afad11a39`: R to U and round 105's findings pass; 0 sources Mermaid accepts
+whose written form it rejects (3 before); 0 raw controls in SVG (130 at the base); the 657 real diagrams are
+identical in SVG, ASCII, typed body, written source and verify. Left for a follow-up: a space beside an
+encoded line break in Radar and Quadrant titles (4 generated sources, verify warns); Requirement
+`element E2&#32;{` now refused (Mermaid accepts it); Quadrant terminal text one space short after writing;
+a typed Class relation label and one Block label change spelling on a round trip; an authored `ﬂ°°65¶ß`
+decodes differently across families, and in Sequence its written source draws another text without a
+warning.

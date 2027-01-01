@@ -3,7 +3,8 @@ import { RequirementDb as Database, Relationships, type RequirementDb, Requireme
 // Adapted from Pele (458322a5b8abb1ae57ddf127c32017ab9fb14a92), copyright (c) 2026 kepano.
 // MIT license; see pele-license.txt in this directory.
 import { syntaxError } from './errors.ts'
-import { tokenize } from './lexer.ts'
+import { tokenize, type Tokens } from './lexer.ts'
+import { markCharacterReferences, projectCharacterReferenceMarkers } from '../shared/character-references.ts'
 import { T, TOKEN_NAMES } from './tokens.ts'
 import type { Requirement, RequirementBody, RequirementElement } from './types.ts'
 import { checkedAuthoredTextStyle, mergeStyleProps, parseStyleProps } from '../shared/style-props.ts'
@@ -77,8 +78,28 @@ export function readRequirementDiagram(input: string | string[], onStyle?: (dire
     accessibilityDescription: db.accDescr,
   } }
 }
+/** The token stream of `src` where a character reference is content (owner
+ * decision 110): the lexer reads each reference as a marker, so none ends a
+ * string or spells a keyword, arrow or quote. Each token keeps its authored
+ * offsets and carries the value it shows, a line-break reference as a line
+ * break; an accessibility value is read as written. */
+function contentTokens(src: string): Tokens & { ends: number[] } {
+  const { marked, unmarked: authored } = markCharacterReferences(src)
+  const { types, texts, starts } = tokenize(marked)
+  if (marked === src) return { types, texts, starts, ends: starts.map((start, k) => start + texts[k]!.length) }
+  const ends = starts.map((start, k) => authored(start + texts[k]!.length))
+  for (let k = 0; k < types.length; k++) {
+    starts[k] = authored(starts[k]!)
+    const t = types[k]!
+    texts[k] = t === T.acc_title_value || t === T.acc_descr_value || t === T.acc_descr_multiline_value
+      ? src.slice(starts[k], ends[k])
+      : projectCharacterReferenceMarkers(texts[k]!, true)
+  }
+  return { types, texts, starts, ends }
+}
+
 export function parseRequirement(src: string, db: RequirementDb, onStyle?: (directive: RequirementStyleDirective) => void, onRequiredLineBreak?: (offset: number) => void): void {
-  const { types, texts, starts } = tokenize(src)
+  const { types, texts, starts, ends } = contentTokens(src)
   let i = 0
   const fields: number[] = []
   const values: string[] = []
@@ -146,7 +167,7 @@ export function parseRequirement(src: string, db: RequirementDb, onStyle?: (dire
         // Value whitespace can separate numeric lengths or a font family.
         // Preserve it before admission decides whether the strict writer can
         // spell that meaning; property/colon spacing remains canonical.
-        const previousEnd = starts[i - 1]! + texts[i - 1]!.length
+        const previousEnd = ends[i - 1]!
         if (style.includes(':') && !style.endsWith(':') && starts[i]! > previousEnd) style += src.slice(previousEnd, starts[i]!)
         style += texts[i++]!
       }
@@ -230,7 +251,7 @@ export function parseRequirement(src: string, db: RequirementDb, onStyle?: (dire
     const begin = i
     const t = types[i]!
     if (t === T.EOF) return
-    if (t !== T.NEWLINE && t !== T.acc_title && t !== T.acc_descr && t !== T.acc_descr_multiline_value && parserObservationActive('requirement')) observeParserStatement('requirement', TOKEN_NAMES[t]!, texts[begin]!, { offset: starts[begin]!, endOffset: starts[begin]! + texts[begin]!.length, unit: 'physical' })
+    if (t !== T.NEWLINE && t !== T.acc_title && t !== T.acc_descr && t !== T.acc_descr_multiline_value && parserObservationActive('requirement')) observeParserStatement('requirement', TOKEN_NAMES[t]!, src.slice(starts[begin]!, ends[begin]!), { offset: starts[begin]!, endOffset: ends[begin]!, unit: 'physical' })
     if (t === T.NEWLINE) {
       i++
     } else if (directive()) {

@@ -50,7 +50,7 @@ import { parseQuadrantChart, QuadrantCoordinateError } from '../quadrant/parser.
 import { sourceLineStarts, sourcePointAt } from '../family-detection.ts'
 import { cleanupMermaidSource, originalMermaidOffset } from '../shared/mermaid-cleanup.ts'
 import { sequenceFamilySource } from '../sequence/family-source.ts'
-import { familyParserLines } from '../shared/parser-source.ts'
+import { authoredFamilySource, familyParserLines } from '../shared/parser-source.ts'
 import { SequenceParticipantIdError } from '../sequence/parser.ts'
 import { splitSequenceStatementLines } from '../sequence/statements.ts'
 import { parseDirectionStatement } from '../shared/direction-statement.ts'
@@ -648,11 +648,12 @@ function buildChartSourceMap(body: DiagramBody, canonicalSource: string): Source
     const starts = sourceLineStarts(canonicalSource)
     const ends = new Map<string, SourceLocation>()
     let index = 0
-    parseQuadrantChart(cleanup.text.split('\n'), undefined, (point, range) => {
+    // The authored view the typed parse reads, where a reference is content.
+    parseQuadrantChart(cleanup.lineText.split('\n'), undefined, (point, range) => {
       const key = `quadrant:point#${index}`
       if ((body as QuadrantBody).points[index++]?.label !== point.label) return
-      const start = sourcePointAt(starts, originalMermaidOffset(cleanup, range.start))
-      const end = sourcePointAt(starts, originalMermaidOffset(cleanup, range.end, 'end'))
+      const start = sourcePointAt(starts, originalMermaidOffset(cleanup, range.start, 'start', 'lineText'))
+      const end = sourcePointAt(starts, originalMermaidOffset(cleanup, range.end, 'end', 'lineText'))
       map.labels.set(key, loc(start.line, start.col))
       ends.set(key, loc(end.line, end.col))
     })
@@ -1209,7 +1210,7 @@ export const QUADRANT_SOURCE_HOOKS = {
     const source = normalizeMermaidSource(ctx.source.originalText, {}, 'render')
     let body: QuadrantBody | null
     try {
-      body = /^quadrant(?:chart)?\s*$/i.test(stripTrailingComment(source.familyLines[0] ?? '')) ? parseQuadrantBody(familyParserLines(source).slice(1)) : null
+      body = /^quadrant(?:chart)?\s*$/i.test(stripTrailingComment(source.familyLines[0] ?? '')) ? parseQuadrantBody(familyParserLines(authoredFamilySource(source)).slice(1)) : null
     } catch (error) {
       if (error instanceof QuadrantCoordinateError) return err([{ code: 'PARSE_FAILED', message: error.message }])
       throw error

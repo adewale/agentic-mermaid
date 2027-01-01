@@ -155,9 +155,17 @@ export function decodeCharacterReferences(text: string, lineBreaks = false): str
   return decoded + text.slice(from)
 }
 
-// A reference held as the code points it spells, in a spelling no grammar
-// reads as syntax and no entity-code pass reads (it holds no `#`).
-const REFERENCE_MARKER_RE = /ﬂ¤([0-9a-f]+(?:\.[0-9a-f]+)*)¶ß/g
+// The marker alphabet, owned by markCharacterReferences alone. A reference
+// is held as the code points it spells, `ﬂ¤41¶ß`, in a spelling no grammar
+// reads as syntax and no entity-code pass reads (it holds no `#`). An
+// authored `ﬂ` before `¤`, which would open one, is held as the empty marker
+// `ﬂ¤¶ß`, so authored text never reads as a marker.
+const MARKER_OPEN = 'ﬂ¤'
+const MARKER_CLOSE = '¶ß'
+const REFERENCE_MARKER_RE = /ﬂ¤((?:[0-9a-f]+(?:\.[0-9a-f]+)*)?)¶ß/g
+/** Where a display pass finds markers as tokens, to show each with
+ * projectCharacterReferenceMarkers. */
+export const CHARACTER_REFERENCE_MARKER_RE = /ﬂ¤(?:[0-9a-f]+(?:\.[0-9a-f]+)*)?¶ß/g
 
 /** Where a display pass reads references as tokens: each span that may be
  * one. readReferenceToken decides, by the one reader. */
@@ -185,44 +193,110 @@ export function lineBreakReferencesAs(text: string, lineBreak: string): string {
   return written + text.slice(from)
 }
 
-/** `text` with each reference held as a marker of what it spells, so a
- * grammar that reads markers as plain text reads a reference as content and
- * never as the syntax it spells; projectCharacterReferenceMarkers shows it
- * once, after the grammar, as referenceText reads it. */
-export function toCharacterReferenceMarkers(text: string): string {
-  if (!text.includes('&')) return text
-  let marked = ''
-  let from = 0
-  for (const reference of characterReferences(text)) {
-    const points = [...reference.value].map(character => character.codePointAt(0)!.toString(16)).join('.')
-    marked += `${text.slice(from, reference.start)}ﬂ¤${points}¶ß`
-    from = reference.end
-  }
-  return marked + text.slice(from)
+/** Text marked by markCharacterReferences, and where each of its offsets
+ * falls in the authored text. */
+export interface MarkedText {
+  readonly marked: string
+  /** An offset in `marked` as an offset in the authored text: one inside a
+   * marker falls at the start of what it holds. */
+  readonly unmarked: (offset: number) => number
 }
 
-const markerValue = (points: string): string => String.fromCodePoint(...points.split('.').map(point => Number.parseInt(point, 16)))
+/** `text` with each reference held as a marker of what it spells, so a
+ * grammar that reads markers as plain text reads a reference as content and
+ * never as the syntax it spells; an authored marker opener is held as a
+ * marker of itself. projectCharacterReferenceMarkers is the only inverse. */
+export function markCharacterReferences(text: string): MarkedText {
+  if (!text.includes('&') && !text.includes(MARKER_OPEN)) return { marked: text, unmarked: offset => offset }
+  // Each marker's [authored start, authored end, marked start, marked end].
+  const spans: Array<[number, number, number, number]> = []
+  let marked = ''
+  let from = 0
+  const hold = (start: number, end: number, points: string) => {
+    marked += text.slice(from, start)
+    const markedStart = marked.length
+    marked += `${MARKER_OPEN}${points}${MARKER_CLOSE}`
+    spans.push([start, end, markedStart, marked.length])
+    from = end
+  }
+  const references = characterReferences(text)
+  let next = 0
+  for (let index = text.indexOf(MARKER_OPEN); ; index = text.indexOf(MARKER_OPEN, index + 1)) {
+    // References and openers in authored order; an opener holds no `&`.
+    const opener = index < 0 ? text.length : index
+    while (next < references.length && references[next]!.start < opener) {
+      const reference = references[next++]!
+      hold(reference.start, reference.end, [...reference.value].map(character => character.codePointAt(0)!.toString(16)).join('.'))
+    }
+    if (index < 0) break
+    hold(index, index + 1, '')
+  }
+  marked += text.slice(from)
+  const unmarked = (offset: number): number => {
+    let low = 0, high = spans.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (spans[middle]![2] < offset) low = middle + 1
+      else high = middle
+    }
+    // spans[low - 1] is the last marker that starts before `offset`.
+    if (low === 0) return offset
+    const [start, end, , markedEnd] = spans[low - 1]!
+    return offset < markedEnd ? start : end + offset - markedEnd
+  }
+  return { marked, unmarked }
+}
 
-/** Markers shown as referenceText reads their references. */
+/** markCharacterReferences(`text`).marked. */
+export function toCharacterReferenceMarkers(text: string): string {
+  return markCharacterReferences(text).marked
+}
+
+const markerValue = (points: string): string => points === '' ? 'ﬂ' : String.fromCodePoint(...points.split('.').map(point => Number.parseInt(point, 16)))
+
+/** Markers shown as referenceText reads their references, and an escaped
+ * opener as the `ﬂ` it holds. */
 export function projectCharacterReferenceMarkers(text: string, lineBreaks = false): string {
-  return text.includes('ﬂ¤') ? text.replace(REFERENCE_MARKER_RE, (_marker, points: string) => {
+  return text.includes(MARKER_OPEN) ? text.replace(REFERENCE_MARKER_RE, (_marker, points: string) => {
     const value = markerValue(points)
     return value === '\n' || value === '\r' ? (lineBreaks ? '\n' : ' ') : value
   }) : text
 }
 
-/** Markers spelled back as numeric references, for a report that quotes
- * authored text. */
+/** Markers spelled back as numeric references, and an escaped opener as the
+ * `ﬂ` it holds, for a report that quotes authored text. */
 export function characterReferenceMarkerSpelling(text: string): string {
-  return text.includes('ﬂ¤') ? text.replace(REFERENCE_MARKER_RE, (_marker, points: string) => points.split('.').map(point => `&#${Number.parseInt(point, 16)};`).join('')) : text
+  return text.includes(MARKER_OPEN) ? text.replace(REFERENCE_MARKER_RE, (_marker, points: string) => points === '' ? 'ﬂ' : points.split('.').map(point => `&#${Number.parseInt(point, 16)};`).join('')) : text
 }
 
-/** Text written for a reader that reads references (decodeCharacterReferences):
- * an `&` that would start one written `&amp;`, and each control as
- * writeControlReferences writes it, so the reader reads the text back. */
-export function writeReferenceText(text: string): string {
+/** `read()`, with an error it throws quoting the text as written: each
+ * marker in its message spelled back as a numeric reference. */
+export function spellingMarkersInErrors<T>(read: () => T): T {
+  try {
+    return read()
+  } catch (error) {
+    if (error instanceof Error && error.message.includes(MARKER_OPEN)) error.message = characterReferenceMarkerSpelling(error.message)
+    throw error
+  }
+}
+
+/** Text written for a reader that reads references (decodeCharacterReferences),
+ * so it reads back as the same text and no character in it is read as
+ * syntax: an `&` that would start a reference written `&amp;`; each control
+ * as writeControlReferences writes it; a line or paragraph separator
+ * (U+2028, U+2029) as its reference; each `%` of a `%%`, which opens a
+ * comment or a directive, as `&#37;`; the `<` of a `<br>` tag, which the
+ * field would read as a line break, as `&#60;`. A line break is written as
+ * `lineBreak` where the field spells one (`<br/>`), raw where the caller
+ * holds it (`'raw'`), and otherwise as its reference. */
+export function writeReferenceText(text: string, lineBreak: string = 'reference'): string {
   const escaped = text.includes('&') ? text.replace(/&/g, (amp, offset: number) => characterReferenceAt(text, offset) ? '&amp;' : amp) : text
-  return writeControlReferences(escaped)
+  const written = writeControlReferences(escaped)
+    .replace(/[\u2028\u2029]/g, separator => `&#${separator.charCodeAt(0)};`)
+    .replace(/%(?=%)|(?<=%)%/g, '&#37;')
+    .replace(/<(?=br\s*\/?>)/gi, '&#60;')
+  if (lineBreak === 'raw') return written
+  return written.replace(/\r\n|[\r\n]/g, lineBreakText => lineBreak === 'reference' ? [...lineBreakText].map(character => `&#${character.charCodeAt(0)};`).join('') : lineBreak)
 }
 
 // The characters no writer may emit unless the source held them raw: every

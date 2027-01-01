@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 15:00 UTC, by the integrator (owner's
+Updated 1 January 2027, about 18:30 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -90,6 +90,26 @@ the remaining lanes merge and the gates are measured again on the final head.
   receipt is frozen where it is made and shared by reference (no brand), and
   render options are admitted once, their copy typed as admitted (walks over the
   config per render 5 to 2). Which admission rule applies waits for the owner.
+- **Merged 1 January 2027, about 16:30 UTC (`basalt/ci-hygiene`,
+  `basalt/class-marker-gap`; review round 107; suite 22,261 pass, 0 fail;
+  digest unchanged):** the browser admission table matches the reference-as-syntax
+  refusal; the payload job measures main without the head's structural rules;
+  a colonless `accTitle`/`accDescr` on the header line reads as on its own line;
+  `ws` 8.23.4 clears the dependency audit; the Class layer gap holds both ends'
+  markers (official `Animal <|--|> Zebra` certifies in every look). Pre-push
+  fails only G1a (beautiful-mermaid#25, the route fix) and the corpus audit,
+  which needs more memory than this machine allows.
+- **Merged 1 January 2027, about 18:30 UTC (`basalt/reference-reading-2`;
+  review round 105; suite 22,406 pass, 0 fail; digest unchanged):** TRANS-20's
+  second group. Class, Radar, Quadrant and Requirement read character references
+  through the one reader, one function owns the marker alphabet, each Class field
+  is shown once, and every writer writes back as a reference a character that
+  would read as syntax (`%%`, a `<br>` tag, a line break where the field cannot
+  hold one). CI machine 2 on the branch: 0 sources Mermaid accepts whose written
+  form it rejects (3 before), 0 raw controls in SVG (130 before); the 657 real
+  diagrams identical in SVG, ASCII, typed body, written source and verify; link
+  safety, call orders, layouts and Code Mode unchanged. Small generated-input
+  gaps left for a follow-up are listed at the end of round 105.
 - **Open lanes:**
   - `basalt/route-own-end` (decision 114: beautiful-mermaid#25's E->H route):
     fixing review round 104; merge waits for the owner's decision on candidate

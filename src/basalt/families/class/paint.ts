@@ -154,7 +154,7 @@ function drawCard<T>(marks: DrawingFactory<T>, placement: ClassPlacement, card: 
   children.push({ indent: 2, node: marks.shape({ id: `class:${cls.id}:header`, role: 'group-header', geometry: { kind: 'path', d: topRoundedRectPath(x, y, width, headerHeight, style.cornerRadius ?? 0) }, paint: { fill: local.fill ?? style.groupHeaderFillColor ?? 'var(--_group-hdr)', stroke: boxStroke, strokeWidth: String(boxStrokeWidth), ...dash } }) })
   let nameY = y + headerHeight / 2
   if (cls.annotation !== undefined) {
-    children.push({ indent: 2, node: marks.text({ id: `class:${cls.id}:annotation`, role: 'label', text: `<<${cls.annotation}>>`, block: text.annotation!, x: x + width / 2, y: y + 12, fontSize: ANNOTATION_FONT_SIZE, fontStyle: 'italic', anchor: 'middle', paint: { fill: headerInk(style.nodeTextColor ?? 'var(--_text-muted)') } }) })
+    children.push({ indent: 2, node: marks.text({ id: `class:${cls.id}:annotation`, role: 'label', text: text.annotation!.text, block: text.annotation!, x: x + width / 2, y: y + 12, fontSize: ANNOTATION_FONT_SIZE, fontStyle: 'italic', anchor: 'middle', paint: { fill: headerInk(style.nodeTextColor ?? 'var(--_text-muted)') } }) })
     nameY = y + headerHeight / 2 + 6
   }
   children.push({ indent: 2, node: marks.text({ id: `class:${cls.id}:name`, role: 'label', text: labelBlock.text, block: labelBlock, x: x + width / 2, y: nameY, fontSize: style.nodeLabelFontSize, anchor: 'middle', paint: { fill: headerInk(style.nodeTextColor ?? 'var(--_text)') } }) })
@@ -210,7 +210,7 @@ function drawNote<T>(marks: DrawingFactory<T>, placement: ClassPlacement, index:
     })
   }
   children.push({ node: marks.shape({ id: `class-note:${index}:box`, role: 'note', geometry: { kind: 'polygon', points: noteOutline(b.x, b.y, b.width, b.height) }, paint: { fill: style.groupFillColor ?? 'var(--_group-hdr)', stroke, strokeWidth: '1' } }), indent: 2 })
-  children.push({ node: marks.text({ id: `class-note:${index}:label`, role: 'label', text: note.text, block: placement.model.noteText[place.note]!, x: b.x + b.width / 2, y: b.y + b.height / 2, fontSize: 12, anchor: 'middle', paint: { fill: style.groupTextColor ?? 'var(--_text)' } }), indent: 2 })
+  children.push({ node: marks.text({ id: `class-note:${index}:label`, role: 'label', text: placement.model.noteText[place.note]!.text, block: placement.model.noteText[place.note]!, x: b.x + b.width / 2, y: b.y + b.height / 2, fontSize: 12, anchor: 'middle', paint: { fill: style.groupTextColor ?? 'var(--_text)' } }), indent: 2 })
   return marks.group({ id: `class-note:${index}`, role: 'note', open: `<g class="class-note" data-note-index="${index}"${note.for ? ` data-for="${escapeAttr(note.for)}"` : ''}>`, close: '</g>', children })
 }
 
@@ -271,10 +271,11 @@ function drawRelationshipTexts<T>(marks: DrawingFactory<T>, placement: ClassPlac
     out.push(marks.text({ id: `rel-label:${key}`, role: 'label', text: block.text, block, x: at.x, y: at.y - RELATION_LABEL_OFFSET_Y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint }))
   }
   for (const side of ['from', 'to'] as const) {
-    const text = rel[`${side}Cardinality`]
-    if (!text) continue
-    const at = pointOf(slab, route[`${side}Cardinality`]) ?? fallbackCardinality(points, side)
-    out.push(marks.text({ id: `rel-card:${key}:${side}`, role: 'cardinality', text, block: blocks[side]!, x: at.x, y: at.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint }))
+    if (!rel[`${side}Cardinality`]) continue
+    // The prepared block's display text, as the label's: it shows a control
+    // as the display rule shows one.
+    const at = pointOf(slab, route[`${side}Cardinality`]) ?? fallbackCardinality(points, side), block = blocks[side]!
+    out.push(marks.text({ id: `rel-card:${key}:${side}`, role: 'cardinality', text: block.text, block, x: at.x, y: at.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint }))
   }
   return out
 }

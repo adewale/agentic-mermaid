@@ -786,6 +786,10 @@ xychart-beta
     ['sankey-beta\nA,B,2\naccTitle Sales (2024), up', 3], ['usecase-beta\nactor A\naccTitle Sales (2024), up', 3],
     ['venn-beta\nset A\naccTitle Sales (2024), up', 3], ['wardley-beta\ncomponent A [0.5, 0.5]\naccTitle Sales (2024), up', 3],
     ['architecture-beta\nservice a(server)[A]\naccTitle Sales (2024), up', 3], ['gitGraph\ncommit\naccTitle Sales (2024), up', 3],
+    // On the header line, as on a line of its own.
+    ['journey accTitle Sales (2024), up\nsection S\nWake: 3: Me', 1], ['stateDiagram accTitle Sales (2024), up\nA --> B', 1],
+    ['radar-beta accTitle Sales (2024), up\naxis A, B', 1], ['radar-beta\u2028accTitle Sales (2024), up\naxis A, B', 1],
+    ['sequenceDiagram accTitle Sales (2024), up\nA->>B: hi', 1],
   ])('%j is titled by its last words, with a warning', (source, line) => {
     const verified = verifyMermaid(source)
     expect(verified.ok).toBe(true)
@@ -817,11 +821,25 @@ xychart-beta
     expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: expect.arrayContaining([expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax })]) })
   })
 
+  // A named reference's `;` where Mermaid's lexer reads it as syntax, judged
+  // on the statement as written. The text shows what it names, and the
+  // writer's numeric spelling of it loses nothing.
+  test.each([
+    ['classDiagram\n  A --> B : uses &lt;T&gt;', 'class_relation_label_named_reference'],
+    ['quadrantChart\n  quadrant-1 A &amp; B', 'quadrant_unquoted_text'], ['quadrantChart\n  x-axis A &amp; B --> C', 'quadrant_unquoted_text'],
+    ['quadrantChart\n  P &lt;1&gt;: [0.3, 0.4]', 'quadrant_unquoted_text'], ['quadrantChart\n  quadrant-2 caf&eacute;', 'quadrant_unquoted_text'],
+  ])('%j is drawn and reported, and nothing is lost', (source, syntax) => {
+    const verified = verifyMermaid(source)
+    expect(verified.warnings.map(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? warning.syntax : warning.code)).toEqual([syntax])
+    expect(verified.ok).toBe(true)
+  })
+
   test.each([
     'flowchart TD\nA --> B["accDescr{x}"]', 'flowchart TD\nA -->|accTitle: x| B', 'flowchart TD\nA --> accTitle',
     'classDiagram\nB -- `accTitle` : go', 'quadrantChart\ntitle accTitle: x\nA: [0.1, 0.2]',
     'classDiagram\nclass A {\n  accTitle kept\n}', 'erDiagram\nA {\n  accTitle x\n}',
     'flowchart TD\nA --> x1accTitle:::hot', 'flowchart TD\nA --> x/accTitle:::hot', 'classDiagram\nB -- 1accTitle : go', 'quadrantChart\nxaccTitle: [0.1, 0.2]',
+    'classDiagram\n  A --> B : uses &#60;T&#62;', 'quadrantChart\n  quadrant-1 A &#38; B', 'quadrantChart\n  "P &lt;1&gt;": [0.3, 0.4]',
   ])('%j has nothing to report', source => {
     expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: [] })
   })
