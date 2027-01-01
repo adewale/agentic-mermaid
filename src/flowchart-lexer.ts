@@ -824,8 +824,12 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
     // (a string in a markdown string) ends where it ends.
     const midLabelString = scan.regions.some(region => region.kind === 'string' && region.parent >= 0 && region.start !== scan.regions[region.parent]!.contentStart)
     const subgraphTitle = title !== undefined && titleClosesFrom(index, title)
+    // A `click` string opens where a word begins (`href "a⏎b"`); a `"` inside
+    // a word (`href https://a.b/"x`) opens none, and its line ends there.
+    const openString = clickString && open.length === 1 && open[0] === 'string' ? scan.regions.find(region => !region.closed) : undefined
+    const clickStringOpen = openString !== undefined && /\s/.test(scanned[openString.start - 1] ?? ' ')
     const inRegion = group !== undefined && open.length > 0 && open.length <= MAX_CONTINUED_REGIONS && !midLabelString
-      && (open[0] === 'metadata' || open.includes('markdown') || !keyword || subgraphTitle || (clickString && open.length === 1 && open[0] === 'string'))
+      && (open[0] === 'metadata' || open.includes('markdown') || !keyword || subgraphTitle || clickStringOpen)
       // Upstream's lexer rejects a text-arrow label that takes in a `--`
       // (`==`) that does not close it (findTextArrow): a line that would put
       // one in is no part of the label.
@@ -867,7 +871,9 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
     let text = trimmed
     let joint: string | undefined
     let lineScan: FlowchartScan
-    if (inRegion && open[0] === 'metadata') {
+    // A `click` string (its link target or tooltip) is read as written,
+    // its line breaks included: a link target is no label.
+    if (inRegion && (open[0] === 'metadata' || (keyword && clickString))) {
       text = `${scanned}\n${raw}`
       lineScan = scanLine(text)
       joint = '\n'

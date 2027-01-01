@@ -725,9 +725,10 @@ function quoteMetadataLabel(label: string, content?: LabelContent): string {
   return quoteMetadataString(writeFlowchartLabelText(label, content).replace(/%%(?=\{)/g, '%#37;'))
 }
 
-/** A `click` href, as Mermaid and its parser read it back. */
+/** A `click` href, as written: Mermaid and its parser read it back, line
+ * breaks included. */
 function quoteValue(value: string): string {
-  return writeMermaidLinkTarget(value.replace(/\r?\n/g, '<br>'))
+  return writeMermaidLinkTarget(value)
 }
 
 function escapeLabel(label: string, content?: LabelContent): string {

@@ -258,6 +258,30 @@ describe('a link target spelled as Mermaid does not read it', () => {
   })
 })
 
+// A `click` string opens where a word begins, and runs across lines as
+// written: Mermaid reads the target `"a⏎b"` with its line break, which
+// drawableLinkTarget refuses (reported, kept by the writer). A `"` inside an
+// unquoted target opens none, so the next line is its own statement.
+const TARGET_LINES: Array<[name: string, source: string, href: string | undefined, edges: string[]]> = [
+  ['a quoted target across lines', 'flowchart LR\nD-->E\nclick D href "direction LR\nhttps://www.github.com"', 'direction LR\nhttps://www.github.com', ['D->E']],
+  ['an unquoted target holding a quote', 'flowchart LR\nA-->B\nclick A href https://a.b/"o="x\nB-->C', undefined, ['A->B', 'B->C']],
+  ['an unquoted target ending in a quote', 'flowchart LR\nA-->B\nclick A href https://a.b/"x\nB-->C', undefined, ['A->B', 'B->C']],
+]
+
+describe('a link target is read on the lines it is written on', () => {
+  for (const [name, source, href, edges] of TARGET_LINES) test(name, () => {
+    const svg = renderMermaidSVG(source)
+    expect([...svg.matchAll(/data-id="([^"]*-&gt;[^"]*)"/g)].map(match => decodeXML(match[1]!))).toEqual(edges)
+    expect(dataHrefs(svg)).toEqual([])
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(`${name} parse failed: ${JSON.stringify(parsed.error)}`)
+    expect(hrefRecords(parsed.value).map(record => [record.href, record.security])).toEqual(href === undefined ? [] : [[href, 'unsafe']])
+    expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'LINK_NOT_DRAWN' ? [warning.href] : [])).toEqual(href === undefined ? [] : [href])
+    const reread = parseRegisteredMermaid(serializeMermaid(parsed.value))
+    expect(reread.ok ? hrefRecords(reread.value).map(record => record.href) : 'refused').toEqual(href === undefined ? [] : [href])
+  })
+})
+
 // verify names the authored line of every warning: a link not drawn is
 // reported on the line that wrote it, after comments, blank lines and front
 // matter, whether the body is typed or kept as written.
