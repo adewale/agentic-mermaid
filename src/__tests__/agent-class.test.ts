@@ -683,6 +683,15 @@ note for A "A \"quote\" and \\ path"`)
 })
 
 describe('class — mutate', () => {
+  // Facts compare the text a relation label shows, not its spelling: the
+  // writer's numeric spelling of a named reference loses nothing, so typed
+  // edits apply, and verify reports only that Mermaid rejects the source.
+  test('a named reference in a relation label is reported, not read as lost, and typed edits apply', () => {
+    const source = 'classDiagram\n  A --> B : uses &lt;T&gt;'
+    expect(verifyMermaid(source).warnings.map(warning => warning.code)).toEqual(['UNSUPPORTED_SYNTAX'])
+    expect(applyOps({ source, ops: [{ kind: 'add_class', id: 'C' }] })).toMatchObject({ ok: true, source: expect.stringContaining('A --> B : uses &#60;T&#62;') })
+  })
+
   test.each(['\n', '\r', '\r\n', '&#10;', '&#13;', '&#13;&#10;'])('refuses multiline members through either authoring op without changing the diagram: %j', lineBreak => {
     const original = asClass(parse('classDiagram\nclass A'))!
     const text = `+foo()${lineBreak}+bar()`

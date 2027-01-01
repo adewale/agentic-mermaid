@@ -4,7 +4,7 @@ import { RequirementDb as Database, Relationships, type RequirementDb, Requireme
 // MIT license; see pele-license.txt in this directory.
 import { syntaxError } from './errors.ts'
 import { tokenize, type Tokens } from './lexer.ts'
-import { projectCharacterReferenceMarkers, toCharacterReferenceMarkers, unmarkedOffsets } from '../shared/character-references.ts'
+import { markCharacterReferences, projectCharacterReferenceMarkers } from '../shared/character-references.ts'
 import { T, TOKEN_NAMES } from './tokens.ts'
 import type { Requirement, RequirementBody, RequirementElement } from './types.ts'
 import { checkedAuthoredTextStyle, mergeStyleProps, parseStyleProps } from '../shared/style-props.ts'
@@ -84,10 +84,9 @@ export function readRequirementDiagram(input: string | string[], onStyle?: (dire
  * offsets and carries the value it shows, a line-break reference as a line
  * break; an accessibility value is read as written. */
 function contentTokens(src: string): Tokens & { ends: number[] } {
-  const marked = toCharacterReferenceMarkers(src)
+  const { marked, unmarked: authored } = markCharacterReferences(src)
   const { types, texts, starts } = tokenize(marked)
   if (marked === src) return { types, texts, starts, ends: starts.map((start, k) => start + texts[k]!.length) }
-  const authored = unmarkedOffsets(src)
   const ends = starts.map((start, k) => authored(start + texts[k]!.length))
   for (let k = 0; k < types.length; k++) {
     starts[k] = authored(starts[k]!)

@@ -568,6 +568,29 @@ read **Breaking changes** before upgrading.
   SVG too: they were written raw into identities and attributes, where the
   text showed `?`. A header line holding the first statement
   (`radar-beta title T`) is read as two lines by the drawing too.
+  Authored text shaped like the internal marker of a reference is text:
+  `title xﬂ¤41¶ßy` in Quadrant, Radar, Class, Requirement and the other
+  families that read references was drawn `xAy`, and `pﬂ¤a¶ßq` in a Class
+  relation label was a line break. A Class note reads its references with
+  the one reader and holds the text it shows: `note for A "Qcaf&eacute;Q"`
+  was drawn `QcaféQ` but written `Qcaf&amp;eacute;Q`, and a note holding a
+  control (`q&#27;z`) was written with a raw escape its render refused. A
+  note target holding a reference (`note for A&#66; "x"`) is refused, as a
+  relation end is, where it attached to class `AB`. verify compares the text
+  a Class label, member, relation label or cardinality and a Block label
+  shows, not its spelling: `A --> B : uses &lt;T&gt;` reported
+  `CONTENT_DROPPED_ON_ROUNDTRIP` for the writer's `&#60;T&#62;`, and every
+  typed edit of it was refused. A named reference in a Class relation label
+  or unquoted Quadrant text is reported as `UNSUPPORTED_SYNTAX`
+  (`class_relation_label_named_reference`, `quadrant_unquoted_text`), as
+  Mermaid rejects it. Radar accessibility text reads its references once:
+  `accTitle: A &amp; B` was drawn `A &amp;amp; B`. The Quadrant, Radar and
+  Requirement writers write a `%%` and a `<br>` tag that references spell as
+  references: a point `"q&lt;br&gt;z"` was written `"q<br>z"` and read back
+  as two lines, a Radar `title 50&#37;&#37; off` as `title 50%% off` (read
+  back as `50`), and a Radar axis `"q&#37;&#37;{z"` and a Requirement text
+  `"q&#10;&#37;&#37; z"` as source Mermaid rejects. A Class link target
+  holding a tab, line feed or carriage return is written with its reference.
   A `click` target in Flowchart, Class and Gantt is found as written and its
   references read after, so `&quot;` in it is part of the target
   (`href "https://x.y/?q=&quot;a&quot;"`), where it ended the target early

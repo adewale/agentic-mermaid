@@ -38,7 +38,9 @@ const TYPE_NAMES: Record<string, string> = { Requirement: 'requirement', 'Functi
  * keyword), and otherwise quoted with the quote as `&#34;`. */
 function quoted(value: string): string {
   if (typeof value !== 'string') throw new Error('Requirement strings must be text')
-  const written = writeReferenceText(value)
+  // A quoted string holds a line break as it is; a `%%` after one is
+  // written as references, so it opens no comment at the line's start.
+  const written = writeReferenceText(value, 'raw')
   // A public read normalizes CRLF once. Double the payload CR so a stored
   // CR followed by LF survives that read without changing either character.
   if (!written.includes('"')) return `"${written.replace(/\r\n/g, '\r\r\n')}"`

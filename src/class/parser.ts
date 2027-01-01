@@ -1,7 +1,7 @@
 import { familyDirectiveEnds } from '../shared/accessibility-colon.ts'
 import { characterReferenceMarkerSpelling, characterReferences, projectCharacterReferenceMarkers, spelledCharacters, spellingMarkersInErrors, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
 import type { FamilyStatement } from '../shared/statement-reader.ts'
-import { decodeXML } from 'entities'
+import type { LabelContent } from '../shared/display-text.ts'
 import { appendClassName } from '../shared/graph-classes.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
 import { parseAccessibilityDirective, requireClosedAccessibility, scanAccessibilityDirectives, statementEndAt } from '../shared/accessibility-directives.ts'
@@ -257,7 +257,8 @@ function applyClassAnnotation(node: ClassNode, annotation: string): void {
       example: `class ${node.id} <<${annotation}>>`,
     })
   }
-  node.annotation = decodeClassText(annotation)
+  // The drawing's reading: the annotation shown once, after its codes.
+  node.annotation = projectCharacterReferenceMarkers(decodeClassText(annotation))
 }
 
 /** Mermaid's class grammar is `classDiagram NEWLINE statements EOF`, so
@@ -388,11 +389,11 @@ export const CLASS_LINK_TEXT_AFTER_QUOTE = /^(?:click|link)\s+(?:`[^`]+`|[\w$]+)
 
 /** Class-specific statement classification. Block ownership is handled only
  * by readClassStatements; consumers never decide whether a line is a member. */
-function classifyClassStatement(text: string, authored: string | undefined): ClassSyntaxValue {
+function classifyClassStatement(text: string, authored: string | undefined, marked = false): ClassSyntaxValue {
   if (/^classDiagram(?:-v2)?\s*$/i.test(text)) return { kind: 'header' }
   if (!text || text.startsWith('%%')) return { kind: 'trivia' }
   if (text === '}') return { kind: 'close' }
-  const interaction = authored !== undefined ? parseClassInteractionWithAuthored(authored) : null
+  const interaction = authored === undefined ? null : marked ? parseMarkedClassInteraction(authored) : parseClassInteractionWithAuthored(authored)
   if (interaction) return { kind: 'interaction', interaction }
   // These actions have an established inert sidecar surface. They remain
   // opaque to editing, but rendering their target is safe and intentional.
@@ -412,12 +413,14 @@ function classifyClassStatement(text: string, authored: string | undefined): Cla
   const note = plainNote ?? noteSource.match(/^note(?:\s+for\s+(\S+))?\s+"((?:\\.|[^"\\])*)"\s*$/i)
   if (note) {
     // A line the drawing reads holds its references as markers
-    // (readClassDrawingLines); one the typed body reads holds them as written.
-    const reference = note[1] ? parseClassReference(projectCharacterReferenceMarkers(decodeXML(note[1]))) : undefined
+    // (readClassDrawingLines); one the typed body reads holds them as
+    // written. Either way the text is read by its reader, once: a target
+    // holding a reference names no class and is refused, as a relation end is.
+    const reference = note[1] ? parseClassReference(note[1]) : undefined
     if (!note[1] || reference)
       return {
         kind: 'note',
-        text: projectCharacterReferenceMarkers(decodeXML(plainNote ? note[2]! : note[2]!.replace(/\\(["\\])/g, '$1')), true),
+        text: plainNote ? note[2]! : note[2]!.replace(/\\(["\\])/g, '$1'),
         ...(reference ? { reference } : {}),
         ...(!plainNote ? { escapedQuotes: true } : {}),
       }
@@ -689,13 +692,15 @@ export function classStyleStatementLines(lines: readonly string[]): ReadonlySet<
   return result
 }
 
-export function readClassStatements(lines: readonly string[], authoredLines?: readonly (string | undefined)[], observe = true): ClassStatementTree {
-  return scanClassStatements(lines, authoredLines, observe)!
+/** `marked`: the lines hold each reference as a marker (the drawing's
+ * reading, readClassDrawingLines), so a link is read as marked. */
+export function readClassStatements(lines: readonly string[], authoredLines?: readonly (string | undefined)[], observe = true, marked = false): ClassStatementTree {
+  return scanClassStatements(lines, authoredLines, observe, undefined, marked)!
 }
 
 /** The statement walk also projects physical ownership without retaining a
  * syntax tree. Classification and scope boundaries stay in this one reader. */
-function scanClassStatements(lines: readonly string[], authoredLines: readonly (string | undefined)[] | undefined, observe: boolean, ends?: number[]): ClassStatementTree | undefined {
+function scanClassStatements(lines: readonly string[], authoredLines: readonly (string | undefined)[] | undefined, observe: boolean, ends?: number[], marked = false): ClassStatementTree | undefined {
   const tree: ClassStatementTree | undefined = ends ? undefined : { source: lines.join('\n'), statements: [], diagnostics: [] }
   const stack: ClassStatementNode[] = []
   let offset = 0
@@ -772,7 +777,7 @@ function scanClassStatements(lines: readonly string[], authoredLines: readonly (
         // author meant the block to close cannot be told.
         value = text.includes('{') ? { kind: 'unknown', reason: `Unrecognized class member "${text}": a class body cannot hold "{"` }
           : annotation === null ? { kind: 'member', text } : { kind: 'body-annotation', text: annotation }
-      } else value = classifyClassStatement(text, fragment.authored)
+      } else value = classifyClassStatement(text, fragment.authored, marked)
       // A member is never split: inside a body the splitter would hand back
       // the same text and the reader would never end.
       const parts = value.kind === 'unknown' && !inClass ? splitClassBlockStatement(text, owner?.value.kind === 'namespace') : null
@@ -948,7 +953,12 @@ export function parseClassInteraction(line: string): { id: string; generic?: str
  * drawableLinkTarget decides whether the target is drawn; verify reports one
  * it does not draw. */
 export function parseClassInteractionWithAuthored(authoredLine: string): ReturnType<typeof parseClassInteraction> {
-  const parsed = parseClassInteraction(toCharacterReferenceMarkers(authoredLine))
+  return parseMarkedClassInteraction(toCharacterReferenceMarkers(authoredLine))
+}
+
+/** parseClassInteractionWithAuthored of a line already marked. */
+export function parseMarkedClassInteraction(markedLine: string): ReturnType<typeof parseClassInteraction> {
+  const parsed = parseClassInteraction(markedLine)
   if (!parsed || parsed.tooltip?.includes('"')) return null
   const href = spelledMarkers(parsed.href)
   const tooltip = parsed.tooltip === undefined ? undefined : spelledMarkers(parsed.tooltip)
@@ -1001,35 +1011,40 @@ export function parseClassDrawing(source: { readonly familyLines: string[]; read
 export function readClassDrawingLines(lines: readonly string[]): ClassDiagram {
   // A raw control reads as its reference, as the typed body reads it
   // (writeControlReferences, the writers' one rule), and is shown once.
-  return spellingMarkersInErrors(() => projectClassMarkers(parseClassDiagram(lines.map(line => toCharacterReferenceMarkers(writeControlReferences(line))))))
+  return spellingMarkersInErrors(() => readMarkedClassDiagram(lines.map(line => toCharacterReferenceMarkers(writeControlReferences(line)))))
 }
 
-/** Every marker the reader left in a drawn value, shown: a text field read
- * its own (classTextLabel, decodeClassText, notes, links), so this reaches
- * member text, generics and styles, where a line break reads as a space. */
-function projectClassMarkers<T>(value: T, seen = new Set<object>()): T {
-  if (typeof value === 'string') return projectCharacterReferenceMarkers(value) as T
-  if (typeof value !== 'object' || value === null || Object.isFrozen(value) || seen.has(value)) return value
-  seen.add(value)
-  if (value instanceof Map) {
-    for (const [key, item] of value) value.set(key, projectClassMarkers(item, seen))
-  } else {
-    const record = value as Record<string, unknown>
-    for (const key of Object.keys(record)) record[key] = projectClassMarkers(record[key], seen)
-  }
-  return value
+/** A marked value shown, where a line break reads as a space. */
+const shown = (text: string): string => projectCharacterReferenceMarkers(text)
+
+/** A member the drawing reads: each of its text fields shown once. */
+export function shownClassMember(member: ClassMember): ClassMember {
+  const out: Record<string, unknown> = { ...member }
+  for (const [key, value] of Object.entries(out)) if (typeof value === 'string') out[key] = shown(value)
+  return out as unknown as ClassMember
+}
+
+/** Relation text the statement reader read as written, shown once. */
+function shownRelationText(label: string, content: LabelContent | undefined): { label: string; labelContent?: LabelContent } {
+  return content?.authored !== undefined ? classTextLabel(content.authored, true, true, true) : classTextLabel(label, false, false, true)
 }
 
 /**
- * Parse a Mermaid class diagram.
+ * Parse a Mermaid class diagram as the drawing reads it (readClassDrawingLines).
  * Expects the first line to be "classDiagram".
  */
-export function parseClassDiagram(lines: string[]): ClassDiagram {
+export function parseClassDiagram(lines: readonly string[]): ClassDiagram {
+  return readClassDrawingLines(lines)
+}
+
+/** The drawing's grammar, over lines that hold each reference as a marker.
+ * Each text field is shown once, where this reads it. */
+function readMarkedClassDiagram(lines: string[]): ClassDiagram {
   const accessibility = scanAccessibilityDirectives(lines, classDirectiveEnds(lines))
   requireClosedAccessibility(accessibility)
   const familyLines = accessibility.familyLines
   const expanded = familyLines.flatMap(expandInlineNamespaceStatement)
-  const tree = readClassStatements(expanded)
+  const tree = readClassStatements(expanded, undefined, true, true)
   if (tree.diagnostics.length > 0) {
     const diagnostic = tree.diagnostics[0]!
     throw syntaxError({
@@ -1045,8 +1060,8 @@ export function parseClassDiagram(lines: string[]): ClassDiagram {
     relationships: [],
     notes: [],
     namespaces: [],
-    ...(accessibility.accessibility.title !== undefined ? { accessibilityTitle: normalizeBrTags(accessibility.accessibility.title) } : {}),
-    ...(accessibility.accessibility.descr !== undefined ? { accessibilityDescription: normalizeBrTags(accessibility.accessibility.descr) } : {}),
+    ...(accessibility.accessibility.title !== undefined ? { accessibilityTitle: projectCharacterReferenceMarkers(normalizeBrTags(accessibility.accessibility.title), true) } : {}),
+    ...(accessibility.accessibility.descr !== undefined ? { accessibilityDescription: projectCharacterReferenceMarkers(normalizeBrTags(accessibility.accessibility.descr), true) } : {}),
   }
   const classMap = new Map<string, ClassNode>()
   const allocateInterface = createClassInterfaceAllocator(tree.statements)
@@ -1084,7 +1099,7 @@ export function parseClassDiagram(lines: string[]): ClassDiagram {
     if (label !== undefined) {
       const namespace = namespaces.get(path)!
       delete namespace.labelContent
-      Object.assign(namespace, classTextLabel(label))
+      Object.assign(namespace, classTextLabel(label, true, true, true))
       if (parserObservationActive('class')) observeParserMutation('class', 'set-namespace-label', { id: path, label: namespace.label })
     }
     return path
@@ -1092,6 +1107,7 @@ export function parseClassDiagram(lines: string[]): ClassDiagram {
   const addMember = (node: ClassNode, text: string): void => {
     const member = parseClassMember(text)
     if (member) {
+      member.member = shownClassMember(member.member)
       ;(member.isMethod ? node.methods : node.attributes).push(member.member)
       if (parserObservationActive('class')) observeParserMutation('class', 'add-member', { id: node.id, method: member.isMethod, member: member.member })
     }
@@ -1123,7 +1139,7 @@ export function parseClassDiagram(lines: string[]): ClassDiagram {
           const cls = ensureClass(classMap, declaration.id, declaration.generic)
           if (declaration.label !== undefined) {
             delete cls.labelContent
-            Object.assign(cls, classTextLabel(declaration.label))
+            Object.assign(cls, classTextLabel(declaration.label, true, true, true))
           }
           if (declaration.className !== undefined) cls.className = appendClassName(cls.className, declaration.className)
           if (parserObservationActive('class')) observeParserMutation('class', 'declare-class', cls, { line: node.source.line, unit: 'normalized' })
@@ -1152,7 +1168,7 @@ export function parseClassDiagram(lines: string[]): ClassDiagram {
           const cls = ensureClass(classMap, annotation.id, annotation.generic)
           if (annotation.label !== undefined) {
             delete cls.labelContent
-            Object.assign(cls, classTextLabel(annotation.label))
+            Object.assign(cls, classTextLabel(annotation.label, true, true, true))
           }
           if (annotation.className !== undefined) cls.className = appendClassName(cls.className, annotation.className)
           applyClassAnnotation(cls, annotation.annotation)
@@ -1171,13 +1187,13 @@ export function parseClassDiagram(lines: string[]): ClassDiagram {
         case 'note':
           if (value.reference) ensureClass(classMap, value.reference.id, value.reference.generic)
           {
-            const { label: text, labelContent: textContent } = classTextLabel(value.text)
+            const { label: text, labelContent: textContent } = classTextLabel(value.text, true, true, true)
             diagram.notes.push({ text, ...(textContent ? { textContent } : {}), ...(value.reference ? { for: value.reference.id } : {}) })
           }
           if (parserObservationActive('class')) observeParserMutation('class', 'add-note', diagram.notes.at(-1))
           break
         case 'title':
-          diagram.title = value.text
+          diagram.title = projectCharacterReferenceMarkers(value.text, true)
           if (parserObservationActive('class')) observeParserMutation('class', 'set-title', diagram.title)
           break
         case 'direction':
@@ -1185,7 +1201,15 @@ export function parseClassDiagram(lines: string[]): ClassDiagram {
           if (parserObservationActive('class')) observeParserMutation('class', 'set-direction', diagram.direction)
           break
         case 'relationship': {
-          const { fromGeneric, toGeneric, ...relationship } = value.relationship
+          const { fromGeneric, toGeneric, ...read } = value.relationship
+          const relationship: ClassRelationship = { ...read }
+          for (const [field, content] of [['label', 'labelContent'], ['fromCardinality', 'fromCardinalityContent'], ['toCardinality', 'toCardinalityContent']] as const) {
+            if (read[field] === undefined) continue
+            const text = shownRelationText(read[field], read[content])
+            relationship[field] = text.label
+            if (text.labelContent) relationship[content] = text.labelContent
+            else delete relationship[content]
+          }
           const side = classInterfaceSide(relationship)
           if (side) {
             const generic = side === 'from' ? fromGeneric : toGeneric
@@ -1207,7 +1231,7 @@ export function parseClassDiagram(lines: string[]): ClassDiagram {
         }
         case 'classDef':
           for (const name of value.names) {
-            diagram.classDefs.set(name, mergeStyleProps(diagram.classDefs.get(name), value.props))
+            diagram.classDefs.set(name, mergeStyleProps(diagram.classDefs.get(name), shownProps(value.props)))
             if (parserObservationActive('class')) observeParserMutation('class', 'define-class', { name, props: value.props })
           }
           break
@@ -1224,7 +1248,7 @@ export function parseClassDiagram(lines: string[]): ClassDiagram {
             }
             const cls = ensureClass(classMap, reference.id, reference.generic)
             if (value.kind === 'assignment') cls.className = appendClassName(cls.className, value.name)
-            else cls.inlineStyle = mergeStyleProps(cls.inlineStyle, value.props)
+            else cls.inlineStyle = mergeStyleProps(cls.inlineStyle, shownProps(value.props))
             if (parserObservationActive('class')) observeParserMutation('class', value.kind === 'assignment' ? 'assign-class' : 'set-style', cls)
             claim(cls.id, path)
           }
@@ -1248,8 +1272,15 @@ export function parseClassDiagram(lines: string[]): ClassDiagram {
   return diagram
 }
 
-/** Ensure a class exists in the map, creating a default if needed */
-function ensureClass(classMap: Map<string, ClassNode>, id: string, generic?: string): ClassNode {
+/** Style values the drawing reads, each shown once. */
+function shownProps<T extends Record<string, string>>(props: T): T {
+  return Object.fromEntries(Object.entries(props).map(([key, value]) => [key, shown(value)])) as T
+}
+
+/** Ensure a class exists in the map, creating a default if needed; the
+ * drawing's reading, so its generic is shown. */
+function ensureClass(classMap: Map<string, ClassNode>, id: string, read?: string): ClassNode {
+  const generic = read === undefined ? undefined : shown(read)
   let cls = classMap.get(id)
   if (!cls) {
     cls = { id, label: generic ? `${id}<${generic}>` : id, generic, attributes: [], methods: [] }

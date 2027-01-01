@@ -116,7 +116,7 @@ export function radarBodyProblem(body: RadarBody, allowEmptyDraft = false): stri
 
 function renderAxisLabel(id: string, label: string): string {
   if (label === id) return id
-  const escaped = writeReferenceText(label)
+  const escaped = writeReferenceText(label, 'raw')
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')
     .replace(/\r/g, '\\r')
@@ -127,7 +127,7 @@ function renderAxisLabel(id: string, label: string): string {
 
 export function renderRadar(body: RadarBody): string {
   const lines: string[] = ['radar-beta']
-  if (body.title !== undefined) lines.push(`  title ${writeReferenceText(body.title).replace(/\r\n?|\n/g, '<br/>')}`)
+  if (body.title !== undefined) lines.push(`  title ${writeReferenceText(body.title, '<br/>')}`)
   if (body.axes.length > 0) {
     lines.push('  axis ' + body.axes.map(a => renderAxisLabel(a.id, a.label)).join(', '))
   }

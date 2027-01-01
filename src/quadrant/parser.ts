@@ -6,7 +6,7 @@ import { requireClosedAccessibility, scanAccessibilityDirectives } from '../shar
 import { joinStatementLines, quotedTextEnds, statementText, stripTrailingComment } from '../shared/trailing-comment.ts'
 import { reportUnusedStyle } from '../shared/authored-style-paint.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
-import { characterReferenceMarkerSpelling, projectCharacterReferenceMarkers, spellingMarkersInErrors, toCharacterReferenceMarkers, unmarkedOffsets } from '../shared/character-references.ts'
+import { characterReferenceMarkerSpelling, projectCharacterReferenceMarkers, spellingMarkersInErrors, markCharacterReferences } from '../shared/character-references.ts'
 
 /** A text field as shown: its references (markers to the grammar) read
  * once, a line break one as a line break. */
@@ -210,7 +210,8 @@ function readQuadrantChart(lines: string[], report?: QuadrantTextReport, onPoint
   // it as a marker, so it never ends a statement, a label or an axis side,
   // and the text it stands in shows its character once (shown).
   const authoredLines = joinStatementLines(physicalLines, quadrantStatementEnds(physicalLines), true)
-  lines = authoredLines.map(line => toCharacterReferenceMarkers(line))
+  const markedLines = authoredLines.map(line => markCharacterReferences(line))
+  lines = markedLines.map(line => line.marked)
   if (lines.length === 0) {
     throw new Error('Quadrant chart is empty')
   }
@@ -328,7 +329,7 @@ function readQuadrantChart(lines: string[], report?: QuadrantTextReport, onPoint
           }
           const start = at + line.indexOf(rawLabel)
           // Offsets in the marked line, read back in the authored one.
-          const authored = unmarkedOffsets(authoredLines[i]!)
+          const authored = markedLines[i]!.unmarked
           onPoint(point, { start: offset(authored(start)), end: offset(authored(start + rawLabel.length)) })
         }
         if (parserObservationActive('quadrant')) observeParserMutation('quadrant', 'appendPoint', point, { line: i + 1, unit: 'normalized' })

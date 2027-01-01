@@ -23,7 +23,7 @@ import { parseGanttModel, applyGanttFrontmatterConfig, ganttTaskLinks } from '..
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
 import { normalizeMermaidSource, type NormalizedMermaidSource } from '../mermaid-source.ts'
 import { characterReferenceMarkerSpelling, projectCharacterReferenceMarkers, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
-import { expandInlineNamespaceStatement, parseClassDeclaration, parseClassDrawing, parseClassInteractionWithAuthored, parseClassReference } from '../class/parser.ts'
+import { expandInlineNamespaceStatement, parseClassDeclaration, parseClassDrawing, parseClassReference, parseMarkedClassInteraction } from '../class/parser.ts'
 import type { MermaidGraph } from '../types.ts'
 import { drawableLinkTarget } from '../output-security.ts'
 import { parseActorLinks } from '../sequence/parser.ts'
@@ -210,7 +210,7 @@ function collectClassActions(source: string, view: NormalizedMermaidSource | und
         continue
       }
       // The statement's link, as the drawing reads it.
-      const link = parseClassInteractionWithAuthored(marked)
+      const link = parseMarkedClassInteraction(marked)
       if (link) {
         const authoredText = authoredStatements.length === statements.length ? authoredStatements[index]! : characterReferenceMarkerSpelling(marked)
         linkStatements.set(link.id, { line: authoredLine, raw: authoredText.replace(/^\S+\s+\S+\s+/, '') })
