@@ -7210,3 +7210,48 @@ CI machine 2 on `ad0dcff49`: finding I fixed (43 certified routes behind their o
 new refusal a true fault). Where a pass's first attempt now fails certification another attempt may be
 chosen, so a layout can be redrawn: 42 of 25,623 real answers differ, on 4 diagrams, all named in the
 CHANGELOG. Two generated layouts are redrawn and still uncertified; generated only, so no selection rule.
+
+## Round 101 (1 January 2027, about 08:10-08:35 UTC)
+
+Target: basalt-backend `341752510` against `2a84bac16`: the fix commits of rounds 98-100, merged on the
+integrator's check (`ba94a7160`, `2a4b8eed6`, `47ca006e0`, `a5326ee8f`, `ebaac552a`), and the interaction
+of the three merged branches. Three findings, all minor; each survived cross-examination and the
+integrator's check. Reviewer A also checked hostile extension data, a 652-render paint differential (0 byte
+differences), CLI output to `/dev/stdout` and preview cancellation, and found them sound.
+
+### R101-1. Minor (introduced). A public SVG change is not in the CHANGELOG
+- **Where:** `src/basalt/svg/graph-document.ts` `shape` (through `writtenShapeFields`); `CHANGELOG.md`.
+- **Claim:** `ebaac552a` changes cold public SVG for constructed inputs: a compound shape whose wide stroke
+  is drawn in a transparent palette colour no longer counts that stroke as ink. `flowchart LR\n  A[(db)] -->
+  B\n  style A stroke-width:40px` with `{border:'transparent'}` drew `-40 -40 399.736452614 211` at
+  `2a84bac16` and `0 0 248 130.90625` now. The change is correct, but only the commit message names it; the
+  progress log says "digest unchanged", which holds over real input only. (Reviewer A's further claim that a
+  render after verify differed at the base did not reproduce: that difference existed only on the paint
+  branch before its round 99 fix.)
+- **Suggested change:** a CHANGELOG "Fixed" entry; qualify "digest unchanged" as over real input.
+- **Response:**
+
+### R101-2. Minor (introduced). The JSON admission module holds two rules for the same input
+- **Where:** `src/shared/json-config-admission.ts` (snapshot visitors :161-227, validate visitors :288-336);
+  `src/render-contract.ts:1490` `boundedImmutableJsonSnapshot` (a registered family's `normalizeRequest`
+  result, :1197).
+- **Claim:** `ba94a7160` moved the descriptor-reading copy into the shared module beside the existing
+  validate visitors instead of replacing them. A getter, a symbol key, a non-enumerable property and a custom
+  array property are accepted by `validateJsonConfigAdmission` and refused by `snapshotJsonConfigAdmission`;
+  a third walker accepts them for `normalizeRequest`. No current validate caller sees a live caller graph, so
+  there is no check-then-use hole: this is duplication, not a correctness fault.
+- **Suggested change:** one visitor pair (the descriptor-reading one), with validate-only callers discarding
+  the copy; move `normalizeRequest` onto it or record the third walker under "Open transitions".
+- **Response:**
+
+### R101-3. Minor (partly introduced). Basalt's writer still resolves paint on more than one path
+- **Where:** `src/basalt/svg/marker-definitions.ts:64`; `src/scene/marks.ts:218` (`resolvedMarkers`),
+  `:182` (`writtenShapeFields`); `src/basalt/svg/graph-document.ts` `shape` and `defined`.
+- **Claim:** marker bytes still resolve with `colors.attribute(source) ?? source`, whose fallback never runs
+  (present at the base); `defined()` passes already-written markers to `writtenConnectorFields`, which
+  re-resolves each to itself through a nested WeakMap; `shape()` runs all of `writtenShapeFields` for its
+  colours, rounding geometry that `geometryPiece` rounds again and a transform half that cannot run. No
+  output effect; negligible cost.
+- **Suggested change:** `shape()` resolves only its paint and child paints with `writtenPaint`; written
+  markers pass straight through; `buildMarker` uses the shared colour function; drop `?? source`.
+- **Response:**
