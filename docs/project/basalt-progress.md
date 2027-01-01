@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 11:05 UTC, by the integrator (owner's
+Updated 1 January 2027, about 12:00 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -75,9 +75,17 @@ the remaining lanes merge and the gates are measured again on the final head.
   authored text before decoding (CI findings J, K, M1, M1b; review round 102's
   five findings fixed before merge). Left: a `&#10;` in a Class link target, and
   Block's typed body holds labels as written.
+- **Merged 1 January 2027, about 12:00 UTC (`basalt/finding-p`; suite 22,255
+  pass, 0 fail; digest unchanged):** CI finding P: verify reads the render's own
+  admitted copy of the options, so a `mermaidConfig` the render draws is never
+  refused by verify.
 - **Open lanes:**
-  - `basalt/finding-p` (CI finding P: verify reads the admitted options snapshot).
-  - `basalt/route-own-end` (decision 114: beautiful-mermaid#25's E->H route).
+  - `basalt/route-own-end` (decision 114: beautiful-mermaid#25's E->H route):
+    fixing review round 104; merge waits for the owner's decision on candidate
+    selection (mermaid#4458 in ops-schematic, mermaid-rs-renderer#29 at
+    layerSpacing 20).
+  - `basalt/reference-reading-2` (TRANS-20's second group: Class, Radar,
+    Quadrant, Requirement, and Block's typed-body writer).
 
 - **State at `basalt-backend` (decisions up to 97).**
   - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,

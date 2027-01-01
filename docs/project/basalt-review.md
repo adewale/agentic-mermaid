@@ -7265,6 +7265,14 @@ differences), CLI output to `/dev/stdout` and preview cancellation, and found th
   markers reach the connector unchanged; `buildMarker` resolves through `writtenColours`, and `?? source` is
   gone. `resolvedMarkers` stays for the direct writer.
 
+**Fix-of-fix (CI finding P, introduced by `8684a91b4`).** With the stricter own-data rule, verify refused a
+`mermaidConfig` carrying a non-enumerable property, a getter or a symbol key (for example a compiled
+module's `__esModule`), which every render draws: the render admits a copy of its options first, while verify
+handed the caller's object to the admission walk. Fixed in `3ea89a92b`: verify admits the options once with
+the render's own first step (`admitRenderOptions`) and everything in verify, including the render it makes,
+reads that copy. The rule is unchanged. Every other caller of the walk receives parser output, JSON or an
+existing copy. An 8-row table at verify's boundary fails at `f5f13e9b1` and passes at the fix.
+
 ## Round 102 (1 January 2027, about 08:10-08:40 UTC, pre-merge)
 
 Target: `basalt/reference-reading` `bde503a44` (TRANS-20's first group: gitGraph, Timeline, XYChart, Gantt,
