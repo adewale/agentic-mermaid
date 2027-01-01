@@ -69,7 +69,7 @@ describe('gantt excluded-day shading — layout bands', () => {
       expect(band.x + band.w).toBeLessThanOrEqual(layout.plot.x + layout.plot.w + 0.01)
       expect(band.w).toBeGreaterThan(0)
       // (2) every covered day is excluded …
-      for (let day = startOfDay(band.start); day < band.end; day += DAY_MS) {
+      for (let day: number = startOfDay(band.start); day < band.end; day += DAY_MS) {
         expect({ day: new Date(day).toISOString(), excluded: schedule.isExcludedDay(day) })
           .toEqual({ day: new Date(day).toISOString(), excluded: true })
       }
@@ -107,7 +107,7 @@ describe('gantt excluded-day shading — layout bands', () => {
       for (const band of layout.excludedBands) {
         expect(band.x).toBeGreaterThanOrEqual(layout.plot.x - 0.01)
         expect(band.x + band.w).toBeLessThanOrEqual(layout.plot.x + layout.plot.w + 0.01)
-        for (let day = startOfDay(band.start); day < band.end; day += DAY_MS) {
+        for (let day: number = startOfDay(band.start); day < band.end; day += DAY_MS) {
           expect(schedule.isExcludedDay(day)).toBe(true)
         }
       }

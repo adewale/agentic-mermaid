@@ -7,10 +7,10 @@
 import { describe, expect, test } from 'bun:test'
 import { parseGanttModel } from '../gantt/parser.ts'
 import { addGanttDuration, buildExclusionPredicate, calendarFromModel, DAY_MS, dayOfWeek, formatGanttInstant, parseGanttDate, resolveGanttSchedule } from '../gantt/schedule.ts'
-import { GanttError } from '../gantt/types.ts'
+import { admitEpochMs, GanttError } from '../gantt/types.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 
-const UTC = (y: number, m: number, d: number, hh = 0, mm = 0) => Date.UTC(y, m - 1, d, hh, mm)
+const UTC = (y: number, m: number, d: number, hh = 0, mm = 0) => admitEpochMs(Date.UTC(y, m - 1, d, hh, mm))!
 
 function scheduleOf(src: string, today?: string) {
   return resolveGanttSchedule(parseGanttModel(normalizeMermaidSource(src).lines), { today })
@@ -52,7 +52,7 @@ describe('addGanttDuration', () => {
     ['500ms', jan1 + 500],
     ['1.5d', jan1 + 1.5 * DAY_MS],
   ])('%j adds a fixed span', (raw, expected) => {
-    expect(addGanttDuration(jan1, raw)).toBe(expected)
+    expect<unknown>(addGanttDuration(jan1, raw)).toBe(expected)
   })
 
   test('calendar months clamp to the target month end', () => {
@@ -231,7 +231,7 @@ describe('resolver — structured errors', () => {
   test('empty gantt has no invented calendar extent or project analysis', () => {
     const empty = scheduleOf('gantt\n  title Just a title')
     expect(empty.tasks).toEqual([])
-    expect([empty.timeMin, empty.timeMax]).toEqual([0, 0])
+    expect<number[]>([empty.timeMin, empty.timeMax]).toEqual([0, 0])
     expect(empty.analysis).toBeUndefined()
     expect(empty.today).toBeUndefined()
   })
@@ -312,14 +312,14 @@ describe('resolver — long library forward-reference chains', () => {
     // supplies the expected dates or critical-path membership.
     schedule.tasks.forEach((task, i) => {
       expect(task.id).toBe(ids[i])
-      expect(task.start).toBe(start + (count - i - 1) * DAY_MS)
-      expect(task.end).toBe(start + (count - i) * DAY_MS)
+      expect<number>(task.start).toBe(start + (count - i - 1) * DAY_MS)
+      expect<number>(task.end).toBe(start + (count - i) * DAY_MS)
       expect(schedule.analysis!.slackByTaskId[ids[i]!]).toBe(0)
     })
     expect(schedule.analysis!.criticalPathTaskIds).toEqual(ids)
     expect(schedule.analysis!.entryTaskIds).toEqual([ids[count - 1]!])
     expect(schedule.analysis!.sinkTaskIds).toEqual([ids[0]!])
     expect(schedule.analysis!.projectStart).toBe(start)
-    expect(schedule.analysis!.projectEnd).toBe(start + count * DAY_MS)
+    expect<number>(schedule.analysis!.projectEnd).toBe(start + count * DAY_MS)
   })
 })
