@@ -398,6 +398,20 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **One `am batch --jsonl` process is the documented way to handle many
+  diagrams without a person in the loop.** The operating guide, `am batch
+  --help`, `am --help`, `am llms-txt`, the public `llms.txt`, the workflow
+  skill's CLI reference, the README and the getting-started, cookbook, features
+  and API guides now send CI checks, pre-commit hooks, scripts over a docs tree
+  and agent loops through one batch process instead of one `am` process per
+  file; per-file commands stay the path for one-shot and interactive work.
+  Verifying 40 diagrams took 22.6 s as 40 `am verify` processes and 2.0 s
+  through one batch process. The skill's CLI reference replaces its per-file
+  "validate a tree" loop with a complete CI recipe that pairs envelopes with
+  files by line order, fails on any `ok:false` line (`am batch` itself exits
+  0), and bounds the process with an outer `timeout`; batch render still
+  refuses PNG and batch takes no `--timeout`. CLI behaviour is unchanged.
+
 - **JSON admission reads only own data.** `validateSerializableRenderOptions`
   and the configuration checks now apply the rule a registered family's parse
   data already had: a value with a getter, a symbol key, a non-enumerable
@@ -993,6 +1007,32 @@ read **Breaking changes** before upgrading.
   as in MCP `verify`.
 
 ### Fixed
+
+- **A batch verify line reports the code `am verify` reports for the same
+  source.** Source that does not parse, or whose header names no family this
+  build draws, was `VERIFY_FAILED` on an `am batch` verify line while per-file
+  `am verify`, `am render` and batch render reported `PARSE_FAILED` (with the
+  parser's errors) or `UNKNOWN_HEADER`/`UNSUPPORTED_FAMILY`. The batch line now
+  has that code and diagnostic in `error`; its `verify` field still carries
+  the full verify result, and a diagram that parses but fails verify is still
+  `VERIFY_FAILED`. The three surfaces take the classification from one
+  function.
+
+- **`am batch` on a terminal says what it reads.** It said it "needs a file
+  argument or piped stdin", but it takes no file argument; it now says it
+  needs JSONL requests piped on stdin.
+
+- **A batch SVG render uses the caller's `idPrefix` as given.** Batch
+  namespaces SVG ids by line (`d0-`, `d1-`, …) so the diagrams of one batch
+  can share a page, and it put that namespace in front of a caller's prefix
+  too: `idPrefix: "p"` became `d0-p` on line 0 and `d1-p` on line 1, so the
+  same diagram gave different bytes on each line and through `am render`. A
+  workflow writing one SVG file per diagram rewrote every later file when one
+  was added or removed. A caller's `idPrefix` is now used verbatim, and the
+  SVG matches `am render` with that prefix; without one, ids are still
+  namespaced by line. `am batch --help`, the operating guide and the CLI
+  reference say so, and the CLI reference's CI recipe renders with a prefix
+  derived from each file's path.
 
 - **Class relationships keep both markers apart in every look.** The gap
   between Class layers is now at least the two drawn markers, as the look

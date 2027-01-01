@@ -27,7 +27,7 @@ describe('batch render uses the canonical render contract', () => {
       return result.value
     }
     try {
-      const request = Buffer.from('\r\n  \n' + JSON.stringify({ op: 'render', source: 'flowchart LR\n A["λ🚀"] --> B', options: { idPrefix: 'caller-' } }) + '\r\n')
+      const request = Buffer.from('\r\n  \n' + JSON.stringify({ op: 'render', source: 'flowchart LR\n A["λ🚀"] --> B' }) + '\r\n')
       const split = request.indexOf(Buffer.from('🚀')) + 2
       child.stdin.write(request.subarray(0, split))
       await new Promise(resolve => setTimeout(resolve, 10))
@@ -37,16 +37,16 @@ describe('batch render uses the canonical render contract', () => {
       const value = JSON.parse(first.value!)
       expect(value.ok).toBe(true)
       expect(value.data.svg).toContain('λ🚀')
-      expect(value.data.svg).toContain('d0-caller-')
+      expect(value.data.svg).toContain('id="d0-')
       expect(value.data.receipt.output).toBe('svg')
-      // Error lines count towards the namespace; blank lines do not. The last
-      // request deliberately has no trailing newline.
-      child.stdin.end('\n{bad json}\n \r\n' + JSON.stringify({ op: 'render', source, options: { idPrefix: 'caller-' } }))
+      // Without a caller's idPrefix, error lines count towards the namespace;
+      // blank lines do not. The last request deliberately has no trailing newline.
+      child.stdin.end('\n{bad json}\n \r\n' + JSON.stringify({ op: 'render', source }))
       const bad = JSON.parse((await deadline(lines.next())).value!)
       expect(bad).toMatchObject({ ok: false, error: { code: 'INVALID_JSON' } })
       const last = JSON.parse((await deadline(lines.next())).value!)
       expect(last.ok).toBe(true)
-      expect(last.data.svg).toContain('d2-caller-')
+      expect(last.data.svg).toContain('id="d2-')
       expect((await deadline(lines.next())).done).toBe(true)
       expect((await closed)[0]).toBe(0)
       expect(stderr).toBe('')
@@ -61,9 +61,15 @@ describe('batch render uses the canonical render contract', () => {
     const options = { format: 'svg', style: 'nord-light', seed: 8, security: 'strict', idPrefix: 'caller-' }
     const actual = render(options, 3)
     const expected = renderSourceToFormatWithReceipt(source, 'svg', {
-      style: 'nord-light', seed: 8, security: 'strict', idPrefix: 'd3-caller-',
+      style: 'nord-light', seed: 8, security: 'strict', idPrefix: 'caller-',
     })
     expect(actual).toEqual({ ok: true, op: 'render', data: { svg: expected.output, receipt: expected.receipt } })
+  })
+
+  test("a caller's idPrefix is used verbatim, so the SVG does not depend on the line", () => {
+    // A workflow writing one SVG file per diagram must get the same bytes
+    // whichever line of the batch the diagram is on.
+    expect(render({ idPrefix: 'p' }, 1)).toEqual(render({ idPrefix: 'p' }, 0))
   })
 
   test('renders the canonical ASCII format with a receipt', () => {

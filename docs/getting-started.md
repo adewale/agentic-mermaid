@@ -182,6 +182,14 @@ npx --no-install agentic-mermaid render diagram.mmd --format ascii
 Run `npx --no-install agentic-mermaid --help` for the full command set. Inside
 an npm script, the shorter `am …` binary name is available automatically.
 
+These per-file commands suit one-shot and interactive work. A CI check, hook
+or script that handles many diagrams runs one `am batch --jsonl` process and
+streams one JSON request per line to it, because start-up dominates per-file
+runs: 40 diagrams took 22.6 s as 40 `am verify` processes and 2.0 s through one
+batch process. The
+[CLI reference](../skills/agentic-mermaid-diagram-workflow/references/cli.md#many-diagrams-one-batch-process)
+has a complete CI recipe.
+
 ## Next steps
 
 - [`diagram-families.md`](./diagram-families.md) — every supported family with examples.
