@@ -6,11 +6,32 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 30 December 2026, about 16:00 UTC, by the integrator (owner's
-session). Decisions 1-108 (plan §10) set the rules; the performance programme
+Updated 1 January 2027, about 00:30 UTC, by the integrator (owner's
+session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
-`basalt-backend` has not been merged into the main branch, and no PR is open.
+Draft PR #654 (`basalt-backend` into main) is open; it leaves draft only after
+the remaining lanes merge and the gates are measured again on the final head.
+
+- **Merged 1 January 2027 (four branches, one candidate; complete suite 22,076
+  pass, 0 fail, so the two long-standing failures are fixed):**
+  - Link admission (decision 110, rounds 94 and 95): one drawing parse per family
+    for verify, the actions sidecar and the drawing; spellings Mermaid rejects are
+    drawn and reported `UNSUPPORTED_SYNTAX`.
+  - Lazy certificate state (decision 112(5)): a late certificate read that throws
+    leaves the certificate pending, so the next read retries; slab commit and
+    rollback throw unless their token is innermost.
+  - Hosted MCP cache key includes `certify: true` (P0-2).
+  - Character references (decisions 110, 111): a reference is content, never
+    header syntax; one header detector per family; the Flowchart identifier rule
+    is generated from the pinned grammar.
+  - Digest `ef13a3d4f6884726` over 1,312 renders unchanged.
+- **Open lanes (paused from 30 December about 19:00 UTC by an account usage
+  limit, to resume):** decision 113(4) CLI settle-once; P0-1 one resolved paint
+  (verify-first must not change SVG, viewBox or certificate); admitted values
+  (Gantt time bounds, extension getter read once, finding I: a certified route
+  behind its own end node). Queued: decision 113(6) local Code Mode reuse;
+  TRANS-20 reference follow-up.
 
 - **State at `basalt-backend` (decisions up to 97).**
   - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,
