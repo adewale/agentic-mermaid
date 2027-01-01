@@ -288,8 +288,6 @@ describe('editor and site interactions in a real browser', () => {
     ['Requirement comment', 'requirement', 'requirementDiagram %% Header comment\n  requirement latency {\n    id: 1\n    text: Respond promptly\n    risk: high\n    verifymethod: test\n  }', 'Respond promptly'],
     ['Treemap comment', 'treemap', 'treemap %% Header comment\n"Product"\n  "Engineering": 60\n  "Design": 40', 'Engineering'],
     ['Block comment', 'block', 'block %% Header comment\n  columns 2\n  A["API"] B["Database"]\n  A --> B', 'Database'],
-    ['Sequence entity', 'sequence', 'sequence&#68;iagram\nAlice->>Bob: Encoded header', 'Encoded header'],
-    ['entity and comment', 'sequence', 'sequence&#68;iagram %% Header comment\nAlice->>Bob: Combined header', 'Combined header'],
     ['BOM, CRLF, frontmatter and init', 'packet', '\uFEFF---\r\ntitle: Packet wrapper\r\nconfig:\r\n  packet:\r\n    bitsPerRow: 16\r\n---\r\n%%{init: {"theme": "default"}}%%\r\nPACKET %% Header comment\r\n0-7: "Wrapped field"', 'Wrapped field'],
   ])('%s admission', (_name, family, source, label) => {
     test.each(['svg', 'unicode'] as const)('%s first, then warm, retains accepted source meaning and receipts', async first => {
@@ -330,16 +328,21 @@ describe('editor and site interactions in a real browser', () => {
     }, 30_000)
   })
 
+  // A character reference is content, never header syntax (owner decision 110).
+  const unrecognized = (header: string) => `Unrecognized Mermaid header: "${header}"`
+  const referenceAsSyntax = (reference: string) => `Character reference ${reference} on line 1 stands where Mermaid syntax is required; write the character itself`
   test.each([
-    ['Markdown fence', '```mermaid\nsequenceDiagram\nAlice->>Bob: Unsupported wrapper\n```', '```mermaid'],
-    ['double-encoded header', 'sequence&amp;#68;iagram\nAlice->>Bob: Decode once', 'sequence&#68;iagram'],
-    ['unowned header suffix', 'sequenceDiagramV2\nAlice->>Bob: Unknown dialect', 'sequenceDiagramV2'],
-  ])('%s remains rejected cold and warm', async (_name, source, header) => {
+    ['Markdown fence', '```mermaid\nsequenceDiagram\nAlice->>Bob: Unsupported wrapper\n```', unrecognized('```mermaid')],
+    ['Sequence entity', 'sequence&#68;iagram\nAlice->>Bob: Encoded header', referenceAsSyntax('&#68;')],
+    ['entity and comment', 'sequence&#68;iagram %% Header comment\nAlice->>Bob: Combined header', referenceAsSyntax('&#68;')],
+    ['double-encoded header', 'sequence&amp;#68;iagram\nAlice->>Bob: Decode once', referenceAsSyntax('&amp;')],
+    ['unowned header suffix', 'sequenceDiagramV2\nAlice->>Bob: Unknown dialect', unrecognized('sequenceDiagramV2')],
+  ])('%s remains rejected cold and warm', async (_name, source, message) => {
     const page = await browser.newPage()
     try {
       await page.goto(`${base}/editor/?empty=1`)
       await page.waitForFunction(() => !!(window as any).__mermaid)
-      expect(() => renderAndVerifyMermaid(source)).toThrow(`Unrecognized Mermaid header: "${header}"`)
+      expect(() => renderAndVerifyMermaid(source)).toThrow(message)
       const actual = await page.evaluate(async source => {
         const api = (window as any).__mermaid
         const rejected = async () => {
@@ -350,7 +353,7 @@ describe('editor and site interactions in a real browser', () => {
         await api.renderMermaidSVGWithReceipt('sequenceDiagram\nAlice->>Bob: Warm family')
         return { cold, warm: await rejected() }
       }, source)
-      expect(actual.cold).toBe(`Unrecognized Mermaid header: "${header}"`)
+      expect(actual.cold).toBe(message)
       expect(actual.warm).toBe(actual.cold)
     } finally { await page.close() }
   }, 30_000)
