@@ -23,7 +23,7 @@ import { fcParameters } from './helpers/fc-parameters.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { LATE_CERTIFICATE_BYTES, withLateCertificateBound } from '../shared/late-certificate.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
-import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
+import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../scene/paint-certification.ts'
 import type { RenderOptions } from '../types.ts'
 import { createTracingMermaid } from '../mcp/facade.ts'
 import { runSourceTool } from '../mcp/source-tools.ts'
@@ -304,6 +304,31 @@ function frozenness(value: unknown, path = 'receipt', out: Record<string, boolea
   for (const key of Object.keys(value)) frozenness((value as Record<string, unknown>)[key], `${path}.${key}`, out)
   return out
 }
+
+// The uncertified receipt is frozen where it is made and shared from there
+// by the layout result, the cache and every receipt.
+test('every receipt of a real uncertified diagram holds its uncertified layout frozen through, cold and cached', async () => {
+  const { realDiagrams } = await import('../../eval/quality/real-diagrams.ts')
+  const uncertified: string[] = [], unfrozen: string[] = []
+  const walk = (label: string, value: unknown) => {
+    for (const [path, frozen] of Object.entries(frozenness(value, label))) if (!frozen) unfrozen.push(path)
+  }
+  for (const { id, source } of await realDiagrams()) {
+    let drawn: boolean
+    try { drawn = withCache(false, () => renderMermaidSVGWithReceipt(source)).receipt.uncertifiedLayout !== undefined } catch { continue }
+    if (!drawn) continue
+    uncertified.push(id)
+    for (const cache of [false, true]) for (const outcome of ['first', 'repeat']) for (const name of Object.keys(pipelines)) {
+      const label = `${id} ${name} cache ${cache} ${outcome}`
+      const { receipt } = withCache(cache, () => withCertificationAsked('report', () => pipelines[name]!(() => renderMermaidSVGWithReceipt(source))))
+      walk(`${label} svg`, receipt.uncertifiedLayout)
+      walk(`${label} certificate`, (receipt.layoutCertification as PaintLayoutCertification | undefined)?.geometry)
+      walk(`${label} layout`, withCache(cache, () => layoutMermaidWithReceipt(source)).receipt.uncertifiedLayout)
+    }
+  }
+  expect(uncertified.length).toBeGreaterThan(0)
+  expect(unfrozen).toEqual([])
+}, 120_000)
 
 test("a receipt is the caller's own: as mutable with the cache on as off, and writing to it changes no later receipt", () => {
   const cases: Array<[string, RenderOptions]> = [

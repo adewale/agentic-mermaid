@@ -10,7 +10,7 @@ import { LayoutPassContractError } from './pass.ts'
 export { MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, withinLayoutPreferenceBudget } from './pass.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { DeferredDependencyError, LayoutCertificationError, type LayoutCertificationAttempt } from './certification-error.ts'
-import type { LayoutCertificationViolation, UncertifiedLayoutReceipt } from './uncertified-layout.ts'
+import { uncertifiedLayoutReceipt, type LayoutCertificationViolation, type UncertifiedLayoutReceipt } from './uncertified-layout.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
 import { prepareDisplayText, resolveLabelContent, type DisplayTextInput } from '../shared/display-text.ts'
@@ -556,8 +556,7 @@ export function selectLayoutCandidateValues<Value>(read: FinalCandidateAuthority
 export function retainLayoutUncertified<Value>(read: Pick<FinalCandidateAuthority<Value>, 'retainMembership' | 'retainUncertified'>, selection: UncertifiedSelection<Value>): Value {
   const { uncertified: { positioned, strategy, violations }, attempts } = selection
   read.retainMembership(positioned)
-  const receipt: UncertifiedLayoutReceipt = { status: 'uncertified', strategy, attempts, violations }
-  return read.retainUncertified(positioned, receipt)
+  return read.retainUncertified(positioned, uncertifiedLayoutReceipt(strategy, attempts, violations))
 }
 
 export function retainLayoutSelection<Value>(read: Pick<FinalCandidateAuthority<Value>, 'retainMembership' | 'retainReceipt'>, selection: CertifiedSelection<Value>): Value {
