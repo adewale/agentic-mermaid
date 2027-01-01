@@ -871,11 +871,23 @@ read **Breaking changes** before upgrading.
   layout check skipped a route's own source and target entirely, so a route
   leaving a node and turning back across it passed the certificate, verify
   and `layoutSafety: "strict"`. Only the segment that meets the node at its
-  port is exempt now; such a route is reported as `LAYOUT_UNCERTIFIED`
+  port is exempt now, and a fixed-size symbol is tested by the symbol, not the
+  label room beside it. Such a route is reported as `LAYOUT_UNCERTIFIED`
   (`edgeThroughNode`) and refused under strict, and is still drawn by default.
-  Of the 656 real diagrams one loses its certificate: in beautiful-mermaid#25
-  the `否` route leaves the decision's lower-right side and runs under it to
-  its bottom corner. No drawing changes.
+  Because a layout pass's first attempt can now fail certification, the pass
+  may pick another attempt, so a layout can be redrawn. Over the real
+  diagrams and their option sets, 42 of 25,623 layouts differ, on four
+  diagrams, each of which ran a route behind its own node before:
+  - beautiful-mermaid#25 (30 layouts): the certificate only. The `否` route
+    leaves the decision's lower-right side and runs under it to its bottom
+    corner; the drawing is unchanged.
+  - mermaid-3739 (6): uncertified in accessible high contrast and with a
+    thicker rounded edge style; with the dark theme and `flowchart.nodeSpacing:
+    20` it is redrawn and certified (crossings 0 to 1, route length 7,931 to
+    7,704).
+  - mermaid-rs-renderer-29 (4): uncertified in high contrast; redrawn and
+    certified with the thicker edge style (crossings 3 to 1).
+  - frankenmermaid-16 (2): uncertified with the thicker edge style.
 
 - **A Gantt task running past the last date a calendar can show is refused on
   its line.** A duration ending after 275760-09-13 (`999999y`,
