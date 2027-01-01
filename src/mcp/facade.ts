@@ -515,13 +515,14 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
       value = harden((input: any, opts?: any) => {
         assertOpen()
         requireTrustedDiagram(input, 'verifyMermaid')
-        // Code Mode's receipt calls ask for a certificate, which neither of
-        // verify's kept outputs holds: an SVG call draws again, into the same
-        // entry, and a layout call is not answered from the cache, so verify
-        // keeps no layout JSON. Its SVG answers a plain renderMermaidSVG.
-        // Under a host policy every render takes the policy's options and
-        // verify the caller's, so nothing reads its SVG either.
-        const r = hostCall(() => withVerifyKeeping({ svg: !hostPolicy, layout: false }, () => target.verifyMermaid(rawOf(input), jsonClone(opts))))
+        // Code Mode's receipt calls ask for a certificate. Verify's kept
+        // layout holds its own, which answers a layout call with the same
+        // inputs (plan decision 113(6)); its SVG answers a plain
+        // renderMermaidSVG, and a receipt call where it holds the certificate
+        // that call's drawing computes. Under a host policy every render takes
+        // the policy's options and verify the caller's, so nothing reads what
+        // verify finished: it keeps nothing.
+        const r = hostCall(() => withVerifyKeeping({ svg: !hostPolicy, layout: !hostPolicy }, () => target.verifyMermaid(rawOf(input), jsonClone(opts))))
         const diagram = idOf(input)
         push({ verb: 'verify', diagram, ok: r.ok, inspected: false, fingerprint: fingerprint(input) })
         return harden(
