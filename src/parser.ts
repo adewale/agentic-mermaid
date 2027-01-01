@@ -256,8 +256,25 @@ function isFlowchartInteractionDirective(line: string): boolean {
  * (empty, or unquoted after `href`), which verify reports
  * (flowchart_link_spelling). Whether it is drawn is drawableLinkTarget's
  * decision, not the grammar's. */
+// A link statement as ours reads it: an id, an optional `href`, and a target
+// between double quotes or an unquoted http(s) or mailto URL. An unquoted
+// target ends at a space and holds no `"`: Mermaid has no spelling for a
+// target holding one (mermaidLinkTargetSpelling), so such a line, like a
+// quoted target with text against its closing quote, reads no link and is
+// kept as authored.
+const FLOWCHART_LINK = String.raw`^(?:click\s+)?(\S+)\s+(href\s+)?(?:"([^"]*)"(?=\s|$)|((?:https?:\/\/|mailto:)[^\s"]+)(?=\s|$))`
+const FLOWCHART_LINK_PREFIX = new RegExp(FLOWCHART_LINK, 'i')
+const FLOWCHART_LINK_ALONE = new RegExp(`${FLOWCHART_LINK}\\s*$`, 'i')
+
+/** A statement that is a link and nothing more (no tooltip, window or
+ * callback): the typed body models it; any other `click` line is kept as
+ * authored. */
+export function isFlowchartLinkAlone(statement: string): boolean {
+  return FLOWCHART_LINK_ALONE.test(statement.trim())
+}
+
 export function flowchartInteractionTarget(line: string): { id: string; href: string; unlikeMermaid: boolean } | null {
-  const match = line.trim().match(/^(?:click\s+)?(\S+)\s+(href\s+)?(?:"([^"]*)"(?=\s|$)|(https?:\/\/\S+|mailto:\S+))/i)
+  const match = line.trim().match(FLOWCHART_LINK_PREFIX)
   if (!match) return null
   const quoted = match[3]
   return { id: match[1]!, href: quoted ?? match[4]!, unlikeMermaid: quoted === undefined ? match[2] !== undefined : quoted === '' }

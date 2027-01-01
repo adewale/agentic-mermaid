@@ -217,6 +217,11 @@ const SPELLINGS: Array<[name: string, source: string, syntax: string | undefined
   ['flowchart unquoted mailto', 'flowchart TD\n  A --> B\n  click A href mailto:a@example.com', 'flowchart_link_spelling', 'mailto:a@example.com', 'click A href "mailto:a@example.com"'],
   ['flowchart quote inside', 'flowchart TD\n  A --> B\n  click A href "/a\\"b"', 'flowchart_link_spelling', undefined, 'click A href "/a\\"b"'],
   ['flowchart empty', 'flowchart TD\n  A --> B\n  click A href ""', 'flowchart_link_spelling', '', 'click A href ""'],
+  // An unquoted target holding `"` has no Mermaid spelling: the line reads no
+  // link and is kept as written, with or without a comment in the source.
+  ['flowchart unquoted holding a quote', 'flowchart TD\n  A --> B\n  click A href https://example.com/"x', 'flowchart_link_spelling', undefined, 'click A href https://example.com/"x'],
+  ['flowchart unquoted holding a quote after a comment', '%% note\nflowchart TD\n  A --> B\n  click A href https://example.com/"x', 'flowchart_link_spelling', undefined, 'click A href https://example.com/"x'],
+  ['swimlane unquoted holding a quote after a comment', '%% note\nswimlane-beta LR\n  subgraph L\n    A --> B\n  end\n  click A href https://example.com/"x', 'flowchart_link_spelling', undefined, 'click A href https://example.com/"x'],
   ['class double-quoted', 'classDiagram\n  class A\n  click A href "https://example.com"', undefined, 'https://example.com', 'click A href "https://example.com"'],
   ['class backslash', 'classDiagram\n  class A\n  click A href "/a\\b"', undefined, '/a\\b', 'click A href "/a\\b"'],
   ['class two backslashes', 'classDiagram\n  class A\n  click A href "/a\\\\b"', undefined, '/a\\\\b', 'click A href "/a\\\\b"'],
@@ -224,6 +229,12 @@ const SPELLINGS: Array<[name: string, source: string, syntax: string | undefined
   ['class link unquoted', 'classDiagram\n  class A\n  link A https://example.com', 'class_link_form', 'https://example.com', 'click A href "https://example.com"'],
   ['class quote inside', 'classDiagram\n  class A\n  click A href "/a\\"b"', 'class_link_form', undefined, 'click A href "/a\\"b"'],
   ['class empty', 'classDiagram\n  class A\n  link A ""', 'class_link_form', '', 'click A href ""'],
+  // Swimlane and Agentflow read Flowchart's `click` grammar over their own
+  // statements: one after the header on its line, and one after a line whose
+  // trailing Agentflow comment holds an unclosed bracket.
+  ['swimlane unquoted on the header line', 'swimlane-beta LR; subgraph L; A --> B; end; click A href https://example.com', 'flowchart_link_spelling', 'https://example.com', 'click A href "https://example.com"'],
+  ['agentflow unquoted on the header line', 'agentflow-beta LR; A --> B; click A href https://example.com', 'flowchart_link_spelling', 'https://example.com', 'click A href "https://example.com"'],
+  ['agentflow unquoted after a comment', 'agentflow-beta LR\n  A --> B %% see (notes\n  click A href https://example.com', 'flowchart_link_spelling', 'https://example.com', 'click A href "https://example.com"'],
 ]
 const LINK_SPELLING = new Set(['gantt_click_href_spelling', 'flowchart_link_spelling', 'class_link_form'])
 const spellingWarnings = (d: ParsedDiagram): string[] => verifyMermaid(d).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' && LINK_SPELLING.has(warning.syntax) ? [warning.syntax] : [])
@@ -244,6 +255,25 @@ describe('a link target spelled as Mermaid does not read it', () => {
     // Only a line Mermaid has no spelling for (an empty target, or text
     // against the closing quote) is still reported once written.
     expect(spellingWarnings(reread.value)).toEqual(href === '' || href === undefined ? [syntax!] : [])
+  })
+})
+
+// verify names the authored line of every warning: a link not drawn is
+// reported on the line that wrote it, after comments, blank lines and front
+// matter, whether the body is typed or kept as written.
+const FRONT = '---\ntitle: T\n---\n'
+const LINK_LINES: Array<[name: string, source: string, line: number]> = [
+  ['flowchart after a comment', 'flowchart LR\n  %% note\n  A --> B\n  click A href "javascript:x"', 4],
+  ['flowchart after front matter and a blank line', `${FRONT}flowchart LR\n\n  A --> B\n  click A href "javascript:x"`, 7],
+  ['flowchart kept as written', `${FRONT}%% c\nflowchart LR\n  A --> B\n  click A href "javascript:x" "tip"`, 7],
+  ['swimlane after front matter', `${FRONT}%% c\nswimlane-beta LR\n  subgraph L\n    A --> B\n  end\n\n  click A href "javascript:x"`, 10],
+  ['agentflow after a comment holding a bracket', 'agentflow-beta LR\n  A --> B %% see (notes\n  click A href "javascript:x"', 3],
+  ['class after front matter', `${FRONT}classDiagram\n  class A\n  %% c\n  click A href "javascript:x"`, 7],
+]
+
+describe('a link not drawn is reported on its authored line', () => {
+  for (const [name, source, line] of LINK_LINES) test(name, () => {
+    expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'LINK_NOT_DRAWN' ? [warning.line] : [])).toEqual([line])
   })
 })
 

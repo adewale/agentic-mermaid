@@ -15,7 +15,8 @@ import { classifyRoutes } from '../route-contracts.ts'
 import { flowchartInteractionTarget, parseFlowchartDrawing, parseMermaid as parseFlowchartLegacy, splitFlowchartStatements } from '../parser.ts'
 import { parseSwimlaneDrawing } from '../swimlane/parser.ts'
 import { parseAgentflowDrawing } from '../agentflow/projection.ts'
-import { coalesceFlowchartLines, scanFlowchart } from '../flowchart-lexer.ts'
+import { coalesceAgentflowLines, coalesceFlowchartLines, scanFlowchart } from '../flowchart-lexer.ts'
+import { authoredLineForCanonical } from './source-map-spans.ts'
 import { stateBodyToGraph } from './state-body.ts'
 import { parseGanttModel, applyGanttFrontmatterConfig, ganttTaskLinks } from '../gantt/parser.ts'
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
@@ -86,11 +87,23 @@ function ganttAnalysis(d: ParsedDiagram): Pick<DiagramAnalysis, 'gantt'> {
   }
 }
 
+/** The actions sidecar reads an opaque, extension or preserved body as
+ * written (this source), and a typed body's canonical source; its records
+ * name lines of the source it reads. */
+function actionBodySource(d: ParsedDiagram): string | undefined {
+  return d.body.kind === 'opaque' || d.body.kind === 'extension' || d.body.kind === 'preserved' ? d.body.source : undefined
+}
+
 /** One LINK_NOT_DRAWN per link the drawing reads whose target
- * drawableLinkTarget refuses, in every family the actions sidecar reads. */
+ * drawableLinkTarget refuses, in every family the actions sidecar reads, on
+ * the authored line as verify's other warnings are: a body source starts on
+ * the line after the authored wrapper, and a canonical line maps through the
+ * source map. */
 export function linkNotDrawnWarnings(d: ParsedDiagram): LayoutWarning[] {
+  const wrapperLines = d.meta.wrapperSource?.match(/\n/g)?.length ?? 0
+  const authoredLine = actionBodySource(d) !== undefined ? (line: number) => line + wrapperLines : (line: number) => authoredLineForCanonical(d.source, line)
   return collectActionRecords(d).flatMap(record => record.action === 'href' && record.href !== undefined && record.security === 'unsafe'
-    ? [{ code: 'LINK_NOT_DRAWN' as const, target: record.target, href: record.href, ...(record.line !== undefined ? { line: record.line } : {}),
+    ? [{ code: 'LINK_NOT_DRAWN' as const, target: record.target, href: record.href, ...(record.line !== undefined ? { line: authoredLine(record.line) } : {}),
         message: `The link on ${record.target} is not drawn: its target ${JSON.stringify(record.href)} is empty, or has an active scheme or a control character. The link stays in the source; point it at an http(s) or mailto URL, or a relative path.` }]
     : [])
 }
@@ -103,7 +116,7 @@ export function linkNotDrawnWarnings(d: ParsedDiagram): LayoutWarning[] {
  * drawing's. Authored statements give only callbacks, which no model keeps,
  * and each link's line. */
 export function collectActionRecords(d: ParsedDiagram): DiagramActionRecord[] {
-  const source = d.body.kind === 'opaque' || d.body.kind === 'extension' || d.body.kind === 'preserved' ? d.body.source : d.canonicalSource
+  const source = actionBodySource(d) ?? d.canonicalSource
   // The render view of the source the drawing reads (its config wrapper
   // included), read only when the source can hold a link: a link keyword in
   // its text, which a reference may spell.
@@ -118,7 +131,9 @@ export function collectActionRecords(d: ParsedDiagram): DiagramActionRecord[] {
   // Swimlane and Agentflow read Flowchart's click grammar; each link is the
   // one the family's own drawing parse reads.
   if (d.kind === 'swimlane') records.push(...collectFlowchartActions(source, drawing(/\b(?:click|href)\b/i), 'swimlane', parseSwimlaneDrawing))
-  if (d.kind === 'agentflow') records.push(...collectFlowchartActions(source, drawing(/\b(?:click|href)\b/i), 'agentflow', parseAgentflowDrawing))
+  // Agentflow reads its statements with its own reader, where `%%` ends a
+  // comment after a statement.
+  if (d.kind === 'agentflow') records.push(...collectFlowchartActions(source, drawing(/\b(?:click|href)\b/i), 'agentflow', parseAgentflowDrawing, coalesceAgentflowLines))
   if (d.kind === 'class') records.push(...collectClassActions(source, drawing(/\b(?:click|link)\b/i)))
   if (d.kind === 'sequence') records.push(...collectSequenceActions(source, drawing(/\blinks?\b/i)))
   if (d.kind === 'gantt') records.push(...collectGanttActions(drawing(/\bclick\b/i)))
@@ -237,13 +252,13 @@ function collectClassActions(source: string, view: NormalizedMermaidSource | und
   return inLineOrder(out)
 }
 
-function collectFlowchartActions(source: string, view: NormalizedMermaidSource | undefined, family: 'flowchart' | 'swimlane' | 'agentflow' = 'flowchart', drawingParse: (view: NormalizedMermaidSource) => MermaidGraph = parseFlowchartDrawing): DiagramActionRecord[] {
+function collectFlowchartActions(source: string, view: NormalizedMermaidSource | undefined, family: 'flowchart' | 'swimlane' | 'agentflow' = 'flowchart', drawingParse: (view: NormalizedMermaidSource) => MermaidGraph = parseFlowchartDrawing, statementGroups: typeof coalesceFlowchartLines = coalesceFlowchartLines): DiagramActionRecord[] {
   const out: DiagramActionRecord[] = []
   const linkStatements = new Map<string, LinkStatement>()
   // A label, string or link may run on across lines: read statements as the
   // parser does, so text inside one never becomes an action.
   const sourceLines = actionSourceLines(source, true)
-  for (const group of coalesceFlowchartLines(sourceLines.map(sourceLine => sourceLine.text))) {
+  for (const group of statementGroups(sourceLines.map(sourceLine => sourceLine.text))) {
     const line = sourceLines[group.line]!.line
     for (const text of splitFlowchartStatements(group.text)) {
       const m = text.match(/^click\s+(\S+)\s+(.+)$/i)

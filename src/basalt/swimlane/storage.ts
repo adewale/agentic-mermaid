@@ -268,7 +268,7 @@ class SwimlaneGeometry {
   drawing(): RouteDrawingInputs {
     if (this.#drawing) return this.#drawing
     const final = this.#final!, geometry = this.geometry
-    const nodes = final.nodes.map(source => ({ ...this.#body(source), source, ...(source.href !== undefined ? { link: source.href } : {}), labelBlock: source.labelBlock!, inlineStyle: source.inlineStyle, classNames: source.classNames, iconFallbackBlock: source.iconFallbackBlock }))
+    const nodes = final.nodes.map(source => ({ ...this.#body(source), source, link: source.href, labelBlock: source.labelBlock!, inlineStyle: source.inlineStyle, classNames: source.classNames, iconFallbackBlock: source.iconFallbackBlock }))
     const groups: RouteDrawingInputs['groups'][number][] = [], references = new Map<Group, number>()
     const group = (source: Group): number => {
       const previous = references.get(source); if (previous !== undefined) return previous
