@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 07:45 UTC, by the integrator (owner's
+Updated 1 January 2027, about 08:05 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -41,9 +41,17 @@ the remaining lanes merge and the gates are measured again on the final head.
   - A route behind its own end node is uncertified (CI finding I); Basalt's
     routing allowance uses the same rule (R100-2). A layout can be redrawn when a
     first attempt fails: 4 real diagrams change under some options (CHANGELOG).
+- **Merged 1 January 2027, about 08:05 UTC (`basalt/settle-once` and
+  `basalt/paint-promotion` together; suite 22,150 pass, 0 fail; digest unchanged):**
+  - Decision 113(4): the CLI deadline supervisor, the MCP source executor and the
+    preview worker each settle a request exactly once, under one shared scheduler
+    property; `--output` is written in place and terminal colour survives the
+    supervisor (review round 98).
+  - Basalt's writer resolves colours through the Scene's shared functions, so a
+    render after verify returns the same public SVG as a cold one (owner's
+    correctness document P0-1; review round 99; TRANS-21 records the Scene
+    adapter's unresolved paint).
 - **Open lanes:**
-  - `basalt/settle-once` (decision 113(4)) and `basalt/paint-promotion` (P0-1):
-    done; fixing review rounds 98 and 99 before merge.
   - `basalt/reference-reading` (TRANS-20, with CI findings J, K, M1, M1b and the
     Flowchart `&#32;` node).
   - `basalt/codemode-reuse` (decision 113(6) local Code Mode reuse): started.

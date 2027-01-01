@@ -7101,6 +7101,76 @@ R97-1 to R97-3 by probe at the head. The fixes merged on the integrator's check 
 - **Claim:** `RouteNode.link?` let Swimlane's hand-built rows compile without it (CI finding L).
 - **Response:** Fixed in `3f2ed1a6c`: `link: string | undefined` is a key every producer writes.
 
+## Round 98 (1 January 2027, about 04:58-05:20 UTC, pre-merge)
+
+Target: `basalt/settle-once` `b40dee42f` against `cb28bde26` (decision 113(4)). Both reviewers found the
+atomic `--output` write independently; every finding survived cross-examination.
+
+### R98-1. Important (introduced). The atomic `--output` write breaks writes that worked
+- **Where:** `src/cli/index.ts` `writeOutputFile` (temp file and rename).
+- **Claim:** a bind-mounted output file (EBUSY) and a writable file in a read-only directory now fail as
+  INTERNAL_ERROR, exit 4; the rename also replaces the owner and cuts hard links. Decision 113(4) did not ask
+  for atomic output.
+- **Response:** Fixed in `47ca006e0`: `--output` is written in place as at the base; only a path naming the
+  process's own stdout writes to the stream. A hard-link test (2 links, both names hold the new output) fails
+  at `b40dee42f`.
+
+### R98-2. Important (introduced). Terminal output loses its colour under the deadline supervisor
+- **Where:** `src/cli/deadline.ts` (child stdout piped); `detectColorMode` reads `process.stdout.isTTY`.
+- **Claim:** an interactive `am render --format unicode` draws 0 ANSI escapes with the default deadline, 40
+  with
+  `--timeout 0` and 40 at the base.
+- **Response:** Fixed in `47ca006e0`: the supervisor sets `AM_CLI_STDOUT_TTY=1` for the child only when its
+  own stdout is a terminal (and removes an inherited copy otherwise); the CLI's colour detection reads it.
+  stdout is still never inherited, so one envelope stands. An interactive unicode render draws 50 escapes with
+  the default deadline, as at the base; `NO_COLOR` and piped output draw none.
+
+### R98-3. Minor (introduced). `rasterCancelled` repeats what `superseded` records
+- **Where:** `src/browser-preview-client.ts`.
+- **Claim:** a second cancel can come only from a repeat invalidate of a superseded operation; a guard on
+  `superseded` replaces the fourth implicit boolean (decision 112(5)).
+- **Response:** Fixed in `a5326ee8f`: `rasterCancelled` is gone; `invalidate` is guarded by
+  `!active.superseded`.
+
+### R98-4. Minor (introduced). The shared preview property never makes a PNG export
+- **Where:** `src/__tests__/property-settle-once.test.ts`.
+- **Claim:** the raster handshake, where the fixed bug lived, is never generated, so the property passes at
+  the
+  base; with a weighted png action and one reply per raster it fails at the base in 300 runs.
+- **Response:** Fixed in `a5326ee8f`: a weighted `png` action, a fake worker that accepts one reply per
+  raster, and a drain loop. At the pinned seed the basalt-backend client fails after 74 cases (`raster reply 1
+  not awaited`).
+
+## Round 99 (1 January 2027, about 05:20-05:35 UTC, pre-merge)
+
+Target: `basalt/paint-promotion` `e6478a46c` against `cb28bde26` (the owner's correctness document, P0-1).
+Three findings; each survived cross-examination, which narrowed R99-1's severity from critical to important.
+
+### R99-1. Important (introduced). A compound's summary paint was written unresolved
+- **Where:** `src/basalt/svg/graph-document.ts` (the compound summary shape, about :261 and :311).
+- **Claim:** Basalt's writer wrote a compound's summary paint as recorded, not through the document's
+  colour resolver, so a render after verify returned different public SVG from a cold render (a cylinder
+  under `{border:'#0000', padding:0}`). Over the real corpus with `{fg:'#0000', line:'#0000'}`, 17 of 656
+  diagrams differed.
+- **Response:** Fixed in `ebaac552a` with R99-2: shapes and text resolve their fields once on entry through
+  the Scene's `writtenShapeFields` and `writtenTextFields`. 0 of 656 differ; three verify-then-render rows
+  and the paint property (now with compound sources) fail at `e6478a46c`.
+
+### R99-2. Minor (introduced). Colour resolution was written twice
+- **Where:** `src/basalt/svg/graph-document.ts` against `src/scene/marks.ts`.
+- **Claim:** Basalt kept its own spellings cache and resolution calls beside the Scene's, which is how
+  R99-1's site was missed.
+- **Response:** Fixed in `ebaac552a`: one per-document `writtenColours` cache; shapes, semantic paths,
+  connectors (invisible links included) and marker paint go through the Scene's functions; both `?? value`
+  fallbacks are gone (the resolver is typed to return a string). Basalt's marker-definitions builder
+  (`src/basalt/svg/marker-definitions.ts`) still makes its own resolution call; it was outside this finding.
+
+### R99-3. Minor (introduced). Two paint conventions with no open transition
+- **Claim:** the Scene adapter keeps unresolved paint while Basalt resolves it, and nothing recorded when
+  the old form goes.
+- **Response:** Fixed in `ebaac552a`: TODO.md TRANS-21 names the finishing condition and the strict refusal
+  that must then render.
+
 ## Round 100 (1 January 2027, about 05:20-06:05 UTC)
 
 Target: `basalt/admitted-values` `ad0dcff49` against `cb28bde26`: Gantt dates admitted within the Date
