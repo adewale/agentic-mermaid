@@ -973,19 +973,38 @@ read **Breaking changes** before upgrading.
   before `Z`, so `I` was held under `G` and `H`→`I` crossed `G`→`Z`. ELK's
   greedy switch, which swaps two neighbours in a layer when that removes a
   crossing, now runs after the sweep, as it already did for a separate
-  hierarchy. A pair whose declared order crosses nothing keeps it.
+  hierarchy. A pair whose order crosses nothing keeps it. The switch counts
+  crossings at ELK's port order, which can differ from the drawn routes: in
+  the contact sheet's duplicate pair into a shared hub
+  (`A --> C`, `A --> C`, `B --> C`), `b` now sits above `a`, and neither
+  order draws a crossing. A compound child that ELK lays out on its own
+  holds no layers for the switch to sweep, and is placed whole, as the
+  crossing sweep already placed it.
+
+- **A diamond's two branches leave its lower facets, not its side
+  vertices.** When a decision's two forward targets are too wide to sit
+  under its facet midpoints, port-lane alignment seats them under the
+  diamond's side vertices. Each branch then dropped straight from a vertex,
+  along the side of the diamond's bounds, which route clearance reads as
+  leaving along its face (mermaid#4458's `M`→`F` and `M`→`K`). Each now
+  leaves the lower facet the route clearance inside its vertex.
 
   Measured on the real diagrams in all 17 looks at four spacings (default;
   `nodeSpacing: 20`; `layerSpacing: 20`; `nodeSpacing: 24` with
   `layerSpacing: 40`), 44,676 renders against the previous release
-  candidate, 314 renders of 10 diagrams change:
-  - mermaid#4458, 64 renders: `I` moves under `H`. One crossing instead of
-    two, and 4 to 13 fewer bends, 11% to 21% less route and 7% to 10% less
-    area. The 4 ops-schematic renders, which drew the separate-hierarchy
-    layout before because the default one ran `M`→`F` back behind `M`, now
-    draw the default layout, identical to what they drew before.
+  candidate, these and the router change above change 454 renders of 12
+  diagrams:
+  - mermaid#4458, 68 renders: `I` moves under `H`. One crossing instead of
+    two in 64 renders, with 4 to 13 fewer bends, 11% to 21% less route and
+    7% to 10% less area. The 4 ops-schematic renders, which drew the
+    separate-hierarchy layout before because the default one ran `M`→`F`
+    back behind `M`, draw the default layout, with the same counts as
+    before. No render has a shaft along `M`'s face.
   - mermaid#3856, 68 renders: 3 to 6 crossings instead of 8. 44 have fewer
     bends or as many; 24 have 1 to 4 more, each with 2 to 5 fewer crossings.
+  - official Flowchart #92 and #93, 136 renders: `OK` and `End` are aligned
+    under `Is it?`'s facets instead of its vertices. 18 have one crossing
+    fewer, 40 two bends fewer, and 102 are 1% to 6% smaller; none is worse.
   - beautiful-mermaid#25, 25 renders: certified again; the `否` route steps
     down below the decision before turning. Its renders take one layout
     attempt instead of three.

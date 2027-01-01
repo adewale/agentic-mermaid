@@ -10,6 +10,7 @@ import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag } from '../geom
 import { isCardinalDiamond, flowForwardish } from './shared.ts'
 import { symmetricFanoutGeometry } from './fanout.ts'
 import { indistinctGeometryPairs } from '../route-marker-clearance.ts'
+import { ROUTE_BORDER_CLEARANCE } from '../../route-clearance.ts'
 import { type TerminalAssignment } from '../terminal-assignment.ts'
 import { shapeOutline } from '../../shape-outline.ts'
 import { shapePaintBounds, unionSceneBounds } from '../../scene/bounds.ts'
@@ -740,11 +741,17 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
       // upper target snaps to x=W.x, the lower to x=E.x), keeping both edges
       // port-to-port straight (sourcePort W/E, targetPort N for TD). Mirrored
       // for BT by the entrySide = N/S choice. Horizontal flow keeps the facets.
+      // A shaft straight down from a vertex runs along the side of the
+      // diamond's bounds and reads as leaving along its face (route
+      // clearance: mermaid#4458's M->F and M->K), so each edge leaves the
+      // flow-side facet the route clearance inside its vertex.
+      const flowTip = sign > 0 ? srcPorts.S : srcPorts.N
+      const inside = (vertex: Point): Point => {
+        const t = ROUTE_BORDER_CLEARANCE / Math.abs(flowTip.x - vertex.x)
+        return { x: vertex.x + t * (flowTip.x - vertex.x), y: vertex.y + t * (flowTip.y - vertex.y) }
+      }
       const cardinalLanes: Lane[] | null = (!isHorizontal && assignment[0] && assignment[1])
-        ? [
-          { edge: assignment[0]![0], src: { x: srcPorts.W.x, y: srcPorts.W.y }, cross: srcPorts.W[cross] },
-          { edge: assignment[1]![0], src: { x: srcPorts.E.x, y: srcPorts.E.y }, cross: srcPorts.E[cross] },
-        ]
+        ? [srcPorts.W, srcPorts.E].map((vertex, at) => { const src = inside(vertex); return { edge: assignment[at]![0], src, cross: src[cross] } })
         : null
 
       // Targets snapped onto a lane set must not collide with each other.
