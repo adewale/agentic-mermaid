@@ -48,7 +48,7 @@ import { builtinFamilyMetadata, extractLabelsGeneric, getFamily } from './famili
 import { detectsFlowchartFamily, familyRoutingRevision } from '../shared/family-router.ts'
 import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact, retainVerifiedLayout } from './family-layouts.ts'
-import { flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
+import { flowchartLinkSpellingWarnings, flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { subgraphsFollowingParentDirection } from '../flowchart/subgraph-direction.ts'
 import { accessibilityColonWarnings, mermaidCleanupWarnings } from './cleanup-warnings.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
@@ -904,7 +904,7 @@ function verifyStructure(parsed: ParsedDiagram, opts: VerifyOptions, positioned:
 
   const d = parsed as ValidDiagram
   const familySourceWarnings =
-    d.kind === 'flowchart' ? dedupedConcat(dedupedConcat(atAuthoredLines(flowchartUnsupportedSyntaxWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)), flowchartShapeSubstitutionWarnings(d)), flowchartSubgraphDirectionWarnings(d)) : d.kind === 'quadrant' ? quadrantInertStyleWarnings(d) : d.kind === 'treemap' ? treemapNumericExtensionWarnings(d) : []
+    d.kind === 'flowchart' ? dedupedConcat(dedupedConcat(atAuthoredLines(flowchartUnsupportedSyntaxWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)), flowchartShapeSubstitutionWarnings(d)), flowchartSubgraphDirectionWarnings(d)) : d.body.kind === 'swimlane' || d.body.kind === 'agentflow' ? atAuthoredLines(flowchartLinkSpellingWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)) : d.kind === 'quadrant' ? quadrantInertStyleWarnings(d) : d.kind === 'treemap' ? treemapNumericExtensionWarnings(d) : []
   const sourceWarnings = dedupedConcat(familySourceWarnings, upstreamRejectedSyntaxWarnings(d, authored))
   // Grammar comment metadata is absent from canonical grammar lines. Diagnose
   // the semantic portability boundary even after source comment cleanup.

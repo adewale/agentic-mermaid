@@ -20,3 +20,9 @@ export function parseSwimlane(source: string): MermaidGraph {
 export function parseSwimlaneRenderSource(authored: string, decoded = authored): MermaidGraph {
   return withParserObservationGrammar('swimlane', 'flowchart', () => parseFlowchartRenderSource(swimlaneFlowchartSource(authored), swimlaneFlowchartSource(decoded)))
 }
+
+/** The parse the Swimlane drawing (SVG and terminal) does of the render view,
+ * which verify's LINK_NOT_DRAWN and the actions sidecar also read. */
+export function parseSwimlaneDrawing(source: { readonly familyBody: string; readonly authoredFamilyBody?: string }): MermaidGraph {
+  return parseSwimlaneRenderSource(source.authoredFamilyBody ?? source.familyBody, source.familyBody)
+}

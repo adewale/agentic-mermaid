@@ -13,6 +13,8 @@ import type { DiagramActionRecord, DiagramAnalysis, LayoutWarning, ParseError, R
 import { err, ok } from './types.ts'
 import { classifyRoutes } from '../route-contracts.ts'
 import { flowchartInteractionTarget, parseFlowchartDrawing, parseMermaid as parseFlowchartLegacy, splitFlowchartStatements } from '../parser.ts'
+import { parseSwimlaneDrawing } from '../swimlane/parser.ts'
+import { parseAgentflowDrawing } from '../agentflow/projection.ts'
 import { coalesceFlowchartLines, scanFlowchart } from '../flowchart-lexer.ts'
 import { stateBodyToGraph } from './state-body.ts'
 import { parseGanttModel, applyGanttFrontmatterConfig, ganttTaskLinks } from '../gantt/parser.ts'
@@ -113,6 +115,10 @@ export function collectActionRecords(d: ParsedDiagram): DiagramActionRecord[] {
   }
   const records: DiagramActionRecord[] = []
   if (d.kind === 'flowchart') records.push(...collectFlowchartActions(source, drawing(/\b(?:click|href)\b/i)))
+  // Swimlane and Agentflow read Flowchart's click grammar; each link is the
+  // one the family's own drawing parse reads.
+  if (d.kind === 'swimlane') records.push(...collectFlowchartActions(source, drawing(/\b(?:click|href)\b/i), 'swimlane', parseSwimlaneDrawing))
+  if (d.kind === 'agentflow') records.push(...collectFlowchartActions(source, drawing(/\b(?:click|href)\b/i), 'agentflow', parseAgentflowDrawing))
   if (d.kind === 'class') records.push(...collectClassActions(source, drawing(/\b(?:click|link)\b/i)))
   if (d.kind === 'sequence') records.push(...collectSequenceActions(source, drawing(/\blinks?\b/i)))
   if (d.kind === 'gantt') records.push(...collectGanttActions(drawing(/\bclick\b/i)))
@@ -231,7 +237,7 @@ function collectClassActions(source: string, view: NormalizedMermaidSource | und
   return inLineOrder(out)
 }
 
-function collectFlowchartActions(source: string, view: NormalizedMermaidSource | undefined): DiagramActionRecord[] {
+function collectFlowchartActions(source: string, view: NormalizedMermaidSource | undefined, family: 'flowchart' | 'swimlane' | 'agentflow' = 'flowchart', drawingParse: (view: NormalizedMermaidSource) => MermaidGraph = parseFlowchartDrawing): DiagramActionRecord[] {
   const out: DiagramActionRecord[] = []
   const linkStatements = new Map<string, LinkStatement>()
   // A label, string or link may run on across lines: read statements as the
@@ -252,18 +258,18 @@ function collectFlowchartActions(source: string, view: NormalizedMermaidSource |
       const rest = m[2]!.trim()
       const call = rest.match(/^call\s+(.+)$/i)
       const callback = rest.match(/^callback(?:\s+(.+))?$/i)
-      if (call) out.push(actionRecord('flowchart', target, 'call', call[1]!, line))
-      else if (callback) out.push(actionRecord('flowchart', target, 'callback', callback[1] ?? '', line))
+      if (call) out.push(actionRecord(family, target, 'call', call[1]!, line))
+      else if (callback) out.push(actionRecord(family, target, 'callback', callback[1] ?? '', line))
       // A link the parser leaves unread (`href` before an unquoted path)
       // draws nothing and names no callback; verify reports its syntax.
-      else if (!/^href\s/i.test(rest)) out.push(actionRecord('flowchart', target, 'callback', rest, line))
+      else if (!/^href\s/i.test(rest)) out.push(actionRecord(family, target, 'callback', rest, line))
     }
   }
-  const graph = view && readDrawing(() => parseFlowchartDrawing(view))
+  const graph = view && readDrawing(() => drawingParse(view))
   for (const node of graph?.nodes.values() ?? []) {
     if (node.href === undefined) continue
     const statement = linkStatements.get(node.id)
-    out.push(linkRecord('flowchart', node.id, statement?.raw ?? node.href, node.href, statement?.line))
+    out.push(linkRecord(family, node.id, statement?.raw ?? node.href, node.href, statement?.line))
   }
   return inLineOrder(out)
 }
