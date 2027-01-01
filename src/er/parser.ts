@@ -12,7 +12,7 @@ import { parseStyleProps } from '../shared/style-props.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { stripTrailingComment, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { createErCreationFold, type ErPlacement } from './creation.ts'
-import { characterReferenceAt, decodeCharacterReferences, REFERENCE_TOKEN_RE } from '../shared/character-references.ts'
+import { characterReferenceAt, characterReferences, decodeCharacterReferences, REFERENCE_TOKEN_RE } from '../shared/character-references.ts'
 import { decodeErText, erTextLabel, erTextContent, type ErQuotedTextReport, readErQuotedName, readErRelationLabel } from './text.ts'
 
 // Mermaid ER accepts ordinary names, numeric/decimal names, and fully quoted
@@ -1164,7 +1164,9 @@ function readMermaidErAttribute(line: string): ErAttribute | null {
  * other text is kept as written.
  */
 export function portableErAttributeText(text: string): string {
-  if (readMermaidErAttribute(text)) return text
+  // A reference is content: respelling its attribute would write the
+  // characters it spells (`varchar&#40;10&#41;` as `varchar(10)`).
+  if (readMermaidErAttribute(text) || characterReferences(text).length > 0) return text
   const generous = parseErAttribute(text)
   if (!generous) return text
   const comment = (text.match(/^\S+\s+\S+\s+(.+)$/)?.[1] ?? '').match(/"[^"]*"/)?.[0]

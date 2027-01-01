@@ -501,7 +501,8 @@ read **Breaking changes** before upgrading.
   where verify said it was preserved but not drawn; a reference in quoted
   text shows its character once (`&eacute;` draws é, `&lt;br&gt;` draws the
   text `<br>`, not a line break), and one in an attribute type or name reads
-  as its character. A bare name holds only references
+  as its character, and is written back as authored (verify no longer reports
+  `varchar&#40;10&#41;` as content dropped). A bare name holds only references
   the one reader reads: `A&foo;B` is refused, as Mermaid refuses it, where it
   was drawn and reported as `er_name_reference`.
   In every one of these families a reference to a control character or a

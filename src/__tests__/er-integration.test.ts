@@ -398,9 +398,10 @@ describe('renderMermaidSVG – ER label positioning (multi-segment paths)', () =
     expect(verifyMermaid(`erDiagram\n${body}`).ok).toBe(true)
   })
 
-  // A bare name holds only references the one reader reads (`&foo;` is
-  // none).
+  // A reference in an attribute is content the writer keeps as written; a
+  // bare name holds only references the one reader reads (`&foo;` is none).
   it.each([
+    ['A {\n  varchar&#40;10&#41; code\n}', 'er_attribute_form', true],
     ['A&amp;B ||--o{ C : r', 'er_name_reference', true],
     ['A&foo;B ||--o{ C : r', 'er_statement', false],
   ] as const)('verify reads %j without dropping content, reporting %s', (body, syntax, ok) => {
