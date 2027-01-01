@@ -453,20 +453,36 @@ family payload
     }
   })
 
-  test('returns a descriptor-contract error for a throwing parse hook or non-JSON parse data on non-example sources', () => {
+  test('returns a descriptor-contract error for a throwing parse hook, a malformed result or non-JSON parse data on non-example sources', () => {
     const base = extensionDescriptor('parse-data-admission', 'parseDataAdmissionDiagram')
+    // What a hostile descriptor throws: text that reading itself throws.
+    const THROWN: Record<string, () => unknown> = {
+      plain: () => new Error('it exploded'),
+      'message-getter': () => Object.defineProperty(new Error(), 'message', { get: () => { throw new Error('message getter exploded') } }),
+      'null-prototype': () => Object.create(null),
+    }
     // A returned result may carry accessors; a throwing one is the
-    // descriptor's fault wherever it sits.
-    const exploding = (target: object, key: string): object => Object.defineProperty(target, key, { enumerable: true, get: () => { throw new Error(`${key} getter exploded`) } })
+    // descriptor's fault wherever it sits, as is a malformed error list.
+    const exploding = (target: object, key: string, thrown: () => unknown): object => Object.defineProperty(target, key, { enumerable: true, get: () => { throw thrown() } })
+    const ERROR_LISTS: Record<string, unknown> = {
+      empty: [],
+      'null-entry': [null],
+      string: 'oops',
+      object: {},
+      'unprintable-message': [{ code: 'BAD', message: { toString: () => { throw new Error('toString exploded') } } }],
+    }
     const descriptor: FamilyDescriptor = {
       ...base,
       capabilityEvidence: base.capabilityEvidence.map(claim => (claim.capability === 'source-preservation' || claim.capability === 'parse' ? { ...claim, state: 'native' } : claim)),
       parse: context => {
         let data: unknown = { safe: true }
-        if (context.opaqueSource.includes('throws')) throw new Error('hook exploded')
-        const getter = /getter-(\w+)/.exec(context.opaqueSource)?.[1]
-        if (getter === 'ok' || getter === 'error') return exploding(getter === 'ok' ? {} : { ok: false }, getter) as never
-        if (getter) return ok(exploding({ kind: 'extension', family: base.id, source: context.opaqueSource }, getter) as never)
+        const [, site, how = 'plain'] = /(hook|getter-\w+|inner-data|errors)(?::([\w-]+))?/.exec(context.opaqueSource) ?? []
+        const thrown = THROWN[how] ?? THROWN.plain!
+        if (site === 'hook') throw thrown()
+        if (site === 'errors') return { ok: false, error: ERROR_LISTS[how] } as never
+        if (site === 'getter-ok' || site === 'getter-error') return exploding(site === 'getter-ok' ? {} : { ok: false }, site.slice(7), thrown) as never
+        if (site?.startsWith('getter-')) return ok(exploding({ kind: 'extension', family: base.id, source: context.opaqueSource }, site.slice(7), thrown) as never)
+        if (site === 'inner-data') data = { nested: new Proxy({}, { ownKeys: () => { throw thrown() } }) }
         if (context.opaqueSource.includes('cycle')) {
           const cyclic: { self?: unknown } = {}
           cyclic.self = cyclic
@@ -483,38 +499,56 @@ family payload
       },
     }
     const unregister = registerFamily(descriptor)
+    const UNREADABLE = /a value whose text cannot be read/
+    const rows: Array<readonly [payload: string, problem: RegExp]> = [
+      ['hook', /parse hook threw: it exploded/],
+      ['cycle', /acyclic/i],
+      ['non-plain', /plain JSON object/i],
+      ['getter-ok', /unreadable result: it exploded/],
+      ['getter-error', /unreadable result: it exploded/],
+      ['getter-kind', /unreadable result: it exploded/],
+      ['getter-family', /unreadable result: it exploded/],
+      ['getter-data', /unreadable result: it exploded/],
+      ['inner-data', /invalid body.data: it exploded/],
+      // Each place a reason is read, given a throw whose text cannot be read.
+      ...['message-getter', 'null-prototype'].flatMap(how => ['hook', 'getter-ok', 'getter-data', 'inner-data'].map(site => [`${site}:${how}`, UNREADABLE] as const)),
+      ...Object.keys(ERROR_LISTS).map(list => [`errors:${list}`, /returned an invalid error list/] as const),
+    ]
     try {
-      for (const [payload, problem] of [
-        ['throws', /parse hook threw: hook exploded/],
-        ['cycle', /acyclic/i],
-        ['non-plain', /plain JSON object/i],
-        ['getter-ok', /ok getter exploded/],
-        ['getter-error', /error getter exploded/],
-        ['getter-kind', /kind getter exploded/],
-        ['getter-family', /family getter exploded/],
-        ['getter-data', /data getter exploded/],
-      ] as const) {
-        const source = `parseDataAdmissionDiagram\n  ${payload}`
-        const parsed = parseRegisteredMermaid(source)
-        expect(parsed.ok).toBe(false)
-        if (parsed.ok) continue
-        expect(parsed.error).toContainEqual(
-          expect.objectContaining({
-            code: 'FAMILY_DESCRIPTOR_CONTRACT',
-            message: expect.stringMatching(problem),
-          }),
-        )
-        // A descriptor fault is the extension's configuration, not the source.
-        expect(verifyMermaid(source).warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'config', reason: expect.stringMatching(problem) })])
+      const outcome = (source: string): string => {
+        try {
+          const parsed = parseRegisteredMermaid(source)
+          const warnings = verifyMermaid(source).warnings
+          return JSON.stringify({ parse: parsed.ok ? 'ok' : parsed.error.map(error => `${error.code}: ${error.message}`), verify: warnings.map(warning => `${warning.code}/${'origin' in warning ? warning.origin : '-'}: ${'reason' in warning ? warning.reason : ''}`) })
+        } catch (error) {
+          return `threw ${error instanceof Error ? error.constructor.name : typeof error}`
+        }
       }
+      const seen = rows.map(([payload, problem]) => {
+        const result = outcome(`parseDataAdmissionDiagram\n  ${payload}`)
+        const parsed = result.startsWith('threw') ? undefined : JSON.parse(result) as { parse: string[] | 'ok'; verify: string[] }
+        // A descriptor fault is the extension's configuration, not the source.
+        const expected = parsed !== undefined && Array.isArray(parsed.parse) && parsed.parse.length === 1
+          && parsed.parse[0]!.startsWith('FAMILY_DESCRIPTOR_CONTRACT: ') && problem.test(parsed.parse[0]!)
+          && parsed.verify.length === 1 && parsed.verify[0]!.startsWith('RENDER_FAILED/config: ') && problem.test(parsed.verify[0]!)
+        return expected ? payload : `${payload} -> ${result}`
+      })
+      expect(seen).toEqual(rows.map(([payload]) => payload))
     } finally {
       unregister()
     }
   })
 
-  test('reads each field of a returned body once and snapshots the data it read', () => {
+  test('reads each field of a returned body, and each property inside its data, once and snapshots what it read', () => {
     const base = extensionDescriptor('parse-read-once', 'parseReadOnceDiagram')
     const reads = new Map<string, number>()
+    // Inside data, every look at a property counts (its value or its
+    // descriptor), as does every listing of an object's keys.
+    const counted = <T extends object>(name: string, target: T): T => new Proxy(target, {
+      ownKeys: inner => { reads.set(`${name} keys`, (reads.get(`${name} keys`) ?? 0) + 1); return Reflect.ownKeys(inner) },
+      get: (inner, key, receiver) => { if (typeof key === 'string') reads.set(`${name}.${key}`, (reads.get(`${name}.${key}`) ?? 0) + 1); return Reflect.get(inner, key, receiver) },
+      getOwnPropertyDescriptor: (inner, key) => { if (typeof key === 'string') reads.set(`${name}.${key}`, (reads.get(`${name}.${key}`) ?? 0) + 1); return Reflect.getOwnPropertyDescriptor(inner, key) },
+    })
     const descriptor: FamilyDescriptor = {
       ...base,
       capabilityEvidence: base.capabilityEvidence.map(claim => (claim.capability === 'source-preservation' || claim.capability === 'parse' ? { ...claim, state: 'native' } : claim)),
@@ -522,7 +556,7 @@ family payload
         reads.clear()
         // Each read returns the next answer: a reader that looks twice sees
         // a cycle the first look would have refused, or a different family.
-        const answers: Record<string, unknown[]> = { kind: ['extension', 'preserved'], family: [base.id, 'family:test/other'], data: [{ version: 1 }, (() => { const cyclic: { self?: unknown } = {}; cyclic.self = cyclic; return cyclic })()] }
+        const answers: Record<string, unknown[]> = { kind: ['extension', 'preserved'], family: [base.id, 'family:test/other'], data: [counted('data', { version: 1, nested: counted('nested', { entries: ['first'] }) }), (() => { const cyclic: { self?: unknown } = {}; cyclic.self = cyclic; return cyclic })()] }
         const value = { source: context.opaqueSource }
         for (const [key, answer] of Object.entries(answers)) {
           Object.defineProperty(value, key, { enumerable: true, get: () => { const count = reads.get(key) ?? 0; reads.set(key, count + 1); return answer[Math.min(count, answer.length - 1)] } })
@@ -533,8 +567,8 @@ family payload
     const unregister = registerFamily(descriptor)
     try {
       const parsed = parseRegisteredMermaid('parseReadOnceDiagram\n  payload')
-      expect<unknown>(parsed.ok && parsed.value.body).toEqual({ kind: 'extension', family: base.id, source: 'parseReadOnceDiagram\n  payload', data: { version: 1 } })
-      expect(Object.fromEntries(reads)).toEqual({ kind: 1, family: 1, data: 1 })
+      expect<unknown>(parsed.ok && parsed.value.body).toEqual({ kind: 'extension', family: base.id, source: 'parseReadOnceDiagram\n  payload', data: { version: 1, nested: { entries: ['first'] } } })
+      expect(Object.fromEntries(reads)).toEqual({ kind: 1, family: 1, data: 1, 'data keys': 1, 'data.version': 1, 'data.nested': 1, 'nested keys': 1, 'nested.entries': 1 })
     } finally {
       unregister()
     }
