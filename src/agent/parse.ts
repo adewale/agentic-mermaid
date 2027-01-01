@@ -41,7 +41,8 @@ import type {
   SourceMap, SourceComment,
 } from './types.ts'
 import { ok, err } from './types.ts'
-import { JsonConfigAdmissionError, snapshotJsonConfigAdmission } from '../shared/json-config-admission.ts'
+import { JsonConfigAdmissionError } from '../shared/json-config-admission.ts'
+import { snapshotJsonConfigAdmission } from '../shared/json-config-snapshot.ts'
 import { isBuiltinFamilyId, type FamilyDescriptor } from './family-registry.ts'
 import { attachSourceMapSpans, recordSourceCleanup, type StatementGroups } from './source-map-spans.ts'
 

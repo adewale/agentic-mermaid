@@ -39,15 +39,28 @@ export function isForbiddenJsonConfigKey(key: string): boolean {
   return key === '__proto__' || key === 'prototype' || key === 'constructor'
 }
 
-/** Where a snapshot walk stores the copy of the value it visits. */
-type CopySlot = { readonly target: object; readonly key: string | number }
+/**
+ * What a walk that keeps a copy builds as it admits (the snapshot in
+ * json-config-snapshot.ts). The walk hands it each value once, as read;
+ * validation passes none. A slot says where a value goes.
+ */
+export interface JsonAdmissionCopy {
+  /** Store an admitted primitive in its slot. */
+  place(slot: unknown, value: unknown): void
+  /** Store a new container for an admitted one in its slot, and return it. */
+  open(slot: unknown, array: boolean, length: number): object
+  /** The slot of a container's child. */
+  child(container: object, key: string | number): unknown
+  /** Every child of the container has been stored. */
+  close(container: object): void
+}
 
 type VisitFrame = {
   readonly kind: 'visit'
   readonly value: unknown
   readonly path: readonly (string | number)[]
   readonly depth: number
-  readonly into?: CopySlot
+  readonly slot?: unknown
 }
 
 type ExitFrame = {
@@ -66,46 +79,36 @@ function nonJsonValueMessage(value: unknown): string {
 /**
  * Validate one JSON-shaped tree under the shared aggregate budget. Shared
  * references are allowed, but cycles are not; every occurrence is charged so
- * a YAML alias graph cannot expand into unbounded clone work later.
+ * a YAML alias graph cannot expand into unbounded clone work later. This is
+ * snapshotJsonConfigAdmission's walk without the copy: it reads the same own
+ * data descriptors and refuses what the snapshot refuses.
  */
 export function validateJsonConfigAdmission(
   value: unknown,
   initialPath: readonly (string | number)[] = [],
   options: JsonConfigAdmissionOptions = {},
 ): JsonConfigAdmissionProblem[] {
-  return walkJsonConfig(value, initialPath, options, undefined)
+  return walkJsonConfig(value, initialPath, options)
 }
 
 /**
- * Admit a caller-owned JSON-shaped value and return a deep-frozen copy, in
- * one walk under the same budget. Only own enumerable data properties are
- * read, each once per occurrence and through its descriptor, so an accessor
- * never runs and a Proxy cannot answer a second read differently: the copy
- * is exactly what was checked. An accessor, a symbol key or a custom array
- * property is refused.
+ * The one admission walk, under the shared budget. Each container is read
+ * through its own descriptors: once for its keys, once per key, and never
+ * through a getter, so an accessor, a symbol key, a non-enumerable property
+ * or a custom array property is refused. A copy, when given, receives each
+ * admitted value as it was read.
  */
-export function snapshotJsonConfigAdmission(value: unknown, context: string): unknown {
-  const holder: { root?: unknown } = {}
-  const problems = walkJsonConfig(value, [], {}, { target: holder, key: 'root' })
-  if (problems.length > 0) throw new JsonConfigAdmissionError(context, problems)
-  return holder.root
-}
-
-function placeCopy(slot: CopySlot | undefined, value: unknown): void {
-  if (slot) Object.defineProperty(slot.target, slot.key, { value, enumerable: true, writable: true, configurable: true })
-}
-
-function walkJsonConfig(
+export function walkJsonConfig(
   value: unknown,
   initialPath: readonly (string | number)[],
   options: JsonConfigAdmissionOptions,
-  root: CopySlot | undefined,
+  copy?: JsonAdmissionCopy,
+  root?: unknown,
 ): JsonConfigAdmissionProblem[] {
   const limits = JSON_CONFIG_ADMISSION_LIMITS
   const problems: JsonConfigAdmissionProblem[] = []
   const active = new WeakSet<object>()
-  const snapshot = root !== undefined
-  const stack: AdmissionFrame[] = [{ kind: 'visit', value, path: initialPath, depth: 0, into: root }]
+  const stack: AdmissionFrame[] = [{ kind: 'visit', value, path: initialPath, depth: 0, slot: root }]
   let nodes = 0
   let textCharacters = 0
   let textBytes = 0
@@ -156,8 +159,6 @@ function walkJsonConfig(
   }
 
   const ownDataMessage = 'must contain only enumerable data properties'
-  // A snapshot reads each container through its own descriptors: once for
-  // its keys, once per key, and never through a getter.
   const visitOwnArray = (frame: VisitFrame, current: object): void => {
     const lengthDescriptor = Reflect.getOwnPropertyDescriptor(current, 'length')
     const length = lengthDescriptor && 'value' in lengthDescriptor ? lengthDescriptor.value as unknown : undefined
@@ -174,10 +175,9 @@ function walkJsonConfig(
       addProblem('JSON_NON_PLAIN_OBJECT', frame.path, 'must not define custom array properties')
       return
     }
-    const copy = new Array<unknown>(length)
-    placeCopy(frame.into, copy)
+    const container = copy?.open(frame.slot, true, length)
     active.add(current)
-    stack.push({ kind: 'exit', value: current, copy })
+    stack.push({ kind: 'exit', value: current, copy: container })
     for (let index = length - 1; index >= 0; index--) {
       const descriptor = Reflect.getOwnPropertyDescriptor(current, String(index))
       if (!descriptor) {
@@ -188,7 +188,7 @@ function walkJsonConfig(
         addProblem('JSON_NON_PLAIN_OBJECT', [...frame.path, index], ownDataMessage)
         continue
       }
-      stack.push({ kind: 'visit', value: descriptor.value, path: [...frame.path, index], depth: frame.depth + 1, into: { target: copy, key: index } })
+      stack.push({ kind: 'visit', value: descriptor.value, path: [...frame.path, index], depth: frame.depth + 1, slot: container && copy!.child(container, index) })
     }
   }
   const visitOwnRecord = (frame: VisitFrame, current: object): void => {
@@ -201,10 +201,9 @@ function walkJsonConfig(
       addProblem('JSON_ITEM_LIMIT', frame.path, `must contain at most ${limits.maxItemsPerContainer} properties`, true)
       return
     }
-    const copy: Record<string, unknown> = {}
-    placeCopy(frame.into, copy)
+    const container = copy?.open(frame.slot, false, keys.length)
     active.add(current)
-    stack.push({ kind: 'exit', value: current, copy })
+    stack.push({ kind: 'exit', value: current, copy: container })
     for (let index = keys.length - 1; index >= 0; index--) {
       const key = keys[index]!
       if (typeof key !== 'string') {
@@ -222,7 +221,8 @@ function walkJsonConfig(
         addProblem('JSON_NON_PLAIN_OBJECT', childPath, ownDataMessage)
         continue
       }
-      stack.push({ kind: 'visit', value: descriptor.value, path: childPath, depth: frame.depth + 1, into: { target: copy, key } })
+      if (descriptor.value === undefined && options.allowUndefinedObjectProperties) continue
+      stack.push({ kind: 'visit', value: descriptor.value, path: childPath, depth: frame.depth + 1, slot: container && copy!.child(container, key) })
     }
   }
 
@@ -230,7 +230,7 @@ function walkJsonConfig(
     const frame = stack.pop()!
     if (frame.kind === 'exit') {
       active.delete(frame.value)
-      if (frame.copy) Object.freeze(frame.copy)
+      if (frame.copy) copy!.close(frame.copy)
       continue
     }
 
@@ -255,18 +255,10 @@ function walkJsonConfig(
     }
 
     const current = frame.value
-    if (current === null || typeof current === 'boolean') {
-      placeCopy(frame.into, current)
-      continue
-    }
-    if (typeof current === 'string') {
-      chargeText(current, frame.path)
-      placeCopy(frame.into, current)
-      continue
-    }
-    if (typeof current === 'number') {
-      if (!Number.isFinite(current)) addProblem('JSON_NON_JSON_VALUE', frame.path, nonJsonValueMessage(current))
-      placeCopy(frame.into, current)
+    if (current === null || typeof current === 'boolean' || typeof current === 'string' || typeof current === 'number') {
+      if (typeof current === 'string') chargeText(current, frame.path)
+      else if (typeof current === 'number' && !Number.isFinite(current)) addProblem('JSON_NON_JSON_VALUE', frame.path, nonJsonValueMessage(current))
+      copy?.place(frame.slot, current)
       continue
     }
     if (typeof current !== 'object') {
@@ -279,61 +271,8 @@ function walkJsonConfig(
       continue
     }
 
-    if (snapshot) {
-      if (Array.isArray(current)) visitOwnArray(frame, current)
-      else visitOwnRecord(frame, current)
-      continue
-    }
-
-    if (Array.isArray(current)) {
-      if (current.length > limits.maxItemsPerContainer) {
-        addProblem(
-          'JSON_ITEM_LIMIT',
-          frame.path,
-          `must contain at most ${limits.maxItemsPerContainer} items`,
-          true,
-        )
-        continue
-      }
-      active.add(current)
-      stack.push({ kind: 'exit', value: current })
-      for (let index = current.length - 1; index >= 0; index--) {
-        if (!Object.prototype.hasOwnProperty.call(current, index)) {
-          addProblem('JSON_SPARSE_ARRAY', [...frame.path, index], 'must not be a sparse array')
-          continue
-        }
-        stack.push({ kind: 'visit', value: current[index], path: [...frame.path, index], depth: frame.depth + 1 })
-      }
-      continue
-    }
-
-    if (!isPlainRecord(current)) {
-      addProblem('JSON_NON_PLAIN_OBJECT', frame.path, 'must be a plain JSON object')
-      continue
-    }
-    const entries = Object.entries(current)
-    if (entries.length > limits.maxItemsPerContainer) {
-      addProblem(
-        'JSON_ITEM_LIMIT',
-        frame.path,
-        `must contain at most ${limits.maxItemsPerContainer} properties`,
-        true,
-      )
-      continue
-    }
-    active.add(current)
-    stack.push({ kind: 'exit', value: current })
-    for (let index = entries.length - 1; index >= 0; index--) {
-      const [key, child] = entries[index]!
-      const childPath = [...frame.path, key]
-      chargeText(key, childPath)
-      if (isForbiddenJsonConfigKey(key)) {
-        addProblem('JSON_PROTOTYPE_KEY', childPath, 'uses a forbidden prototype key')
-        continue
-      }
-      if (child === undefined && options.allowUndefinedObjectProperties) continue
-      stack.push({ kind: 'visit', value: child, path: childPath, depth: frame.depth + 1 })
-    }
+    if (Array.isArray(current)) visitOwnArray(frame, current)
+    else visitOwnRecord(frame, current)
   }
 
   return problems

@@ -398,6 +398,12 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **JSON admission reads only own data.** `validateSerializableRenderOptions`
+  and the configuration checks now apply the rule a registered family's parse
+  data already had: a value with a getter, a symbol key, a non-enumerable
+  property or a custom array property is reported instead of being read
+  through. JSON, parsed frontmatter and directives are unaffected.
+
 - **A Flowchart, Class or Gantt link target in double quotes is read as
   Mermaid 12.2.0 reads it: as written, with no escapes.** `click A href
   "a\\b"` links to `a\\b` (two backslashes) in the drawing, the actions
