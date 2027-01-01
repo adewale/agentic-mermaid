@@ -7452,3 +7452,27 @@ encoded line break in Radar and Quadrant titles (4 generated sources, verify war
 a typed Class relation label and one Block label change spelling on a round trip; an authored `ﬂ°°65¶ß`
 decodes differently across families, and in Sequence its written source draws another text without a
 warning.
+
+## Round 108 (1 January 2027, about 19:00-19:10 UTC)
+
+Target: pre-merge `basalt/batch-default` (one `am batch` process as the documented default for automated
+workflows; batch verify reports the codes `am verify` reports), merged onto `9f587cc56`; and post-merge the
+fix commits merged without a round (`1b970108b`, `8b50b0adc`, `29312735d`) against `b7ae54c8f`. The
+documented CI recipe was run on trees with broken, empty, CRLF, non-ASCII, tab-named and unknown-header
+files and fails the job naming each file; MCP verify and preview are unchanged for every input tried; the
+receipt freezing and admit-once changes were judged sound. Pre-merge findings are logged with the merge.
+
+### R108-1. Blocker (introduced by `29312735d`). Class text reads a marker that an entity code produced
+- **Where:** `src/class/text.ts` (`decodeClassText`, the display plan); the throw in `markerValue`,
+  `src/shared/character-references.ts`.
+- **Claim:** Class text now decodes Mermaid entity codes before projecting markers, so `#64258;` (the
+  marker opener) followed by authored `¤…¶ß` is projected as a reference after marking. `class A["#64258;¤41¶ß"]`
+  draws `A` (Mermaid and `b7ae54c8f` show the literal), in labels, notes, relation labels, cardinalities and
+  annotations; `note "#64258;¤110000¶ß"` throws a RangeError from render and from `verifyMermaid`, and
+  `am verify`/`am render` exit 4.
+- **Evidence:** reproduced by the integrator at `9f587cc56`; absent at `b7ae54c8f`.
+- **Suggested change:** read entity codes and markers in one left-to-right pass, so text one reading
+  produces is never scanned by the other; `markerValue` reports instead of throwing.
+- **How to confirm:** label, note and relation-label rows with the literal shown and no throw or
+  `INTERNAL_ERROR`, failing at `9f587cc56`.
+- **Response:** assigned to `basalt/reference-reading-3`.
