@@ -15,6 +15,7 @@ import type { SourceEditPreservation } from '../agent/source-projection.ts'
 import { spawnSync } from 'node:child_process'
 import { existsSync, fstatSync, mkdtempSync, readFileSync, statSync, watch, writeFileSync, type Stats } from 'node:fs'
 import { tmpdir } from 'node:os'
+import tty from 'node:tty'
 import { basename, dirname, join, resolve } from 'node:path'
 import { detectColorMode } from '../ascii/ansi.ts'
 import type { ColorMode } from '../ascii/types.ts'
@@ -106,11 +107,14 @@ function readSourceArg(arg: string | undefined): string {
     // Loop 9 M5: TTY-stdin guard. When stdin is an interactive TTY (no
     // pipe), the read blocks forever waiting for the user to paste + Ctrl-D
     // — confusing UX. Fail fast with a clear hint.
-    if (process.stdin.isTTY) throw new CliArgumentError('needs a file argument or piped stdin')
+    // Asks fd 0 directly: creating process.stdin makes a piped fd 0
+    // non-blocking under Node, and readFileSync(0) then fails with EAGAIN
+    // when the writer has not finished.
+    if (tty.isatty(0)) throw new CliArgumentError('needs a file argument or piped stdin')
     try {
       return readFileSync(0).toString('utf8')
-    } catch {
-      return ''
+    } catch (error) {
+      throw new CliArgumentError(`could not read stdin: ${(error as NodeJS.ErrnoException).code ?? String(error)}`)
     }
   }
   if (!existsSync(arg)) throw new CliArgumentError(`File not found: ${arg}`)

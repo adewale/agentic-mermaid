@@ -994,6 +994,15 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **The published `am` reads piped input that arrives slowly.** Under Node,
+  a diagram piped from a command that had not finished writing (`am parse
+  a.mmd | am serialize`, `(sleep 1; cat a.mmd) | am verify`) was read as an
+  empty diagram: checking whether stdin was a terminal made the pipe
+  non-blocking, the read failed, and the failure was reported as `EMPTY`. The
+  check now asks the file descriptor directly, and a read that fails is
+  reported as an argument error naming the cause instead of as an empty
+  diagram.
+
 - **A failing `am` or `agentic-mermaid-mcp` command writes its whole answer.**
   A command that failed with an answer larger than the pipe buffer (about
   64-128 KB) exited before its output drained, so the JSON on stdout was cut
