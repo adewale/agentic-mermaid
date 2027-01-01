@@ -130,6 +130,21 @@ describe('programmatic bad-layout heuristics', () => {
     expect(root!.x).toBeLessThan(group!.x + group!.w / 2)
   })
 
+  // mermaid#4458: model order held I, declared before Z, under G on the
+  // left while I's edge comes from H on the right, so H --> I crossed
+  // G --> Z. Declared order yields only to a switch that removes a crossing;
+  // siblings whose order crosses nothing keep it.
+  test.each([
+    ['a pair declared against their edges switches', 'D --> G\n  D --> H\n  H --> I\n  G --> Z', [['G', 'H'], ['Z', 'I']]],
+    ['a pair declared along their edges keeps its order', 'D --> G\n  D --> H\n  G --> Z\n  H --> I', [['G', 'H'], ['Z', 'I']]],
+    ['siblings that cross nothing keep their declared order', 'D --> H\n  D --> G\n  H --> I\n  G --> Z', [['H', 'G'], ['I', 'Z']]],
+  ])('declared order and crossings: %s', (_, body, rows) => {
+    const layout = layoutOf(`flowchart TD\n  ${body}`)
+    const c = centers(layout)
+    for (const [left, right] of rows) expect(c.get(left!)!.x).toBeLessThan(c.get(right!)!.x)
+    expect(measureQuality(layout).edgeCrossings).toBe(0)
+  })
+
   test('feedback-heavy vertical processes stay vertical and route cleanly', () => {
     const layout = layoutOf(`flowchart TD
       A[User input] --> B[Research]

@@ -563,6 +563,15 @@ export function mermaidToPlacement<Node, Edge>(
       // loop onto a parallel back-lane when one proves clear.
       'elk.layered.feedbackEdges': 'true',
       'elk.layered.crossingMinimization.forceNodeModelOrder': opts.preferModelOrder ? 'false' : 'true',
+      // Model order holds a node only until a switch of two neighbours
+      // removes a crossing. The barycenter sweep keeps every node in model
+      // order, so two nodes declared in the order that crosses their edges
+      // stay crossed (mermaid#4458: I, declared before Z, held beside Z with
+      // H --> I crossing G --> Z). ELK's greedy switch runs after the sweep
+      // and switches such a pair; it runs on a separate hierarchy by default
+      // and here on an included one too. Nodes whose order costs no crossing
+      // keep the author's order.
+      'elk.layered.crossingMinimization.greedySwitchHierarchical.type': 'TWO_SIDED',
       'elk.layered.wrapping.strategy': 'OFF',
       // Use SEPARATE when subgraphs have direction overrides (enables proper direction handling)
       // Use INCLUDE_CHILDREN otherwise (simpler cross-hierarchy edge routing)

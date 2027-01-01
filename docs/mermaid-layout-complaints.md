@@ -238,6 +238,10 @@ also makes diagrams churn across edits.
   `cycleBreaking.strategy: MODEL_ORDER`, and
   `crossingMinimization.forceNodeModelOrder: true`
   (`src/basalt/graph/place/setup.ts`) make author order the layout's primary input.
+  Within a layer it yields only to ELK's greedy switch
+  (`greedySwitchHierarchical.type: TWO_SIDED`), which swaps two neighbours
+  when that removes a crossing (mermaid#4458's `I` and `Z`); siblings whose
+  order crosses nothing keep it (`src/__tests__/layout-quality-heuristics.test.ts`).
   `src/__tests__/agent-auth-flow.test.ts` asserts the primary LR chain stays
   in source order (`A < B < … < H` by x-center) and feedback edges route
   backwards — the mermaid#5227 "backwards arrows" class. Edit stability is

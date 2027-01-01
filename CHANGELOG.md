@@ -964,28 +964,58 @@ read **Breaking changes** before upgrading.
   two-bend detour, the seat repair for an arrival at the wrong angle, and
   port-lane alignment when it moves a node. Each now also tests the route
   against its own ends: only the segment that meets an end at its port may
-  touch it. Five real diagrams change. Four were drawn `LAYOUT_UNCERTIFIED`
-  and are certified again:
-  - beautiful-mermaid#25: the `否` route now steps down below the decision
-    before turning. Its renders take one layout attempt instead of three,
-    about 13 ms instead of 27 ms.
-  - mermaid#3739, in the high-contrast look and seven others: one more
-    crossing in the high-contrast look.
-  - mermaid-rs-renderer#29, in the high-contrast and status-dashboard looks:
-    one more crossing, and two more bends in the high-contrast look.
-  - frankenmermaid#16, in the status-dashboard look with `nodeSpacing: 20`:
-    two more bends.
+  touch it.
 
-  The fifth, mermaid#4458 in the ops-schematic look at both node spacings,
-  was certified before and is now drawn worse. Its default layout failed the
-  certificate on the `M`→`F` route, which ran back behind `M`, so the
-  separate-hierarchy layout was drawn. The router now refuses that route, the
-  default layout certifies, and it is drawn instead. It is worse on every
-  measure: two crossings instead of one, 18 bends instead of 13 (7 with
-  `nodeSpacing: 20`), a non-canonical endpoint rate of 0.34 instead of 0.31,
-  8% more area, and 5,567 px of route instead of 5,067. Node `I` moves left
-  beside `Z`, and `H`→`I` now crosses `G`→`Z`. Candidate selection, which
-  takes the default layout once it certifies, is unchanged.
+- **Declared order yields to a switch that removes a crossing.** Graph
+  placement keeps nodes in the order the source declares them, and the sweep
+  that orders each layer may not break it. So two nodes declared in the order
+  that crosses their edges stayed crossed: in mermaid#4458, `I` is declared
+  before `Z`, so `I` was held under `G` and `H`→`I` crossed `G`→`Z`. ELK's
+  greedy switch, which swaps two neighbours in a layer when that removes a
+  crossing, now runs after the sweep, as it already did for a separate
+  hierarchy. A pair whose declared order crosses nothing keeps it.
+
+  Measured on the real diagrams in all 17 looks at four spacings (default;
+  `nodeSpacing: 20`; `layerSpacing: 20`; `nodeSpacing: 24` with
+  `layerSpacing: 40`), 44,676 renders against the previous release
+  candidate, 314 renders of 10 diagrams change:
+  - mermaid#4458, 64 renders: `I` moves under `H`. One crossing instead of
+    two, and 4 to 13 fewer bends, 11% to 21% less route and 7% to 10% less
+    area. The 4 ops-schematic renders, which drew the separate-hierarchy
+    layout before because the default one ran `M`→`F` back behind `M`, now
+    draw the default layout, identical to what they drew before.
+  - mermaid#3856, 68 renders: 3 to 6 crossings instead of 8. 44 have fewer
+    bends or as many; 24 have 1 to 4 more, each with 2 to 5 fewer crossings.
+  - beautiful-mermaid#25, 25 renders: certified again; the `否` route steps
+    down below the decision before turning. Its renders take one layout
+    attempt instead of three.
+  - mermaid#3739, 28 renders in 8 looks: certified again, with one more
+    crossing. The route that had none, `E`→`B`, ran back across its source
+    `E`; every seat of its arrival at `B` that keeps clear of `E` crosses a
+    route.
+  - mermaid-rs-renderer#29, 12 renders in 8 looks: certified again, with one
+    more crossing and 1 or 2 more bends (in publication-figure with
+    `layerSpacing: 20`, 5 crossings where the uncertified drawing had none).
+    `Ke2`→`Baldr` ran back across `Ke2`; its clear route keeps ELK's channel
+    over the top.
+  - frankenmermaid#16, 2 status-dashboard renders: certified again, with two
+    more bends; port-lane alignment moved `Recording` over its own feedback
+    riser.
+  - mermaid#5060, 3 renders with `layerSpacing: 20`: two more crossings and
+    two fewer bends. `C`→`D` was repaired through a seat that ran behind `D`;
+    its route then shared a 425 px run with the other `C`→`D` route. The two
+    now cross instead of overlapping.
+  - mermaid#8636 and official Flowchart #83 and #84, 102 renders: a node
+    moves by up to 6 px; no count changes.
+
+  mermaid-rs-renderer#29 with `layerSpacing: 20` in the default look and 9
+  others is worse: 6 crossings instead of 1. Its default layout, which ran
+  `Ke2`→`Baldr` back behind `Ke2`, failed certification before, so the
+  separate-hierarchy layout was drawn. The default layout now certifies and
+  is drawn; candidate selection, which takes the first certified layout, is
+  unchanged. The two layouts order the same nodes and differ in where the
+  sweep seats captions, which turns on ELK's random stream: with seeds 2 to
+  8 the default layout draws 3 to 7 crossings.
 
 - **A route that runs behind its own end node is no longer certified.** The
   layout check skipped a route's own source and target entirely, so a route
