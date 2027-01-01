@@ -521,6 +521,32 @@ read **Breaking changes** before upgrading.
   as it shows one written raw. Every writer writes a control back as its
   numeric reference, so its output holds no control its source did not: a
   gitGraph `msg:"a&#27;[2Jb"` was written back with a raw escape sequence.
+  Radar, Quadrant, Requirement and Class read the same way (TRANS-20's
+  second group): the drawing, the terminal text and the typed parse read the
+  authored lines with each reference as content. Radar: `axis a, b&#44; c`
+  is refused by every surface, where the drawing drew three axes and the
+  typed body was kept as preserved source; `curve c["X&#10;Y"]` shows two
+  lines. Quadrant: `quadrant-1 Q&#10;1` is a two-line label, where the whole
+  diagram was refused, and a label holding `"` is written quoted with the
+  quote as `&#34;`, where the typed edit was refused. Requirement: a
+  reference in a name, id, text, type or relation end is read as its
+  character on every surface (`type: "s&#34;w"` was refused by the drawing
+  and held as `s&#34;w` by the typed body), `&#45;>` is no arrow, and a
+  string holding `"` is written quoted with `&#34;`, where the writer
+  refused it. Class: a reference in a link target, tooltip or label no
+  longer splits its statement (`link A "https://e.com/?a=1&#38;b=2"
+  "First&#10;Second"` was refused as an unrecognized link), `&#37;&#37;` and
+  `&#125;` no longer open a comment or close a block, and `A .. B : a&#58;b`
+  is drawn and typed, where the drawing refused it; `&quot;` no longer
+  delimits a link target, so `link A &quot;https://x.y&quot;` is refused, as
+  Mermaid reads it. A relation label holding a reference (`x&amp;y`) is
+  typed and written back as authored, where it was kept as preserved source
+  and its `;` was written `&amp#59;`. A Class cardinality holding a control
+  (`A "a&#7;b" --> B`) is drawn with `?`, where its render failed. Block: a
+  label holding `&#34;` shows `"`, where it showed `&"`, and a raw control
+  in a label, in the source or from a typed edit, reads and is written back
+  as its reference, as in every other family. 0 of the 656 real diagrams
+  change.
   A `click` target in Flowchart, Class and Gantt is found as written and its
   references read after, so `&quot;` in it is part of the target
   (`href "https://x.y/?q=&quot;a&quot;"`), where it ended the target early
