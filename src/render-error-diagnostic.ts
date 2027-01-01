@@ -1,10 +1,11 @@
 import { renderErrorOrigin } from './agent/error-origin.ts'
 import { parseRegisteredMermaid } from './agent/parse.ts'
-import type { ParseError } from './agent/types.ts'
+import type { ParsedDiagram, ParseError, Result } from './agent/types.ts'
 import { ResolvedSceneError } from './scene/resolved-error.ts'
 import { LocatedParserError, type MermaidSyntaxErrorLocation } from './shared/syntax-error.ts'
 import { AsciiWidthError } from './ascii/index.ts'
 import {
+  familyDetectionDiagnosticFromPreservedBody,
   MermaidFamilyDetectionError,
   type FamilyDetectionDiagnostic,
 } from './family-detection.ts'
@@ -179,6 +180,20 @@ export function projectKnownRenderErrorDiagnostic(error: unknown): KnownRenderEr
 export function parseFailedDiagnostic(errors: readonly ParseError[]): ParseFailedDiagnostic {
   const first = errors[0]
   return { code: 'PARSE_FAILED', message: first ? `${first.code}: ${first.message}` : 'parse error', details: errors }
+}
+
+/** Source no diagram can be drawn from, as every CLI and MCP surface that
+ * renders or verifies source reports it (`am render`, `am verify`, each
+ * `am batch` render and verify line, MCP verify and preview), so one source
+ * gets one code on all of them: source the registered parser rejects is
+ * PARSE_FAILED with the parser's errors, and a header that names no family
+ * this build draws is the family-detection diagnostic (UNKNOWN_HEADER or
+ * UNSUPPORTED_FAMILY). Any other source comes back parsed, to draw or verify. */
+export function classifyDrawableSource(source: string): Result<ParsedDiagram, ParseFailedDiagnostic | FamilyDetectionDiagnostic> {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) return { ok: false, error: parseFailedDiagnostic(parsed.error) }
+  if (parsed.value.body.kind === 'preserved') return { ok: false, error: familyDetectionDiagnosticFromPreservedBody(parsed.value.body) }
+  return parsed
 }
 
 const OPAQUE_INTERNAL_MESSAGE = 'Rendering failed because of an internal Agentic Mermaid error; report it with the source'

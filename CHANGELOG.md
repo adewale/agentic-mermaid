@@ -940,6 +940,16 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **A batch verify line reports the code `am verify` reports for the same
+  source.** Source that does not parse, or whose header names no family this
+  build draws, was `VERIFY_FAILED` on an `am batch` verify line while per-file
+  `am verify`, `am render` and batch render reported `PARSE_FAILED` (with the
+  parser's errors) or `UNKNOWN_HEADER`/`UNSUPPORTED_FAMILY`. The batch line now
+  has that code and diagnostic in `error`; its `verify` field still carries
+  the full verify result, and a diagram that parses but fails verify is still
+  `VERIFY_FAILED`. The three surfaces take the classification from one
+  function.
+
 - **A transparent stroke no longer widens a compound shape's frame.** A
   cylinder, subroutine or double circle whose wide stroke is drawn in a
   transparent palette colour counted that stroke as ink, so the SVG's

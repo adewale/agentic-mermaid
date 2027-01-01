@@ -75,9 +75,13 @@ A request is one line:
 `am batch --help` gives the full shape. Envelopes come back one per line, in
 input order, and carry no request id: line N of the output answers line N of
 the input. `am batch` exits 0 even when lines fail, so check every envelope.
-A failed line is `{"ok":false,"error":{…}}`; a verify line with an error
-finding is `ok:false` with `error.code` `VERIFY_FAILED`, its findings in
-`error.details` and the full result in `verify`.
+A failed line is `{"ok":false,"error":{…}}`. A verify line carries the full
+verify result in `verify`; its `error.code` is `VERIFY_FAILED`, with the error
+findings in `error.details`, when the diagram parses but fails verify. Source
+that does not parse, or whose header names no family this build draws, has the
+code per-file `am verify` and `am render` report for it: `PARSE_FAILED` with
+the parser's errors in `error.details`, or `UNKNOWN_HEADER` or
+`UNSUPPORTED_FAMILY`.
 
 The batch path has two limits. Batch render refuses `png`: render PNG files
 with per-file `am render <file> --format png --output <file.png>`. Batch has no
@@ -98,14 +102,15 @@ test "$(wc -l < results.jsonl)" -eq "$(wc -l < diagrams.txt)"
 paste results.jsonl diagrams.txt | jq -rR '
   split("\t") as $p | ($p[0] | fromjson) as $r
   | select($r.ok != true or $r.data.ok == false)
-  | "FAIL \($p[1:] | join("\t")): \($r.error.code // "NOT_OK") \($r.error.details // [] | map(.code) | unique | join(","))"
+  | "FAIL \($p[1:] | join("\t")): \($r.error.code // "NOT_OK") \($r.verify.warnings // $r.error.details // [] | map(.code) | unique | join(","))"
 ' > failures.txt
 cat failures.txt
 test ! -s failures.txt
 ```
 
 A broken diagram fails the job with a line such as
-`FAIL docs/broken.mmd: VERIFY_FAILED RENDER_FAILED,UNSUPPORTED_SYNTAX`; a batch
+`FAIL docs/broken.mmd: PARSE_FAILED RENDER_FAILED,UNSUPPORTED_SYNTAX` (the
+verify findings follow the code); a batch
 that overruns `timeout` exits 124 and fails it too. For render, set
 `op:"render"` and `options:{format:"svg"}`; the output is under
 `data.svg`.

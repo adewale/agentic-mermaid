@@ -1,4 +1,3 @@
-import { parseRegisteredMermaid } from '../agent/parse.ts'
 import { renderConfigWarningsForMermaid, verifyMermaid } from '../agent/verify.ts'
 import { renderMermaidSVGWithReceipt, renderMermaidASCIIWithReceipt } from '../agent/core.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/family-registry.ts'
@@ -10,8 +9,7 @@ import { mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
 import { drawnLayoutWarnings } from '../agent/uncertified-layout.ts'
 import { HOSTED_RENDER_OPTIONS } from '../render-host-policy.ts'
 import { withVerifyKeeping, type VerifyKeeping } from '../output-cache.ts'
-import { familyDetectionDiagnosticFromPreservedBody, MermaidFamilyDetectionError } from '../family-detection.ts'
-import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
+import { classifyDrawableSource } from '../render-error-diagnostic.ts'
 import { isPlainRecord } from '../shared/plain-data.ts'
 import type { RenderOptions } from '../types.ts'
 import type { ParsedDiagram, VerifyOptions, VerifyResult } from '../agent/types.ts'
@@ -111,27 +109,17 @@ function hostedVerifyPayload(source: string): { ok: boolean } & Record<string, u
  * layout counts), and a parse whose canonical source does not read back does
  * not fail a text that renders. `summary` describes the parse. */
 export function verifySummaryPayload(source: string, options: VerifyOptions = {}): { ok: boolean } & Record<string, unknown> {
-  const parsed = parseRegisteredMermaid(source)
-  if (!parsed.ok) {
-    // Self-describing tool: when the header names a known family, hand back
-    // that family's canonical example so a failed authoring attempt gets the
-    // correct dialect in the same response — no need to fetch capabilities.json.
-    // It also carries verify's own findings, so its warning codes match
-    // the library and CLI verify.
-    const hint = familyExampleForSource(source)
-    const v = verifyMermaid(source, options)
-    return { ok: false as const, errors: parsed.error, warnings: v.warnings, checks: v.checks, ...(hint ?? {}) }
-  }
-  if (parsed.value.body.kind === 'preserved') {
-    const v = verifyMermaid(source, options)
-    return {
-      ok: false as const,
-      error: projectRenderErrorDiagnostic(new MermaidFamilyDetectionError(familyDetectionDiagnosticFromPreservedBody(parsed.value.body))),
-      warnings: v.warnings,
-      checks: v.checks,
-    }
-  }
-  return compactVerification(parsed.value, verifyMermaid(source, options))
+  const drawable = classifyDrawableSource(source)
+  if (drawable.ok) return compactVerification(drawable.value, verifyMermaid(source, options))
+  // The refusal carries verify's own findings, so its warning codes match
+  // the library and CLI verify.
+  const v = verifyMermaid(source, options)
+  if (drawable.error.code !== 'PARSE_FAILED') return { ok: false as const, error: drawable.error, warnings: v.warnings, checks: v.checks }
+  // Self-describing tool: when the header names a known family, hand back
+  // that family's canonical example so a failed authoring attempt gets the
+  // correct dialect in the same response — no need to fetch capabilities.json.
+  const hint = familyExampleForSource(source)
+  return { ok: false as const, errors: drawable.error.details, warnings: v.warnings, checks: v.checks, ...(hint ?? {}) }
 }
 
 /** The hosted preview payload: verify's facts without the layout, plus the
