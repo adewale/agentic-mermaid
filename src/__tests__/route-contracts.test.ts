@@ -6,7 +6,7 @@ import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { passRollbacks } from './helpers/pass-rollbacks.ts'
 import { bendCount, steepArrivals, setRoutePoints } from '../layout/route-geometry.ts'
-import { hasDirectLaneBlocker } from '../layout/route-lanes.ts'
+import { hasDirectLaneBlocker, routeThroughNodeGeometry } from '../layout/route-lanes.ts'
 import { forwardLinkFlags } from '../layout/forward-links.ts'
 import { routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { buildRoutePortHints, turnedSubgraphs } from '../basalt/graph/place/setup.ts'
@@ -4578,6 +4578,18 @@ it.each<[string, RenderOptions]>([
     }
   }
   expect(behind).toEqual([])
+})
+
+// The route contracts repair a route the certificate counts through a node
+// (read.throughNode): its own ends too, but for the segment at each port. A
+// is the box (0,0)-(60,40), B the box (200,0)-(260,40).
+it.each<[string, Point[], boolean]>([
+  ['a straight route between its ends', [{ x: 60, y: 20 }, { x: 200, y: 20 }], false],
+  ['a middle segment back inside its own source', [{ x: 60, y: 20 }, { x: 80, y: 20 }, { x: 80, y: 30 }, { x: 30, y: 30 }, { x: 30, y: 60 }, { x: 230, y: 60 }, { x: 230, y: 40 }], true],
+  ['a middle segment inside its own target before its port', [{ x: 60, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 30 }, { x: 240, y: 30 }, { x: 240, y: 60 }, { x: 180, y: 60 }, { x: 180, y: 20 }, { x: 200, y: 20 }], true],
+])('throughNode: %s', (_, points, expected) => {
+  const nodes = [{ id: 'A', x: 0, y: 0, width: 60, height: 40, shape: 'rectangle' as const }, { id: 'B', x: 200, y: 0, width: 60, height: 40, shape: 'rectangle' as const }]
+  expect(routeThroughNodeGeometry({ nodes, id: node => node.id, shape: node => node, edge: () => ({ source: 'A', target: 'B', style: 'solid' as const, hasArrowStart: false, hasArrowEnd: true }), points: () => points }, 0)).toBe(expected)
 })
 
 // lukilabs/beautiful-mermaid#25: peer equalization widened K after routing, so

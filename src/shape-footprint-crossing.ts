@@ -79,9 +79,8 @@ export function routeSegmentThroughNode(points: readonly Point[], shape: ShapeRo
 
 /** Whether a route runs behind one of its own ends: a segment other than
  * the one meeting that end at its port crosses its symbol
- * (routeSegmentThroughNode). A self-loop's one node is both its ends. */
-export function routeBehindOwnEnd(points: readonly Point[], source: ShapeRoutingInput | undefined, target: ShapeRoutingInput | undefined, loop = false): boolean {
-  if (loop) return source !== undefined && routeSegmentThroughNode(points, source, true, true) > 0
+ * (routeSegmentThroughNode). */
+export function routeBehindOwnEnd(points: readonly Point[], source: ShapeRoutingInput | undefined, target: ShapeRoutingInput | undefined): boolean {
   return source !== undefined && routeSegmentThroughNode(points, source, true, false) > 0
     || target !== undefined && routeSegmentThroughNode(points, target, false, true) > 0
 }

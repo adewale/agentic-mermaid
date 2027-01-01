@@ -115,14 +115,6 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
   const axis = read.axis
   const drafts: Array<{ edge: Edge; cert: DraftRouteCertificate }> = []
   const arrivedStraight = new Set<Edge>()
-  // The lane proofs leave a route's own ends out, as each lane starts or
-  // stops on one; a proposed route may meet each only with its segment at
-  // the port (routeBehindOwnEnd, the rule the rubric and the hard record
-  // apply).
-  const behindOwnEnd = (edge: Edge, route: readonly Point[]): boolean => {
-    const source = read.sourceOf(edge), target = read.targetOf(edge)
-    return routeBehindOwnEnd(route, source === undefined ? undefined : read.shape(source), target === undefined ? undefined : read.shape(target), source !== undefined && source === target)
-  }
 
   // Attempt one proof-carrying straightening; updates geometry + certificate.
   // `applied` means the route is straight; `mutated` means geometry moved this
@@ -287,7 +279,12 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
     const dropAxis = perpendicularAxis(axis, channel, entry[axis.cross])
     if (read.blocked(unlabeled, entry[axis.main], Math.min(channel, entry[axis.cross]), Math.max(channel, entry[axis.cross]), dropAxis)) return false
     const route = simplifyPolyline([...read.points(edge).slice(0, run), axisPoint(axis, entry[axis.main], channel), entry])
-    if (bendCount(route) > bendCount(read.points(edge)) || read.addsCrossings(edge, route) || read.marker(edge, route) || behindOwnEnd(edge, route)) return false
+    // The lane proofs leave a route's own ends out, as each lane starts or
+    // stops on one: a route may meet each only with its segment at the port
+    // (routeBehindOwnEnd, the rule the rubric and the hard record apply), as
+    // in every proposal below.
+    const source = read.sourceOf(edge)
+    if (bendCount(route) > bendCount(read.points(edge)) || read.addsCrossings(edge, route) || read.marker(edge, route) || routeBehindOwnEnd(route, source === undefined ? undefined : read.shape(source), read.shape(target))) return false
     if (read.edge(edge).label) {
       // Seat the label on the longest run of the new route, as the Z does.
       let best: [Point, Point] | undefined
@@ -481,7 +478,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
             }
             if (!slot && !(repairingOcclusion && !occlusionFallback)) continue
           }
-          if (read.marker(edge, route) || behindOwnEnd(edge, route)) continue
+          if (read.marker(edge, route) || routeBehindOwnEnd(route, read.shape(source), read.shape(target))) continue
           const priorContacts = Number(Boolean(portAt(read.shape(source), read.points(edge)[0]!))) + Number(Boolean(portAt(read.shape(target), read.points(edge).at(-1)!)))
           const nextContacts = Number(Boolean(portAt(read.shape(source), route[0]!))) + Number(Boolean(portAt(read.shape(target), route.at(-1)!)))
           // Occlusion repair does not consult either count. It ranks a clear
@@ -648,7 +645,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
           axisPoint(axis, srcMain, spCross), axisPoint(axis, gapMain, spCross), axisPoint(axis, gapMain, escCross),
           axisPoint(axis, hopMain, escCross), axisPoint(axis, hopMain, entryCross), axisPoint(axis, entryMain, entryCross),
         ])
-        if (read.marker(edge, route) || behindOwnEnd(edge, route)) continue
+        if (read.marker(edge, route) || routeBehindOwnEnd(route, read.shape(source), read.shape(target))) continue
         // The escape riser (segment C) is the longest lane and the only one that
         // reliably clears the obstacle band — seat the label there.
         const labelLane: [Point, Point] = [axisPoint(axis, gapMain, escCross), axisPoint(axis, hopMain, escCross)]
@@ -720,7 +717,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
     const stubAxis = perpendicularAxis(axis, lane, entryCross)
     if (read.blocked(unlabeled, portMain, Math.min(lane, entryCross), Math.max(lane, entryCross), stubAxis)) return false
     const route = [axisPoint(axis, srcMain, lane), axisPoint(axis, portMain, lane), axisPoint(axis, portMain, entryCross)]
-    if (read.marker(edge, route) || behindOwnEnd(edge, route)) return false
+    if (read.marker(edge, route) || routeBehindOwnEnd(route, read.shape(source), read.shape(target))) return false
     if (!read.throughNode(edge) &&
       read.addsCrossings(edge, route)) return false
     if (read.edge(edge).label) {

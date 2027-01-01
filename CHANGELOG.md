@@ -949,7 +949,8 @@ read **Breaking changes** before upgrading.
   two-bend detour, the seat repair for an arrival at the wrong angle, and
   port-lane alignment when it moves a node. Each now also tests the route
   against its own ends: only the segment that meets an end at its port may
-  touch it. Four real diagrams change, and all four are certified again:
+  touch it. Five real diagrams change. Four were drawn `LAYOUT_UNCERTIFIED`
+  and are certified again:
   - beautiful-mermaid#25: the `否` route now steps down below the decision
     before turning. Its renders take one layout attempt instead of three,
     about 13 ms instead of 27 ms.
@@ -959,6 +960,17 @@ read **Breaking changes** before upgrading.
     one more crossing, and two more bends in the high-contrast look.
   - frankenmermaid#16, in the status-dashboard look with `nodeSpacing: 20`:
     two more bends.
+
+  The fifth, mermaid#4458 in the ops-schematic look at both node spacings,
+  was certified before and is now drawn worse. Its default layout failed the
+  certificate on the `M`→`F` route, which ran back behind `M`, so the
+  separate-hierarchy layout was drawn. The router now refuses that route, the
+  default layout certifies, and it is drawn instead. It is worse on every
+  measure: two crossings instead of one, 18 bends instead of 13 (7 with
+  `nodeSpacing: 20`), a non-canonical endpoint rate of 0.34 instead of 0.31,
+  8% more area, and 5,567 px of route instead of 5,067. Node `I` moves left
+  beside `Z`, and `H`→`I` now crosses `G`→`Z`. Candidate selection, which
+  takes the default layout once it certifies, is unchanged.
 
 - **A route that runs behind its own end node is no longer certified.** The
   layout check skipped a route's own source and target entirely, so a route
