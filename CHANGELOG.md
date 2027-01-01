@@ -616,9 +616,10 @@ read **Breaking changes** before upgrading.
   accessible title. It now draws what Mermaid draws. A line that is no statement
   of the family, such as `accTitle Sales` in a flowchart, is still the accessible
   title, and `verify` now says that Mermaid needs the colon
-  (`accessibility_missing_colon`). It also warns where Mermaid reads a name
-  `accTitle` or `accDescr` in mid-line as an accessibility line
-  (`A --> accDescr{x}`). A Class member such as `accTitle: String` is a member
+  (`accessibility_missing_colon`). After the header on its line
+  (`journey accTitle Sales`) it is read as on a line of its own. It also warns
+  where Mermaid reads a name `accTitle` or `accDescr` in mid-line as an
+  accessibility line (`A --> accDescr{x}`). A Class member such as `accTitle: String` is a member
   now; it became the diagram's title and left the class.
 
 - **`verify` reports a Sequence or Journey source it cannot read.** It threw on a

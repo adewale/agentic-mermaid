@@ -1,4 +1,5 @@
 import type { FamilyOperations } from '../agent/family-registry.ts'
+import { headerStatementAt } from '../mermaid-source-wrapper.ts'
 import { parseAccessibilityDirective } from './accessibility-directives.ts'
 import { withoutParserObservation } from './parser-observation.ts'
 import { RequestLocalMap } from './request-local.ts'
@@ -70,8 +71,25 @@ export function packedStatementLines(family: Family, lines: string[]): string[] 
 }
 
 /** Each accessibility line without a colon that is no statement of the
- * family, with the column its colon belongs at, and the family's `ends`. */
+ * family, with the column its colon belongs at, and the family's `ends`. A
+ * statement written on a family's header line is read on its own line, as
+ * every family reader gets it (`journey accTitle Sales`). */
 export function colonlessAccessibilityLines(lines: readonly string[], family: Family): { ends?: readonly number[]; found: Array<{ line: number; column: number }> } {
+  const header = family ? headerStatementAt(lines) : null
+  if (!header) return colonlessLines(lines, family)
+  const { line: at, header: end, statement } = header
+  const read = colonlessLines([...lines.slice(0, at), lines[at]!.slice(0, end), lines[at]!.slice(statement), ...lines.slice(at + 1)], family)
+  // Back to the authored lines: the header line holds both of its parts.
+  const authored = (line: number) => line > at ? line - 1 : line
+  let ends: number[] | undefined
+  if (read.ends) {
+    ends = lines.map((_, line) => line)
+    read.ends.forEach((end, line) => { ends![authored(line)] = Math.max(ends![authored(line)]!, authored(end)) })
+  }
+  return { ends, found: read.found.map(({ line, column }) => line === at + 1 ? { line: at, column: statement + column } : { line: authored(line), column }) }
+}
+
+function colonlessLines(lines: readonly string[], family: Family): { ends?: readonly number[]; found: Array<{ line: number; column: number }> } {
   const { ends, statements } = readFamily(family, lines)
   const found: Array<{ line: number; column: number }> = []
   if (!statements) return { ends, found }

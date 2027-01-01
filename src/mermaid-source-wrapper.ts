@@ -117,28 +117,39 @@ function headerWithStatement(line: string): { readonly header: string; readonly 
   return header === undefined ? null : { header, length: header.length }
 }
 
-/** Move a statement written on the header line onto a line of its own, as
- * Mermaid reads it, so every family reader sees the header alone. */
-export function splitHeaderStatement(body: string): string {
-  const lines = body.split(/\r\n?|\n/)
+/** Where a statement written on the header line starts: the header line's
+ * index in `lines`, the length of the header it keeps, and the column the
+ * statement's own line starts at. Null where nothing moves. */
+export function headerStatementAt(lines: readonly string[]): { readonly line: number; readonly header: number; readonly statement: number } | null {
   const at = lines.findIndex(line => line.trim() !== '' && !line.trim().startsWith('%%'))
   const read = at < 0 ? null : headerWithStatement(lines[at]!)
   const statement = read ? lines[at]!.slice(read.length) : ''
-  if (!read || !statement.trim()) return body
+  if (!read || !statement.trim()) return null
   // Mermaid rejects these, so they stay on the header line, unread, as
   // before: a direction on an ER or State header line (its `.*direction`
   // rule takes the whole line) and a gitGraph direction without its `:`.
-  if (/^\s*(?:erDiagram|stateDiagram)/i.test(read.header) && /direction\s+(?:TB|BT|LR|RL)/i.test(statement)) return body
-  if (/^\s*gitGraph\s+(?:LR|TB|BT)$/i.test(read.header)) return body
+  if (/^\s*(?:erDiagram|stateDiagram)/i.test(read.header) && /direction\s+(?:TB|BT|LR|RL)/i.test(statement)) return null
+  if (/^\s*gitGraph\s+(?:LR|TB|BT)$/i.test(read.header)) return null
   // State also moves a statement after `;`, which pinned Mermaid rejects; the
   // State reader keeps the `;` as a separator and verify reports it. After a
   // header's `:` no space is needed (`gitGraph:commit`).
   const stateSemicolon = /^\s*stateDiagram/i.test(read.header) && /^[^\S\r\n]*;/.test(statement)
   const quadrantSemicolon = /^\s*quadrantChart/i.test(read.header) && /^[^\S\r\n]*;/.test(statement)
   const separated = read.header.endsWith(':') ? /^[^\S\r\n]*(?!%%)\S/ : /^[^\S\r\n]+(?!%%)\S/
-  if (!stateSemicolon && !quadrantSemicolon && !separated.test(statement)) return body
+  if (!stateSemicolon && !quadrantSemicolon && !separated.test(statement)) return null
   // A Mindmap root keeps its leading whitespace, which is its level.
-  lines.splice(at, 1, lines[at]!.slice(0, read.length), /^\s*mindmap/i.test(read.header) ? statement.trimEnd() : quadrantSemicolon ? statement.replace(/^[^\S\r\n]*;/, '').trim() : statement.trim())
+  const lead = /^\s*mindmap/i.test(read.header) ? 0 : (quadrantSemicolon ? /^[^\S\r\n]*;\s*/ : /^\s*/).exec(statement)![0].length
+  return { line: at, header: read.length, statement: read.length + lead }
+}
+
+/** Move a statement written on the header line onto a line of its own, as
+ * Mermaid reads it, so every family reader sees the header alone. */
+export function splitHeaderStatement(body: string): string {
+  const lines = body.split(/\r\n?|\n/)
+  const found = headerStatementAt(lines)
+  if (!found) return body
+  const line = lines[found.line]!
+  lines.splice(found.line, 1, line.slice(0, found.header), line.slice(found.statement).trimEnd())
   return lines.join('\n')
 }
 
