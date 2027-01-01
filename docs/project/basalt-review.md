@@ -7476,3 +7476,22 @@ receipt freezing and admit-once changes were judged sound. Pre-merge findings ar
 - **How to confirm:** label, note and relation-label rows with the literal shown and no throw or
   `INTERNAL_ERROR`, failing at `9f587cc56`.
 - **Response:** assigned to `basalt/reference-reading-3`.
+
+### R108-2. Important (introduced by `c921ad179`, pre-merge). Batch verify parses every source twice
+- **Where:** the batch verify line in `src/cli/index.ts`; `verifySummaryPayload` in
+  `src/mcp/source-tools.ts` (already twice before the change).
+- **Claim:** the classification that made batch and per-file verify agree added a second full parse after
+  verify's own, about 13% of a verify line on the real diagrams, on the path the new docs name as fast.
+- **Response:** Fixed in `320b15a67`: `verifyParsedSource` takes the source with the parse already done;
+  batch verify and `verifySummaryPayload` classify one parse and hand it on (2 parses to 1; output identical
+  over 667 sources; 11% faster in one process).
+
+### R108-3. Important (documentation introduced by `729f86222`, pre-merge). Batch SVG ids depend on line
+- **Where:** the batch render `idPrefix` in `src/cli/index.ts`; the new batch docs.
+- **Claim:** batch SVG ids are prefixed `d<line>-` even when the caller names a prefix, so the same diagram
+  gives different bytes at different positions, and a CI job writing SVG files through the documented
+  recipe would rewrite every later file when one is added.
+- **Response:** Fixed in `3022482ee`: a caller's `idPrefix` is used as given (without one, ids stay
+  namespaced by line for one page); the docs say workflows writing one SVG per file pass a prefix, and the
+  recipe derives one from the path. CI machine 2 then found the render recipe left a `null` file and stopped
+  at a broken diagram; fixed in `e436b5655`.
