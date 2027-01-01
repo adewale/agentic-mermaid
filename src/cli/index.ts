@@ -13,9 +13,12 @@ import type { SourceEditPreservation } from '../agent/source-projection.ts'
 // ============================================================================
 
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, fstatSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync, type Stats } from 'node:fs'
+import { existsSync, fstatSync, mkdtempSync, readFileSync, statSync, watch, writeFileSync, type Stats } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { detectColorMode } from '../ascii/ansi.ts'
+import type { ColorMode } from '../ascii/types.ts'
+import { CLI_STDOUT_TTY_ENV } from './deadline.ts'
 import { DESCRIBE_FORMATS, describeMermaid, describeMermaidTree, isDescribeFormat } from '../agent/describe.ts'
 import { describeMermaidFacts } from '../agent/facts.ts'
 import type { BuiltinFamilyId, FamilyConformanceReport } from '../agent/families.ts'
@@ -170,30 +173,14 @@ export function runPreparedCli({ args, json }: PreparedCli): number | Promise<nu
   }
 }
 
-/** Write an --output file whole or not at all: a regular file (or a new
- * path) is replaced by renaming a complete sibling, so a deadline kill cannot
- * leave it truncated. Devices, pipes and symlinks are written in place, and a
- * name for this process's stdout writes to the stream: under the deadline
- * supervisor stdout is a socket, which cannot be opened by name. */
+/** Write an --output file in place. A name for this process's stdout
+ * (/dev/stdout) writes to the stream instead: under the deadline supervisor
+ * stdout is a socket, which cannot be opened by name. */
 function writeOutputFile(path: string, data: string | Uint8Array): void {
-  let existing: Stats | undefined
-  try { existing = lstatSync(path) } catch { /* a new file */ }
-  if (existing && !existing.isFile()) {
-    let target: Stats | undefined, stdout: Stats | undefined
-    try { target = statSync(path); stdout = fstatSync(1) } catch { /* a dangling link or no stdout */ }
-    if (target && stdout?.isSocket() && target.dev === stdout.dev && target.ino === stdout.ino) process.stdout.write(data)
-    else writeFileSync(path, data)
-    return
-  }
-  const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`)
-  try {
-    writeFileSync(temporary, data)
-    if (existing) chmodSync(temporary, existing.mode & 0o7777)
-    renameSync(temporary, path)
-  } catch (error) {
-    rmSync(temporary, { force: true })
-    throw error
-  }
+  let target: Stats | undefined, stdout: Stats | undefined
+  try { target = statSync(path); stdout = fstatSync(1) } catch { /* a new file or no stdout */ }
+  if (target && stdout?.isSocket() && target.dev === stdout.dev && target.ino === stdout.ino) process.stdout.write(data)
+  else writeFileSync(path, data)
 }
 
 function reportCliFailure(args: ParsedArgs, json: boolean, e: unknown): number {
@@ -421,6 +408,13 @@ export interface RenderFormatResult {
   receipt: RenderRequestReceipt
 }
 
+/** Terminal colour follows the terminal the output reaches. Under the
+ * deadline supervisor stdout is a socket, so the supervisor says whether its
+ * own stdout is a terminal; TERM, COLORTERM and NO_COLOR keep their rules. */
+function cliColorMode(): ColorMode {
+  return detectColorMode({ isTTY: process.stdout.isTTY || process.env[CLI_STDOUT_TTY_ENV] === '1' })
+}
+
 export function renderSourceToFormatWithReceipt(source: string, format: string, opts: RenderFormatOptions = {}): RenderFormatResult {
   preflightCliRenderableSource(source)
   return renderPreflightedSourceToFormatWithReceipt(source, format, opts)
@@ -446,7 +440,7 @@ function renderPreflightedSourceToFormat(source: string, format: string, opts: R
   const descriptor = renderOutputForCliFormat(format)
   if (!descriptor) throw new Error(`unsupported render format: ${format}`)
   if (descriptor.id === 'ascii' || descriptor.id === 'unicode') {
-    const rendered = renderMermaidASCIIWithReceipt(source, { ...sharedOptions, useAscii: descriptor.id === 'ascii', targetWidth })
+    const rendered = renderMermaidASCIIWithReceipt(source, { ...sharedOptions, useAscii: descriptor.id === 'ascii', targetWidth, colorMode: cliColorMode() })
     return { output: rendered.text, receipt: rendered.receipt }
   }
   if (descriptor.id === 'layout') {

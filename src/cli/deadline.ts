@@ -22,6 +22,10 @@ const MAX_TIMEOUT_SECONDS = Math.floor(0x7fffffff / 1000)
  * command in-process. */
 export const CLI_DEADLINE_CHILD_ENV = 'AM_CLI_DEADLINE_CHILD'
 
+/** Set to 1 in that child when the supervisor's stdout is a terminal: the
+ * child's own stdout is a socket, and terminal colour follows the terminal. */
+export const CLI_STDOUT_TTY_ENV = 'AM_CLI_STDOUT_TTY'
+
 /** The deadline for a prepared command in milliseconds, undefined for none,
  * or the argument error to report. `--watch` keeps running by design and
  * takes no deadline. */
@@ -52,7 +56,7 @@ export interface DeadlineHost {
   spawn(command: string, args: string[], options: { stdio: ['inherit', 'pipe', 'inherit']; env: NodeJS.ProcessEnv }): DeadlineChild
   setTimeout(callback: () => void, ms: number): unknown
   clearTimeout(timer: unknown): void
-  stdout: { write(data: string | Uint8Array, callback?: () => void): unknown }
+  stdout: { readonly isTTY?: boolean; write(data: string | Uint8Array, callback?: () => void): unknown }
   stderr: { write(data: string): unknown }
 }
 
@@ -92,7 +96,10 @@ export function runCliWithDeadline(argv: readonly string[], command: string, tim
     }
     let child: DeadlineChild
     try {
-      child = host.spawn(process.execPath, [...entry, ...argv], { stdio: ['inherit', 'pipe', 'inherit'], env: { ...process.env, [CLI_DEADLINE_CHILD_ENV]: '1' } })
+      const env: NodeJS.ProcessEnv = { ...process.env, [CLI_DEADLINE_CHILD_ENV]: '1' }
+      if (host.stdout.isTTY) env[CLI_STDOUT_TTY_ENV] = '1'
+      else delete env[CLI_STDOUT_TTY_ENV]
+      child = host.spawn(process.execPath, [...entry, ...argv], { stdio: ['inherit', 'pipe', 'inherit'], env })
     } catch (error) {
       startFailure(error)
       return

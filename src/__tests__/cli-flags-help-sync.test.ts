@@ -7,12 +7,14 @@
 
 import { describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { EventEmitter } from 'node:events'
+import { linkSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { BOOLEAN_FLAGS, COMMAND_FLAGS, COMMAND_HELP, COMMAND_POSITIONALS, FLAG_SPECS, flagEnabled, flagValue, GLOBAL_USAGE, parseArgs, runCli } from '../cli/index.ts'
 import { parseFlagsBlock } from './helpers/cli-flag-parsing.ts'
 import { captureCli, captureCliAsync } from './helpers/cli-capture.ts'
 import { runAmCli } from '../cli/run-entrypoint.ts'
+import { CLI_STDOUT_TTY_ENV, runCliWithDeadline, type DeadlineHost } from '../cli/deadline.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
 
 const temp = useTempDirs('am-flags-')
@@ -135,9 +137,9 @@ describe('command-specific flag validity', () => {
 })
 
 describe('--timeout deadline', () => {
-  const am = (args: string[], input?: string) => {
+  const am = (args: string[], input?: string, env?: NodeJS.ProcessEnv) => {
     const started = Date.now()
-    const result = spawnSync(process.execPath, [join(import.meta.dir, '..', '..', 'bin', 'am.ts'), ...args], { input, encoding: 'utf8', timeout: 30_000 })
+    const result = spawnSync(process.execPath, [join(import.meta.dir, '..', '..', 'bin', 'am.ts'), ...args], { input, encoding: 'utf8', timeout: 30_000, env })
     return { status: result.status, stdout: result.stdout, stderr: result.stderr, elapsed: Date.now() - started }
   }
 
@@ -164,6 +166,45 @@ describe('--timeout deadline', () => {
     const result = am(['render', file, '--format', 'ascii', '--output', '/dev/stdout', '--timeout', '30'])
     expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' })
     expect(result.stdout).toContain('| A |')
+  }, 30_000)
+
+  test.each([true, false])('the supervised child learns whether the terminal is its stdout (%p)', async isTTY => {
+    let env: NodeJS.ProcessEnv | undefined
+    const child = Object.assign(new EventEmitter(), { stdout: null, kill: () => true })
+    const host: DeadlineHost = {
+      spawn: (_command, _args, options) => { env = options.env; queueMicrotask(() => child.emit('close', 0, null)); return child },
+      setTimeout: () => 0, clearTimeout: () => {},
+      stdout: { isTTY, write: () => true }, stderr: { write: () => true },
+    }
+    // The flag is the supervisor's own fact: set only for a terminal, and an
+    // inherited one does not outlive a supervisor whose stdout is not one.
+    const inherited = process.env[CLI_STDOUT_TTY_ENV]
+    if (isTTY) delete process.env[CLI_STDOUT_TTY_ENV]
+    else process.env[CLI_STDOUT_TTY_ENV] = '1'
+    try { expect(await runCliWithDeadline(['render', 'x.mmd'], 'render', 1_000, false, host)).toBe(0) }
+    finally { if (inherited === undefined) delete process.env[CLI_STDOUT_TTY_ENV]; else process.env[CLI_STDOUT_TTY_ENV] = inherited }
+    expect(env?.[CLI_STDOUT_TTY_ENV]).toBe(isTTY ? '1' : undefined)
+  })
+
+  test('a child told its output reaches a terminal colours terminal text by TERM', () => {
+    const file = temp.file('coloured.mmd', 'flowchart TD\nA --> B\n')
+    const { NO_COLOR: _noColor, COLORTERM: _colorTerm, AM_CLI_STDOUT_TTY: _flag, ...env } = process.env
+    const coloured = am(['render', file, '--format', 'unicode', '--timeout', '0'], undefined, { ...env, TERM: 'xterm-256color', [CLI_STDOUT_TTY_ENV]: '1' })
+    expect(coloured.status).toBe(0)
+    expect(coloured.stdout).toContain('\x1b[')
+    const plain = am(['render', file, '--format', 'unicode', '--timeout', '0'], undefined, { ...env, TERM: 'xterm-256color' })
+    expect(plain.stdout).not.toContain('\x1b[')
+  }, 30_000)
+
+  test('--output writes the file in place, so a hard link keeps both names on the new output', () => {
+    const file = temp.file('in-place.mmd', 'flowchart TD\nA --> B\n')
+    const output = temp.file('in-place.txt', 'old output\n'), alias = `${output}.link`
+    linkSync(output, alias)
+    const result = am(['render', file, '--format', 'ascii', '--output', output])
+    expect(result.status).toBe(0)
+    expect(statSync(output).nlink).toBe(2)
+    expect(readFileSync(alias, 'utf8')).toContain('| A |')
+    expect(readFileSync(alias, 'utf8')).toBe(readFileSync(output, 'utf8'))
   }, 30_000)
 
   test('rejects malformed values, commands without layout, and --watch', () => {
