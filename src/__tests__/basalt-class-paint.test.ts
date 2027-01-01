@@ -82,8 +82,8 @@ test('a class relationship\'s two markers stand apart in a look that scales them
 // markers apart (the 2.6 and 4 lines below certify), so a cover is drawn
 // where the markers are not admitted: hand-drawn with a note, whose two
 // 5-wide heads on Animal's face overlap and the later one's fill hides the
-// earlier one's base stroke. The paint proof finds it (one connector
-// paints its start marker before its end marker), and report layout safety
+// earlier one's base stroke. The paint proof finds it (a later opaque
+// endpoint-marker fill covers the stroke of a distinct marker), and report layout safety
 // draws the layout recorded as uncertified while strict refuses it as the
 // paint refusal, at rounded and square bends alike, on SVG and layout JSON,
 // never as an engine defect (review R78-1); the layout receipt reads the

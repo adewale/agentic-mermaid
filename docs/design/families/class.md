@@ -244,9 +244,10 @@ and mapped through `directionToElk`. Default stays TB. RenderOptions
 The layer gap is never less than a relationship's two drawn markers, as the
 look scales them, plus one visible shaft between them (`terminalDemands` in
 `src/basalt/families/class/place.ts`, from the same painted marker bounds the
-paint certificate pairs markers by): official Class #14 in
-`accessible-high-contrast` draws its two 2.6-wide inheritance heads 82px
-apart, not across 60px.
+paint certificate pairs markers by), even when the caller sets a smaller
+`layerSpacing`: official Class #14 in `accessible-high-contrast` places
+Animal and Zebra 82px apart instead of 60px, so its two 2.6-wide inheritance
+heads stand one shaft apart instead of overlapping.
 
 The agent body does NOT model `direction` (a `direction` line keeps the body
 opaque); rendering honors it regardless because layout reads the render
