@@ -9,6 +9,12 @@
 
 import { join } from 'node:path'
 
+/** Upstream's entity markers (`ﬂ°°123¶ß`, `ﬂ°name¶ß`) in text its DB holds,
+ * spelled back as the `#…;` codes they came from. */
+export function fromEntityMarkers(text: string): string {
+  return text.replace(/ﬂ°°(\d+)¶ß|ﬂ°(\w+)¶ß/g, (_token, numeric: string | undefined, named: string | undefined) => `#${numeric ?? named};`)
+}
+
 export interface UpstreamFlowchartVertex {
   id: string
   text: string

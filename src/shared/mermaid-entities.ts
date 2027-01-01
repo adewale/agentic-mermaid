@@ -86,20 +86,13 @@ function stripEntityPrepassSemicolon(line: string, keyword: string): string {
  * authored `ﬂ°`, which would open a marker, is held as the empty marker
  * `ﬂ°¶ß`, so authored text shaped like a marker (`ﬂ°°65¶ß`) is text and
  * never the code it would spell to upstream, which reads it as `#65;`
- * (docs/project/divergences.md). Apply it once: projectEntityMarkers and
- * fromEntityMarkers are its inverses. */
+ * (docs/project/divergences.md). Apply it once: projectEntityMarkers
+ * shows what it marks. */
 export function toEntityMarkers(text: string): string {
   return (text.includes('ﬂ°') ? text.replaceAll('ﬂ°', 'ﬂ°¶ß') : text).replace(ENTITY_CODE_RE, token => {
     const inner = token.slice(1, -1)
     return /^\+?\d+$/.test(inner) ? `ﬂ°°${inner}¶ß` : `ﬂ°${inner}¶ß`
   })
-}
-
-/** Spell markers back as the `#…;` codes they came from, and an escaped
- * opener as the `ﬂ°` it holds, for a grammar that must read markers (YAML,
- * where a bare `#` starts a comment) but hands the text on in authored form. */
-export function fromEntityMarkers(text: string): string {
-  return text.replace(ENTITY_MARKER_RE, (_token, numeric: string | undefined, named: string | undefined) => named === '' ? 'ﬂ°' : `#${numeric ?? named};`)
 }
 
 const NAMED_ENTITY: Readonly<Record<string, string>> = { '"': 'quot', '&': 'amp', '<': 'lt', '>': 'gt' }

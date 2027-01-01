@@ -36,7 +36,7 @@ import { classInterfaceSide, createClassInterfaceAllocator } from '../class/inte
 import { appendClassName } from '../shared/graph-classes.ts'
 import type { ClassStatementNode } from '../class/parser.ts'
 import type { ClassMember } from '../class/types.ts'
-import { CLASS_LINK_TEXT_AFTER_QUOTE, classCommentRejections, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassDrawing, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, shownAuthoredRelationText, shownClassMember, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
+import { CLASS_LINK_TEXT_AFTER_QUOTE, classCommentRejections, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassDrawing, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, shownAuthoredRelationText, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
 import { classTextLabel, hasClassDirectionToken, memberToString, showClassText, writeClassText } from '../class/text.ts'
 import { toMermaidLines } from '../mermaid-source-wrapper.ts'
 import { parseAccessibilityDirective, scanAccessibilityDirectives, statementEndAt, withAccessibilityFields } from '../shared/accessibility-directives.ts'
@@ -1584,11 +1584,11 @@ export function verifyClass(body: ClassBody, opts: VerifyOptions): LayoutWarning
   for (const c of body.classes) {
     if (c.label) overflow(c.id, resolveLabelContent(c.label, c.labelContent))
     for (let i = 0; i < c.members.length; i++) {
-      // Measured as the drawing shows it (shownClassMember).
+      // Measured as the drawing shows it (memberToString of the marked member).
       const marked = toCharacterReferenceMarkers(c.members[i]!)
       const annotation = parseClassBodyAnnotationToken(marked)
       const member = annotation === null ? parseClassMember(marked) : null
-      const text = annotation !== null ? `<<${showClassText(annotation)}>>` : member ? memberToString(shownClassMember(member.member)) : ''
+      const text = annotation !== null ? `<<${showClassText(annotation)}>>` : member ? memberToString(member.member) : ''
       overflow(`${c.id}#m${i}`, prepareDisplayText(text, 'literal'))
     }
   }
@@ -1626,8 +1626,7 @@ function writeClassLinkText(text: string): string {
   return writeControlReferences(text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/[\t\n\r]/g, character => `&#${character.charCodeAt(0)};`))
 }
 
-/** A member's source text as the drawing reads it (shownClassMember). */
+/** A member's source text as the drawing holds it: marked. */
 function shownMember(text: string): ClassMember | undefined {
-  const parsed = parseClassMember(toCharacterReferenceMarkers(text))
-  return parsed ? shownClassMember(parsed.member) : undefined
+  return parseClassMember(toCharacterReferenceMarkers(text))?.member
 }

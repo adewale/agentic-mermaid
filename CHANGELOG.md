@@ -642,9 +642,12 @@ read **Breaking changes** before upgrading.
   `"A&#35;B"` and `"A&ﬂ°°35¶ßB"` were one slice. A Class relation label
   holds the text it shows, as a note does: `A --> B : uses &lt;T&gt;` is
   typed `uses <T>` (it was `uses &lt;T&gt;`, and `uses &#60;T&#62;` after
-  writing), and is written `uses <T>`. A `#` a reference spells in a Class
-  member is shown once: `+x&#35;59;y int` was drawn `x;y int`, and a tilde
-  a reference spells is no generic bracket. Writers read back what they
+  writing), and is written `uses <T>`; white space at its edges and a
+  control are written as references (`&#160;x`, `a&#11;b`). A Class member
+  is read once: `+x&#35;59;y int` was drawn `x;y int`, and a tilde a code or
+  reference spells is no generic bracket. `parseClassDiagram` and the layout
+  JSON hold each member field as it shows, its codes and references read
+  (`+&#126;T&#126;` is named `~T~`, `+x#59;y` is named `x;y`). Writers read back what they
   write: a space beside a line break in a Quadrant or Radar title was
   written raw and dropped on reading (`title q &#10;z`), and a text `\n`
   (`&#92;n`) was written raw and read back as a line break; both are written
@@ -652,9 +655,13 @@ read **Breaking changes** before upgrading.
   `#amp;`, and now reads it back as `&` (`A["&%-"]` was read back as
   `#amp;%-`). The Quadrant writer no longer writes the `%%` of a title as a
   comment line after the diagram (`title a %% b`). A Flowchart or Swimlane
-  node named `accDescr` or `accTitle` that the writer declares is declared
-  after an `&`, where Mermaid reads no accessibility line; verify reported
-  it lost (`CONTENT_DROPPED_ON_ROUNDTRIP`) inside a subgraph or lane. The
+  node named `accDescr` whose bracket shape would read as an accessibility
+  line (`accDescr{x}`) is written `accDescr@{ shape: diam, label: "x" }`,
+  which pinned Mermaid reads: such a node in a subgraph or lane was written
+  as an accessibility line and reported lost
+  (`CONTENT_DROPPED_ON_ROUNDTRIP`), and `add_node` refused it. Unquoted
+  XYChart text reads its entity codes as quoted text does
+  (`x-axis [X#35;Y]` draws `X#Y`; it drew `X#35;Y`). The
   terminal reads Quadrant, Radar and XYChart text as the drawing does,
   spaces and tabs beside a line break included. Class, Gantt task, Timeline
   and XYChart text reads its entity codes and its references in one pass:

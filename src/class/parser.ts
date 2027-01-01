@@ -12,7 +12,7 @@ import { parseClassLikeStyleDeclarations, parseClassLikeStyleProps } from '../sh
 import { mergeStyleProps } from '../shared/style-props.ts'
 import { locateSyntaxError, MermaidSyntaxError, syntaxError } from '../shared/syntax-error.ts'
 import { classInterfaceSide, createClassInterfaceAllocator } from './interface-occurrences.ts'
-import { classTextLabel, memberFieldText, showClassText } from './text.ts'
+import { classTextLabel, showClassText } from './text.ts'
 import type { ClassDiagram, ClassMember, ClassNamespace, ClassNode, ClassRelationship, RelationshipType } from './types.ts'
 
 // ---- Shared namespace grammar ----------------------------------------------
@@ -1017,14 +1017,16 @@ export function readClassDrawingLines(lines: readonly string[]): ClassDiagram {
 /** A marked value shown, where a line break reads as a space. */
 const shown = (text: string): string => projectCharacterReferenceMarkers(text)
 
-/** A member the drawing reads: each of its text fields as memberToString
- * reads it (memberFieldText), so each is shown once. */
+/** A drawing member as a host reads it: each of its marked text fields read
+ * once, its entity codes and references in one pass (showClassText). The
+ * drawing keeps the marked member: memberToString pairs its generic tildes
+ * before it is read, so a tilde a code or reference spells is no bracket. */
 export function shownClassMember(member: ClassMember): ClassMember {
   const out: Record<string, unknown> = { ...member }
-  for (const [key, value] of Object.entries(out)) if (typeof value === 'string') out[key] = memberFieldText(value)
-  // memberToString reads the visibility off the source text by its length.
+  for (const [key, value] of Object.entries(out)) if (typeof value === 'string' && key !== 'visibility') out[key] = showClassText(value)
+  // The visibility is authored syntax at the start of the source text.
   const { visibility, sourceText } = member
-  if (visibility && sourceText?.startsWith(visibility)) out.sourceText = visibility + memberFieldText(sourceText.slice(visibility.length))
+  if (visibility && sourceText?.startsWith(visibility)) out.sourceText = visibility + showClassText(sourceText.slice(visibility.length))
   return out as unknown as ClassMember
 }
 
@@ -1047,7 +1049,12 @@ export function shownAuthoredRelationText(label: string, content: LabelContent |
  * Expects the first line to be "classDiagram".
  */
 export function parseClassDiagram(lines: readonly string[]): ClassDiagram {
-  return readClassDrawingLines(lines)
+  return shownClassMembers(readClassDrawingLines(lines))
+}
+
+/** A drawing's diagram as a host reads it: each member shown (shownClassMember). */
+export function shownClassMembers<T extends ClassDiagram>(diagram: T): T {
+  return { ...diagram, classes: diagram.classes.map(node => ({ ...node, attributes: node.attributes.map(shownClassMember), methods: node.methods.map(shownClassMember) })) }
 }
 
 /** The drawing's grammar, over lines that hold each reference as a marker.
@@ -1118,9 +1125,9 @@ function readMarkedClassDiagram(lines: string[]): ClassDiagram {
     return path
   }
   const addMember = (node: ClassNode, text: string): void => {
+    // The member is held marked: memberToString shows it once.
     const member = parseClassMember(text)
     if (member) {
-      member.member = shownClassMember(member.member)
       ;(member.isMethod ? node.methods : node.attributes).push(member.member)
       if (parserObservationActive('class')) observeParserMutation('class', 'add-member', { id: node.id, method: member.isMethod, member: member.member })
     }

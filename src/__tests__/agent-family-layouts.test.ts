@@ -16,7 +16,7 @@ import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import type { RenderedLayout } from '../agent/index.ts'
-import { layoutCertificateProof, layoutMermaid, layoutMermaidWithReceipt, measureQuality, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithReceipt, renderMermaidSVGWithReceipt, serializeMermaid, verifyMermaid } from '../agent/index.ts'
+import { applyOps, layoutCertificateProof, layoutMermaid, layoutMermaidWithReceipt, measureQuality, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithReceipt, renderMermaidSVGWithReceipt, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
@@ -709,7 +709,11 @@ describe('a layout call parses its source only to read it', () => {
       'pie\n  "xM" : 1', 'journey\n  section s\n    xM: 5: Me', 'timeline\n  2025 : xM', 'xychart-beta\n  title "xM"\n  x-axis [a, b]\n  bar [1, 2]', 'kanban\n  Todo\n    t[xM]',
       'C4Context\n  Person(p, "xM")', 'gantt\n  dateFormat YYYY-MM-DD\n  title xM\n  section s\n  T :a1, 2026-01-01, 1d', 'gantt\n  dateFormat YYYY-MM-DD\n  xM :a1, 2026-01-01, 1d',
       'mindmap\n  root[xM]', 'treemap-beta\n  "xM": 1', 'ishikawa-beta\n  xM', 'block-beta\n  A["xM"]', 'quadrantChart\n  title xM', 'gitGraph\n  commit id:"xM"',
+      // Unquoted XYChart text too.
+      'xychart-beta\n  title xM\n  x-axis [a, b]\n  bar [1, 2]', 'xychart-beta\n  x-axis [xM, b]\n  bar [1, 2]', 'xychart-beta\n  x-axis xM [a, b]\n  bar [1, 2]',
+      'xychart-beta\n  x-axis [a, b]\n  y-axis xM 0 --> 5\n  bar [1, 2]', 'xychart-beta\n  x-axis [a, b]\n  bar xM [1, 2]',
     ].map(source => [source.replace('xM', 'x\uFB02\u00B0\u00B065\u00B6\u00DFy'), 'x\uFB02\u00B0\u00B065\u00B6\u00DFy']),
+    ['xychart-beta\n  title x\uFB02\u00B0\u00B6\u00DFy\n  x-axis [a, b]\n  bar [1, 2]', 'x\uFB02\u00B0\u00B6\u00DFy'],
     // Entity codes and reference markers are read in one pass: a code that
     // spells the marker's opener before authored `¤41¶ß` makes no marker.
     ...[
@@ -722,6 +726,8 @@ describe('a layout call parses its source only to read it', () => {
     // follows it, it is no entity code.
     ['classDiagram\n  class A {\n    +x&#35;59;y int\n  }', 'x#59;y int'],
     ['classDiagram\n  class A {\n    +f(a&#35;60;b) int\n  }', 'f(a#60;b)'],
+    // However far the code's `;` is from the `#`.
+    [`classDiagram\n  class A {\n    +x&#35;${'a'.repeat(48)};z\n  }`, `x#${'a'.repeat(48)};z`],
   ])('%j draws its reference as content', (source, text) => {
     const svg = renderMermaidSVGWithReceipt(source).svg
     const texts = (drawn: string) => [...drawn.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
@@ -930,6 +936,9 @@ describe('written source reads back to the same body', () => {
     ['quadrant title percent signs', 'quadrantChart\n  title a %% b\n  "p": [0.3, 0.6]', body => body.title],
     // A relation label holds the text it shows, as a note does.
     ['class relation label shown text', 'classDiagram\n  A --> B : uses &lt;T&gt;', body => body.relations[0].label],
+    // The white space the reader trims from a relation label's edges, and a
+    // control, are written as references.
+    ...['&nbsp;x', 'x&#160;', '&#9;x', '&#x2003;x&#x3000;', '&#xFEFF;x', 'a&#11;b'].map((label): [string, string, (body: any) => unknown] => [`class relation label ${label}`, `classDiagram\n  A --> B : ${label}`, body => body.relations[0].label]),
     // Block writes a text `&` before `%` or a backtick as `#amp;`.
     ['block & before percent', 'block-beta\n  A["&%-"]', body => body.root.children[0].label],
     ['block & before backtick', 'block-beta\n  A["a&`b"]', body => body.root.children[0].label],
@@ -945,7 +954,8 @@ describe('written source reads back to the same body', () => {
       if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
       expect(parsed.value.body.kind).not.toBe('opaque')
       const output = serializeMermaid(parsed.value)
-      expect(/[\u2028\u2029]/.test(output)).toBe(false)
+      // No separator and no control but a line break or tab is written raw.
+      expect(/[\u2028\u2029\0-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(output)).toBe(false)
       const reread = parseMermaid(output)
       if (!reread.ok) throw new Error(JSON.stringify(reread.error))
       expect(typed(reread.value.body)).toEqual(typed(parsed.value.body))
@@ -958,6 +968,24 @@ describe('written source reads back to the same body', () => {
       expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'CONTENT_DROPPED_ON_ROUNDTRIP')).toEqual([])
     })
   }
+
+  // Mermaid reads `accDescr{` anywhere in a line as an accessibility line, so
+  // a node named accDescr with a brace shape is written `accDescr@{ shape: … }`.
+  it('a node an edit names accDescr is written in a form pinned Mermaid reads', async () => {
+    const written: string[] = []
+    for (const [source, parent] of [['flowchart LR\n  B', undefined], ['flowchart LR\n  subgraph S\n    B\n  end', 'S'], ['swimlane-beta\n  subgraph S\n    B\n  end', 'S']] as const) {
+      for (const shape of ['diamond', 'hexagon'] as const) {
+        const result = applyOps({ source, ops: [{ kind: 'add_node', id: 'accDescr', label: 'x', shape, ...(parent ? { parent } : {}) }, { kind: 'add_edge', from: 'B', to: 'accDescr' }] })
+        if (!result.ok) throw new Error(JSON.stringify(result))
+        expect(verifyMermaid(result.source).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX')).toEqual([])
+        written.push(result.source)
+      }
+    }
+    const upstream = startUpstreamMermaid()
+    try {
+      for (const output of written) expect({ output, accepted: await upstream.accepts(output) }).toEqual({ output, accepted: true })
+    } finally { upstream.close() }
+  })
 
   // A writer writes a character its field would read as syntax (a line
   // break, a `%%` that opens a comment or a directive, a `<br>` tag) as its

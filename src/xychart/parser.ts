@@ -390,8 +390,10 @@ function parseLeadingTextToken(text: string): { value: string; rest: string } | 
 
   const match = trimmed.match(/^([^\s]+)(?:\s+(.*))?$/)
   if (!match) return undefined
+  // Unquoted text is marked as quoted text is, once: its codes read as
+  // codes and authored marker-shaped text as text.
   return {
-    value: match[1]!,
+    value: toEntityMarkers(match[1]!),
     rest: (match[2] ?? '').trim(),
   }
 }
@@ -399,7 +401,7 @@ function parseLeadingTextToken(text: string): { value: string; rest: string } | 
 function parseDirectiveText(text: string): string | null {
   const trimmed = text.trim()
   if (!trimmed) return null
-  if (!trimmed.startsWith('"') && !trimmed.startsWith("'")) return trimmed
+  if (!trimmed.startsWith('"') && !trimmed.startsWith("'")) return toEntityMarkers(trimmed)
   const token = parseLeadingTextToken(trimmed)
   return token && token.rest.length === 0 ? token.value : null
 }

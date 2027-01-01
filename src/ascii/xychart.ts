@@ -80,7 +80,7 @@ function getSeriesColors(total: number, theme: AsciiTheme, palette?: string[]): 
 // ============================================================================
 
 export function renderXYChartTerminal(
-  text: string | readonly string[],
+  rows: readonly string[],
   config: AsciiConfig,
   colorMode: ColorMode,
   theme: AsciiTheme,
@@ -90,7 +90,7 @@ export function renderXYChartTerminal(
 ): TerminalArtifact {
   // Rows as the drawing's grammar reads them (familyParserLines), where a
   // quoted text runs onto the next row with its white space.
-  const parsed = parseXYChart(typeof text === 'string' ? text.split('\n').map(l => l.trim()).filter(l => l.length > 0 && !l.startsWith('%%')) : [...text])
+  const parsed = parseXYChart([...rows])
   const chart = resolved
     ? applyResolvedXYChartConfig(parsed, resolved.config, resolved.theme)
     : applyXYChartFrontmatterConfig(parsed, frontmatter)

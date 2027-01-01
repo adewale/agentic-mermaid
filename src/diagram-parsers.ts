@@ -6,7 +6,7 @@ import { parseAgentflow } from './agentflow/parser.ts'
 import { PeleError } from './usecase/grammar/support.ts'
 import { sourceLineStarts, sourcePointAt } from './shared/source-spans.ts'
 // Public, layout-free access to the same typed models used by the renderers.
-import { expandInlineNamespaceStatement, parseClassDrawing } from './class/parser.ts'
+import { expandInlineNamespaceStatement, parseClassDrawing, shownClassMembers } from './class/parser.ts'
 import { parseErDiagram as parseErLines } from './er/parser.ts'
 import { parseSequenceDrawing } from './sequence/drawing-source.ts'
 import { resolveSequenceConfig } from './sequence/config.ts'
@@ -79,7 +79,7 @@ function parseAtSource<T>(source: NormalizedMermaidSource, diagramType: 'class' 
 /** Parse complete Mermaid source, including front matter, without running layout. */
 export function parseClassDiagram(source: string) {
   const normalized = sourceFor(source, 'class', 'classDiagram')
-  return withFrontmatterTitle(withAccessibilityFields(parseAtSource(normalized, 'class', () => parseClassDrawing(normalized)), normalized.accessibility), normalized.frontmatter)
+  return withFrontmatterTitle(withAccessibilityFields(parseAtSource(normalized, 'class', () => shownClassMembers(parseClassDrawing(normalized))), normalized.accessibility), normalized.frontmatter)
 }
 
 /** Parse ER attributes into separate type, name, key and comment fields. */
