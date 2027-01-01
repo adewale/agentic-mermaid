@@ -20,7 +20,7 @@ import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts
 import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
-import { admitRenderOptions, captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
+import { admitRenderOptions, captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution, type AdmittedRenderOptionsView } from '../render-contract.ts'
 import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf, drawsCheckedScene } from '../scene/assertions.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
@@ -260,8 +260,9 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
   // below and the render itself read that copy. Options the render refuses
   // at admission are its refusal: nothing is drawn, and nothing reads them.
   let refusedOptions: { error: unknown } | undefined
+  let admittedOptions: AdmittedRenderOptionsView | undefined
   if (opts.renderOptions !== undefined) {
-    try { opts = { ...opts, renderOptions: admitRenderOptions(opts.renderOptions) } }
+    try { opts = { ...opts, renderOptions: admittedOptions = admitRenderOptions(opts.renderOptions) } }
     catch (error) { refusedOptions = { error }; opts = { ...opts, renderOptions: undefined } }
   }
   const positioned = memoizedVerificationArtifact(parsed.value, opts, typeof input === 'string' ? input : undefined, shared, refusedOptions)
@@ -275,7 +276,7 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
   try {
     if (refusedOptions) throw refusedOptions.error
     const authored = typeof input === 'string' ? input : serializeMermaid(parsed.value)
-    const source = normalizeMermaidSourceWithOverrides(authored, opts.renderOptions?.mermaidConfig ?? {})
+    const source = normalizeMermaidSourceWithOverrides(authored, admittedOptions?.mermaidConfig)
     // The structured Architecture body may omit its authored theme envelope.
     // Resolve the authored request here so verify sees the same selected
     // visual/theme precedence as the render waist, before structural tiers.

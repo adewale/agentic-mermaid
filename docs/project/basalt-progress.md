@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 13:20 UTC, by the integrator (owner's
+Updated 1 January 2027, about 15:00 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -85,6 +85,11 @@ the remaining lanes merge and the gates are measured again on the final head.
   `XML_NAMED_ENTITIES is not defined` at the first decoded entity
   (check:browser-lazy and E2E browser-site failed); readers import the table from
   `character-references.ts`, its owner.
+- **Merged 1 January 2027, about 15:00 UTC (`basalt/round-106`; suite 22,256
+  pass, 0 fail; digest unchanged):** review round 106's fixes: the uncertified
+  receipt is frozen where it is made and shared by reference (no brand), and
+  render options are admitted once, their copy typed as admitted (walks over the
+  config per render 5 to 2). Which admission rule applies waits for the owner.
 - **Open lanes:**
   - `basalt/route-own-end` (decision 114: beautiful-mermaid#25's E->H route):
     fixing review round 104; merge waits for the owner's decision on candidate

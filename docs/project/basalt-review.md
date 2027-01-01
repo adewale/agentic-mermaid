@@ -7345,3 +7345,34 @@ the integrator fixed them before merge.
 - **Response:** Fixed in `f3f9a0725`: `certificationProofComplete` in `paint-certification.ts`; the row uses a
   mindmap of 1,000 children, whose check runs out of its allowance: the asked layout misses and lays out
   once, and a plain call after it is still served. Dropping the completeness test fails the row.
+
+## Round 106 (1 January 2027, about 13:35-13:45 UTC, post-merge)
+
+Target: `b7ae54c8f` against `341752510`, the fix commits merged on the integrator's check without a round
+(`8684a91b4`, `3ea89a92b`, `05a48af2e`, `3f3e8665b`, `8e6dc3171` with `f3f9a0725`, `6fb46b975`). Reviewer A
+found nothing wrong: 657 real diagrams in two option sets give identical SVG cold, warm and after verify at
+both revisions (1,314 rows); 22 hostile RenderOptions get the same answer from render and verify; entity
+diagrams drawn through the lazy bundle match the source build. Reviewer B's two design findings survived.
+
+### R106-1. Important (introduced by `8684a91b4`). Two admission rules for one caller value
+- **Where:** `src/shared/json-config-admission.ts` `walkJsonConfig` (descriptor reads, refuses accessors,
+  hidden and symbol properties); `src/render-contract.ts` `admitRenderOptionsInput` and
+  `boundedImmutableJsonSnapshot` (ordinary reads); `validateSerializableRenderOptions`.
+- **Claim:** the render admits caller options with ordinary reads, as §4.5 states, while validation applies
+  the stricter descriptor rule, so `validateSerializableRenderOptions` refuses a `mermaidConfig` that SVG,
+  ASCII, layout and verify all draw (CI finding P was the first case). The render also re-walked its own
+  admitted copy five times per render.
+- **Response:** Second half fixed in `8b50b0adc`: render options are admitted once and the copy's type
+  (`JsonConfigAdmitted`) records it, so style preparation, the option schema, source normalisation and
+  frontmatter take it without walking (5 walks over `themeVariables` per cold render to 2; the one kept
+  checks the merged source and caller config, whose size each part alone does not bound). Which rule
+  admission uses (ordinary reads everywhere, or descriptor reads for registered-family parse results as
+  PR #646 chose) is an owner decision, pending.
+
+### R106-2. Minor (introduced by `3f3e8665b`). A "frozen by me" brand on the shared uncertified receipt
+- **Where:** `src/layout/uncertified-layout.ts` (`FROZEN_UNCERTIFIED`, `frozenUncertifiedLayout`).
+- **Claim:** sharing the receipt between cache hits used a WeakSet brand, the branded-snapshot pattern §4.5
+  removes; none of its four producers mutates it after building.
+- **Response:** Fixed in `1b970108b`: one constructor, `uncertifiedLayoutReceipt`, returns it frozen; all
+  four producers use it and every receipt shares it by reference; the brand is deleted. A deep walk over the
+  receipts of every uncertified real diagram (beautiful-mermaid#25) finds nothing unfrozen.

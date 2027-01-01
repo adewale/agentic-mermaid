@@ -314,6 +314,19 @@ export function assertJsonConfigAdmission(
   if (problems.length > 0) throw new JsonConfigAdmissionError(context, problems)
 }
 
+declare const JSON_CONFIG_ADMITTED: unique symbol
+/** Data that passed JSON/config admission, or a part or a JSON-value copy of
+ * such data: it is within every limit, so what takes it does not walk it
+ * again. The type is the guarantee; nothing checks it at run time. */
+export type JsonConfigAdmitted<T> = T & { readonly [JSON_CONFIG_ADMITTED]: true }
+
+/** Admit `value` under the strict rule, or throw: the one way data becomes
+ * `JsonConfigAdmitted`, apart from the render options' own admission. */
+export function admitJsonConfig<T>(value: T, context: string): JsonConfigAdmitted<T> {
+  assertJsonConfigAdmission(value, context)
+  return value as JsonConfigAdmitted<T>
+}
+
 /**
  * Reject over-budget source config text and pathological flow nesting before a
  * YAML/fallback parser can create a recursively walked object. Braces inside

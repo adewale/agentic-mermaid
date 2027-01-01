@@ -439,7 +439,6 @@ import type { RenderOptions } from '../types.ts'
 import { collectActionRecords as collectRenderedActionRecords } from './analyze.ts'
 import { isBuiltinFamilyId } from './family-registry.ts'
 import { finishedFamilyLayout, FamilyLayoutError } from './family-layouts.ts'
-import { frozenUncertifiedLayout } from '../layout/uncertified-layout.ts'
 import { parseRegisteredMermaid as _parse } from './parse.ts'
 import { prepareRenderInput } from './render-input.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
@@ -517,7 +516,7 @@ function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOpti
   // An uncertified drawn layout is recorded as a graphical receipt records it
   // (owner decision 63), asked or not.
   const uncertified = finished.uncertifiedLayout
-  const receipt: import('../render-contract.ts').RenderRequestReceipt = uncertified ? Object.freeze({ ...evidence, uncertifiedLayout: frozenUncertifiedLayout(uncertified) }) : evidence
+  const receipt: import('../render-contract.ts').RenderRequestReceipt = uncertified ? Object.freeze({ ...evidence, uncertifiedLayout: uncertified }) : evidence
   return {
     layout: diagram ? enrichRenderedLayout(diagram, familyLayout, layoutOptions) : familyLayout,
     // The certificate is read when the receipt's field is (plan decision 45),
