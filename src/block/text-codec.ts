@@ -1,3 +1,4 @@
+import { writeControlReferences } from '../shared/character-references.ts'
 import { encodeMermaidAuthoredEntities } from '../shared/mermaid-entities.ts'
 
 /** Normalize only grammar escapes that cannot introduce a formatting tag or
@@ -11,5 +12,5 @@ export function readBlockText(authored: string): string {
 export function writeBlockText(authored: string): string {
   // Percent signs protect Mermaid's pre-grammar directive scanner; a leading
   // backtick would select the separate Markdown string token.
-  return encodeMermaidAuthoredEntities(authored, '"%`')
+  return writeControlReferences(encodeMermaidAuthoredEntities(authored, '"%`'))
 }

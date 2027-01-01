@@ -25,7 +25,7 @@ import { parseAccessibilityDirective, type ParsedAccessibilityDirective } from '
 import { stripTrailingComment, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { readGanttTaskLabel } from './task-text.ts'
 import { decodeXML } from 'entities'
-import { characterReferenceAt, decodeCharacterReferences } from '../shared/character-references.ts'
+import { characterReferences, decodeCharacterReferences } from '../shared/character-references.ts'
 import { parseTodayMarkerStyle } from './today-marker.ts'
 
 export const GANTT_TASK_TAGS: readonly GanttTaskTag[] = ['active', 'done', 'crit', 'milestone', 'vert']
@@ -161,16 +161,15 @@ const DIRECTIVE_RES = {
 const SEMICOLON_DIRECTIVE_RE = /^(?:dateFormat|axisFormat|tickInterval|excludes|includes)\s/i
 const FREE_TEXT_STATEMENT_RE = /^(?:(?:title|section|click|todayMarker|weekday|weekend)\b|acc(?:Title\s*:|Descr\s*[:{]))/i
 
-/** Where `;` ends the statement on `line`, or -1. */
 /** The first `;` at or after `from` that separates statements: not the
  * one ending a character reference, which is content (owner decision 110). */
 function separatorSemicolon(line: string, from: number): number {
-  for (let at = line.indexOf(';', from); at >= 0; at = line.indexOf(';', at + 1)) {
-    const code = /&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*)$/.exec(line.slice(Math.max(0, at - 40), at))
-    if (code === null || characterReferenceAt(line, at - code[0].length) === undefined) return at
-  }
+  const referenceEnds = line.includes('&') ? new Set(characterReferences(line).map(reference => reference.end - 1)) : undefined
+  for (let at = line.indexOf(';', from); at >= 0; at = line.indexOf(';', at + 1)) if (!referenceEnds?.has(at)) return at
   return -1
 }
+
+/** Where `;` ends the statement on `line`, or -1. */
 
 function ganttSemicolonEnd(line: string): number {
   if (SEMICOLON_DIRECTIVE_RE.test(line)) return separatorSemicolon(line, 0)

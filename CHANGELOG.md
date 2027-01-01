@@ -480,8 +480,7 @@ read **Breaking changes** before upgrading.
   event `Beta` on every surface, where the drawing read three texts; a
   reference in a title, section, period or event shows its character in the
   typed body and its written source too (`title R&amp;D` was written back as
-  `R#amp;amp;D` and drawn `R&amp;D`), and one spelling a control character
-  (`&#10;`) is refused as `#10;` is.
+  `R#amp;amp;D` and drawn `R&amp;D`).
   XYChart: `x-axis [Q1&#44; Q2, Q3]` has the two categories `Q1, Q2` and
   `Q3` on every surface, where the drawing read three, and a reference in
   unquoted text no longer ends a statement at its `;` (`title R&amp;D` was
@@ -502,7 +501,19 @@ read **Breaking changes** before upgrading.
   where verify said it was preserved but not drawn; a reference in quoted
   text shows its character once (`&eacute;` draws é, `&lt;br&gt;` draws the
   text `<br>`, not a line break), and one in an attribute type or name reads
-  as its character.
+  as its character. A bare name holds only references
+  the one reader reads: `A&foo;B` is refused, as Mermaid refuses it, where it
+  was drawn and reported as `er_name_reference`.
+  In every one of these families a reference to a control character or a
+  noncharacter refuses nothing, as Mermaid refuses none, where a Block label,
+  an XYChart, a Timeline and a Gantt task refused the whole diagram over one
+  (`&#9;` and `&#10;` included, which they used to draw). The typed body holds
+  the character; the drawing shows a tab as a space, a line break as a line
+  break where the field holds one (Timeline events, ER and Block labels) and
+  as a space elsewhere, another control as `?` and a noncharacter as U+FFFD,
+  as it shows one written raw. Every writer writes a control back as its
+  numeric reference, so its output holds no control its source did not: a
+  gitGraph `msg:"a&#27;[2Jb"` was written back with a raw escape sequence.
   Flowchart: an id that a `;` makes an entity code of for Mermaid
   (`&#32;A-->B`) is reported as an id Mermaid rejects
   (`flowchart_non_letter_id`), and the body is kept as written. A `click`

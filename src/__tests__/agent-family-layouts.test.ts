@@ -748,3 +748,54 @@ describe('a layout call parses its source only to read it', () => {
     }
   })
 })
+
+// A reference is content to every family's one reader, whatever it
+// spells: a control or a noncharacter is not refused. The typed body holds
+// what it spells (a line break read as a space in a field that holds no
+// line break); the drawing shows a tab as a space, another control as `?`
+// and a noncharacter as U+FFFD; the writer writes each control back as a
+// reference, so its output holds no control the source did not, and reads
+// back the same. Block's typed body holds its label as written.
+describe('a reference to any character is content in every family', () => {
+  const FIELDS: Array<[family: string, source: (text: string) => string, typed: (body: any) => string, lineBreaks: boolean]> = [
+    ['gitGraph', text => `gitGraph\n  commit tag:"${text}"`, body => body.commits[0].tags[0], false],
+    ['timeline', text => `timeline\n  2025 : ${text}`, body => body.sections[0].periods[0].events[0].text, true],
+    ['xychart', text => `xychart-beta\n  title "${text}"\n  x-axis [Q1, Q2]\n  bar [1, 2]`, body => body.title, false],
+    ['gantt', text => `gantt\n  dateFormat YYYY-MM-DD\n  ${text} :a1, 2026-01-01, 1d`, body => body.sections[0].tasks[0].label, false],
+    ['er', text => `erDiagram\n  A["${text}"]`, body => body.entities.find((entity: { id: string }) => entity.id === 'A').label, true],
+    ['er relationship', text => `erDiagram\n  A ||--o{ B : "${text}"`, body => body.relations[0].label, true],
+    ['block', text => `block-beta\n  A["${text}"]`, body => body.root.children[0].label, true],
+  ]
+  // What each reference spells, and how the drawing shows it.
+  const TEXTS: Array<[written: string, spelled: string, shown: string]> = [
+    ['alpha&#9;omega', 'alpha\tomega', 'alpha omega'],
+    ['alpha&#10;omega', 'alpha\nomega', 'alpha\nomega'],
+    ['alpha&#13;omega', 'alpha\romega', 'alpha\nomega'],
+    ['alpha&#27;[2Jomega', 'alpha\u001b[2Jomega', 'alpha?[2Jomega'],
+    ['alpha&#7;omega', 'alpha\u0007omega', 'alpha?omega'],
+    ['alpha&#65534;omega', 'alpha\ufffeomega', 'alpha\ufffdomega'],
+    ['alpha&foo;omega', 'alpha&foo;omega', 'alpha&foo;omega'],
+  ]
+  const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/
+  const leaves = (svg: string) => [...svg.matchAll(/>([^<>]*)</g)].map(match => decodeXML(match[1]!))
+  for (const [family, source, typed, lineBreaks] of FIELDS) for (const [written, spelled, shown] of TEXTS) {
+    it(`${family}: ${JSON.stringify(written)}`, () => {
+      const text = source(written)
+      const lines = lineBreaks ? shown.split('\n') : [shown.replace('\n', ' ')]
+      const svg = renderMermaidSVGWithReceipt(text).svg
+      for (const line of lines) expect({ family, line, drawn: leaves(svg).some(leaf => leaf.includes(line)) }).toEqual({ family, line, drawn: true })
+      const terminal = renderMermaidASCIIWithReceipt(text).text.split('\n')
+      for (const line of lines) expect({ family, line, drawn: terminal.some(row => row.includes(line)) }).toEqual({ family, line, drawn: true })
+      const parsed = parseMermaid(text)
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+      const value = family === 'block' ? written : lineBreaks ? spelled.replace('\r', '\n') : spelled.replace(/[\n\r]/, ' ')
+      expect(typed(parsed.value.body)).toBe(value)
+      const output = serializeMermaid(parsed.value)
+      expect(CONTROL.test(output)).toBe(false)
+      const reread = parseMermaid(output)
+      if (!reread.ok) throw new Error(JSON.stringify(reread.error))
+      expect(typed(reread.value.body)).toBe(value)
+      expect(verifyMermaid(text).ok).toBe(true)
+    })
+  }
+})

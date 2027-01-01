@@ -1,7 +1,7 @@
 import { writeLineBreaks } from '../multiline-utils.ts'
 import { encodeMermaidEntities, toEntityMarkers } from '../shared/mermaid-entities.ts'
 import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
-import { toCharacterReferenceMarkers } from '../shared/character-references.ts'
+import { projectCharacterReferenceMarkers, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
 
 export type TimelineTextRole = 'title' | 'section' | 'period' | 'event' | 'accessibility'
 
@@ -11,12 +11,6 @@ export type TimelineTextRole = 'title' | 'section' | 'period' | 'event' | 'acces
  * its fields have been identified. */
 export function timelineLexicalLines(lines: readonly string[]): string[] {
   return lines.map(line => toEntityMarkers(toCharacterReferenceMarkers(line.trimStart())))
-}
-
-/** The drawing's one reading: the authored lines, the same the typed parse
- * reads. */
-export function timelineDrawingLines(source: { readonly familyLines: string[]; readonly authoredFamilyLines?: string[] }): string[] {
-  return source.authoredFamilyLines ?? source.familyLines
 }
 
 /** A break ends one line and starts the next: the spaces an author leaves
@@ -30,8 +24,9 @@ export function normalizeTimelineBreaks(value: string): string {
 }
 
 export function readTimelineText(value: string, role: TimelineTextRole): string {
-  const text = role === 'title' || role === 'accessibility' ? value : normalizeTimelineBreaks(value)
-  return projectEntityMarkers(text, { subject: 'Timeline text entity', example: '2025 : #35;' })
+  const lineBreaks = role !== 'title' && role !== 'accessibility'
+  const text = lineBreaks ? normalizeTimelineBreaks(value) : value
+  return projectCharacterReferenceMarkers(projectEntityMarkers(text, { subject: 'Timeline text entity', example: '2025 : #35;' }), lineBreaks)
 }
 
 /** A field's delimiters belong to the writer, never to its text value.
@@ -53,5 +48,5 @@ export function writeTimelineText(value: string, role: TimelineTextRole): string
   if (role === 'period' && /^(?:timeline\b|title(?:\s|$)|section(?:\s|$)|acc(?:Title|Descr)(?:\s|$|[:{]))/i.test(text)) {
     text = `#${text.codePointAt(0)!};${text.slice(1)}`
   }
-  return text
+  return writeControlReferences(text)
 }

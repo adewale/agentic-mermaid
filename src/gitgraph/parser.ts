@@ -1,4 +1,4 @@
-import { characterReferenceAt } from '../shared/character-references.ts'
+import { characterReferenceAt, referenceText, writeControlReferences } from '../shared/character-references.ts'
 import { LocatedParserError } from '../shared/syntax-error.ts'
 import { scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
@@ -42,12 +42,6 @@ const QUOTED_TEXT: QuotedTextRule = { spanning: '"\'', wholeLine: line => /^titl
 /** For each line, the last line of the statement that starts there. */
 export function gitGraphStatementEnds(lines: readonly string[]): number[] {
   return quotedTextEnds(lines, QUOTED_TEXT)
-}
-
-/** The drawing's one reading: the authored lines, the same the typed parse
- * reads, so a reference never acts as the syntax it spells. */
-export function gitGraphDrawingBody(source: { readonly familyBody: string; readonly authoredFamilyBody?: string }): string {
-  return source.authoredFamilyBody ?? source.familyBody
 }
 
 export function parseGitGraph(source: string, options: GitGraphParseOptions = {}): GitGraphDiagram {
@@ -313,7 +307,7 @@ function unquote(value: string): string {
     const reference = characterReferenceAt(body, index)
     if (reference === undefined) read += body[index]
     else {
-      read += reference.value
+      read += referenceText(reference)
       index = reference.end - 1
     }
   }
@@ -407,7 +401,9 @@ export function quoteGitGraphString(value: string): string {
     .replace(/&/g, (amp, offset: number, text: string) => characterReferenceAt(text, offset) ? '\\&' : amp)
     .replace(/style/g, 'sty\\le')
     .replace(/classDef/g, 'class\\Def')
-  return `"${escaped}"`
+  // Last, so nothing above escapes it: a control no escape spells, as the
+  // reference the reader reads back.
+  return `"${writeControlReferences(escaped)}"`
 }
 
 const quote = quoteGitGraphString

@@ -5,7 +5,7 @@ import { withFrontmatterTitle } from '../mermaid-source.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { layoutTimelineDiagram } from '../timeline/layout.ts'
 import { parseTimelineDiagram } from '../timeline/parser.ts'
-import { timelineDrawingLines } from '../timeline/text.ts'
+import { authoredFamilySource } from '../shared/family-parser-lines.ts'
 import { lowerTimelineScene, resolveTimelineRequestAppearance } from '../timeline/renderer.ts'
 
 /** The timeline SVG hooks: one definition for the complete renderer
@@ -17,7 +17,7 @@ export const TIMELINE_SVG_HOOKS = {
     appearance: { family: { ...resolveTimelineRequestAppearance(ctx.renderOptions) } },
   }),
   layout: ctx => layoutResult(layoutTimelineDiagram(
-    withFrontmatterTitle(parseTimelineDiagram(timelineDrawingLines(ctx.source), ctx.source.accessibility), ctx.source.frontmatter),
+    withFrontmatterTitle(parseTimelineDiagram(authoredFamilySource(ctx.source).familyLines, ctx.source.accessibility), ctx.source.frontmatter),
     ctx.renderOptions,
     ctx.styleFace,
   )),

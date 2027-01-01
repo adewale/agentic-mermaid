@@ -16,7 +16,7 @@ import { ACCESSIBILITY_LINE, parseAccessibilityDirective, scanAccessibilityDirec
 import { splitCssColorList } from '../shared/css-color.ts'
 import { encodeMermaidEntities, ENTITY_MARKER_RE, toEntityMarkers } from '../shared/mermaid-entities.ts'
 import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
-import { toCharacterReferenceMarkers } from '../shared/character-references.ts'
+import { characterReferenceMarkerSpelling, projectCharacterReferenceMarkers, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
 import { quotedTextEnds, statementText, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 import { MermaidSyntaxError, syntaxError } from '../shared/syntax-error.ts'
@@ -52,7 +52,7 @@ export function parseXYChart(lines: string[], options: { strict?: boolean } = {}
   // A character reference is content (owner decision 110): the grammar reads
   // it as a marker, so it never separates a statement or a list, and the
   // text it stands in shows its character once (shown).
-  const expandedStatements = expandXYChartStatements(lines.map(toCharacterReferenceMarkers), options.strict === true)
+  const expandedStatements = expandXYChartStatements(lines.map(line => toCharacterReferenceMarkers(line)), options.strict === true)
   const accessibilityScan = scanAccessibilityDirectives(expandedStatements)
   const accessibility = accessibilityScan.accessibility
   let familyLines = accessibilityScan.familyLines
@@ -370,10 +370,10 @@ const ENTITY_REFUSAL = { subject: 'XYChart text entity', example: 'title "Say #q
 
 /** The text a field shows: its markers (an entity code in a string, a
  * character reference anywhere) projected once, after the grammar. */
-const shown = (value: string): string => projectEntityMarkers(value, ENTITY_REFUSAL)
+const shown = (value: string): string => projectCharacterReferenceMarkers(projectEntityMarkers(value, ENTITY_REFUSAL))
 
 /** Markers spelled back as references, for a report on authored text. */
-const referenceSpelling = (value: string): string => value.replace(ENTITY_MARKER_RE, (_token, numeric: string | undefined, named: string | undefined) => `&${numeric === undefined ? named : `#${numeric}`};`)
+const referenceSpelling = (value: string): string => characterReferenceMarkerSpelling(value).replace(ENTITY_MARKER_RE, (_token, numeric: string | undefined, named: string | undefined) => `&${numeric === undefined ? named : `#${numeric}`};`)
 
 function parseLeadingTextToken(text: string): { value: string; rest: string } | undefined {
   const trimmed = text.trim()
@@ -525,7 +525,7 @@ function readQuotedText(text: string): { value: string; endIndex: number } | nul
  * the character; a backslash escape is ours alone. */
 export function renderXYChartText(value: string, mode: 'free' | 'token' | 'list' | 'quoted'): string {
   if (!value.length) throw new Error('Empty XYChart text has no portable quoted spelling')
-  const quoted = `"${encodeMermaidEntities(value, value.includes('%%') ? '"\\%' : '"\\', true)}"`
+  const quoted = `"${writeControlReferences(encodeMermaidEntities(value, value.includes('%%') ? '"\\%' : '"\\', true))}"`
   if (mode === 'quoted') return quoted
   // Mermaid discards whitespace between bare tokens and reserves chart
   // keywords. Quoting preserves labels rather than merely accepting them in
@@ -653,7 +653,7 @@ export function xychartTextRejections(lines: readonly string[]): Array<{ index: 
     }
   }
   const starts: number[] = []
-  const statements = expandXYChartStatements(lines.map(toCharacterReferenceMarkers), false, starts)
+  const statements = expandXYChartStatements(lines.map(line => toCharacterReferenceMarkers(line)), false, starts)
   for (let at = 1; at < statements.length; at++) {
     const directive = parseAccessibilityDirective(statements, at)
     if (directive === undefined) break

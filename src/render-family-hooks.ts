@@ -61,10 +61,9 @@ import { renderSankeyTerminal } from './ascii/sankey.ts'
 import { renderSequenceTerminal } from './ascii/sequence.ts'
 import { renderStateTerminal } from './ascii/state.ts'
 import { renderTimelineTerminal } from './ascii/timeline.ts'
-import { timelineDrawingLines } from './timeline/text.ts'
 import { renderXYChartTerminal } from './ascii/xychart.ts'
 import { resolveGanttFrontmatterConfig } from './gantt/parser.ts'
-import { gitGraphDrawingBody, parseGitGraph } from './gitgraph/parser.ts'
+import { parseGitGraph } from './gitgraph/parser.ts'
 import { resolveGitGraphPositionConfig } from './gitgraph/position.ts'
 import { parseMindmap } from './mindmap/parser.ts'
 import { parseMermaid } from './parser.ts'
@@ -192,12 +191,12 @@ export const CLASS_RENDER_HOOKS = {
 
 export const ER_RENDER_HOOKS = {
   ...ER_SVG_HOOKS,
-  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => withParserSource(ctx.source, () => authoredFamilySource(ctx.source).familyLines, () => renderErTerminal(authoredFamilySource(ctx.source).familyLines.join('\n'), ctx.config, ctx.colorMode, ctx.theme, ctx.options.targetWidth))),
+  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => { const drawn = authoredFamilySource(ctx.source).familyLines; return withParserSource(ctx.source, () => drawn, () => renderErTerminal(drawn.join('\n'), ctx.config, ctx.colorMode, ctx.theme, ctx.options.targetWidth)) }),
 } satisfies BuiltinRenderHooks
 
 export const TIMELINE_RENDER_HOOKS = {
   ...TIMELINE_SVG_HOOKS,
-  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderTimelineTerminal(timelineDrawingLines(ctx.source), ctx.config, ctx.colorMode, ctx.theme, ctx.options.maxWidth)),
+  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderTimelineTerminal(authoredFamilySource(ctx.source).familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.options.maxWidth)),
 } satisfies BuiltinRenderHooks
 
 export const JOURNEY_RENDER_HOOKS = {
@@ -266,8 +265,9 @@ export const GITGRAPH_RENDER_HOOKS = {
           title?: string
         }
       | undefined
+    const drawn = authoredFamilySource(ctx.source).familyBody
     return renderGitGraphTerminal(
-      withParserSource(ctx.source, () => gitGraphDrawingBody(ctx.source).split('\n'), () => parseGitGraph(gitGraphDrawingBody(ctx.source), {
+      withParserSource(ctx.source, () => drawn.split('\n'), () => parseGitGraph(drawn, {
         mainBranchName: familyConfig?.position?.mainBranchName,
         mainBranchOrder: familyConfig?.position?.mainBranchOrder,
         title: familyConfig?.title,

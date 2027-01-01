@@ -26,7 +26,7 @@
 import { breakLineTags, normalizeBrTags } from '../multiline-utils.ts'
 import { encodeMermaidEntities, encodeMermaidAuthoredEntities } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities, type EntityRefusal } from '../shared/mermaid-entity-display.ts'
-import { decodeCharacterReferences } from '../shared/character-references.ts'
+import { lineBreakReferencesAs, readReferenceToken, REFERENCE_TOKEN_RE, writeControlReferences } from '../shared/character-references.ts'
 import { syntaxError } from '../shared/syntax-error.ts'
 import { freezeDisplayPlan, prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens, resolveLabelContent, type LabelContent } from '../shared/display-text.ts'
 
@@ -95,15 +95,15 @@ export function readErRelationLabel(raw: string, report?: ErQuotedTextReport): s
   })
 }
 
-/** An entity code or a character reference: one display token. */
-const ER_CODE_RE = /&(?:#[xX][0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]*);|#\w+;/g
+/** A character reference or an entity code: one display token. */
+const ER_CODE_RE = new RegExp(`${REFERENCE_TOKEN_RE.source}|#\\w+;`, 'g')
+
+const readErCode = (token: string): string => token.startsWith('#') ? decodeMermaidEntities(token, ER_ENTITY_REFUSAL) : readReferenceToken(token, true)
 
 /** The semantic text of ER text as written: its entity codes and character
- * references read. */
+ * references read, each once (a reference as referenceText reads it). */
 export function decodeErText(text: string): string {
-  // A reference to a control character reads as that character, which the
-  // drawing shows as `?` as it shows one written in the text.
-  return text.replace(ER_CODE_RE, token => token.startsWith('&') ? decodeCharacterReferences(token) : decodeMermaidEntities(token, ER_ENTITY_REFUSAL))
+  return text.replace(ER_CODE_RE, readErCode)
 }
 
 /**
@@ -120,15 +120,16 @@ function normalizedErText(text: string): string {
 }
 
 export function erDisplayText(text: string): string {
-  return decodeErText(normalizedErText(text))
+  return decodeErText(normalizedErText(lineBreakReferencesAs(text, '<br>')))
 }
 
 /** Retain entity provenance only where the authored spelling has a second
  * reading. Formatting is parsed before codes expand into literal runs. */
 export function erTextContent(authored: string, value: string, literal = false): LabelContent | undefined {
   if (!/#\w+;|&/.test(authored)) return undefined
-  const normalized = literal ? normalizeBrTags(authored) : normalizedErText(authored)
-  const prepared = replaceDisplayTextTokens(prepareDisplayText(normalized, literal ? 'literal' : 'formatted'), ER_CODE_RE, decodeErText)
+  const marked = lineBreakReferencesAs(authored, '<br>')
+  const normalized = literal ? normalizeBrTags(marked) : normalizedErText(marked)
+  const prepared = replaceDisplayTextTokens(prepareDisplayText(normalized, literal ? 'literal' : 'formatted'), ER_CODE_RE, readErCode)
   return { value, prepared: freezeDisplayPlan(prepared), authored }
 }
 
@@ -148,7 +149,7 @@ export function erCommentText(comment: string, content?: LabelContent): string {
 function writeErText(text: string, reserved: string, content?: LabelContent): string {
   return content?.value === text && content.authored !== undefined
     ? encodeMermaidAuthoredEntities(content.authored, reserved)
-    : encodeMermaidEntities(text, reserved, true)
+    : writeControlReferences(encodeMermaidEntities(text, reserved, true))
 }
 
 /** Write text as a quoted ER name (an alias). */

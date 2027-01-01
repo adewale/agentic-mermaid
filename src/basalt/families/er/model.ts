@@ -81,8 +81,9 @@ export interface ErModel {
 
 /** Parse exactly as the er family's request does, then build the model. */
 export function admitErModel(ctx: FamilyLayoutContext): ErModel {
+  const drawn = authoredFamilySource(ctx.source).familyLines
   const diagram = withFrontmatterTitle(applyErFrontmatterDirection(
-    withAccessibilityFields(withParserSource(ctx.source, () => authoredFamilySource(ctx.source).familyLines, () => parseErDiagram(authoredFamilySource(ctx.source).familyLines)), ctx.source.accessibility),
+    withAccessibilityFields(withParserSource(ctx.source, () => drawn, () => parseErDiagram(drawn)), ctx.source.accessibility),
     ctx.source.frontmatter,
   ), ctx.source.frontmatter)
   checkAllClassLikeAuthoredStyles(diagram.classDefs, diagram.entities, diagram.groups)

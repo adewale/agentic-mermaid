@@ -14,6 +14,7 @@
 // and preserved lines inside attribute blocks force lossless whole-body opaque.
 // ============================================================================
 
+import { writeControlReferences } from '../shared/character-references.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import { decodeXML } from 'entities'
 import type {
@@ -476,7 +477,7 @@ function writeEr(body: ErBody, prefix: readonly ErEntity[]): { source: string; o
     if (entity.attributes.length === 0) lines.push(`  ${reference}`)
     else {
       lines.push(`  ${reference} {`)
-      for (const attribute of entity.attributes) lines.push(`    ${portableErAttributeText(attribute.text)}`)
+      for (const attribute of entity.attributes) lines.push(`    ${writeControlReferences(portableErAttributeText(attribute.text))}`)
       lines.push('  }')
     }
   }

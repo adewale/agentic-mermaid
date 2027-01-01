@@ -29,10 +29,9 @@ const ENTITY_CODE_RE = /#\w+;/g
 /** Upstream's markers: `ﬂ°°123¶ß` (digits) or `ﬂ°name¶ß`. */
 export const ENTITY_MARKER_RE = /ﬂ°°(\d+)¶ß|ﬂ°(\w+)¶ß/g
 
-/** The five names XML defines. Every other name resolves only through the HTML5 table. */
-export const XML_NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
-  ['amp', '&'], ['apos', "'"], ['gt', '>'], ['lt', '<'], ['quot', '"'],
-])
+import { characterReferenceAt } from './character-references.ts'
+
+export { XML_NAMED_ENTITIES } from './character-references.ts'
 
 /**
  * Upstream's first `encodeEntities` step, per physical line: strip the last
@@ -151,15 +150,15 @@ export function encodeMermaidEntities(text: string, reserved = '', references = 
     while (literal(next) !== undefined && WORD_RE.test(literal(next)!)) next++
     return next > index + 1 && literal(next) === ';'
   }
-  // Does the unreserved run after `&` at `index` read as a reference? By its
-  // spelling alone: an unknown name written `#amp;` still shows as written.
+  // Does the unreserved run after `&` at `index` read as a reference, as
+  // the one reader (characterReferenceAt) reads it?
   const startsCharacterReference = (index: number): boolean => {
-    let run = ''
+    let run = '&'
     for (let next = index + 1; literal(next) !== undefined && run.length < 40; next++) {
       run += literal(next)
       if (literal(next) === ';') break
     }
-    return /^(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/.test(run)
+    return characterReferenceAt(run, 0) !== undefined
   }
   let out = ''
   for (let index = 0; index < characters.length; index++) {
