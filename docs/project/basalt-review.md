@@ -7229,7 +7229,8 @@ differences), CLI output to `/dev/stdout` and preview cancellation, and found th
   render after verify differed at the base did not reproduce: that difference existed only on the paint
   branch before its round 99 fix.)
 - **Suggested change:** a CHANGELOG "Fixed" entry; qualify "digest unchanged" as over real input.
-- **Response:**
+- **Response:** Fixed in `312ec1f5c`: a CHANGELOG "Fixed" entry names the transparent-stroke viewBox change
+  with its example; the progress log says "digest unchanged over real input".
 
 ### R101-2. Minor (introduced). The JSON admission module holds two rules for the same input
 - **Where:** `src/shared/json-config-admission.ts` (snapshot visitors :161-227, validate visitors :288-336);
@@ -7242,7 +7243,13 @@ differences), CLI output to `/dev/stdout` and preview cancellation, and found th
   there is no check-then-use hole: this is duplication, not a correctness fault.
 - **Suggested change:** one visitor pair (the descriptor-reading one), with validate-only callers discarding
   the copy; move `normalizeRequest` onto it or record the third walker under "Open transitions".
-- **Response:**
+- **Response:** Fixed in `8684a91b4`: `walkJsonConfig` is the one walk with one per-property rule, reading
+  each container through its own descriptors, so validate and snapshot refuse the same values; the copy is a
+  sink in `src/shared/json-config-snapshot.ts`, which only the agent's parse boundary loads, so the browser
+  core drops it (shared core 175,301 to 175,154 B gzip; still about 275 B above `2a84bac16`, since the one
+  rule lives there). `validateSerializableRenderOptions` now reports a getter or hidden property, which plain
+  JSON cannot carry (CHANGELOG "Changed"); rendering still accepts them. `boundedImmutableJsonSnapshot` stays,
+  recorded as TRANS-22.
 
 ### R101-3. Minor (partly introduced). Basalt's writer still resolves paint on more than one path
 - **Where:** `src/basalt/svg/marker-definitions.ts:64`; `src/scene/marks.ts:218` (`resolvedMarkers`),
@@ -7254,7 +7261,9 @@ differences), CLI output to `/dev/stdout` and preview cancellation, and found th
   output effect; negligible cost.
 - **Suggested change:** `shape()` resolves only its paint and child paints with `writtenPaint`; written
   markers pass straight through; `buildMarker` uses the shared colour function; drop `?? source`.
-- **Response:**
+- **Response:** Fixed in `05a48af2e` (behaviour-preserving): `shape()` resolves only its paint; written
+  markers reach the connector unchanged; `buildMarker` resolves through `writtenColours`, and `?? source` is
+  gone. `resolvedMarkers` stays for the direct writer.
 
 ## Round 103 (1 January 2027, about 08:55-09:10 UTC, pre-merge)
 

@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 09:30 UTC, by the integrator (owner's
+Updated 1 January 2027, about 10:20 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -61,11 +61,15 @@ the remaining lanes merge and the gates are measured again on the final head.
     1,924 real Code Mode steps placements and paint checks halve (3,849 to 1,926),
     library calls take about 0.75 of the time, and all five outputs are identical.
     Review round 103's two design findings fixed before merge.
+- **Merged 1 January 2027, about 10:20 UTC (`basalt/round-101`; suite 22,153
+  pass, 0 fail; digest unchanged):** review round 101's fixes (one JSON admission
+  rule with the copy outside the browser core, paint resolved on one path in
+  Basalt's writer, the transparent-stroke viewBox change in the CHANGELOG), and
+  the output cache shares an uncertified receipt frozen once instead of copying it
+  on every hit (beautiful-mermaid#25 repeat renders about 1.07x faster).
 - **Open lanes:**
   - `basalt/reference-reading` (TRANS-20, with CI findings J, K, M1, M1b and the
     Flowchart `&#32;` node): fixing pre-merge review round 102.
-  - `basalt/round-101` (review round 101 fixes, the output cache's shared
-    uncertified receipt and the browser-core admission split): done; merging.
   - `basalt/route-own-end` (decision 114: beautiful-mermaid#25's E->H route).
 
 - **State at `basalt-backend` (decisions up to 97).**
