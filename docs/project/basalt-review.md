@@ -7060,3 +7060,43 @@ Target: `basalt/lazy-cert-state` `52cce8226` and `basalt/mcp-certify-key` `e756a
 reported no findings. Reviewer B noted that rewriting the wrapper as one pending/done value changes no
 behaviour by itself; the fix is removing the hand-clearing of the held certificate at its two callers.
 
+
+## Round 97 (1 January 2027, about 04:12-04:40 UTC)
+
+Target: basalt-backend `cb28bde26` against `cad37a8b5`: how the four merged branches interact, the
+merge resolutions (none: `git show --cc` is empty for all four), and the Swimlane link fix `7bd5d75c4`,
+which no round had seen. Five findings; each survived cross-examination, and the integrator confirmed
+R97-1 to R97-3 by probe at the head. The fixes merged on the integrator's check as fixes of reviewed work.
+
+### R97-1. Important (introduced). LINK_NOT_DRAWN names a line the author did not write
+- **Where:** `src/agent/analyze.ts` `linkNotDrawnWarnings`; `src/agent/verify.ts` adds it unmapped.
+- **Claim:** the warning carried the actions sidecar's line (canonical for a typed body, the body line for
+  one kept as written) while every other warning in the report names the authored line; a comment, blank
+  line or front matter before the link shifts it (Flowchart 3 for 4; C4 2 for 5). Introduced with link
+  admission; `7bd5d75c4` extended it to Swimlane and Agentflow.
+- **Response:** Fixed in `3f2ed1a6c`: `linkNotDrawnWarnings` maps a body line past the authored wrapper and a
+  canonical line through the source map; the sidecar's own `line` convention is unchanged. Six rows
+  (typed and kept-as-written, comments, blank lines, front matter) fail at `cb28bde26`.
+
+### R97-2. Minor (introduced). Swimlane and Agentflow miss a link spelling on the header line
+- **Claim:** verify's separate spelling walk used Flowchart's statement reader without the families' header
+  rewrite, so `swimlane-beta LR; …; click A href https://x.com` was drawn but not reported.
+- **Response:** Fixed in `3f2ed1a6c` with R97-3.
+
+### R97-3. Important (introduced). Agentflow's link readers used Flowchart's statement reader
+- **Claim:** after `A --> B %% see (notes`, Flowchart's reader joins the next line into the comment's
+  statement; the drawing still reads the link there, but verify gave no spelling report and the sidecar
+  record and LINK_NOT_DRAWN lost their line. The rule sat at the wrong boundary: a Mermaid-rejection rule
+  reached through a special case in verify.
+- **Response:** Fixed in `3f2ed1a6c`: the spelling check is one rule in `flowchartUpstreamRejectedSyntaxWarnings`
+  (Swimlane reads it through `swimlaneFlowchartSource`) and in `agentflowUnsupportedSyntaxWarnings` over
+  Agentflow's own statements; the verify branch and `flowchartLinkSpellingWarnings` are gone, and the
+  sidecar reads Agentflow with `coalesceAgentflowLines`. A Flowchart source that fails to parse no longer
+  lists a link spelling among its lints: that check was never part of the parse-failure report's history.
+
+### R97-4. Minor (introduced). Agentflow's terminal drawing kept its own copy of the drawing parse
+- **Response:** Fixed in `3f2ed1a6c`: `src/ascii/agentflow.ts` reads `parseAgentflowDrawing`.
+
+### R97-5. Minor (present). An optional `link` let a drawing-row producer leave it out
+- **Claim:** `RouteNode.link?` let Swimlane's hand-built rows compile without it (CI finding L).
+- **Response:** Fixed in `3f2ed1a6c`: `link: string | undefined` is a key every producer writes.
