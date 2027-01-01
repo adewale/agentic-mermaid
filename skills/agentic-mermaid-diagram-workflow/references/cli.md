@@ -111,9 +111,27 @@ test ! -s failures.txt
 A broken diagram fails the job with a line such as
 `FAIL docs/broken.mmd: PARSE_FAILED RENDER_FAILED,UNSUPPORTED_SYNTAX` (the
 verify findings follow the code); a batch
-that overruns `timeout` exits 124 and fails it too. For render, set
-`op:"render"` and `options:{format:"svg"}`; the output is under
-`data.svg`.
+that overruns `timeout` exits 124 and fails it too.
+
+For render, set `op:"render"` and `options:{format:"svg"}`; the output is under
+`data.svg`. Batch namespaces SVG ids by line (`d0-`, `d1-`, …) so several
+diagrams from one batch can be embedded in one page, which makes a diagram's
+SVG depend on its line. A workflow that writes one SVG file per diagram passes
+its own `idPrefix`, used verbatim, for example one derived from the file path,
+so adding or removing a file does not rewrite the others (or it renders per
+file). Continuing from `diagrams.txt`:
+
+```bash
+while IFS= read -r f; do
+  jq -Rsc --arg p "$f" '{op:"render",source:.,options:{format:"svg",idPrefix:(($p | gsub("[^A-Za-z0-9_.:-]"; "-")) + "-")}}' "$f"
+done < diagrams.txt > render.jsonl
+timeout 600 am batch --jsonl < render.jsonl > rendered.jsonl
+test "$(wc -l < rendered.jsonl)" -eq "$(wc -l < diagrams.txt)"
+# jq -e fails the job on a line without data.svg (an ok:false line).
+paste rendered.jsonl diagrams.txt | while IFS=$'\t' read -r r f; do
+  jq -je '.data.svg' <<<"$r" > "${f%.mmd}.svg"
+done
+```
 
 An agent loop that decides each request after reading the previous answer
 keeps the process open and reads one line per request:

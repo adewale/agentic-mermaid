@@ -33,8 +33,11 @@ MCP servers already stay in one process. Batch envelopes come back one per line
 in input order with no request id, so pair them with requests by line.
 `am batch` exits 0 when lines fail: require `ok` on every envelope. Batch
 render refuses PNG (use per-file `am render --format png`) and batch has no
-`--timeout` (bound the process from outside). `am batch --help` gives the
-request shape; the
+`--timeout` (bound the process from outside). Batch SVG ids are namespaced by
+line for embedding several diagrams in one page, so a diagram's SVG depends on
+its line: when writing one SVG file per diagram, pass an `idPrefix` of your own
+(used verbatim, for example derived from the file path) or render per file.
+`am batch --help` gives the request shape; the
 [CLI reference](https://agentic-mermaid.dev/skills/agentic-mermaid-diagram-workflow/references/cli.md)
 has a complete CI recipe.
 

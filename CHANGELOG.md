@@ -1022,6 +1022,18 @@ read **Breaking changes** before upgrading.
   argument or piped stdin", but it takes no file argument; it now says it
   needs JSONL requests piped on stdin.
 
+- **A batch SVG render uses the caller's `idPrefix` as given.** Batch
+  namespaces SVG ids by line (`d0-`, `d1-`, …) so the diagrams of one batch
+  can share a page, and it put that namespace in front of a caller's prefix
+  too: `idPrefix: "p"` became `d0-p` on line 0 and `d1-p` on line 1, so the
+  same diagram gave different bytes on each line and through `am render`. A
+  workflow writing one SVG file per diagram rewrote every later file when one
+  was added or removed. A caller's `idPrefix` is now used verbatim, and the
+  SVG matches `am render` with that prefix; without one, ids are still
+  namespaced by line. `am batch --help`, the operating guide and the CLI
+  reference say so, and the CLI reference's CI recipe renders with a prefix
+  derived from each file's path.
+
 - **Class relationships keep both markers apart in every look.** The gap
   between Class layers is now at least the two drawn markers, as the look
   scales them, plus one visible shaft, and an explicit `layerSpacing` smaller

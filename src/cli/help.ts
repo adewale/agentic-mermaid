@@ -233,7 +233,11 @@ drawable family has the code am verify and am render report (PARSE_FAILED,
 UNKNOWN_HEADER, UNSUPPORTED_FAMILY). Limits: render refuses png, so render PNG
 files one at a time with 'am render <file> --format png --output <file.png>';
 and batch takes no --timeout, so bound the process from outside, as in
-'timeout 600 am batch --jsonl < requests.jsonl'.`,
+'timeout 600 am batch --jsonl < requests.jsonl'. Render SVG ids are
+namespaced by line (d0-, d1-, ...) for embedding several diagrams in one page,
+so a diagram's SVG depends on its line; a workflow writing one SVG file per
+diagram passes its own options.idPrefix (used verbatim, for example derived
+from the file path) or renders per file.`,
   'render-markdown': `am render-markdown <file.md> [--ascii]
 Render fenced Mermaid blocks: CommonMark \`\`\` or ~~~ fences whose info string
 starts with mermaid (any case), including fences in list items and block quotes.

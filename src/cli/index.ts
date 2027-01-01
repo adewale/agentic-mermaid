@@ -1469,12 +1469,14 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
         // malformed batch input is a documented PARSE_FAILED response, never
         // an INTERNAL failure that can poison an otherwise healthy JSONL run.
         preflightCliRenderableSource(parsed.source)
-        // #7540: auto-namespace SVG ids per batch line so the rendered
-        // diagrams can coexist on one HTML page without def-id collisions,
-        // while retaining a caller-provided suffix.
+        // #7540: without a caller's idPrefix, namespace SVG ids by batch line
+        // so the rendered diagrams can coexist on one HTML page without
+        // def-id collisions. A caller who names a prefix has said how ids are
+        // namespaced: it is used verbatim, so a diagram's SVG does not change
+        // with its line.
         const rendered = renderSourceToFormatWithReceipt(parsed.source, format, {
           ...sharedOptions,
-          ...(output.id === 'svg' ? { idPrefix: `d${lineIndex}-${sharedOptions.idPrefix ?? ''}` } : {}),
+          ...(output.id === 'svg' && sharedOptions.idPrefix === undefined ? { idPrefix: `d${lineIndex}-` } : {}),
           ...(certificates === undefined ? {} : { certificates }),
           ...(targetWidth === undefined ? {} : { targetWidth }),
         })
