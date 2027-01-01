@@ -20,7 +20,7 @@ export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
 
 import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, RouteInvariant } from './types.ts'
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT } from './route-finishing.ts'
-import { shapeRoutingProfile, type ShapeRoutingInput } from './shape-outline.ts'
+import { shapeRoutingProfile, symbolPaintBox, type ShapeRoutingInput } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { hasFacetAttachments } from './layout/route-geometry.ts'
 import { graphTextBlock } from './graph-text.ts'
@@ -626,11 +626,15 @@ export function assessLayoutRead<Node, Edge>(read: LayoutRubricRead<Node, Edge>,
       if (routeMissesShapeBox(bounds, read.shape(node))) continue
       // A route's own end node is checked too, but for the segment that
       // meets its face at the port: any other part of the route inside its
-      // own endpoint runs behind it.
+      // own endpoint runs behind it. Its ends attach to a fixed-size symbol,
+      // not to the label room beside it (whose text paint certification
+      // checks), so that symbol is the body a route could run behind.
       const ownSource = read.id(node) === read.edge(e).source, ownTarget = read.id(node) === read.edge(e).target
+      const shape = read.shape(node), symbol = ownSource || ownTarget ? symbolPaintBox(shape) : undefined
+      const footprint = symbol ? { ...shape, ...symbol } : shape
       for (let i = 1; i < points.length; i++) {
         if ((ownSource && i === 1) || (ownTarget && i === points.length - 1)) continue
-        if (segmentThroughShape(points[i - 1]!, points[i]!, read.shape(node))) {
+        if (segmentThroughShape(points[i - 1]!, points[i]!, footprint)) {
           edgeThroughNode++
           violations.push({ metric: 'edgeThroughNode', detail: `${read.edge(e).source}->${read.edge(e).target} segment ${i} through ${read.id(node)}`, targets: [warningId(e), read.id(node)] })
           break

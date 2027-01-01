@@ -629,6 +629,12 @@ describe('a route behind its own end node', () => {
     ['turning back behind its source', SIMPLE, [{ x: 100, y: 58.453125 }, { x: 110, y: 58.453125 }, { x: 110, y: 66 }, { x: 30, y: 66 }, { x: 30, y: 100 }, { x: 208, y: 100 }, { x: 208, y: 76.90625 }], ['A->B segment 3 through A']],
     ['running behind its target before its port', SIMPLE, [{ x: 100, y: 58.453125 }, { x: 120, y: 58.453125 }, { x: 120, y: 100 }, { x: 290, y: 100 }, { x: 290, y: 70 }, { x: 140, y: 70 }, { x: 140, y: 58.453125 }, { x: 148, y: 58.453125 }], ['A->B segment 5 through B']],
     ['ending on a stadium\'s rounded outline', SIMPLE, [{ x: 100, y: 58.453125 }, { x: 120, y: 58.453125 }, { x: 120, y: 100 }, { x: 262.39, y: 100 }, { x: 262.39, y: 71.5 }], []],
+    // A fixed-size symbol's ends attach to the symbol, not to the label room
+    // beside it: a loop in the room its label leaves empty is clean, a route
+    // across the symbol is not. A is the bolt's box (40,40)-(146.6,76); the
+    // symbol sits in its middle.
+    ['a loop beside its own symbol', 'flowchart TD\n  B@{ shape: bolt, label: "Node" }\n  B --> B', undefined, []],
+    ['a route across its own symbol', 'flowchart TD\n  A@{ shape: bolt, label: "Node" } --> B', [{ x: 93.3125, y: 67.71 }, { x: 93.3125, y: 90 }, { x: 30, y: 90 }, { x: 30, y: 58 }, { x: 150, y: 58 }, { x: 150, y: 110 }, { x: 93.3125, y: 110 }, { x: 93.3125, y: 124 }], ['A->B segment 4 through A']],
     // Generated with #636: N4->M0_0 leaves N4's right side, turns back 7px
     // lower and passes behind the whole box to the left.
     ['the generated N4->M0_0 example', 'flowchart LR\nsubgraph G0\ndirection TB\nM0_0 --> M0_1\nM0_1 --> M0_2\nend\nM0_1 --> N4\nN4 --> N0\nN2 --> N0\nN3 --> N0\nN4 --> N3\nN4 --> M0_0', undefined, ['N4->M0_0 segment 3 through N4']],
