@@ -1007,7 +1007,9 @@ read **Breaking changes** before upgrading.
   A command that failed with an answer larger than the pipe buffer (about
   64-128 KB) exited before its output drained, so the JSON on stdout was cut
   short and could not be read; the exit code was right. The process now sets
-  its exit code and ends when its output is written.
+  its exit code and ends when its output is written. A reader that closes
+  early (`am render big.mmd | head`) no longer crashes `am` with a broken-pipe
+  trace and status 1: the command keeps its own exit code.
 
 - **Class relationships keep both markers apart in every look.** The gap
   between Class layers is now at least the two drawn markers, as the look

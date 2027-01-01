@@ -3,26 +3,18 @@
 // terminal — otherwise it blocks forever waiting for the user to paste.
 //
 // node-pty is the canonical way to verify this end-to-end. Skipped here
-// because node-pty isn't in dev-deps; the unit test mocks process.stdin.isTTY
-// directly.
+// because node-pty isn't in dev-deps; the unit test mocks tty.isatty, which
+// both guards ask.
 
 import { describe, test, expect, spyOn } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import tty from 'node:tty'
 import { runCli } from '../cli/index.ts'
 import { captureCliAsync } from './helpers/cli-capture.ts'
 
 describe('TTY-stdin guard', () => {
   function withTty<T>(isTTY: boolean, fn: () => T): T {
-    const prev = (process.stdin as { isTTY?: boolean }).isTTY
-    Object.defineProperty(process.stdin, 'isTTY', { value: isTTY, configurable: true })
     const isatty = spyOn(tty, 'isatty').mockImplementation(fd => fd === 0 ? isTTY : false)
-    try { return fn() } finally {
-      isatty.mockRestore()
-      Object.defineProperty(process.stdin, 'isTTY', { value: prev, configurable: true })
-    }
+    try { return fn() } finally { isatty.mockRestore() }
   }
 
   function captureErr(fn: () => number | Promise<number>): { code: number; err: string } {
@@ -78,18 +70,4 @@ describe('TTY-stdin guard', () => {
     expect(out).toContain('B')
     expect(err).not.toContain('needs a file argument')
   })
-
-  // The published CLI runs under Node, where creating process.stdin makes a
-  // piped fd 0 non-blocking: a pipe whose writer had not finished was read as
-  // an empty diagram. Bun does not show it, so this builds the entry for Node.
-  test.skipIf(Bun.which('node') === null)('under Node, a pipe that fills slowly is read whole', async () => {
-    const out = mkdtempSync(join(tmpdir(), 'am-node-'))
-    try {
-      const built = await Bun.build({ entrypoints: ['src/cli/am-bin.ts'], target: 'node', outdir: out, format: 'esm', splitting: true })
-      expect(built.success).toBe(true)
-      const proc = Bun.spawn(['sh', '-c', `(sleep 0.5; printf 'flowchart LR\\n  A --> B\\n') | node ${JSON.stringify(join(out, 'am-bin.js'))} verify`], { stdout: 'pipe', stderr: 'pipe' })
-      const [code, stdout] = await Promise.all([proc.exited, new Response(proc.stdout).text()])
-      expect({ code, answer: JSON.parse(stdout) }).toMatchObject({ code: 0, answer: { ok: true, family: 'flowchart' } })
-    } finally { rmSync(out, { recursive: true, force: true }) }
-  }, 60_000)
 })

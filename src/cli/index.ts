@@ -102,15 +102,19 @@ function preflightCliRenderableSource(source: string): ParsedDiagram {
   return parsed.value
 }
 
+/** Asks fd 0 directly: creating process.stdin makes a piped fd 0 non-blocking
+ * under Node, and readFileSync(0) then fails with EAGAIN when the writer has
+ * not finished. */
+function stdinIsTerminal(): boolean {
+  return tty.isatty(0)
+}
+
 function readSourceArg(arg: string | undefined): string {
   if (!arg || arg === '-') {
     // Loop 9 M5: TTY-stdin guard. When stdin is an interactive TTY (no
     // pipe), the read blocks forever waiting for the user to paste + Ctrl-D
     // — confusing UX. Fail fast with a clear hint.
-    // Asks fd 0 directly: creating process.stdin makes a piped fd 0
-    // non-blocking under Node, and readFileSync(0) then fails with EAGAIN
-    // when the writer has not finished.
-    if (tty.isatty(0)) throw new CliArgumentError('needs a file argument or piped stdin')
+    if (stdinIsTerminal()) throw new CliArgumentError('needs a file argument or piped stdin')
     try {
       return readFileSync(0).toString('utf8')
     } catch (error) {
@@ -1581,7 +1585,7 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
 }
 
 async function cmdBatch(): Promise<number> {
-  if (process.stdin.isTTY) throw new CliArgumentError('needs a file argument or piped stdin')
+  if (stdinIsTerminal()) throw new CliArgumentError('needs a file argument or piped stdin')
   const { streamJsonlBatch } = await import('./jsonl.ts')
   await streamJsonlBatch(process.stdin, process.stdout, runBatchLine)
   // Per-line failures don't abort; input/output transport failures do.
