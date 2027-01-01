@@ -42,7 +42,7 @@ import { sourceLineStarts } from './shared/source-spans.ts'
 import { parseDirectiveYaml, parseMermaidYaml } from './shared/mermaid-yaml.ts'
 import { syntaxError } from './shared/syntax-error.ts'
 import { authoredMermaidSlice, cleanedMermaidOffset, cleanupMermaidSource, originalMermaidOffset, type MermaidCleanup, type MermaidCleanupBias } from './shared/mermaid-cleanup.ts'
-import { matchMermaidFrontmatter, mermaidFirstLine, INIT_DIRECTIVE_REGEX, stripMermaidDirectives, splitHeaderStatement, toMermaidLines } from './mermaid-source-wrapper.ts'
+import { matchMermaidFrontmatter, mermaidFirstLine, mermaidHeaderLine, INIT_DIRECTIVE_REGEX, stripMermaidDirectives, splitHeaderStatement, toMermaidLines } from './mermaid-source-wrapper.ts'
 import { assertHeaderPlaced, assertHeaderWithoutReference } from './header-admission.ts'
 import { joinStatementLines } from './shared/statement-lines.ts'
 
@@ -682,7 +682,10 @@ export function normalizeMermaidSource(
 }
 
 function grammarAccessibilityEdits(text: string, family: FamilyDescriptor | null): Array<{ start: number; end: number; text: string }> {
-  const grammar = text.includes('%% agentic-mermaid '), colonless = family !== null && /(?:^|[\n\r;])[^\S\r\n]*acc(?:Title|Descr)[^\S\r\n]+[^\s:{]/i.test(text)
+  const grammar = text.includes('%% agentic-mermaid ')
+  // On a line of its own, or after the header on the header line.
+  const colonless = family !== null && (/(?:^|[\n\r;])[^\S\r\n]*acc(?:Title|Descr)[^\S\r\n]+[^\s:{]/i.test(text)
+    || (/acc(?:Title|Descr)/i.test(text) && /[^\S\r\n]acc(?:Title|Descr)[^\S\r\n]+[^\s:{]/i.test(mermaidHeaderLine(text)?.text ?? '')))
   if (!grammar && !colonless) return []
   const start = matchMermaidFrontmatter(text)?.source.length ?? 0
   const body = text.slice(start), masked = maskMermaidConfigForGrammar(body)

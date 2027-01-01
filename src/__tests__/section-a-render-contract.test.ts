@@ -786,6 +786,10 @@ xychart-beta
     ['sankey-beta\nA,B,2\naccTitle Sales (2024), up', 3], ['usecase-beta\nactor A\naccTitle Sales (2024), up', 3],
     ['venn-beta\nset A\naccTitle Sales (2024), up', 3], ['wardley-beta\ncomponent A [0.5, 0.5]\naccTitle Sales (2024), up', 3],
     ['architecture-beta\nservice a(server)[A]\naccTitle Sales (2024), up', 3], ['gitGraph\ncommit\naccTitle Sales (2024), up', 3],
+    // On the header line, as on a line of its own.
+    ['journey accTitle Sales (2024), up\nsection S\nWake: 3: Me', 1], ['stateDiagram accTitle Sales (2024), up\nA --> B', 1],
+    ['radar-beta accTitle Sales (2024), up\naxis A, B', 1], ['radar-beta\u2028accTitle Sales (2024), up\naxis A, B', 1],
+    ['sequenceDiagram accTitle Sales (2024), up\nA->>B: hi', 1],
   ])('%j is titled by its last words, with a warning', (source, line) => {
     const verified = verifyMermaid(source)
     expect(verified.ok).toBe(true)
