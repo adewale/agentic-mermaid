@@ -168,6 +168,7 @@ describe('every request settles exactly once, and events belong to their produce
     const action = fc.oneof(
       { weight: 3, arbitrary: fc.constant({ kind: 'preview' as const }) },
       { weight: 3, arbitrary: fc.constantFrom({ kind: 'ascii' as const }, { kind: 'unicode' as const }) },
+      { weight: 3, arbitrary: fc.constant({ kind: 'png' as const }) },
       { weight: 1, arbitrary: fc.constant({ kind: 'invalidate' as const }) },
     )
     const program = fc.record({
@@ -179,23 +180,42 @@ describe('every request settles exactly once, and events belong to their produce
       const violations: string[] = []
       let posts = 0
       const client = new PreviewWorkerClient((() => {
-        const state: { terminated: boolean; outstanding?: number } = { terminated: false }
+        // A PNG job asks the client to rasterize, awaits exactly one raster
+        // reply for its id, then answers.
+        const state: { terminated: boolean; outstanding?: number; awaitingRaster: Map<number, (ok: boolean) => void> } = { terminated: false, awaitingRaster: new Map() }
         const worker = {
           onmessage: null as ((event: { data: unknown }) => void) | null,
           onerror: null as ((event: { preventDefault(): void }) => void) | null,
           onmessageerror: null,
-          postMessage(request: { id: number; operation: string; source: string }) {
+          postMessage(request: { id: number; operation?: string; source?: string; kind?: string; ok?: boolean }) {
             if (state.terminated) violations.push('dispatched to a stopped worker')
+            if (request.kind === 'rasterized') {
+              const rasterized = state.awaitingRaster.get(request.id)
+              if (!rasterized) { violations.push(`raster reply ${request.id} not awaited`); return }
+              state.awaitingRaster.delete(request.id)
+              rasterized(request.ok === true)
+              return
+            }
             if (state.outstanding !== undefined) violations.push('two jobs on one worker')
             state.outstanding = request.id
             const plan = replies[posts++ % replies.length]
             const output = request.operation === 'preview' ? 'svg' : request.operation
-            const answer = () => later('worker reply', () => {
+            const answer = (result: string) => later('worker reply', () => {
               if (state.outstanding === request.id) state.outstanding = undefined
-              worker.onmessage?.({ data: plan === 'fail' ? { id: request.id, ok: false, error: 'bad diagram' } : { id: request.id, ok: true, artifact: { source: request.source, receipt: { output } } } })
+              worker.onmessage?.({ data: result !== 'ok' ? { id: request.id, ok: false, error: result } : { id: request.id, ok: true, artifact: { source: request.source, receipt: { output }, ...(output === 'png' ? { png: new Uint8Array([137, 80]), diagnostics: [] } : {}) } } })
             })
-            if (plan === 'crash') later('worker crash', () => worker.onerror?.({ preventDefault() {} }))
-            else { answer(); if (plan === 'reply twice') answer() }
+            const finish = (rastered = true) => {
+              if (plan === 'crash') later('worker crash', () => worker.onerror?.({ preventDefault() {} }))
+              else {
+                const result = plan === 'fail' ? 'bad diagram' : rastered ? 'ok' : 'raster failed'
+                answer(result); if (plan === 'reply twice') answer(result)
+              }
+            }
+            if (output !== 'png') { finish(); return }
+            later('worker raster request', () => {
+              state.awaitingRaster.set(request.id, finish)
+              worker.onmessage?.({ data: { id: request.id, kind: 'rasterize', svg: '<svg/>', context: { rasterDimensions: { width: 1, height: 1, pixels: 1 } } } })
+            })
           },
           terminate() { state.terminated = true },
         }
@@ -208,10 +228,15 @@ describe('every request settles exactly once, and events belong to their produce
       actions.forEach((step, index) => later(`${step.kind} ${index}`, () => {
         if (step.kind === 'invalidate') { invalidations.push(now()); client.invalidate(); return }
         const source = `flowchart TD\nA${index}`
-        const promise = step.kind === 'preview' ? client.render(source, {}) : client.renderText(source, {}, step.kind === 'ascii')
+        const rasterize = () => s.schedule(Promise.resolve({ png: new Uint8Array([137, 80]), diagnostics: [] }), 'rasterizer')
+        const promise = step.kind === 'preview' ? client.render(source, {})
+          : step.kind === 'png' ? client.renderPng(source, {}, 1, rasterize)
+          : client.renderText(source, {}, step.kind === 'ascii')
         submitted.push({ kind: step.kind, source, at: now(), outcome: requests.track(promise as Promise<unknown> as Promise<Artifact>, now) })
       }))
-      await s.waitAll()
+      // The client answers a raster request from an async callback, after
+      // the scheduler has run dry once.
+      do { await s.waitAll(); await new Promise(resolve => setImmediate(resolve)) } while (s.count() > 0)
       client.dispose()
       expect(violations).toEqual([])
       for (const request of submitted) {
@@ -221,7 +246,7 @@ describe('every request settles exactly once, and events belong to their produce
       const previews = submitted.filter(request => request.kind === 'preview' && request.outcome.ok)
       expect(previews.map(request => request.outcome.at!)).toEqual(previews.map(request => request.outcome.at!).sort((a, b) => a - b))
       for (const request of submitted) {
-        if (request.kind === 'preview' || !request.outcome.ok) continue
+        if (request.kind === 'preview' || request.kind === 'png' || !request.outcome.ok) continue
         expect(invalidations.filter(at => at > request.at && at <= request.outcome.at!)).toEqual([])
       }
     }))

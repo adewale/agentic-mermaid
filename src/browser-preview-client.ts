@@ -23,7 +23,6 @@ interface Pending {
   finish: (outcome: { ok: true; artifact: EditorWorkerArtifact } | { ok: false; error: Error }) => boolean
   rasterize?: BrowserPngRasterizer
   rasterizing?: boolean
-  rasterCancelled?: boolean
   superseded?: boolean
   rasterResult?: { diagnostics: readonly BrowserPngDiagnostic[]; runtime: BrowserPngRuntimeProvenance }
 }
@@ -97,7 +96,7 @@ export class PreviewWorkerClient {
     this.exports = []
     this.exportBytes = 0
     const active = this.active
-    if (active && active.request.operation !== 'preview') {
+    if (active && active.request.operation !== 'preview' && !active.superseded) {
       active.superseded = true
       // A font/Canvas callback may still be awaiting I/O. Reject its worker
       // continuation now so the newest preview does not wait for that I/O.
@@ -179,9 +178,6 @@ export class PreviewWorkerClient {
   }
 
   private cancelRaster(pending: Pending): void {
-    // The worker awaits one raster reply per operation, however often it is invalidated.
-    if (pending.rasterCancelled) return
-    pending.rasterCancelled = true
     try { this.worker?.postMessage({ id: pending.request.id, kind: 'rasterized', ok: false, error: new PreviewSupersededError().message }) }
     catch (error) { this.dispose(error instanceof Error ? error : new Error(String(error))) }
   }
