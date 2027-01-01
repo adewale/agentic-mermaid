@@ -20,7 +20,7 @@ export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
 
 import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, RouteInvariant } from './types.ts'
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT } from './route-finishing.ts'
-import { shapeRoutingProfile, type ShapeRoutingInput } from './shape-outline.ts'
+import { shapeRoutingProfile, symbolPaintBox, type ShapeRoutingInput } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { hasFacetAttachments } from './layout/route-geometry.ts'
 import { graphTextBlock } from './graph-text.ts'
@@ -528,6 +528,25 @@ export interface LayoutRubricRead<Node, Edge> {
   peerDelta(): number
 }
 
+/**
+ * The first segment (counted from 1) of a route that runs through a node's
+ * body, or 0. A node the route ends at is a body too, but for the segment
+ * meeting it at its port: any other part of the route inside its own endpoint
+ * runs behind it. Its ends attach to a fixed-size symbol, not to the label
+ * room beside it (whose text paint certification checks), so that symbol is
+ * the body. The rubric's edgeThroughNode and Basalt's hard-record count both
+ * apply this one rule.
+ */
+export function routeSegmentThroughNode(points: readonly Point[], shape: ShapeRoutingInput, ownSource: boolean, ownTarget: boolean): number {
+  const symbol = ownSource || ownTarget ? symbolPaintBox(shape) : undefined
+  const footprint = symbol ? { ...shape, ...symbol } : shape
+  for (let i = 1; i < points.length; i++) {
+    if ((ownSource && i === 1) || (ownTarget && i === points.length - 1)) continue
+    if (segmentThroughShape(points[i - 1]!, points[i]!, footprint)) return i
+  }
+  return 0
+}
+
 /** The maintained full source fold, including soft/final-only distinctions,
  * violation records, severity and preference inputs, over authentic handles. */
 export function assessLayoutRead<Node, Edge>(read: LayoutRubricRead<Node, Edge>, withSoftMetrics: boolean): RubricResult {
@@ -620,15 +639,14 @@ export function assessLayoutRead<Node, Edge>(read: LayoutRubricRead<Node, Edge>,
 
   let edgeThroughNode = 0
   for (const e of read.edges) {
-    const bounds = routeBounds(read.points(e))
+    const points = read.points(e)
+    const bounds = routeBounds(points)
     for (const node of read.nodes) {
-      if (read.id(node) === read.edge(e).source || read.id(node) === read.edge(e).target || routeMissesShapeBox(bounds, read.shape(node))) continue
-      for (let i = 1; i < read.points(e).length; i++) {
-        if (segmentThroughShape(read.points(e)[i - 1]!, read.points(e)[i]!, read.shape(node))) {
-          edgeThroughNode++
-          violations.push({ metric: 'edgeThroughNode', detail: `${read.edge(e).source}->${read.edge(e).target} segment ${i} through ${read.id(node)}`, targets: [warningId(e), read.id(node)] })
-          break
-        }
+      if (routeMissesShapeBox(bounds, read.shape(node))) continue
+      const segment = routeSegmentThroughNode(points, read.shape(node), read.id(node) === read.edge(e).source, read.id(node) === read.edge(e).target)
+      if (segment > 0) {
+        edgeThroughNode++
+        violations.push({ metric: 'edgeThroughNode', detail: `${read.edge(e).source}->${read.edge(e).target} segment ${segment} through ${read.id(node)}`, targets: [warningId(e), read.id(node)] })
       }
     }
   }

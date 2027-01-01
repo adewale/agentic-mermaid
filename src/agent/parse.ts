@@ -41,7 +41,7 @@ import type {
   SourceMap, SourceComment,
 } from './types.ts'
 import { ok, err } from './types.ts'
-import { assertJsonConfigAdmission, JsonConfigAdmissionError } from '../shared/json-config-admission.ts'
+import { JsonConfigAdmissionError, snapshotJsonConfigAdmission } from '../shared/json-config-admission.ts'
 import { isBuiltinFamilyId, type FamilyDescriptor } from './family-registry.ts'
 import { attachSourceMapSpans, recordSourceCleanup, type StatementGroups } from './source-map-spans.ts'
 
@@ -49,75 +49,88 @@ import { attachSourceMapSpans, recordSourceCleanup, type StatementGroups } from 
 export { parseSequenceBody } from './sequence-body.ts'
 export { parseTimelineBody } from './timeline-body.ts'
 
-/** Copy descriptor-owned JSON into a core-owned graph without invoking
- * accessors during the copy. Shared references remain shared; the admission
- * pass rejects cycles before the snapshot is published. */
-function snapshotExtensionJson(value: unknown): unknown {
-  const clones = new WeakMap<object, object>()
-  const clone = (candidate: unknown): unknown => {
-    if (candidate === null || typeof candidate !== 'object') return candidate
-    const existing = clones.get(candidate)
-    if (existing) return existing
-
-    if (Array.isArray(candidate)) {
-      const output: unknown[] = new Array(candidate.length)
-      clones.set(candidate, output)
-      const descriptors = Object.getOwnPropertyDescriptors(candidate)
-      for (const key of Reflect.ownKeys(candidate)) {
-        if (key === 'length') continue
-        if (typeof key !== 'string' || !/^(?:0|[1-9]\d*)$/.test(key) || Number(key) >= candidate.length) {
-          throw new TypeError('extension data arrays must not define custom properties')
-        }
-      }
-      for (let index = 0; index < candidate.length; index++) {
-        const descriptor = descriptors[String(index)]
-        if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) {
-          throw new TypeError('extension data arrays must contain only enumerable data properties')
-        }
-        output[index] = clone(descriptor.value)
-      }
-      return output
+/** The text of something a descriptor threw. Reading it cannot throw: an
+ * Error whose message getter throws, or an object with no way to become a
+ * string, is described rather than read. */
+function descriptorReason(thrown: unknown): string {
+  try {
+    if (thrown instanceof Error) {
+      const message: unknown = thrown.message
+      if (typeof message === 'string') return message
     }
-
-    const output: Record<string, unknown> = {}
-    clones.set(candidate, output)
-    const descriptors = Object.getOwnPropertyDescriptors(candidate)
-    for (const key of Reflect.ownKeys(candidate)) {
-      if (typeof key !== 'string') throw new TypeError('extension data must not contain symbol keys')
-      const descriptor = descriptors[key]
-      if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) {
-        throw new TypeError('extension data objects must contain only enumerable data properties')
-      }
-      Object.defineProperty(output, key, {
-        value: clone(descriptor.value),
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      })
-    }
-    return output
+    if (typeof thrown === 'string') return thrown
+    const text: unknown = String(thrown)
+    if (typeof text === 'string') return text
+  } catch {
+    // Described below.
   }
-
-  const snapshot = clone(value)
-  // Re-admit the exact graph we will publish. This also catches a cycle copied
-  // through a shared reference and keeps the snapshot helper subordinate to
-  // the one public JSON admission authority.
-  assertJsonConfigAdmission(snapshot, 'Extension family parse body.data snapshot')
-  const freeze = (candidate: unknown, seen = new WeakSet<object>()): void => {
-    if (candidate === null || typeof candidate !== 'object' || seen.has(candidate)) return
-    seen.add(candidate)
-    for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(candidate))) {
-      if ('value' in descriptor) freeze(descriptor.value, seen)
-    }
-    Object.freeze(candidate)
-  }
-  freeze(snapshot)
-  return snapshot
+  return 'a value whose text cannot be read'
 }
 
-function admittedExtensionData(value: unknown, family: string): unknown {
-  assertJsonConfigAdmission(value, `Family "${family}" parse body.data`)
-  return snapshotExtensionJson(value)
+/** One error a descriptor's parse hook returned, rebuilt from checked fields.
+ * Null when the entry is not a ParseError. */
+function ownedDescriptorError(entry: unknown, kind: string): ParseError | null {
+  if (entry === null || typeof entry !== 'object') return null
+  const { code, message, line, column, help, diagramType } = entry as Record<string, unknown>
+  const position = (value: unknown) => value === undefined || Number.isSafeInteger(value) && (value as number) >= 1
+  if (typeof code !== 'string' || typeof message !== 'string' || !position(line) || !position(column)
+    || (help !== undefined && typeof help !== 'string') || (diagramType !== undefined && typeof diagramType !== 'string')) return null
+  // A preservation receipt is core's account of the authored bytes, not a
+  // descriptor's to issue, so it is not carried over.
+  return {
+    code,
+    message,
+    ...(line === undefined ? {} : { line: line as number }),
+    ...(column === undefined ? {} : { column: column as number }),
+    ...(help === undefined ? {} : { help }),
+    diagramType: (diagramType as string | undefined) ?? kind,
+  }
+}
+
+/**
+ * A registered family's parse result is the descriptor's value and may carry
+ * accessors. Read each outer field once, inside the descriptor-contract
+ * boundary, into values core owns, and check them there: a throwing accessor
+ * or a malformed error list is a FAMILY_DESCRIPTOR_CONTRACT fault, and the
+ * data core snapshots is the data it read (snapshotJsonConfigAdmission reads
+ * each property of it once, through its descriptor).
+ */
+function admitExtensionParseResult(result: unknown, kind: string): Result<{ readonly data: unknown }, ParseError[]> {
+  const contract = (message: string): Result<never, ParseError[]> => err([{ code: 'FAMILY_DESCRIPTOR_CONTRACT', message, line: 1 }])
+  let read: { readonly ok: true; readonly kind: unknown; readonly family: unknown; readonly data: unknown } | { readonly ok: false; readonly errors: ParseError[] | null }
+  try {
+    const returned = result as { readonly ok: unknown; readonly value?: unknown; readonly error?: unknown }
+    if (returned.ok) {
+      const value = returned.value as { readonly kind?: unknown; readonly family?: unknown; readonly data?: unknown }
+      read = { ok: true, kind: value.kind, family: value.family, data: value.data }
+    } else {
+      const list = returned.error
+      let errors: ParseError[] | null = null
+      if (Array.isArray(list)) {
+        const length: unknown = list.length
+        if (typeof length === 'number' && length > 0) {
+          errors = []
+          for (let index = 0; index < length && errors; index++) {
+            const owned = ownedDescriptorError(list[index], kind)
+            if (owned) errors.push(owned)
+            else errors = null
+          }
+        }
+      }
+      read = { ok: false, errors }
+    }
+  } catch (error) {
+    return contract(`Family "${kind}" parse hook returned an unreadable result: ${descriptorReason(error)}`)
+  }
+  if (!read.ok) return read.errors ? err(read.errors) : contract(`Family "${kind}" parse hook returned an invalid error list: it must be a non-empty array of errors, each with a string code and message`)
+  if (read.kind === 'preserved') return contract(`Registered family "${kind}" cannot return a core preserved-family envelope`)
+  if (read.kind !== 'extension' || read.family !== kind) return contract(`Family "${kind}" parse hook must return an extension body for the same family`)
+  if (read.data === undefined) return ok({ data: undefined })
+  try {
+    return ok({ data: snapshotJsonConfigAdmission(read.data, `Family "${kind}" parse body.data`) })
+  } catch (error) {
+    return contract(`Family "${kind}" parse hook returned invalid body.data: ${descriptorReason(error)}`)
+  }
 }
 
 function semanticFamilyLineSource(
@@ -349,49 +362,25 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
       // way the render-path parser refuses it. Otherwise a registered family's
       // hook throwing is a fault in its descriptor, reported as one; a
       // built-in parser's throw stays ours to surface.
-      if (error instanceof MermaidSyntaxError) return err([{ code: 'PARSE_FAILED', message: error.message, line: 1 }])
-      if (isBuiltinFamilyId(kind)) throw error
-      const reason = error instanceof Error ? error.message : String(error)
-      return err([{ code: 'FAMILY_DESCRIPTOR_CONTRACT', message: `Family "${kind}" parse hook threw: ${reason}`, line: 1 }])
-    }
-    if (!parsed.ok) {
-      for (const error of parsed.error) {
-        const mapsLocation = (kind === 'flowchart' || kind === 'mindmap' || kind === 'gitgraph') && error.line !== undefined
-        const location = mapsLocation
-          ? authoredSyntaxLocation(authoredEnvelope, normalizedSemanticSource.familyBody.split('\n'), error)
-          : error
-        errors.push({ ...error, ...location, diagramType: error.diagramType ?? kind })
+      if (isBuiltinFamilyId(kind)) {
+        if (error instanceof MermaidSyntaxError) return err([{ code: 'PARSE_FAILED', message: error.message, line: 1 }])
+        throw error
       }
-      return err(errors)
-    }
-    if (parsed.value.kind === 'preserved') {
-      return err([{
-        code: 'FAMILY_DESCRIPTOR_CONTRACT',
-        message: `Registered family "${kind}" cannot return a core preserved-family envelope`,
-        line: 1,
-      }])
+      // A registered hook's throw is read only through descriptorReason: its
+      // text, even its prototype chain, may itself throw.
+      let syntax: string | undefined
+      try {
+        if (error instanceof MermaidSyntaxError) syntax = descriptorReason(error)
+      } catch {
+        // Not a syntax error core can recognise.
+      }
+      if (syntax !== undefined) return err([{ code: 'PARSE_FAILED', message: syntax, line: 1 }])
+      return err([{ code: 'FAMILY_DESCRIPTOR_CONTRACT', message: `Family "${kind}" parse hook threw: ${descriptorReason(error)}`, line: 1 }])
     }
     if (!isBuiltinFamilyId(kind)) {
-      if (parsed.value.kind !== 'extension' || parsed.value.family !== kind) {
-        return err([{
-          code: 'FAMILY_DESCRIPTOR_CONTRACT',
-          message: `Family "${kind}" parse hook must return an extension body for the same family`,
-          line: 1,
-        }])
-      }
-      let data: unknown
-      if (parsed.value.data !== undefined) {
-        try {
-          data = admittedExtensionData(parsed.value.data, kind)
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error)
-          return err([{
-            code: 'FAMILY_DESCRIPTOR_CONTRACT',
-            message: `Family "${kind}" parse hook returned invalid body.data: ${reason}`,
-            line: 1,
-          }])
-        }
-      }
+      const admitted = admitExtensionParseResult(parsed, kind)
+      if (!admitted.ok) return admitted
+      const { data } = admitted.value
       const diagram: ExtensionValidDiagram = {
         kind,
         descriptorIdentity: plugin.identity,
@@ -409,6 +398,23 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
         canonicalSource,
       }
       return ok(diagram)
+    }
+    if (!parsed.ok) {
+      for (const error of parsed.error) {
+        const mapsLocation = (kind === 'flowchart' || kind === 'mindmap' || kind === 'gitgraph') && error.line !== undefined
+        const location = mapsLocation
+          ? authoredSyntaxLocation(authoredEnvelope, normalizedSemanticSource.familyBody.split('\n'), error)
+          : error
+        errors.push({ ...error, ...location, diagramType: error.diagramType ?? kind })
+      }
+      return err(errors)
+    }
+    if (parsed.value.kind === 'preserved') {
+      return err([{
+        code: 'FAMILY_DESCRIPTOR_CONTRACT',
+        message: `Registered family "${kind}" cannot return a core preserved-family envelope`,
+        line: 1,
+      }])
     }
     if (parsed.value.kind === 'extension') {
       return err([{

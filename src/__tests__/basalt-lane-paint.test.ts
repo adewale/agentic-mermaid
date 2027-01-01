@@ -8,7 +8,6 @@ import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { TextMeasurementProfile } from '../text-measurement-profile.ts'
 import * as paintCertification from '../scene/paint-certification.ts'
 import { paintPrimitiveReadSource } from '../scene/inspection.ts'
-import { resolveInlineColorAttribute } from '../theme.ts'
 import { onScene, paintRecords, renderOnBasalt, withSelectedDefect } from './helpers/basalt-public.ts'
 
 const body = 'subgraph One[Long actual first lane header]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA handoff@-->|caption| B\nstyle One stroke:#663399,stroke-width:128px\nstyle Two stroke:#336699,stroke-width:96px'
@@ -184,25 +183,26 @@ function expectBoundEvidence(source: string, options: RenderOptions): string {
 }
 
 // The writer records each connector from the Scene's own connector mark
-// (plan decision 106(3)); only the document's spelling of a colour differs,
-// and the certificate reads both spellings through the palette. Rows: marker
-// references and a stroke width the definitions and the edge write to twelve
-// significant digits, in Flowchart and Agentflow, and a State note's leader.
-test.each([
-  ['a Flowchart back-edge with cross and circle ends', 'flowchart TB\n C{Tests pass?} -->|no| F[Fix the build]\n F --x C\n F --o C\n linkStyle 1 stroke-width:2.123456789012345px'],
-  ['an Agentflow back-edge with a circle end', 'agentflow-beta TB\n  c["C"]@{ shape: decision }\n  f["F"]@{ shape: task }\n  c --> f\n  f --> c\n  f --o c'],
-  ['a State note leader', 'stateDiagram-v2\n A --> B\n note right of A : hello'],
-])('the writer records each connector as the Scene does: %s', (_name, source) => {
-  const options: RenderOptions = { style: 'accessible-high-contrast', embedFontImport: false }
+// (plan decision 106(3)), with its colours as both drawings write them
+// (marks.ts, writtenConnectorFields), so the records are equal as they are.
+// Rows: marker references and a stroke width the definitions and the edge
+// write to twelve significant digits, in Flowchart and Agentflow, a State
+// note's leader, and an invisible link, whose stroke only the line colour
+// names.
+const contrast: RenderOptions = { style: 'accessible-high-contrast', embedFontImport: false }
+test.each<[string, string, RenderOptions]>([
+  ['a Flowchart back-edge with cross and circle ends', 'flowchart TB\n C{Tests pass?} -->|no| F[Fix the build]\n F --x C\n F --o C\n linkStyle 1 stroke-width:2.123456789012345px', contrast],
+  ['an Agentflow back-edge with a circle end', 'agentflow-beta TB\n  c["C"]@{ shape: decision }\n  f["F"]@{ shape: task }\n  c --> f\n  f --> c\n  f --o c', contrast],
+  ['a State note leader', 'stateDiagram-v2\n A --> B\n note right of A : hello', contrast],
+  ['an invisible link beside a labelled one, the line written #0000', 'flowchart LR\nA-->|a|B\nA ~~~ C', { line: '#0000', embedFontImport: false }],
+])('the writer records each connector as the Scene does: %s', (_name, source, options) => {
   const { output } = renderOnBasalt(source, options)
   const certify = spyOn(paintCertification, 'certifyDirectPaint')
   try {
     onScene(() => renderMermaidSVGWithReceipt(source, options))
-    const [doc, inspection] = certify.mock.calls[0]!, scene = new Map(inspection.primitives.map(primitive => [primitive.id, primitive]))
-    const colour = (value: unknown, key?: string): unknown => typeof value === 'string' ? (key === 'color' || key === 'fill' || key === 'stroke' ? resolveInlineColorAttribute(value, doc.colors) : value)
-      : Array.isArray(value) ? value.map(each => colour(each)) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, each]) => [name, colour(each, name)])) : value
-    const read = (connector: Extract<ReturnType<typeof paintPrimitiveReadSource>, { kind: 'connector' }>) => colour([connector.stroke, connector.markers, connector.endpoints,
-      connector.markerRegions().map(region => ({ ...region, repaint: JSON.parse(region.repaint) }))])
+    const [, inspection] = certify.mock.calls[0]!, scene = new Map(inspection.primitives.map(primitive => [primitive.id, primitive]))
+    const read = (connector: Extract<ReturnType<typeof paintPrimitiveReadSource>, { kind: 'connector' }>) => [connector.stroke, connector.markers, connector.endpoints,
+      connector.markerRegions().map(region => ({ ...region, repaint: JSON.parse(region.repaint) }))]
     const connectors = paintRecords(output).filter(({ read }) => read.kind === 'connector')
     expect(connectors.length).toBeGreaterThan(0)
     expect(connectors.map(({ primitive }) => [primitive.id, primitive.bounds])).toEqual(connectors.map(({ primitive }) => [primitive.id, scene.get(primitive.id)!.bounds]))

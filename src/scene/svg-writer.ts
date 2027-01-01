@@ -4,8 +4,9 @@
 // reads those fields, describes the bytes a render emits. Families supply
 // inert hooks (classes, data-*) through `attributes`; geometry, paint,
 // typography, transforms, markers, identity and ARIA come from the mark.
-// A drawing's colour phase, when given, resolves each fill and stroke once
-// as it is written, so finishing need not re-read the document for colours.
+// A mark drawn by a built-in producer's direct writer holds its colours
+// resolved (marks.ts, writtenPaint), so finishing need not re-read the
+// document for colours.
 // ============================================================================
 
 import type { ConnectorLabelDescriptor, ConnectorMark, Geometry, MarkAttributes, MarkPaint, SceneTransform, ShapeMark, TextMark } from './ir.ts'
@@ -17,17 +18,11 @@ import { connectorInlineLabelText } from './bounds.ts'
 import { escapeAttr, escapeXml, renderMultilineText } from '../multiline-utils.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
 
-/** A document's colour phase over escaped CSS values: the value the
- * document's colour resolution writes for each (createCommonColorPhaseResolver). */
-export type PaintColours = (escaped: string) => string
-
 /** One append-only writer for a mark. Attribute emission does not allocate
  * arrays, one-element spread operands, or temporary `name="value"` strings.
  * Numeric fields use the shared SVG spelling at this write boundary. */
 class SvgWriter {
   value = ''
-  readonly colours?: PaintColours
-  constructor(colours?: PaintColours) { this.colours = colours }
   open(name: string): void { this.value += `<${name}` }
   close(): void { this.value += ' />' }
 
@@ -38,13 +33,14 @@ class SvgWriter {
     this.value += ` ${name}="${escaped}"`
   }
 
-  /** A fill or stroke. Colour resolution rewrites only var() and color-mix()
-   * calls, so a value without a parenthesis is final as written. */
+  /** A fill or stroke, as the mark holds it. */
   paint(name: 'fill' | 'stroke', value: string): void {
-    const escaped = escapeAttr(value)
-    this.value += ` ${name}="${this.colours && escaped.includes('(') ? this.colours(escaped) : escaped}"`
+    this.value += ` ${name}="${escapeAttr(value)}"`
   }
 }
+
+/** The halo an inline connector label is painted with when it names none. */
+export const CONNECTOR_LABEL_HALO = 'var(--bg)'
 
 /** `data-*` keys the writer derives from typed fields, or that the shared
  * text writer emits itself. */
@@ -144,8 +140,8 @@ function geometryAttributes(out: SvgWriter, geometry: ElementGeometry): void {
 
 /** Compound geometry writes one element per child, each with its own paint;
  * hooks, identity and ARIA go on the first. */
-export function writeShapeSvg(node: ShapeMark, colours?: PaintColours): string {
-  const out = new SvgWriter(colours)
+export function writeShapeSvg(node: ShapeMark): string {
+  const out = new SvgWriter()
   const compound = node.geometry.kind === 'compound'
   const pieces = node.geometry.kind === 'compound' ? node.geometry.children : [node.geometry]
   for (let index = 0; index < pieces.length; index++) {
@@ -178,8 +174,8 @@ function typographyAttributes(out: SvgWriter, node: TextMark): void {
 /** Text goes through the shared multi-line writer, which owns line wrappers,
  * prepared runs and fitted advances. A fallback-measured mark is written from
  * its source text, as families wrote unprepared labels. */
-export function writeTextSvg(node: TextMark, colours?: PaintColours): string {
-  const out = new SvgWriter(colours)
+export function writeTextSvg(node: TextMark): string {
+  const out = new SvgWriter()
   hooks(out, node.attributes)
   typographyAttributes(out, node)
   paintAttributes(out, node.paint)
@@ -194,13 +190,12 @@ export function writeTextSvg(node: TextMark, colours?: PaintColours): string {
   if (!svg.endsWith(content)) throw new TypeError(`Text "${node.id}" spans require a one-line label`)
   let spans = ''
   for (const span of node.spans) {
-    const fill = escapeAttr(span.fill)
-    spans += `<tspan fill="${colours && fill.includes('(') ? colours(fill) : fill}">${escapeXml(span.text)}</tspan>`
+    spans += `<tspan fill="${escapeAttr(span.fill)}">${escapeXml(span.text)}</tspan>`
   }
   return `${svg.slice(0, -content.length)}>${spans}</text>`
 }
 
-function connectorInlineLabelSvg(node: ConnectorMark, label: ConnectorLabelDescriptor, index: number, colours: PaintColours | undefined): string | undefined {
+function connectorInlineLabelSvg(node: ConnectorMark, label: ConnectorLabelDescriptor, index: number): string | undefined {
   if (label.visual?.kind !== 'inline') return undefined
   if (!label.anchor || !label.paint || label.fontSize === undefined || label.textAnchor === undefined) {
     throw new TypeError(`Connector "${node.id}" inline label ${index + 1} requires anchor, paint, fontSize, and textAnchor`)
@@ -209,12 +204,12 @@ function connectorInlineLabelSvg(node: ConnectorMark, label: ConnectorLabelDescr
   const paint: MarkPaint = {
     ...label.paint,
     ...(label.halo ? {
-      stroke: label.halo.color ?? 'var(--bg)',
+      stroke: label.halo.color ?? CONNECTOR_LABEL_HALO,
       strokeWidth: String(label.halo.width),
       paintOrder: 'stroke fill',
     } : {}),
   }
-  const out = new SvgWriter(colours)
+  const out = new SvgWriter()
   out.attribute('data-id', label.id ?? inlineLabelDataId(node.id, index))
   out.attribute('data-role', 'label')
   out.attribute('data-connector-label-for', node.id)
@@ -230,8 +225,8 @@ function connectorInlineLabelSvg(node: ConnectorMark, label: ConnectorLabelDescr
 /** A connector is one marker carrier element plus any labels it owns; an
  * invisible connector draws its labels without the carrier. SVG defaults
  * (butt caps, miter joins, limit 4) are left implicit. */
-export function writeConnectorSvg(node: ConnectorMark, colours?: PaintColours): string {
-  const out = new SvgWriter(colours)
+export function writeConnectorSvg(node: ConnectorMark): string {
+  const out = new SvgWriter()
   const { stroke, markers } = node
   const dash = stroke.dash
   const midMarker = markers.mid[0]
@@ -264,7 +259,7 @@ export function writeConnectorSvg(node: ConnectorMark, colours?: PaintColours): 
     out.close()
   }
   for (let index = 0; index < node.labels.length; index++) {
-    const label = connectorInlineLabelSvg(node, node.labels[index]!, index, colours)
+    const label = connectorInlineLabelSvg(node, node.labels[index]!, index)
     if (label !== undefined) {
       if (out.value) out.raw('\n')
       out.raw(label)
@@ -274,11 +269,11 @@ export function writeConnectorSvg(node: ConnectorMark, colours?: PaintColours): 
 }
 
 /** A shape, text or connector mark's element(s). */
-export function writeMarkSvg(node: ShapeMark | TextMark | ConnectorMark, colours?: PaintColours): string {
+export function writeMarkSvg(node: ShapeMark | TextMark | ConnectorMark): string {
   switch (node.kind) {
-    case 'shape': return writeShapeSvg(node, colours)
-    case 'text': return writeTextSvg(node, colours)
-    case 'connector': return writeConnectorSvg(node, colours)
+    case 'shape': return writeShapeSvg(node)
+    case 'text': return writeTextSvg(node)
+    case 'connector': return writeConnectorSvg(node)
   }
 }
 
