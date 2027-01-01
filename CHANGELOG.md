@@ -402,7 +402,10 @@ read **Breaking changes** before upgrading.
   and the configuration checks now apply the rule a registered family's parse
   data already had: a value with a getter, a symbol key, a non-enumerable
   property or a custom array property is reported instead of being read
-  through. JSON, parsed frontmatter and directives are unaffected.
+  through. JSON, parsed frontmatter and directives are unaffected. A render
+  and `verifyMermaid` still read `RenderOptions` once, into the copy the render
+  draws from, so a `mermaidConfig` such as a compiled module's exports object
+  renders and verifies as its plain data does.
 
 - **A Flowchart, Class or Gantt link target in double quotes is read as
   Mermaid 12.2.0 reads it: as written, with no escapes.** `click A href
