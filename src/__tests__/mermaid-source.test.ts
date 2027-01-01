@@ -61,10 +61,10 @@ describe('preprocessMermaidSource', () => {
       },
     }
     const source = 'flowchart TD\nA --> B'
-    expect(preprocessMermaidSource(source, {}, family).frontmatter).toEqual({})
+    expect(preprocessMermaidSource(source, undefined, family).frontmatter).toEqual({})
     expect(reads).toBe(1)
     fail = true
-    expect(() => preprocessMermaidSource(source, {}, family)).toThrow('descriptor failed')
+    expect(() => preprocessMermaidSource(source, undefined, family)).toThrow('descriptor failed')
     expect(reads).toBe(2)
   })
 
