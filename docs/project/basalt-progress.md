@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 08:05 UTC, by the integrator (owner's
+Updated 1 January 2027, about 09:30 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -51,10 +51,20 @@ the remaining lanes merge and the gates are measured again on the final head.
     render after verify returns the same public SVG as a cold one (owner's
     correctness document P0-1; review round 99; TRANS-21 records the Scene
     adapter's unresolved paint).
+- **Merged 1 January 2027, about 09:30 UTC (`basalt/codemode-reuse`; suite
+  22,152 pass, 0 fail; digest unchanged):**
+  - Decision 113(6): local Code Mode's verify keeps its layout, and a layout
+    request takes it only when it holds the certificate asked for with a complete
+    proof; hosted, strict, debug and incomplete-proof requests never reuse it. On
+    1,924 real Code Mode steps placements and paint checks halve (3,849 to 1,926),
+    library calls take about 0.75 of the time, and all five outputs are identical.
+    Review round 103's two design findings fixed before merge.
 - **Open lanes:**
   - `basalt/reference-reading` (TRANS-20, with CI findings J, K, M1, M1b and the
-    Flowchart `&#32;` node).
-  - `basalt/codemode-reuse` (decision 113(6) local Code Mode reuse): started.
+    Flowchart `&#32;` node): fixing pre-merge review round 102.
+  - `basalt/round-101` (review round 101 fixes, the output cache's shared
+    uncertified receipt and the browser-core admission split): done; merging.
+  - `basalt/route-own-end` (decision 114: beautiful-mermaid#25's E->H route).
 
 - **State at `basalt-backend` (decisions up to 97).**
   - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,
