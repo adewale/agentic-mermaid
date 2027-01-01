@@ -1,4 +1,4 @@
-import { fromEntityMarkers } from '../../src/shared/mermaid-entities.ts'
+import { fromEntityMarkers } from '../../src/__tests__/helpers/upstream-mermaid.ts'
 import type { ParserObservation } from '../../src/shared/parser-observation.ts'
 import type { OperationProjection } from './grammar-operations.ts'
 import type { GrammarReferenceReply, SemanticProjection } from './grammar-types.ts'
