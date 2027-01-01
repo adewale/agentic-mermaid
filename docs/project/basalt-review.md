@@ -7398,3 +7398,81 @@ reader and Mermaid do.
   stand 82px apart (the classes do; the heads stand one shaft apart), and a test comment still described
   the old two-headed fixture.
 - **Response:** Fixed in `797f70a64`: a CHANGELOG "Fixed" entry, the design note and the comment corrected.
+
+## Round 105 (1 January 2027, about 13:00-13:30 UTC, pre-merge)
+
+Target: `basalt/reference-reading-2` `4d1701359` (TRANS-20's second group: Class, Radar, Quadrant and
+Requirement read character references through the one reader; CI finding Q and the writer fixes) against
+`b7ae54c8f`. All 657 real diagrams were unchanged on both sides. Both reviewers found R105-1; the integrator
+reproduced R105-1, R105-3 and R105-5. CI machine 2's sweep of the same head added four writer breaks (R, S,
+T, U: a reference-spelled `<br>` or `%%` written back raw, a Class note's named reference escaped on
+writing, and two forms Mermaid 12.2.0 accepts written as source it rejects), fixed in the same commit.
+
+### R105-1. Important (introduced by `8ed8c116e`). Authored marker-shaped text is read as a character
+- **Where:** `src/shared/character-references.ts` (the marker alphabet and its inverse).
+- **Claim:** text an author writes in the reader's internal marker spelling, such as `xﬂ¤41¶ßy`, is
+  projected as the character it encodes, so the drawing shows `xAy`.
+- **Response:** Fixed in `29312735d`: `markCharacterReferences` owns the alphabet, escapes an authored
+  opener and returns its offset map; `projectCharacterReferenceMarkers` is the only inverse. An exhaustive
+  check over short strings and one render row per family fail at the base.
+
+### R105-2. Important (introduced by `8ed8c116e`). Class projects markers at several layers
+- **Where:** `projectClassMarkers` in the Class parser and analyser.
+- **Claim:** Class fields were marked and projected at more than one layer, so a field could be shown twice
+  or marked again; `note for A&#66;` attached to class `AB` instead of being refused.
+- **Response:** Fixed in `29312735d`: `projectClassMarkers` is deleted, each field is shown once where the
+  drawing's grammar finishes reading it, and a note target holding a reference is refused, as a relation
+  end is.
+
+### R105-3. Important (present before). Class notes decode references with another reader
+- **Where:** the Class parser's note reading and `class-body.ts` (`decodeXML`).
+- **Claim:** notes did not use the one reader, so a named reference outside XML's five read differently in
+  a note than elsewhere, and the writer escaped it (CI machine 2's S).
+- **Response:** Fixed in `29312735d`: notes use the one reader and hold the text they show; the `entities`
+  import is gone from the Class parser.
+
+### R105-4. Important (introduced by `8ed8c116e`). False CONTENT_DROPPED blocks edits
+- **Where:** `src/agent/facts.ts` (`factsClass`), Quadrant's unquoted text.
+- **Claim:** a Class relation label or Quadrant text holding a named reference reported
+  CONTENT_DROPPED_ON_ROUNDTRIP although nothing was lost, which blocked `applyOps`, and no
+  UNSUPPORTED_SYNTAX said Mermaid reads the reference differently.
+- **Response:** Fixed in `29312735d`: facts compare shown text; named references warn
+  `class_relation_label_named_reference` or `quadrant_unquoted_text`.
+
+### R105-5. Minor (introduced by `8ed8c116e`). Radar accessibility text is escaped twice
+- **Where:** the Radar parser's `accTitle`/`accDescr`.
+- **Claim:** `accTitle: A &amp; B` drew `A &amp;amp; B` in the SVG title.
+- **Response:** Fixed in `29312735d`: Radar stores the shown text, decoded once.
+
+CI machine 2 on the fixed head `afad11a39`: R to U and round 105's findings pass; 0 sources Mermaid accepts
+whose written form it rejects (3 before); 0 raw controls in SVG (130 at the base); the 657 real diagrams are
+identical in SVG, ASCII, typed body, written source and verify. Left for a follow-up: a space beside an
+encoded line break in Radar and Quadrant titles (4 generated sources, verify warns); Requirement
+`element E2&#32;{` now refused (Mermaid accepts it); Quadrant terminal text one space short after writing;
+a typed Class relation label and one Block label change spelling on a round trip; an authored `ﬂ°°65¶ß`
+decodes differently across families, and in Sequence its written source draws another text without a
+warning.
+
+## Round 108 (1 January 2027, about 19:00-19:10 UTC)
+
+Target: pre-merge `basalt/batch-default` (one `am batch` process as the documented default for automated
+workflows; batch verify reports the codes `am verify` reports), merged onto `9f587cc56`; and post-merge the
+fix commits merged without a round (`1b970108b`, `8b50b0adc`, `29312735d`) against `b7ae54c8f`. The
+documented CI recipe was run on trees with broken, empty, CRLF, non-ASCII, tab-named and unknown-header
+files and fails the job naming each file; MCP verify and preview are unchanged for every input tried; the
+receipt freezing and admit-once changes were judged sound. Pre-merge findings are logged with the merge.
+
+### R108-1. Blocker (introduced by `29312735d`). Class text reads a marker that an entity code produced
+- **Where:** `src/class/text.ts` (`decodeClassText`, the display plan); the throw in `markerValue`,
+  `src/shared/character-references.ts`.
+- **Claim:** Class text now decodes Mermaid entity codes before projecting markers, so `#64258;` (the
+  marker opener) followed by authored `¤…¶ß` is projected as a reference after marking. `class A["#64258;¤41¶ß"]`
+  draws `A` (Mermaid and `b7ae54c8f` show the literal), in labels, notes, relation labels, cardinalities and
+  annotations; `note "#64258;¤110000¶ß"` throws a RangeError from render and from `verifyMermaid`, and
+  `am verify`/`am render` exit 4.
+- **Evidence:** reproduced by the integrator at `9f587cc56`; absent at `b7ae54c8f`.
+- **Suggested change:** read entity codes and markers in one left-to-right pass, so text one reading
+  produces is never scanned by the other; `markerValue` reports instead of throwing.
+- **How to confirm:** label, note and relation-label rows with the literal shown and no throw or
+  `INTERNAL_ERROR`, failing at `9f587cc56`.
+- **Response:** assigned to `basalt/reference-reading-3`.

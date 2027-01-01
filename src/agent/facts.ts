@@ -13,6 +13,7 @@ import { stableFamilyFacts } from './stable-family-source-hooks.ts'
 
 import { classRelationLineStyle, classRelationMarkers } from './class-body.ts'
 import { readClassMemberClassifiers } from '../class/parser.ts'
+import { decodeCharacterReferences } from '../shared/character-references.ts'
 import { arrowheadDirection, directionArrow } from '../shared/relation-direction.ts'
 import { extractLabelsGeneric, getFamily } from './family-registry.ts'
 import { parseRegisteredMermaid } from './parse.ts'
@@ -524,11 +525,14 @@ function factsTimeline(out: string[], body: TimelineBody): void {
 }
 
 function factsClass(out: string[], body: ClassBody): void {
+  // Class text is held as written: a fact reads it as it is shown, so a
+  // reference written in another spelling is the same fact.
+  const shown = (value: string): string => clean(decodeCharacterReferences(value, true))
   if (body.title) add(out, `title ${clean(body.title)}`)
   // Namespace declarations + membership (repo #118): both directions are
   // queryable — "what namespaces exist" and "which namespace holds class X".
   for (const ns of body.namespaces ?? []) {
-    add(out, `namespace ${clean(ns.name)}${ns.label ? ` : ${clean(ns.label)}` : ''}`)
+    add(out, `namespace ${clean(ns.name)}${ns.label ? ` : ${shown(ns.label)}` : ''}`)
     // A dotted path names its ancestors too (`namespace A.B` nests B in A),
     // whether they were declared as their own blocks or not.
     const segments = ns.name.split('.')
@@ -541,21 +545,21 @@ function factsClass(out: string[], body: ClassBody): void {
     }
     add(out, `class ${clean(c.id)}`)
     if (c.generic) add(out, `class ${clean(c.id)} generic ${clean(c.generic)}`)
-    if (c.label) add(out, `class ${clean(c.id)} : ${clean(c.label)}`)
+    if (c.label) add(out, `class ${clean(c.id)} : ${shown(c.label)}`)
     if (c.namespace) add(out, `class ${clean(c.id)} in namespace ${clean(c.namespace)}`)
     for (const member of c.members) {
       // A `$`/`*` classifier is styling, not member text: it reads back as
       // its own fact, as the renderers draw it as underline/italic.
       const { text, isStatic, isAbstract } = readClassMemberClassifiers(member)
-      add(out, `member ${clean(c.id)} ${clean(text)}`)
-      if (isAbstract) add(out, `member ${clean(c.id)} ${clean(text)} abstract`)
-      if (isStatic) add(out, `member ${clean(c.id)} ${clean(text)} static`)
+      add(out, `member ${clean(c.id)} ${shown(text)}`)
+      if (isAbstract) add(out, `member ${clean(c.id)} ${shown(text)} abstract`)
+      if (isStatic) add(out, `member ${clean(c.id)} ${shown(text)} static`)
     }
   }
   body.relations.forEach((r, i) => {
-    const cards = `${r.fromCardinality ? ` ${clean(r.fromCardinality)}` : ''}${r.toCardinality ? ` ${clean(r.toCardinality)}` : ''}`
-    add(out, `relation ${clean(r.from)} ${r.kind} ${clean(r.to)}${r.label ? ` : ${clean(r.label)}` : ''}`)
-    add(out, `relation#${i} ${clean(r.from)} ${r.kind} ${clean(r.to)}${cards}${r.label ? ` : ${clean(r.label)}` : ''}`)
+    const cards = `${r.fromCardinality ? ` ${shown(r.fromCardinality)}` : ''}${r.toCardinality ? ` ${shown(r.toCardinality)}` : ''}`
+    add(out, `relation ${clean(r.from)} ${r.kind} ${clean(r.to)}${r.label ? ` : ${shown(r.label)}` : ''}`)
+    add(out, `relation#${i} ${clean(r.from)} ${r.kind} ${clean(r.to)}${cards}${r.label ? ` : ${shown(r.label)}` : ''}`)
     const markers = classRelationMarkers(r)
     add(out, `relation#${i} ${clean(r.from)} ${r.kind} ${clean(r.to)} marker ${markers.at}`)
     add(out, `relation#${i} ${clean(r.from)} ${r.kind} ${clean(r.to)} line ${classRelationLineStyle(r)}`)

@@ -127,9 +127,15 @@ const WORD_RE = /\w/
  *
  * With `references`, for a reader that reads a character reference as
  * content and shows it once (owner decision 110), an `&` that would start
- * one (`&amp;`, `&#38;`, `&#x26;`) is written `#amp;` too.
+ * one (`&amp;`, `&#38;`, `&#x26;`) is written `#amp;` too. With `'held'`,
+ * for a value that holds each reference as written and that reader, each
+ * reference is written as one: as it stands, or, where `;` is reserved, as
+ * the numeric references of what it spells, whose `;` ends a `#N;` code
+ * the prepass reads before any grammar. Either way a plain `&` that the
+ * characters written after it would turn into a reference (`&` before a `\`
+ * written `#92;`) is written `#amp;`.
  */
-export function encodeMermaidEntities(text: string, reserved = '', references = false): string {
+export function encodeMermaidEntities(text: string, reserved = '', references: boolean | 'held' = false): string {
   const reservedSet = new Set(reserved)
   for (const character of reservedSet) {
     const code = character.codePointAt(0)!
@@ -138,6 +144,11 @@ export function encodeMermaidEntities(text: string, reserved = '', references = 
     }
   }
   const characters = [...text]
+  // A plain `&`: one that starts no reference in the text.
+  const plainAmpersand = new Set<number>()
+  for (let index = 0; index < characters.length; index++) {
+    if (characters[index] === '&' && characterReferenceAt(characters.slice(index, index + 40).join(''), 0) === undefined) plainAmpersand.add(index)
+  }
   const literal = (index: number): string | undefined => {
     const character = characters[index]
     return character !== undefined && !reservedSet.has(character) ? character : undefined
@@ -158,22 +169,43 @@ export function encodeMermaidEntities(text: string, reserved = '', references = 
     }
     return characterReferenceAt(run, 0) !== undefined
   }
-  let out = ''
+  const pieces: string[] = []
+  // Indexes of pieces that are a plain `&` written raw.
+  const ampersands: number[] = []
   for (let index = 0; index < characters.length; index++) {
     const character = characters[index]!
-    if (reservedSet.has(character)) out += entityFor(character)
-    else if (character === '#' && startsEntityCode(index)) out += entityFor('#')
-    else if (references && character === '&' && startsCharacterReference(index)) out += entityFor('&')
-    else if ((character === 'ﬂ' && literal(index + 1) === '°') || (character === '¶' && literal(index + 1) === 'ß')) out += entityFor(character)
-    else if (character === '%' && characters[index - 1] === '%' && literal(index + 1) === '{') out += entityFor(character)
-    else out += character
+    const held = references === 'held' && character === '&' && !reservedSet.has('&') && !plainAmpersand.has(index)
+      ? characterReferenceAt(characters.slice(index, index + 40).join(''), 0)
+      : undefined
+    if (held) {
+      const spelling = characters.slice(index, index + held.end).join('')
+      pieces.push(!reservedSet.has(';') || /^&#(?:\d+|[xX][0-9a-fA-F]+);$/.test(spelling) ? spelling : [...held.value].map(point => `&#${point.codePointAt(0)!};`).join(''))
+      index += held.end - 1
+    } else if (reservedSet.has(character)) pieces.push(entityFor(character))
+    else if (character === '#' && startsEntityCode(index)) pieces.push(entityFor('#'))
+    else if (references === true && character === '&' && startsCharacterReference(index)) pieces.push(entityFor('&'))
+    else if ((character === 'ﬂ' && literal(index + 1) === '°') || (character === '¶' && literal(index + 1) === 'ß')) pieces.push(entityFor(character))
+    else if (character === '%' && characters[index - 1] === '%' && literal(index + 1) === '{') pieces.push(entityFor(character))
+    else {
+      if (plainAmpersand.has(index)) ampersands.push(pieces.length)
+      pieces.push(character)
+    }
   }
-  return out
+  // A plain `&` before a character written as an entity code (`&` then `\`
+  // as `#92;`) would read with it as a reference: it is escaped too, judged on
+  // what is written after it.
+  for (let at = ampersands.length - 1; at >= 0; at--) {
+    const piece = ampersands[at]!
+    let after = ''
+    for (let next = piece + 1; next < pieces.length && after.length < 40; next++) after += pieces[next]
+    if (characterReferenceAt(`&${after.slice(0, 40)}`, 0) !== undefined) pieces[piece] = entityFor('&')
+  }
+  return pieces.join('')
 }
 
 /** Re-emit a parsed text payload without turning its entity tokens into
  * literal codes. Grammar-reserved characters between tokens still need the
  * strict writer. Callers must validate the authored-value snapshot first. */
-export function encodeMermaidAuthoredEntities(text: string, reserved = ''): string {
-  return text.split(/(#\w+;)/g).map((part, index) => index % 2 ? part : encodeMermaidEntities(part, reserved)).join('')
+export function encodeMermaidAuthoredEntities(text: string, reserved = '', references: false | 'held' = false): string {
+  return text.split(/(#\w+;)/g).map((part, index) => index % 2 ? part : encodeMermaidEntities(part, reserved, references)).join('')
 }

@@ -362,7 +362,9 @@ export function isErKeywordName(id: string): boolean {
 export function erNameNeedsQuotes(id: string): boolean {
   // `1` becomes ONLY_ONE when whitespace (including a newline) separates it
   // from another name. Quote it independently of the next emitted statement.
-  return id === '1' || /^acc(?:Title|Descr)$/i.test(id) || isErKeywordName(id) || (/^\d/.test(id) && !/^\d+(?:\.\d+)?$/.test(id))
+  // A name holding a character reference is quoted: Mermaid reads one only
+  // in a quoted name (a bare one is what verify reports as er_name_reference).
+  return id === '1' || /^acc(?:Title|Descr)$/i.test(id) || isErKeywordName(id) || (/^\d/.test(id) && !/^\d+(?:\.\d+)?$/.test(id)) || id.includes('&')
 }
 
 /** Offset of the `}` that ends an attribute block in `text`, or -1: the

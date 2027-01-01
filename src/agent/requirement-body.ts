@@ -1,4 +1,5 @@
 export { REQUIREMENT_OP_SCHEMAS, REQUIREMENT_OP_KINDS } from '../requirement/ops.ts'
+import { writeReferenceText } from '../shared/character-references.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import { parseRequirementDiagram, type RequirementStyleDirective } from '../requirement/parser.ts'
 import { RequirementType, Relationships, RiskLevel, VerifyType } from '../requirement/db.ts'
@@ -29,18 +30,23 @@ export function parseRequirementBody(input: string[] | string, accessibility: Ac
   }
 }
 const TYPE_NAMES: Record<string, string> = { Requirement: 'requirement', 'Functional Requirement': 'functionalRequirement', 'Interface Requirement': 'interfaceRequirement', 'Performance Requirement': 'performanceRequirement', 'Physical Requirement': 'physicalRequirement', 'Design Constraint': 'designConstraint' }
-/** A requirement string as the reader takes it back. A quoted string has no
- * escape for `"`, so text holding one is written bare when the lexer reads the
+/** A requirement string as the reader takes it back. The reader reads a
+ * character reference as the character it names, so an `&` that would start
+ * one, and a control, are written as references. A quoted string has no
+ * escape for `"`: text holding one is written bare when the lexer reads the
  * bare run as exactly that text (no `:,{<>-=`, line break, edge space or
- * keyword); otherwise no spelling exists. */
+ * keyword), and otherwise quoted with the quote as `&#34;`. */
 function quoted(value: string): string {
   if (typeof value !== 'string') throw new Error('Requirement strings must be text')
+  // A quoted string holds a line break as it is; a `%%` after one is
+  // written as references, so it opens no comment at the line's start.
+  const written = writeReferenceText(value, 'raw')
   // A public read normalizes CRLF once. Double the payload CR so a stored
   // CR followed by LF survives that read without changing either character.
-  if (!value.includes('"')) return `"${value.replace(/\r\n/g, '\r\r\n')}"`
-  const bare = tokenize(value)
-  if (bare.types[0] === T.unqString && bare.texts[0] === value && bare.types.slice(1).every(type => type === T.EOF || type === T.END)) return value
-  throw new Error(`Requirement string ${JSON.stringify(value)} holds a quote, which a quoted string cannot spell, and also text a bare string cannot hold`)
+  if (!written.includes('"')) return `"${written.replace(/\r\n/g, '\r\r\n')}"`
+  const bare = tokenize(written)
+  if (written === value && bare.types[0] === T.unqString && bare.texts[0] === value && bare.types.slice(1).every(type => type === T.EOF || type === T.END)) return value
+  return `"${written.replaceAll('"', '&#34;').replace(/\r\n/g, '\r\r\n')}"`
 }
 export function renderRequirement(body: RequirementBody): string {
   const problem = requirementStyleProblem(body)

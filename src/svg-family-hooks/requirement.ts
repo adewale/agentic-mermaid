@@ -11,7 +11,7 @@ export const REQUIREMENT_SVG_HOOKS = {
   configDiagnostics: diagnoseRequirementConfig,
   statementEnds: requirementStatementEnds,
   layout: ctx => {
-    const read = readRequirementDiagram(preservedMermaidFamilyText(ctx.source)), body = read.body
+    const read = readRequirementDiagram(preservedMermaidFamilyText(ctx.source, 'authored')), body = read.body
     body.title ??= frontmatterTitle(ctx.source.frontmatter)
     body.accessibilityTitle = ctx.source.accessibility.title ?? body.accessibilityTitle
     body.accessibilityDescription = ctx.source.accessibility.descr ?? body.accessibilityDescription

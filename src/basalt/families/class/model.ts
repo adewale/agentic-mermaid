@@ -77,7 +77,7 @@ export interface ClassModel {
 
 /** Parse exactly as the class family's request does, then build the tables. */
 export function admitClassModel(ctx: FamilyLayoutContext): ClassModel {
-  const diagram = withFrontmatterTitle(withAccessibilityFields(withParserSource(ctx.source, () => ctx.source.familyLines.flatMap(expandInlineNamespaceStatement), () => parseClassDrawing(ctx.source)), ctx.source.accessibility), ctx.source.frontmatter)
+  const diagram = withFrontmatterTitle(withAccessibilityFields(withParserSource(ctx.source, () => (ctx.source.authoredFamilyLines ?? ctx.source.familyLines).flatMap(expandInlineNamespaceStatement), () => parseClassDrawing(ctx.source)), ctx.source.accessibility), ctx.source.frontmatter)
   checkAllClassLikeAuthoredStyles(diagram.classDefs, diagram.classes)
   assertClassDiagramWork(diagram)
   return classModel(diagram, ctx.renderOptions, ctx.source.originalText, ctx.styleFace, ctx.paintBackendId)

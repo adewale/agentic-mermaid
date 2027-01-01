@@ -524,6 +524,73 @@ read **Breaking changes** before upgrading.
   as it shows one written raw. Every writer writes a control back as its
   numeric reference, so its output holds no control its source did not: a
   gitGraph `msg:"a&#27;[2Jb"` was written back with a raw escape sequence.
+  Radar, Quadrant, Requirement and Class read the same way (TRANS-20's
+  second group): the drawing, the terminal text and the typed parse read the
+  authored lines with each reference as content. Radar: `axis a, b&#44; c`
+  is refused by every surface, where the drawing drew three axes and the
+  typed body was kept as preserved source; `curve c["X&#10;Y"]` shows two
+  lines. Quadrant: `quadrant-1 Q&#10;1` is a two-line label, where the whole
+  diagram was refused, and a label holding `"` is written quoted with the
+  quote as `&#34;`, where the typed edit was refused. Requirement: a
+  reference in a name, id, text, type or relation end is read as its
+  character on every surface (`type: "s&#34;w"` was refused by the drawing
+  and held as `s&#34;w` by the typed body), `&#45;>` is no arrow, and a
+  string holding `"` is written quoted with `&#34;`, where the writer
+  refused it. Class: a reference in a link target, tooltip or label no
+  longer splits its statement (`link A "https://e.com/?a=1&#38;b=2"
+  "First&#10;Second"` was refused as an unrecognized link), `&#37;&#37;` and
+  `&#125;` no longer open a comment or close a block, and `A .. B : a&#58;b`
+  is drawn and typed, where the drawing refused it; `&quot;` no longer
+  delimits a link target, so `link A &quot;https://x.y&quot;` is refused, as
+  Mermaid reads it. A relation label holding a reference (`x&amp;y`) is
+  typed, where it was kept as preserved source; Mermaid reads no raw `;` in
+  one, so each reference there is written as the numeric references of what
+  it spells (`x&#38;y`), where a typed edit wrote `x&amp#59;y`, which draws
+  `x&amp;y`. A raw control in a link tooltip reads as its reference, drawn
+  `?`, where the drawing refused the statement, and an encoded line break in
+  a tooltip is written as its reference, where it was written raw and lost.
+  A Class cardinality holding a control
+  (`A "a&#7;b" --> B`) is drawn with `?`, where its render failed. Block: a
+  label holding `&#34;` shows `"`, where it showed `&"`, and a raw control
+  in a label, in the source or from a typed edit, reads and is written back
+  as its reference, as in every other family. 0 of the 656 real diagrams
+  change.
+  Writers read back what they write (CI finding Q and three smaller
+  breaks). An ER name holding a reference keeps its quotes
+  (`"R&amp;D" ||--o{ B : x` was written `R&amp;D ||--o{ B : x`, which
+  Mermaid rejects). A plain `&` is written `#amp;` wherever the characters
+  written after it would read with it as a reference: an XYChart category
+  `"Q1 &amp;\n Q2"` was written `Q1 &#92;n Q2` and read back as `\`, and
+  likewise `&` before the marker character U+FB02 in ER and Block. A Gantt,
+  Radar, Quadrant or Requirement title or text holding a line or paragraph
+  separator writes it as its reference, where Gantt wrote it raw and its
+  written source was refused. DEL and the C1 controls are controls in the
+  SVG too: they were written raw into identities and attributes, where the
+  text showed `?`. A header line holding the first statement
+  (`radar-beta title T`) is read as two lines by the drawing too.
+  Authored text shaped like the internal marker of a reference is text:
+  `title xﬂ¤41¶ßy` in Quadrant, Radar, Class, Requirement and the other
+  families that read references was drawn `xAy`, and `pﬂ¤a¶ßq` in a Class
+  relation label was a line break. A Class note reads its references with
+  the one reader and holds the text it shows: `note for A "Qcaf&eacute;Q"`
+  was drawn `QcaféQ` but written `Qcaf&amp;eacute;Q`, and a note holding a
+  control (`q&#27;z`) was written with a raw escape its render refused. A
+  note target holding a reference (`note for A&#66; "x"`) is refused, as a
+  relation end is, where it attached to class `AB`. verify compares the text
+  a Class label, member, relation label or cardinality and a Block label
+  shows, not its spelling: `A --> B : uses &lt;T&gt;` reported
+  `CONTENT_DROPPED_ON_ROUNDTRIP` for the writer's `&#60;T&#62;`, and every
+  typed edit of it was refused. A named reference in a Class relation label
+  or unquoted Quadrant text is reported as `UNSUPPORTED_SYNTAX`
+  (`class_relation_label_named_reference`, `quadrant_unquoted_text`), as
+  Mermaid rejects it. Radar accessibility text reads its references once:
+  `accTitle: A &amp; B` was drawn `A &amp;amp; B`. The Quadrant, Radar and
+  Requirement writers write a `%%` and a `<br>` tag that references spell as
+  references: a point `"q&lt;br&gt;z"` was written `"q<br>z"` and read back
+  as two lines, a Radar `title 50&#37;&#37; off` as `title 50%% off` (read
+  back as `50`), and a Radar axis `"q&#37;&#37;{z"` and a Requirement text
+  `"q&#10;&#37;&#37; z"` as source Mermaid rejects. A Class link target
+  holding a tab, line feed or carriage return is written with its reference.
   A `click` target in Flowchart, Class and Gantt is found as written and its
   references read after, so `&quot;` in it is part of the target
   (`href "https://x.y/?q=&quot;a&quot;"`), where it ended the target early

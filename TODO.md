@@ -376,26 +376,24 @@ gone from code and current docs. Dated documents may keep old words.
 - [ ] **TRANS-20 — The decoded render view as a grammar input** (`todo`, owner decision 110).
   A character reference is content: admission refuses one in the header
   (`assertHeaderWithoutReference`, `mermaid-source.ts`), and the header's
-  write-out reader is gone. In the body, the drawings of 21 families still read
+  write-out reader is gone. In the body, GitGraph, Timeline, XYChart, Gantt,
+  Block, ER, Radar, Quadrant, Requirement and Class read the authored lines
+  with each reference as content (`src/shared/character-references.ts`:
+  markers from `toCharacterReferenceMarkers`, shown once by
+  `projectCharacterReferenceMarkers`). The drawings of 11 families still read
   the `'xml-entity'` decoded view (`cleanupMermaidSource`'s `text`), so a
-  reference there acts as the syntax it spells: 236 of 354 structural
-  positions in the family examples (Radar 30, Architecture 28, Flowchart 17,
-  State 17, Quadrant 14, Class 13, Requirement 13, XY 11, gitGraph 10,
-  Block 10, Sequence 9, Gantt 9, Sankey 9, ER 8, Packet 8, Pie 7, Kanban 6,
-  ZenUML 6, Swimlane 6, Timeline 3, TreeView 2). At 24 of them the typed
-  parse, which reads the authored lines, disagrees with the drawing
-  (gitGraph 10, Gantt 7, Timeline 3, XY 2, Block 2). Each family moves to one
-  reading: its grammar reads the authored lines with references protected as
-  Mermaid's entity markers (`toEntityMarkers`, as Sequence's lexer and
-  Flowchart's labels do), and its text decodes them once at display
-  (`decodeMermaidEntities`, taught XML references so `&#59;` displays `;`).
-  Sequence's `sequenceGrammarText`, Journey's family source and Flowchart's
+  reference there acts as the syntax it spells: 115 of 354 structural
+  positions in the family examples (Architecture 28, Flowchart 17, State 17,
+  Sequence 9, Sankey 9, Packet 8, Pie 7, Kanban 6, ZenUML 6, Swimlane 6,
+  TreeView 2); at none of them does the typed parse disagree with the
+  drawing. Each family moves to the same one reading. Sequence's
+  `sequenceGrammarText`, Journey's family source and Flowchart's
   `parseFlowchartRenderSource(authored, decoded)` fallback go with it. Done
   when no family reads `text` as grammar input and the view is deleted.
   0 of the 657 real diagrams use a reference as syntax.
   The decoder is `src/shared/character-references.ts` (its state machine is
-  checked exhaustively); today only header admission reads it, while
-  display (`decodeMermaidEntities`) and the cleanup view (`decodeXML`)
+  checked exhaustively); header admission and the families above read it,
+  while display (`decodeMermaidEntities`) and the cleanup view (`decodeXML`)
   decode numeric references two other ways and disagree on `&#65534;`,
   `&#64976;` and `&#133;`. This work makes that module the one decoder for
   both, with a table case for those three references.
