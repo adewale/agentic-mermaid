@@ -88,7 +88,7 @@ const QUADRANT_READ_GENEROUSLY: ReadonlyArray<[...GenerousRow, ('quadrant' | 'op
   ['parentheses in unquoted axis text', 'quadrantChart\n  y-axis Low (cheap) --> High', 'Low (cheap)', 'quadrant_unquoted_text', 2],
   ['a second arrow in axis text', 'quadrantChart\n  x-axis Low --> Mid --> High', 'Mid --&gt; High', 'quadrant_unquoted_text', 2],
   ['a colon in an unquoted quadrant label', 'quadrantChart\n  quadrant-1 Grow: fast', 'Grow: fast', 'quadrant_unquoted_text', 2],
-  ['a string after unquoted text', 'quadrantChart\n  title Growth\n  quadrant-1 Grow "fast"', 'Grow', 'quadrant_unquoted_text', 3, 'opaque'],
+  ['a string after unquoted text', 'quadrantChart\n  title Growth\n  quadrant-1 Grow "fast"', 'Grow &quot;fast&quot;', 'quadrant_unquoted_text', 3],
   // A keyword where a word can start is a token of its own upstream.
   ['a keyword in an unquoted quadrant label', 'quadrantChart\n  quadrant-1 Grow x-axis fast', 'Grow x-axis fast', 'quadrant_unquoted_text', 2],
   ['a quadrant keyword glued to a digit', 'quadrantChart\n  quadrant-1 a quadrant-12', 'a quadrant-12', 'quadrant_unquoted_text', 2],

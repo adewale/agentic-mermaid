@@ -540,13 +540,31 @@ read **Breaking changes** before upgrading.
   is drawn and typed, where the drawing refused it; `&quot;` no longer
   delimits a link target, so `link A &quot;https://x.y&quot;` is refused, as
   Mermaid reads it. A relation label holding a reference (`x&amp;y`) is
-  typed and written back as authored, where it was kept as preserved source
-  and its `;` was written `&amp#59;`. A Class cardinality holding a control
+  typed, where it was kept as preserved source; Mermaid reads no raw `;` in
+  one, so each reference there is written as the numeric references of what
+  it spells (`x&#38;y`), where a typed edit wrote `x&amp#59;y`, which draws
+  `x&amp;y`. A raw control in a link tooltip reads as its reference, drawn
+  `?`, where the drawing refused the statement, and an encoded line break in
+  a tooltip is written as its reference, where it was written raw and lost.
+  A Class cardinality holding a control
   (`A "a&#7;b" --> B`) is drawn with `?`, where its render failed. Block: a
   label holding `&#34;` shows `"`, where it showed `&"`, and a raw control
   in a label, in the source or from a typed edit, reads and is written back
   as its reference, as in every other family. 0 of the 656 real diagrams
   change.
+  Writers read back what they write (CI finding Q and three smaller
+  breaks). An ER name holding a reference keeps its quotes
+  (`"R&amp;D" ||--o{ B : x` was written `R&amp;D ||--o{ B : x`, which
+  Mermaid rejects). A plain `&` is written `#amp;` wherever the characters
+  written after it would read with it as a reference: an XYChart category
+  `"Q1 &amp;\n Q2"` was written `Q1 &#92;n Q2` and read back as `\`, and
+  likewise `&` before the marker character U+FB02 in ER and Block. A Gantt,
+  Radar, Quadrant or Requirement title or text holding a line or paragraph
+  separator writes it as its reference, where Gantt wrote it raw and its
+  written source was refused. DEL and the C1 controls are controls in the
+  SVG too: they were written raw into identities and attributes, where the
+  text showed `?`. A header line holding the first statement
+  (`radar-beta title T`) is read as two lines by the drawing too.
   A `click` target in Flowchart, Class and Gantt is found as written and its
   references read after, so `&quot;` in it is part of the target
   (`href "https://x.y/?q=&quot;a&quot;"`), where it ended the target early

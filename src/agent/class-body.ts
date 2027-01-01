@@ -1605,7 +1605,8 @@ export function verifyClass(body: ClassBody, opts: VerifyOptions): LayoutWarning
 
 /** A Class link's target or hover text as written: the statement reads its
  * references after its bounds (parseClassInteractionWithAuthored), so `&`,
- * `"` and a control are each written as one. */
+ * `"`, a line break (a statement is one line) and a control are each
+ * written as one. */
 function writeClassLinkText(text: string): string {
-  return writeControlReferences(text.replace(/&/g, '&amp;').replace(/"/g, '&quot;'))
+  return writeControlReferences(text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/[\n\r]/g, character => `&#${character.charCodeAt(0)};`))
 }

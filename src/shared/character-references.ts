@@ -256,11 +256,13 @@ export function spellingMarkersInErrors<T>(read: () => T): T {
 }
 
 /** Text written for a reader that reads references (decodeCharacterReferences):
- * an `&` that would start one written `&amp;`, and each control as
- * writeControlReferences writes it, so the reader reads the text back. */
+ * an `&` that would start one written `&amp;`, each control as
+ * writeControlReferences writes it, and a line or paragraph separator
+ * (U+2028, U+2029), which a line-oriented statement cannot hold raw, as its
+ * reference, so the reader reads the text back. */
 export function writeReferenceText(text: string): string {
   const escaped = text.includes('&') ? text.replace(/&/g, (amp, offset: number) => characterReferenceAt(text, offset) ? '&amp;' : amp) : text
-  return writeControlReferences(escaped)
+  return writeControlReferences(escaped).replace(/[\u2028\u2029]/g, separator => `&#${separator.charCodeAt(0)};`)
 }
 
 // The characters no writer may emit unless the source held them raw: every

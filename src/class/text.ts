@@ -35,7 +35,8 @@ export function classTextLabel(marked: string, normalize = true, normalizeDispla
  * public string still matches their snapshot. */
 export function writeClassText(text: string, content?: LabelContent, reserved = '"'): string {
   const authored = content?.value === text ? content.authored : undefined
-  return writeLineBreaks(authored === undefined ? encodeMermaidEntities(text, reserved) : encodeMermaidAuthoredEntities(authored, reserved), '<br/>')
+  // Class text holds each character reference as written ('held').
+  return writeLineBreaks(authored === undefined ? encodeMermaidEntities(text, reserved, 'held') : encodeMermaidAuthoredEntities(authored, reserved, 'held'), '<br/>')
     // Mermaid removes a `%%{…}%%` directive from the source before it reads
     // text; `#123;` reads as the brace.
     .replace(/%%\{/g, '%%#123;')

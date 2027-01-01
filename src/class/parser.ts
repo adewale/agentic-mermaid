@@ -1,5 +1,5 @@
 import { familyDirectiveEnds } from '../shared/accessibility-colon.ts'
-import { characterReferenceMarkerSpelling, characterReferences, projectCharacterReferenceMarkers, spelledCharacters, spellingMarkersInErrors, toCharacterReferenceMarkers } from '../shared/character-references.ts'
+import { characterReferenceMarkerSpelling, characterReferences, projectCharacterReferenceMarkers, spelledCharacters, spellingMarkersInErrors, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
 import type { FamilyStatement } from '../shared/statement-reader.ts'
 import { decodeXML } from 'entities'
 import { appendClassName } from '../shared/graph-classes.ts'
@@ -999,7 +999,9 @@ export function parseClassDrawing(source: { readonly familyLines: string[]; read
  * (a line break, a quote, a `:` or `;`); its text fields show each reference
  * once, and a reference names no identity. */
 export function readClassDrawingLines(lines: readonly string[]): ClassDiagram {
-  return spellingMarkersInErrors(() => projectClassMarkers(parseClassDiagram(lines.map(line => toCharacterReferenceMarkers(line)))))
+  // A raw control reads as its reference, as the typed body reads it
+  // (writeControlReferences, the writers' one rule), and is shown once.
+  return spellingMarkersInErrors(() => projectClassMarkers(parseClassDiagram(lines.map(line => toCharacterReferenceMarkers(writeControlReferences(line))))))
 }
 
 /** Every marker the reader left in a drawn value, shown: a text field read

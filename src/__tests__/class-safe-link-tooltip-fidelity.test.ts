@@ -274,16 +274,15 @@ describe('Class safe-link tooltip fidelity', () => {
     expect(parseClassDiagram(`classDiagram\nclass A\n${statement}`.split('\n')).classes[0]?.href).toBe('https://example.com/foo%%bar')
   })
 
-  test('control characters in tooltip cannot become trusted action text or invalid XML', () => {
+  test('a raw control in a tooltip reads as its reference: drawn as ?, recorded and written as the reference', () => {
     const source = 'classDiagram\nclass A\nlink A "https://example.com" "x\u0001y"'
     expect(parseClassInteraction(source.split('\n')[2]!)).toBeNull()
-    expect(() => renderMermaidSVG(source)).toThrow(UNRECOGNIZED_LINK)
+    expect(renderMermaidSVG(source)).toContain('<title>x?y</title>')
     const parsed = parseRegisteredMermaid(source)
-    expect(parsed.ok).toBe(true)
-    if (parsed.ok) {
-      expect(parsed.value.body.kind).toBe('opaque')
-      expect(collectActionRecords(parsed.value)[0]?.tooltip).toBeUndefined()
-    }
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(asClass(parsed.value)?.body.classes[0]?.tooltip).toBe('x\u0001y')
+    expect(serializeMermaid(parsed.value)).toContain('"x&#1;y"')
+    expect(collectActionRecords(parsed.value)[0]?.tooltip).toBe('x&#1;y')
   })
 
   test('an encoded control is held, drawn as ? and written back as its reference', () => {
@@ -295,6 +294,14 @@ describe('Class safe-link tooltip fidelity', () => {
     expect(serializeMermaid(controlParsed.value)).not.toContain('\u001b')
     expect(collectActionRecords(controlParsed.value)).toEqual([expect.objectContaining({ tooltip: 'x&#27;y' })])
     expect(renderMermaidSVG(encodedControl)).toContain('<title>x?y</title>')
+    // A statement is one line: an encoded line break is written as its
+    // reference, and reads back.
+    const encodedBreak = parseRegisteredMermaid('classDiagram\nclass A\nlink A "https://example.com" "x&#10;y"')
+    if (!encodedBreak.ok) throw new Error(JSON.stringify(encodedBreak.error))
+    const written = serializeMermaid(encodedBreak.value)
+    expect(written).toContain('"x&#10;y"')
+    const reread = parseRegisteredMermaid(written)
+    expect(reread.ok && asClass(reread.value)?.body.classes[0]?.tooltip).toBe('x\ny')
   })
 
   test('a raw navigation target after a quoted tooltip is refused', () => {

@@ -761,6 +761,7 @@ describe('a layout call parses its source only to read it', () => {
 describe('a reference to any character is content in every family', () => {
   const FIELDS: Array<[family: string, source: (text: string) => string, typed: (body: any) => string, lineBreaks: boolean]> = [
     ['gitGraph', text => `gitGraph\n  commit tag:"${text}"`, body => body.commits[0].tags[0], false],
+    ['gitGraph id', text => `gitGraph\n  commit id:"${text}"`, body => body.commits[0].id, false],
     ['timeline', text => `timeline\n  2025 : ${text}`, body => body.sections[0].periods[0].events[0].text, true],
     ['xychart', text => `xychart-beta\n  title "${text}"\n  x-axis [Q1, Q2]\n  bar [1, 2]`, body => body.title, false],
     ['gantt', text => `gantt\n  dateFormat YYYY-MM-DD\n  ${text} :a1, 2026-01-01, 1d`, body => body.sections[0].tasks[0].label, false],
@@ -783,6 +784,7 @@ describe('a reference to any character is content in every family', () => {
     ['alpha&#13;omega', 'alpha\romega', 'alpha\nomega'],
     ['alpha&#27;[2Jomega', 'alpha\u001b[2Jomega', 'alpha?[2Jomega'],
     ['alpha&#7;omega', 'alpha\u0007omega', 'alpha?omega'],
+    ['alpha&#127;omega', 'alpha\u007fomega', 'alpha?omega'],
     ['alpha&#65534;omega', 'alpha\ufffeomega', 'alpha\ufffdomega'],
     ['alpha&foo;omega', 'alpha&foo;omega', 'alpha&foo;omega'],
     ['alpha&#34;&#44;&#58;&#59;&#93;&#125;&#45;&#45;&gt;omega', 'alpha",:;]}-->omega', 'alpha",:;]}-->omega'],
@@ -795,6 +797,8 @@ describe('a reference to any character is content in every family', () => {
       const lines = lineBreaks ? shown.split('\n') : [shown.replace('\n', ' ')]
       const svg = renderMermaidSVGWithReceipt(text).svg
       for (const line of lines) expect({ family, line, drawn: leaves(svg).some(leaf => leaf.includes(line)) }).toEqual({ family, line, drawn: true })
+      // No control reaches the markup, in text, identities or attributes.
+      expect(CONTROL.test(svg)).toBe(false)
       const terminal = renderMermaidASCIIWithReceipt(text).text.split('\n')
       for (const line of lines) expect({ family, line, drawn: terminal.some(row => row.includes(line)) }).toEqual({ family, line, drawn: true })
       const parsed = parseMermaid(text)
@@ -835,6 +839,43 @@ describe('a raw control in a typed value is written as its reference', () => {
       const reread = parseMermaid(output)
       if (!reread.ok) throw new Error(JSON.stringify(reread.error))
       expect(typed(reread.value.body)).toBe(value)
+    })
+  }
+})
+
+// Writers read back what they write, on the one rule of each writer: an ER
+// name holding a reference stays quoted, a line or paragraph separator is
+// written as its reference, and a text `&` is escaped wherever the
+// characters written after it would read with it as a reference.
+describe('written source reads back to the same body', () => {
+  const CASES: Array<[name: string, source: string, typed: (body: any) => unknown]> = [
+    ['er quoted relation end', 'erDiagram\n  "R&amp;D" ||--o{ B : x', body => body.relations[0].from],
+    ['er quoted entity block', 'erDiagram\n  "Caf&eacute;" { string n }', body => body.entities[0].id],
+    ['er & before a marker', 'erDiagram\n  A["x &\uFB02\u00B0y"]', body => body.entities[0].label],
+    // Block's typed label holds its spelling, and a raw marker pair has
+    // none Mermaid reads: the drawing shows the same text from the output.
+    ['block & before a marker', 'block-beta\n  A["x &\uFB02\u00B0y"]', () => undefined],
+    ['xychart & before a backslash', 'xychart-beta\n  x-axis ["Q1 &amp;\\n Q2", Q3]\n  bar [1, 2]', body => body.xAxis.categories[0]],
+    // Mermaid reads no raw `;` in a Class relation label: a reference is
+    // written as the numeric references of what it spells.
+    ['class relation label named reference', 'classDiagram\n  A --> B : x&amp;y caf&eacute;', () => undefined],
+    ['class relation label numeric reference', 'classDiagram\n  A --> B : x&#38;y #59;', body => body.relations[0].label],
+    ['gantt title line separator', 'gantt\n  title a&#8232;b\n  dateFormat YYYY-MM-DD\n  section s\n  T :a1, 2026-01-01, 1d', body => body.title],
+    ['gantt section paragraph separator', 'gantt\n  dateFormat YYYY-MM-DD\n  section s&#8233;t\n  T :a1, 2026-01-01, 1d', body => body.sections[0].name],
+  ]
+  for (const [name, source, typed] of CASES) {
+    it(name, () => {
+      const parsed = parseMermaid(source)
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+      expect(parsed.value.body.kind).not.toBe('opaque')
+      const output = serializeMermaid(parsed.value)
+      expect(/[\u2028\u2029]/.test(output)).toBe(false)
+      const reread = parseMermaid(output)
+      if (!reread.ok) throw new Error(JSON.stringify(reread.error))
+      expect(typed(reread.value.body)).toEqual(typed(parsed.value.body))
+      expect(serializeMermaid(reread.value)).toBe(output)
+      expect(renderMermaidASCIIWithReceipt(output).text).toBe(renderMermaidASCIIWithReceipt(source).text)
+      expect(verifyMermaid(output).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX' || warning.code === 'RENDER_FAILED')).toEqual([])
     })
   }
 })
