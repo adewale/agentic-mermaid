@@ -1187,6 +1187,17 @@ test('the actual source hard allowance counts records rather than bend magnitude
       expect(state.sourceReferences(0)).toEqual(references)
     })
   }
+  // A route behind its own end node is a record in both counts: it leaves
+  // Start's right port, steps down 7px and runs back behind Start.
+  routeSource(real.source, state => {
+    applyDirectRouteContracts(state)
+    const sourceHard = () => measureRubricMetrics(state.graph, { ...routeGeometry(state) as object, width: 0, height: 0 } as import('../types.ts').PositionedGraph, ['hard'], state.setup.style).hard!
+    const edge = state.edges[0]!, points = state.pathPoints(edge.path), first = points[0]!, last = points.at(-1)!
+    const start = state.lanes.nodeShape(state.lanes.nodes.findIndex(node => node.source.id === 'Start'))
+    const below = start.y + start.height + 10
+    state.setRoute(0, [first, { x: first.x + 10, y: first.y }, { x: first.x + 10, y: first.y + 7 }, { x: start.x - 10, y: first.y + 7 }, { x: start.x - 10, y: below }, { x: last.x - 10, y: below }, { x: last.x - 10, y: last.y }, last])
+    expect(routeHardRecordCount(state)).toBe(sourceHard())
+  })
 })
 
 test('private points-only settlement owns copied source references and restores real route, claim and construction state', async () => {

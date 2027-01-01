@@ -528,6 +528,25 @@ export interface LayoutRubricRead<Node, Edge> {
   peerDelta(): number
 }
 
+/**
+ * The first segment (counted from 1) of a route that runs through a node's
+ * body, or 0. A node the route ends at is a body too, but for the segment
+ * meeting it at its port: any other part of the route inside its own endpoint
+ * runs behind it. Its ends attach to a fixed-size symbol, not to the label
+ * room beside it (whose text paint certification checks), so that symbol is
+ * the body. The rubric's edgeThroughNode and Basalt's hard-record count both
+ * apply this one rule.
+ */
+export function routeSegmentThroughNode(points: readonly Point[], shape: ShapeRoutingInput, ownSource: boolean, ownTarget: boolean): number {
+  const symbol = ownSource || ownTarget ? symbolPaintBox(shape) : undefined
+  const footprint = symbol ? { ...shape, ...symbol } : shape
+  for (let i = 1; i < points.length; i++) {
+    if ((ownSource && i === 1) || (ownTarget && i === points.length - 1)) continue
+    if (segmentThroughShape(points[i - 1]!, points[i]!, footprint)) return i
+  }
+  return 0
+}
+
 /** The maintained full source fold, including soft/final-only distinctions,
  * violation records, severity and preference inputs, over authentic handles. */
 export function assessLayoutRead<Node, Edge>(read: LayoutRubricRead<Node, Edge>, withSoftMetrics: boolean): RubricResult {
@@ -624,21 +643,10 @@ export function assessLayoutRead<Node, Edge>(read: LayoutRubricRead<Node, Edge>,
     const bounds = routeBounds(points)
     for (const node of read.nodes) {
       if (routeMissesShapeBox(bounds, read.shape(node))) continue
-      // A route's own end node is checked too, but for the segment that
-      // meets its face at the port: any other part of the route inside its
-      // own endpoint runs behind it. Its ends attach to a fixed-size symbol,
-      // not to the label room beside it (whose text paint certification
-      // checks), so that symbol is the body a route could run behind.
-      const ownSource = read.id(node) === read.edge(e).source, ownTarget = read.id(node) === read.edge(e).target
-      const shape = read.shape(node), symbol = ownSource || ownTarget ? symbolPaintBox(shape) : undefined
-      const footprint = symbol ? { ...shape, ...symbol } : shape
-      for (let i = 1; i < points.length; i++) {
-        if ((ownSource && i === 1) || (ownTarget && i === points.length - 1)) continue
-        if (segmentThroughShape(points[i - 1]!, points[i]!, footprint)) {
-          edgeThroughNode++
-          violations.push({ metric: 'edgeThroughNode', detail: `${read.edge(e).source}->${read.edge(e).target} segment ${i} through ${read.id(node)}`, targets: [warningId(e), read.id(node)] })
-          break
-        }
+      const segment = routeSegmentThroughNode(points, read.shape(node), read.id(node) === read.edge(e).source, read.id(node) === read.edge(e).target)
+      if (segment > 0) {
+        edgeThroughNode++
+        violations.push({ metric: 'edgeThroughNode', detail: `${read.edge(e).source}->${read.edge(e).target} segment ${segment} through ${read.id(node)}`, targets: [warningId(e), read.id(node)] })
       }
     }
   }
