@@ -127,10 +127,18 @@ while IFS= read -r f; do
 done < diagrams.txt > render.jsonl
 timeout 600 am batch --jsonl < render.jsonl > rendered.jsonl
 test "$(wc -l < rendered.jsonl)" -eq "$(wc -l < diagrams.txt)"
-# jq -e fails the job on a line without data.svg (an ok:false line).
-paste rendered.jsonl diagrams.txt | while IFS=$'\t' read -r r f; do
-  jq -je '.data.svg' <<<"$r" > "${f%.mmd}.svg"
-done
+# Write each SVG only when its line succeeded; report the others and fail the job at the end.
+failed=0
+while IFS=$'\t' read -r r f; do
+  if jq -je '.data.svg | strings' <<<"$r" > "${f%.mmd}.svg.tmp"; then
+    mv "${f%.mmd}.svg.tmp" "${f%.mmd}.svg"
+  else
+    rm -f "${f%.mmd}.svg.tmp"
+    echo "FAIL $f: $(jq -r '.error.code // "NOT_OK"' <<<"$r")"
+    failed=1
+  fi
+done < <(paste rendered.jsonl diagrams.txt)
+test "$failed" -eq 0
 ```
 
 An agent loop that decides each request after reading the previous answer
