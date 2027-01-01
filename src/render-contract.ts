@@ -42,11 +42,13 @@ import { xmlUncarriableCodePoint } from './shared/text-controls.ts'
 import { safeCssFontFamily } from './shared/css-font.ts'
 import { SCENE_MAX_EXTENT } from './shared/scene-extent.ts'
 import {
-  assertJsonConfigAdmission,
-  isForbiddenJsonConfigKey,
+  admittedJsonConfigTotals,
+  captureJsonConfig,
   JSON_CONFIG_ADMISSION_LIMITS,
+  JsonConfigAdmissionError,
   limitJsonConfigDiagnostics,
-  validateJsonConfigAdmission,
+  type JsonConfigAdmissionOptions,
+  type JsonConfigAdmissionProblem,
   type JsonConfigAdmitted,
 } from './shared/json-config-admission.ts'
 import type { MermaidRuntimeConfig } from './mermaid-source.ts'
@@ -423,8 +425,8 @@ function optionPath(path: readonly (string | number)[]): string {
   return `render option "${result}"`
 }
 
-function renderOptionsAdmissionMessages(value: unknown): string[] {
-  return limitJsonConfigDiagnostics(validateJsonConfigAdmission(value).map(problem =>
+function renderOptionsAdmissionMessages(problems: readonly JsonConfigAdmissionProblem[]): string[] {
+  return limitJsonConfigDiagnostics(problems.map(problem =>
     problem.path.length > 0
       ? `${optionPath(problem.path)} ${problem.message}`
       : `render options ${problem.message}`), 'render options')
@@ -497,12 +499,12 @@ export function misplacedRenderOptionHint(field: string): string | undefined {
   return Object.hasOwn(MISPLACED_RENDER_OPTION_HINTS, field) ? MISPLACED_RENDER_OPTION_HINTS[field] : undefined
 }
 
-/** Validate the shared advanced JSON object used by CLI/MCP/editor adapters. */
+/** Validate the shared advanced JSON object used by CLI/MCP/editor adapters:
+ * the render's own admission of it, then the option schema over its copy. */
 export function validateSerializableRenderOptions(value: unknown): string[] {
-  if (!isPlainRecord(value)) return ['render options must be a plain JSON object']
-  const admissionProblems = renderOptionsAdmissionMessages(value)
-  if (admissionProblems.length > 0) return admissionProblems
-  return admittedRenderOptionsProblems(value as AdmittedRenderOptionsData)
+  const admitted = admitRenderOptionsData(value)
+  if (admitted.problems.length > 0) return admitted.problems
+  return admittedRenderOptionsProblems(admitted.data)
 }
 
 /** The option schema's problems with options admission already read. */
@@ -924,15 +926,19 @@ function capturedRequestFamily(
   ))
 }
 
+/** Admit the options a family's normalizer leaves, as a caller's are
+ * admitted, into the copy the request keeps; refuse a change to a field the
+ * family may not rewrite. */
 function assertFamilyGeometryOptions(
   family: FamilyDescriptor,
   before: RenderOptions,
   after: RenderOptions,
-): void {
+): AdmittedRenderOptionsData {
   if (after.onConfigDiagnostic !== undefined) {
     throw new TypeError(`Family "${family.id}" request normalizer may not return executable option "onConfigDiagnostic"`)
   }
-  const problems = validateSerializableRenderOptions(serializableOptionCandidate(after))
+  const admitted = admitRenderOptionsData(serializableOptionCandidate(after), {})
+  const problems = admitted.problems.length > 0 ? admitted.problems : admittedRenderOptionsProblems(admitted.data)
   if (problems.length > 0) {
     // A built-in normalizer passes the author's config through; its values are
     // what fail here (an unsafe theme font, an out-of-range size).
@@ -946,6 +952,7 @@ function assertFamilyGeometryOptions(
       throw new TypeError(`Family "${family.id}" request normalizer may not rewrite non-geometry option "${field}"`)
     }
   }
+  return admitted.data
 }
 
 function normalizedFamilyColors(
@@ -987,192 +994,39 @@ function normalizedFamilyColors(
   return out
 }
 
-const FAMILY_DATA_MAX_DEPTH = 64
-const FAMILY_DATA_MAX_NODES = 100_000
-const FAMILY_DATA_MAX_CHARS = 2_000_000
+/** The request-data character bound: keys and strings of render options, a
+ * family's normalizer result and a request receipt, which holds both copies
+ * of the source. */
+const REQUEST_DATA_MAX_CHARS = 2_000_000
 
-interface FamilyDataNormalizationBudget {
-  nodes: number
-  chars: number
-  opaque: boolean
-  admission?: { nodes: number; valid: boolean }
-  /** Every visited value, position-independent JSON-admission failures and
-   * the deepest object/value, so a captured subtree can record its totals. */
-  values: number
-  invalid: number
-  objectDepth: number
-  valueDepth: number
+const brandSnapshot = (container: object): void => { IMMUTABLE_SNAPSHOTS.add(container) }
+
+/** Admit request data under the one JSON/config admission rule, with the
+ * request-data character bound: its problems, and its frozen copy, which this
+ * module keeps as a snapshot unless `discard` says the copy is only read. */
+function captureRequestData(value: unknown, options: Omit<JsonConfigAdmissionOptions, 'brand' | 'maxAggregateTextCharacters'> = {}, discard = false): ReturnType<typeof captureJsonConfig> {
+  return captureJsonConfig(value, { ...options, ...(discard ? {} : { brand: brandSnapshot }), maxAggregateTextCharacters: REQUEST_DATA_MAX_CHARS })
 }
 
-function familyDataBudget(admission?: NonNullable<FamilyDataNormalizationBudget['admission']>): FamilyDataNormalizationBudget {
-  return { nodes: 0, chars: 0, opaque: false, admission, values: 0, invalid: 0, objectDepth: 0, valueDepth: 0 }
+/** Admit request data into its frozen copy, or throw its problems. */
+function admitRequestData<T>(value: T, context: string, options?: Omit<JsonConfigAdmissionOptions, 'brand' | 'maxAggregateTextCharacters'>): T {
+  const { problems, copy } = captureRequestData(value, options)
+  if (problems.length > 0) throw new JsonConfigAdmissionError(context, problems)
+  return copy as T
 }
 
-/** A captured snapshot's budget totals. Snapshots are deeply frozen, so the
- * totals stay true, and a later capture can charge them without walking. Only
- * snapshots with no JSON-admission failure are recorded; any other snapshot
- * always takes the full walk. */
-interface AdmittedFamilyData {
-  readonly chars: number
-  readonly nodes: number
-  readonly values: number
-  readonly objectDepth: number
-  readonly valueDepth: number
-}
-const ADMITTED_FAMILY_DATA = new WeakMap<object, AdmittedFamilyData>()
-
-/** Capture compact immutable data under the bounds before schema validation.
- * Opaque leaves remain unbranded for the owner's subsequent rejection.
- * A snapshot this function already captured is admitted once: later captures
- * (request receipts, cached capability decisions, family config) charge its
- * recorded totals and reuse it. Whenever a bound could be crossed, the full
- * walk runs instead, so every limit error keeps its exact type and path. */
-function omitUndefinedObjectFields(
-  value: unknown,
-  path = '$',
-  depth = 0,
-  ancestors = new Set<object>(),
-  budget: FamilyDataNormalizationBudget = familyDataBudget(),
-): unknown {
-  if (value === null || typeof value !== 'object') return captureFamilyDataNode(value, path, depth, ancestors, budget)
-  const admitted = ADMITTED_FAMILY_DATA.get(value)
-  if (admitted && !ancestors.has(value) && depth + admitted.objectDepth <= FAMILY_DATA_MAX_DEPTH
-    && budget.chars + admitted.chars <= FAMILY_DATA_MAX_CHARS && budget.nodes + admitted.nodes <= FAMILY_DATA_MAX_NODES) {
-    budget.chars += admitted.chars
-    budget.nodes += admitted.nodes
-    budget.values += admitted.values
-    budget.objectDepth = Math.max(budget.objectDepth, depth + admitted.objectDepth)
-    budget.valueDepth = Math.max(budget.valueDepth, depth + admitted.valueDepth)
-    const admission = budget.admission
-    if (admission?.valid) {
-      admission.nodes += admitted.values
-      if (admission.nodes > JSON_CONFIG_ADMISSION_LIMITS.maxNodes || depth + admitted.valueDepth > JSON_CONFIG_ADMISSION_LIMITS.maxDepth) admission.valid = false
-    }
-    return value
-  }
-  const chars = budget.chars, nodes = budget.nodes, values = budget.values, invalid = budget.invalid
-  const objectDepth = budget.objectDepth, valueDepth = budget.valueDepth
-  budget.objectDepth = budget.valueDepth = depth
-  const captured = captureFamilyDataNode(value, path, depth, ancestors, budget)
-  if (captured !== value && typeof captured === 'object' && captured !== null && IMMUTABLE_SNAPSHOTS.has(captured) && budget.invalid === invalid) {
-    ADMITTED_FAMILY_DATA.set(captured, {
-      chars: budget.chars - chars,
-      nodes: budget.nodes - nodes,
-      values: budget.values - values,
-      objectDepth: budget.objectDepth - depth,
-      valueDepth: budget.valueDepth - depth,
-    })
-  }
-  budget.objectDepth = Math.max(budget.objectDepth, objectDepth)
-  budget.valueDepth = Math.max(budget.valueDepth, valueDepth)
-  return captured
-}
-
-function captureFamilyDataNode(
-  value: unknown,
-  path: string,
-  depth: number,
-  ancestors: Set<object>,
-  budget: FamilyDataNormalizationBudget,
-): unknown {
-  const admission = budget.admission
-  budget.values++
-  if (depth > budget.valueDepth) budget.valueDepth = depth
-  const invalidLeaf = typeof value === 'number' ? value - value !== 0
-    : typeof value === 'undefined' || typeof value === 'bigint' || typeof value === 'symbol' || typeof value === 'function'
-  if (invalidLeaf) budget.invalid++
-  if (admission?.valid && (++admission.nodes > JSON_CONFIG_ADMISSION_LIMITS.maxNodes || depth > JSON_CONFIG_ADMISSION_LIMITS.maxDepth || invalidLeaf)) admission.valid = false
-  if (typeof value === 'string') {
-    budget.chars += value.length
-    if (budget.chars > FAMILY_DATA_MAX_CHARS) throw new TypeError(`data exceeds the ${FAMILY_DATA_MAX_CHARS}-character aggregate limit at ${path}`)
-    return value
-  }
-  if (value === null || typeof value !== 'object') return value
-  if (depth > FAMILY_DATA_MAX_DEPTH) throw new TypeError(`data exceeds maximum depth ${FAMILY_DATA_MAX_DEPTH} at ${path}`)
-  if (depth > budget.objectDepth) budget.objectDepth = depth
-  if (++budget.nodes > FAMILY_DATA_MAX_NODES) throw new TypeError(`data exceeds the ${FAMILY_DATA_MAX_NODES}-node aggregate limit at ${path}`)
-  if (ancestors.has(value)) throw new TypeError(`data must be acyclic at ${path}`)
-
-  if (Array.isArray(value)) {
-    if (value.length > FAMILY_DATA_MAX_NODES) throw new TypeError(`data array exceeds the ${FAMILY_DATA_MAX_NODES}-entry limit at ${path}`)
-    ancestors.add(value)
-    try {
-      const result: unknown[] = []
-      const slot: PropertyDescriptor = Object.create(null)
-      slot.enumerable = slot.configurable = slot.writable = true
-      for (let index = 0; index < value.length; index++) {
-        // An accessor or Proxy can grow the source after the length preflight.
-        if (index >= FAMILY_DATA_MAX_NODES) throw new TypeError(`data array exceeds the ${FAMILY_DATA_MAX_NODES}-entry limit at ${path}`)
-        if (!Object.prototype.hasOwnProperty.call(value, index)) throw new TypeError(`data must not contain a sparse array at ${path}[${index}]`)
-        const child = omitUndefinedObjectFields(value[index], `${path}[${index}]`, depth + 1, ancestors, budget)
-        // The fresh destination must own its slots. Ambient array setters or
-        // a replaced push method cannot alter or leak this captured graph.
-        slot.value = child
-        Object.defineProperty(result, index, slot)
-      }
-      if (result.length > JSON_CONFIG_ADMISSION_LIMITS.maxItemsPerContainer) {
-        budget.invalid++
-        if (admission) admission.valid = false
-      }
-      return freezeSnapshot(result, !budget.opaque)
-    } finally {
-      ancestors.delete(value)
-    }
-  }
-  if (!isPlainRecord(value)) {
-    budget.opaque = true
-    if (admission) admission.valid = false
-    return value
-  }
-
-  ancestors.add(value)
-  try {
-    const result: Record<string, unknown> = {}
-    let properties = 0
-    for (const [key, child] of Object.entries(value)) {
-      budget.chars += key.length
-      if (budget.chars > FAMILY_DATA_MAX_CHARS) throw new TypeError(`data exceeds the ${FAMILY_DATA_MAX_CHARS}-character aggregate limit at ${path}.${key}`)
-      if (child !== undefined) {
-        if (++properties > JSON_CONFIG_ADMISSION_LIMITS.maxItemsPerContainer || isForbiddenJsonConfigKey(key)) {
-          budget.invalid++
-          if (admission) admission.valid = false
-        }
-        const captured = omitUndefinedObjectFields(child, `${path}.${key}`, depth + 1, ancestors, budget)
-        if (key in result) Object.defineProperty(result, key, { value: captured, enumerable: true })
-        else result[key] = captured
-      }
-    }
-    return freezeSnapshot(result, !budget.opaque)
-  } finally {
-    ancestors.delete(value)
-  }
-}
-
+/** A part of a normalizer result admission already copied: a plain object,
+ * or absent. */
 function normalizedFamilyData(
   family: FamilyDescriptor,
   value: Readonly<Record<string, unknown>> | undefined,
   label: 'config' | 'appearance',
-  capturedJson = false,
 ): Readonly<Record<string, unknown>> | undefined {
   if (value === undefined) return undefined
   if (!isPlainRecord(value)) {
     throw new TypeError(`Family "${family.id}" returned ${label} data that is not a plain object`)
   }
-  // This operation's bounded capture already froze and admitted every leaf.
-  if (capturedJson) return value
-  let compact: unknown
-  try {
-    compact = omitUndefinedObjectFields(value)
-  } catch (error) {
-    throw new TypeError(`Family "${family.id}" returned invalid ${label} data: ${error instanceof Error ? error.message : String(error)}`)
-  }
-  const root: JsonSchemaNode = { ...JSON_VALUE_SCHEMA, $defs: { jsonValue: JSON_VALUE_SCHEMA } }
-  const problems = validateJsonSchema(compact, root, root, [`family${label === 'config' ? 'Config' : 'Appearance'}`], { diagnostics: 'field', validateRuntime: renderSchemaProblems })
-  if (problems.length > 0) {
-    const detail = problems.map(problem => `${problem.path.join('.')} ${problem.message}`).join('; ')
-    throw new TypeError(`Family "${family.id}" returned invalid ${label} data: ${detail}`)
-  }
-  return immutableSnapshot(compact as Readonly<Record<string, unknown>>)
+  return value
 }
 
 function applyFamilyRequestNormalization(
@@ -1198,14 +1052,9 @@ function applyFamilyRequestNormalization(
   })
   const raw = family.normalizeRequest(context)
   if (raw === undefined) return { renderOptions, colors }
-  let admitted: unknown
-  const admission = { nodes: 0, valid: true }
-  try {
-    admitted = boundedImmutableJsonSnapshot(raw, `Family "${family.id}" request normalizer result`, admission)
-  } catch (error) {
-    throw new TypeError(
-      `Family "${family.id}" request normalizer returned invalid data: ${error instanceof Error ? error.message : String(error)}`,
-    )
+  const { problems, copy: admitted } = captureRequestData(raw)
+  if (problems.length > 0) {
+    throw new JsonConfigAdmissionError(`Family "${family.id}" request normalizer result`, problems)
   }
   if (!isPlainRecord(admitted)) {
     throw new TypeError(`Family "${family.id}" request normalizer must return a plain object`)
@@ -1228,13 +1077,12 @@ function applyFamilyRequestNormalization(
       throw new TypeError(`Family "${family.id}" request normalizer returned unknown appearance field "${unknownAppearanceKey}"`)
     }
   }
-  const normalizedOptions = result.renderOptions ?? renderOptions
-  assertFamilyGeometryOptions(family, renderOptions, normalizedOptions)
+  const normalizedOptions = assertFamilyGeometryOptions(family, renderOptions, result.renderOptions ?? renderOptions)
   const normalizedColors = appearance?.colors
     ? normalizedFamilyColors(family, appearance.colors, colors)
     : colors
-  const familyConfig = normalizedFamilyData(family, result.familyConfig, 'config', admission.valid)
-  const familyAppearance = normalizedFamilyData(family, appearance?.family, 'appearance', admission.valid)
+  const familyConfig = normalizedFamilyData(family, result.familyConfig, 'config')
+  const familyAppearance = normalizedFamilyData(family, appearance?.family, 'appearance')
   return {
     renderOptions: normalizedOptions,
     colors: normalizedColors,
@@ -1275,40 +1123,40 @@ function canonicalJson(value: unknown, depth = 0): string {
 }
 
 /** Stable, browser-safe FNV-1a-64 receipt (not a security primitive). */
-/** What the request-data walk charges for a receipt's fields: characters
- * (keys and strings), containers and visited values. The record holding the
- * fields is not counted, so the shares of one receipt add. An admitted
- * snapshot charges its recorded totals; internal parts are otherwise small. */
-interface ReceiptTotals { readonly chars: number; readonly nodes: number; readonly values: number }
+/** What admission charges for a receipt's fields: characters (keys and
+ * strings) and values (containers included). The record holding the fields is
+ * not counted, so the shares of one receipt add. An admitted copy charges its
+ * recorded totals; internal parts are otherwise small. */
+interface ReceiptTotals { readonly chars: number; readonly values: number }
 
 function receiptFieldTotals(...records: readonly Readonly<Record<string, unknown>>[]): ReceiptTotals {
-  const totals = { chars: 0, nodes: 0, values: 0 }
+  const totals = { chars: 0, values: 0 }
   for (const record of records) chargeReceiptFields(record, totals)
   return totals
 }
 
-function chargeReceiptFields(record: Readonly<Record<string, unknown>>, totals: { chars: number; nodes: number; values: number }): void {
+function chargeReceiptFields(record: Readonly<Record<string, unknown>>, totals: { chars: number; values: number }): void {
   for (const key of Object.keys(record)) chargeReceiptField(key, record[key], totals)
 }
 
-/** One field of a receipt record: its key, then its value unless undefined.
- * An admitted value (a cached decision) charges its recorded totals. */
-function chargeReceiptField(key: string, value: unknown, totals: { chars: number; nodes: number; values: number }): void {
+/** One field of a receipt record, its key and value, unless the value is
+ * undefined and the field absent. An admitted value (a cached decision)
+ * charges its recorded totals. */
+function chargeReceiptField(key: string, value: unknown, totals: { chars: number; values: number }): void {
+  if (value === undefined) return
   totals.chars += key.length
-  if (value !== undefined) chargeReceiptValue(value, totals)
+  chargeReceiptValue(value, totals)
 }
 
-function chargeReceiptValue(value: unknown, totals: { chars: number; nodes: number; values: number }): void {
+function chargeReceiptValue(value: unknown, totals: { chars: number; values: number }): void {
   if (value !== null && typeof value === 'object') {
-    const admitted = ADMITTED_FAMILY_DATA.get(value)
+    const admitted = admittedJsonConfigTotals(value)
     if (admitted) {
-      totals.chars += admitted.chars
-      totals.nodes += admitted.nodes
-      totals.values += admitted.values
+      totals.chars += admitted.textCharacters
+      totals.values += admitted.nodes
       return
     }
     totals.values++
-    totals.nodes++
     if (Array.isArray(value)) for (const item of value) chargeReceiptValue(item, totals)
     else chargeReceiptFields(value as Record<string, unknown>, totals)
     return
@@ -1320,8 +1168,8 @@ function chargeReceiptValue(value: unknown, totals: { chars: number; nodes: numb
 /** Whether a receipt whose fields charge these totals stays inside every
  * bound with the record that holds them. When it might not, the caller admits
  * the receipt itself, so the error keeps the walk's exact type and path. */
-function receiptTotalsFit(chars: number, nodes: number, values: number): boolean {
-  return chars <= FAMILY_DATA_MAX_CHARS && nodes < FAMILY_DATA_MAX_NODES && values < JSON_CONFIG_ADMISSION_LIMITS.maxNodes
+function receiptTotalsFit(chars: number, values: number): boolean {
+  return chars <= REQUEST_DATA_MAX_CHARS && values < JSON_CONFIG_ADMISSION_LIMITS.maxNodes
 }
 
 function admitWholeReceipt(receipt: object, sourceCharacters: number): void {
@@ -1334,10 +1182,10 @@ function admitWholeReceipt(receipt: object, sourceCharacters: number): void {
 
 /** The output options, admitted as the last field of the full receipt whose
  * other fields charged `seed`: the `{ outputOptions }` record stands for the
- * whole receipt, which `whole` gives for the captured record. */
-function admitOutputOptionsField(outputOptions: unknown, seed: ReceiptTotals, whole: (field: { readonly outputOptions?: unknown }) => object, sourceCharacters: number): unknown {
+ * whole receipt. */
+function admitOutputOptionsField(outputOptions: unknown, seed: ReceiptTotals, sourceCharacters: number): unknown {
   try {
-    return (admitRenderContractDigestInput({ outputOptions }, seed, whole as (snapshot: unknown) => unknown) as { readonly outputOptions?: unknown }).outputOptions
+    return (admitRenderContractDigestInput({ outputOptions }, seed) as { readonly outputOptions?: unknown }).outputOptions
   } catch (error) {
     throw receiptAdmissionError(error, sourceCharacters)
   }
@@ -1346,7 +1194,7 @@ function admitOutputOptionsField(outputOptions: unknown, seed: ReceiptTotals, wh
 /** A capture that overflows the character budget is a source too large for
  * this host. Node, depth and value errors name the data that crossed them. */
 function receiptAdmissionError(error: unknown, sourceCharacters: number): unknown {
-  return error instanceof TypeError && /-character aggregate limit/.test(error.message)
+  return error instanceof JsonConfigAdmissionError && error.problems.some(problem => problem.code === 'JSON_TEXT_CHARACTER_LIMIT')
     ? new DiagramWorkLimitError('sourceCharacters', sourceCharacters, true)
     : error
 }
@@ -1391,32 +1239,13 @@ function deferredAdmittedDigest(admitted: unknown): () => string {
   }
 }
 
-/** `seed` admits `value` as the last field of a larger receipt whose other
- * fields the walk charged already; `whole` gives that receipt with the
- * captured value, for the full JSON validator when the counting admission
- * cannot settle validity alone. */
-function admitRenderContractDigestInput(value: unknown, seed?: ReceiptTotals, whole?: (snapshot: unknown) => unknown): unknown {
-  // Public digest callers may supply accessor-backed values. Materialize that
-  // graph once under the request-data bounds, then validate and canonicalize
-  // only the immutable snapshot. Otherwise a getter can present valid data to
-  // admission and a cycle to canonicalJson's later recursive read.
-  let snapshot: unknown
-  // Capture already proves acyclicity, plain containers and a stricter text
-  // bound. Account for the remaining JSON rules without a second valid walk.
-  // Uncertain captures retain the original validator and diagnostic ordering.
-  const admission = { nodes: seed?.values ?? 0, valid: FAMILY_DATA_MAX_CHARS <= JSON_CONFIG_ADMISSION_LIMITS.maxAggregateTextCharacters
-    && FAMILY_DATA_MAX_CHARS * 3 <= JSON_CONFIG_ADMISSION_LIMITS.maxAggregateTextBytes }
-  try {
-    snapshot = boundedImmutableJsonSnapshot(value, 'render contract digest input', admission, seed)
-  } catch (error) {
-    const message = (error instanceof Error ? error.message : String(error))
-      .replace('data exceeds maximum depth', 'data exceeds maximum nesting depth')
-    throw new TypeError(message)
-  }
-  if (!admission.valid) assertJsonConfigAdmission(whole ? whole(snapshot) : snapshot, 'render contract digest input', {
-    allowUndefinedObjectProperties: true,
-  })
-  return snapshot
+/** Admit a digest's input into its frozen copy, under the request-data
+ * bound, or throw. Only the copy is serialized: a getter is read once, so it
+ * cannot present valid data to admission and a cycle to canonicalJson. `seed`
+ * admits `value` as the last field of a larger receipt whose other fields
+ * were charged already. */
+function admitRenderContractDigestInput(value: unknown, seed?: ReceiptTotals): unknown {
+  return admitRequestData(value, 'render contract digest input', seed ? { seed: { nodes: seed.values, textCharacters: seed.chars } } : undefined)
 }
 
 /** Internal hash primitive for already-admitted canonical JSON text.
@@ -1490,26 +1319,6 @@ function immutableSnapshot<T>(value: T, path = '$', ancestors?: Set<object>, cop
   return freezeSnapshot(clone as object) as T
 }
 
-/** Materialize a caller-owned JSON-like graph once under the same finite
- * recursion/aggregate guard used for family data, then freeze only that fresh
- * value. Validation must consume this snapshot: validating a live accessor
- * graph and cloning it later would permit a different value at execution. */
-function boundedImmutableJsonSnapshot<T>(value: T, context: string, admission?: NonNullable<FamilyDataNormalizationBudget['admission']>, seed?: ReceiptTotals): T {
-  try {
-    const budget = familyDataBudget(admission)
-    if (seed) {
-      budget.chars = seed.chars
-      budget.nodes = seed.nodes
-      budget.values = seed.values
-    }
-    // A non-JSON leaf stays unbranded until the ordinary snapshot walk names
-    // it, after the complete budget/accessor pass has kept its error order.
-    return immutableSnapshot(omitUndefinedObjectFields(value, '$', 0, new Set(), budget)) as T
-  } catch (error) {
-    throw new TypeError(`${context} could not be snapshotted: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
-
 /** Render options as admission leaves them, its `mermaidConfig` included:
  * own plain data within every JSON/config limit, which nothing walks again. */
 export type AdmittedRenderOptionsView = Readonly<RenderOptions> & { readonly mermaidConfig?: JsonConfigAdmitted<MermaidRuntimeConfig> }
@@ -1567,50 +1376,48 @@ export function capturedRenderBackend(options: RenderOptions): string {
   return captured.style ? inferBackend(captured.style) : 'default'
 }
 
+/** The one admission of a caller's render options, which render and
+ * validateSerializableRenderOptions share: each field read once into a frozen
+ * copy under the JSON/config rule, with the request-data bound, and its
+ * problems as option messages. A request keeps the copy as a snapshot, and
+ * `take` keeps the executable fields out of the data; validation reads its
+ * copy once and drops it. */
+function admitRenderOptionsData(
+  value: unknown,
+  request?: { readonly take?: (key: string, value: unknown) => boolean },
+): { readonly data: AdmittedRenderOptionsData; readonly problems: string[] } {
+  const { problems, copy } = captureRequestData(value, request ?? {}, request === undefined)
+  const messages = renderOptionsAdmissionMessages(problems)
+  if (problems.length === 0 && !isPlainRecord(copy)) messages.push('render options must be a plain JSON object')
+  return { data: copy as AdmittedRenderOptionsData, problems: messages }
+}
+
 /** Capture the complete enumerable RenderOptions surface once. The sole
- * executable field is split from declarative data before the latter is
- * recursively snapshotted, validated, normalized, and receipted. */
+ * executable fields are taken from the declarative data as they are read;
+ * the data is admitted into the copy that is validated, normalized and
+ * receipted. */
 function admitRenderOptionsInput(untrusted: RenderOptions): AdmittedRenderOptions {
-  if ((typeof untrusted !== 'object' && typeof untrusted !== 'function') || untrusted === null) {
-    throw new RenderConfigError('Invalid RenderOptions: render options must be an object')
-  }
   const prior = CAPTURED_OPTIONS.get(untrusted)
   if (prior) return prior
-  const serializableEntries: Array<[string, unknown]> = []
   let onConfigDiagnostic: unknown
   let certify: unknown
-  for (const [field, value] of Object.entries(untrusted)) {
-    if (field === 'onConfigDiagnostic') {
-      onConfigDiagnostic = value
-    } else if (field === 'certify') {
-      certify = value
-    } else if (value !== undefined) {
-      serializableEntries.push([field, value])
-    }
-  }
+  const admitted = admitRenderOptionsData(untrusted, {
+    take: (field, value) => {
+      if (field === 'onConfigDiagnostic') onConfigDiagnostic = value
+      else if (field === 'certify') certify = value
+      else return false
+      return true
+    },
+  })
+  if (admitted.problems.length) throw new RenderConfigError(`Invalid RenderOptions: ${admitted.problems.join('; ')}`)
   if (onConfigDiagnostic !== undefined && typeof onConfigDiagnostic !== 'function') {
     throw new RenderConfigError('Invalid RenderOptions: onConfigDiagnostic must be a function')
   }
   if (certify !== undefined && typeof certify !== 'boolean') {
     throw new RenderConfigError('Invalid RenderOptions: certify must be a boolean')
   }
-  if (serializableEntries.length === 0 && onConfigDiagnostic === undefined && certify !== true) return EMPTY_ADMITTED_OPTIONS
-  const candidate = Object.fromEntries(serializableEntries)
-  let snapshot: Readonly<RenderOptions>
-  try {
-    snapshot = boundedImmutableJsonSnapshot(candidate, 'RenderOptions') as Readonly<RenderOptions>
-  } catch (error) {
-    const message = (error instanceof Error ? error.message : String(error))
-      .replace('data exceeds maximum depth', 'render option tree exceeds maximum nesting depth')
-    throw new RenderConfigError(`Invalid RenderOptions: ${message}`)
-  }
-  // JSON serialization drops callable/symbol leaves and can invoke toJSON on
-  // them. Reject non-JSON data here, once: the copy's type then says so, and
-  // what reads it (a cache key, the option schema, the Mermaid config) does
-  // not walk it again.
-  const admissionProblems = renderOptionsAdmissionMessages(snapshot)
-  if (admissionProblems.length) throw new RenderConfigError(`Invalid RenderOptions: ${admissionProblems.join('; ')}`)
-  const serializable = snapshot as AdmittedRenderOptionsData
+  const serializable = admitted.data
+  if (onConfigDiagnostic === undefined && certify !== true && Object.keys(serializable).length === 0) return EMPTY_ADMITTED_OPTIONS
   return Object.freeze({
     serializable,
     ...(onConfigDiagnostic === undefined
@@ -1857,7 +1664,7 @@ function executionCapabilityDecision(output: RenderOutput, offers: readonly Capa
   if (retained) return retained
   // Admitted once here, so every request receipt that embeds this cached
   // decision reuses it instead of copying its resolutions again.
-  const decision = omitUndefinedObjectFields(negotiateRenderCapabilityTuple(output, { offers, requirements, outputAvailable })) as CapabilityDecision
+  const decision = admitRequestData(negotiateRenderCapabilityTuple(output, { offers, requirements, outputAvailable }), 'capability decision')
   if (key !== undefined) {
     if (EXECUTION_CAPABILITY_DECISIONS.size < 32) EXECUTION_CAPABILITY_DECISIONS.set(key, decision)
     else observeCache('capability-decision', 'store-skipped', 'capacity')
@@ -2065,7 +1872,7 @@ function admittedPart<K extends object, V>(cache: WeakMap<K, V>, key: K, derive:
   const value = derive()
   if (!Object.isFrozen(key)) return value
   try {
-    const admitted = omitUndefinedObjectFields(value) as V
+    const admitted = admitRequestData(value, 'request receipt part')
     cache.set(key, admitted)
     return admitted
   } catch {
@@ -2333,22 +2140,21 @@ export function resolveRenderRequestForExecution(
   // admitted snapshots, so they charge their recorded totals. Receipts are
   // built only where a bound could be crossed.
   const contextTotals = resolvedContext.receiptTotals
-  const internalTotals = { chars: contextTotals.chars, nodes: contextTotals.nodes, values: contextTotals.values }
+  const internalTotals = { chars: contextTotals.chars, values: contextTotals.values }
   chargeReceiptFields(requestFields, internalTotals)
-  const { chars, nodes, values } = internalTotals
+  const { chars, values } = internalTotals
   chargeReceiptField('capabilities', sharedCapabilities, internalTotals)
-  if (!receiptTotalsFit(internalTotals.chars, internalTotals.nodes, internalTotals.values)) {
+  if (!receiptTotalsFit(internalTotals.chars, internalTotals.values)) {
     admitWholeReceipt(sharedRequestReceipt(), sourceCharacters)
   }
   internalTotals.chars = chars
-  internalTotals.nodes = nodes
   internalTotals.values = values
   chargeReceiptField('output', output, internalTotals)
   chargeReceiptField('capabilities', capabilityDecision, internalTotals)
-  if (!receiptTotalsFit(internalTotals.chars, internalTotals.nodes, internalTotals.values)) {
+  if (!receiptTotalsFit(internalTotals.chars, internalTotals.values)) {
     admitWholeReceipt(fullRequestReceipt(), sourceCharacters)
   }
-  const admittedOutputOptions = admitOutputOptionsField(outputOptions, internalTotals, fullRequestReceipt, sourceCharacters)
+  const admittedOutputOptions = admitOutputOptionsField(outputOptions, internalTotals, sourceCharacters)
   // The shared receipt deliberately excludes the output-specific resolution:
   // callers use its digest to prove that SVG, PNG, terminal and layout
   // transports received the same source and appearance request. The full

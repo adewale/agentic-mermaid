@@ -572,7 +572,6 @@ xychart-beta
 
   test('recursive Mermaid JSON rejection identifies an injected non-JSON leaf', () => {
     const invalidLeaf = fc.constantFrom(
-      { value: undefined, message: 'must be a JSON value, not undefined' },
       { value: () => true, message: 'must be a JSON value, not function' },
       { value: Symbol('invalid'), message: 'must be a JSON value, not symbol' },
       { value: 1n, message: 'must be a JSON value, not bigint' },

@@ -55,7 +55,7 @@ function captureStyle(style: StyleInput | StyleInput[]): StyleInput | StyleInput
       const captured = snapshotDeclarativeStyleValue(style)
       // Built-in style resolution immediately rejects non-declarative values;
       // this async consumer must do so before caller-owned objects can change.
-      assertJsonConfigAdmission(captured, 'ZenUML style', { allowUndefinedObjectProperties: true })
+      assertJsonConfigAdmission(captured, 'ZenUML style')
       return captured as StyleInput | StyleInput[]
     })
   }

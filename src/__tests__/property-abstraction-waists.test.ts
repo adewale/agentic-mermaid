@@ -262,9 +262,9 @@ describe('property: FamilyDescriptor render waist', () => {
       }
     }
 
-    reject(() => ({ appearance: { family: { callback: () => true } as never } }), 'invalid appearance data')
+    reject(() => ({ appearance: { family: { callback: () => true } as never } }), '$.appearance.family.callback must be a JSON value, not function')
     for (const value of [NaN, Infinity, -Infinity, 1n, Symbol('invalid'), () => true]) {
-      reject(() => ({ familyConfig: { value } }), 'invalid config data')
+      reject(() => ({ familyConfig: { value } }), 'request normalizer result failed JSON/config admission: $.familyConfig.value')
     }
     reject(() => ({ familyConfig: JSON.parse('{"nested":{"constructor":true}}') }), 'uses a forbidden prototype key')
     reject(ctx => ({ appearance: { colors: { ...ctx.colors, font: 'A Different Font' } } }), 'may not rewrite appearance field "font"')
@@ -272,13 +272,13 @@ describe('property: FamilyDescriptor render waist', () => {
 
     const cyclic: Record<string, unknown> = {}
     cyclic.self = cyclic
-    reject(() => ({ familyConfig: cyclic }), 'data must be acyclic')
+    reject(() => ({ familyConfig: cyclic }), '$.familyConfig.self must be acyclic')
 
     let deep: Record<string, unknown> = { leaf: true }
     for (let depth = 0; depth < 66; depth++) deep = { child: deep }
-    reject(() => ({ appearance: { family: deep } }), 'data exceeds maximum depth 64')
-    reject(() => ({ familyConfig: { values: new Array(100_001).fill(null) } }), 'data array exceeds the 100000-entry limit')
-    reject(() => ({ familyConfig: { value: 'x'.repeat(2_000_001) } }), 'data exceeds the 2000000-character aggregate limit')
+    reject(() => ({ appearance: { family: deep } }), 'exceeds maximum nesting depth 64')
+    reject(() => ({ familyConfig: { values: new Array(4_097).fill(null) } }), '$.familyConfig.values must contain at most 4096 items')
+    reject(() => ({ familyConfig: { value: 'x'.repeat(2_000_001) } }), 'exceeds the aggregate 2000000-character text limit')
 
     let resultReads = 0
     let nestedOptionReads = 0
