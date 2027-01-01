@@ -186,7 +186,7 @@ export const SEQUENCE_RENDER_HOOKS = {
 
 export const CLASS_RENDER_HOOKS = {
   ...CLASS_SVG_HOOKS,
-  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => withParserSource(ctx.source, () => ctx.source.familyLines.flatMap(expandInlineNamespaceStatement), () => renderClassTerminal(ctx.source.familyText, ctx.config, ctx.colorMode, ctx.theme, ctx.options.targetWidth, (ctx.source.authoredFamilyLines ?? ctx.source.familyLines).join('\n')))),
+  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => withParserSource(ctx.source, () => (ctx.source.authoredFamilyLines ?? ctx.source.familyLines).flatMap(expandInlineNamespaceStatement), () => renderClassTerminal(ctx.source.familyText, ctx.config, ctx.colorMode, ctx.theme, ctx.options.targetWidth, (ctx.source.authoredFamilyLines ?? ctx.source.familyLines).join('\n')))),
 } satisfies BuiltinRenderHooks
 
 export const ER_RENDER_HOOKS = {
@@ -220,12 +220,12 @@ export const PIE_RENDER_HOOKS = {
 
 export const QUADRANT_RENDER_HOOKS = {
   ...QUADRANT_SVG_HOOKS,
-  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderQuadrantTerminal(ctx.source.familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.options.targetWidth)),
+  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderQuadrantTerminal(authoredFamilySource(ctx.source).familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.options.targetWidth)),
 } satisfies BuiltinRenderHooks
 
 export const RADAR_RENDER_HOOKS = {
   ...RADAR_SVG_HOOKS,
-  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderRadarTerminal(ctx.source.familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.source.frontmatter, ctx.options.targetWidth, ctx.styleFace)),
+  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderRadarTerminal(authoredFamilySource(ctx.source).familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.source.frontmatter, ctx.options.targetWidth, ctx.styleFace)),
 } satisfies BuiltinRenderHooks
 
 export const SANKEY_RENDER_HOOKS = {
@@ -294,7 +294,7 @@ export const PACKET_RENDER_HOOKS = /* @__PURE__ */ { ...PACKET_SVG_HOOKS, render
 
 export const KANBAN_RENDER_HOOKS = /* @__PURE__ */ { ...KANBAN_SVG_HOOKS, renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderKanbanTerminal(ctx)) }
 
-export const REQUIREMENT_RENDER_HOOKS = /* @__PURE__ */ { ...REQUIREMENT_SVG_HOOKS, renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderRequirementTerminal(preservedMermaidFamilyText(ctx.source), ctx.config, ctx.colorMode, ctx.theme, ctx.source.frontmatter, ctx.options.targetWidth)) }
+export const REQUIREMENT_RENDER_HOOKS = /* @__PURE__ */ { ...REQUIREMENT_SVG_HOOKS, renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderRequirementTerminal(preservedMermaidFamilyText(ctx.source, 'authored'), ctx.config, ctx.colorMode, ctx.theme, ctx.source.frontmatter, ctx.options.targetWidth)) }
 
 export const TREEMAP_RENDER_HOOKS = /* @__PURE__ */ { ...TREEMAP_SVG_HOOKS, renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderTreemapTerminal(ctx)) }
 

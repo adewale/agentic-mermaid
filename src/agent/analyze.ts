@@ -22,8 +22,8 @@ import { stateBodyToGraph } from './state-body.ts'
 import { parseGanttModel, applyGanttFrontmatterConfig, ganttTaskLinks } from '../gantt/parser.ts'
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
 import { normalizeMermaidSource, type NormalizedMermaidSource } from '../mermaid-source.ts'
-import { decodeXML } from 'entities'
-import { expandInlineNamespaceStatement, parseClassDeclaration, parseClassDrawing, parseClassInteraction, parseClassInteractionWithAuthored, parseClassReference, splitAuthoredClassLine } from '../class/parser.ts'
+import { characterReferenceMarkerSpelling, projectCharacterReferenceMarkers, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
+import { expandInlineNamespaceStatement, parseClassDeclaration, parseClassDrawing, parseClassInteractionWithAuthored, parseClassReference } from '../class/parser.ts'
 import type { MermaidGraph } from '../types.ts'
 import { drawableLinkTarget } from '../output-security.ts'
 import { parseActorLinks } from '../sequence/parser.ts'
@@ -192,63 +192,61 @@ function collectClassActions(source: string, view: NormalizedMermaidSource | und
   const out: DiagramActionRecord[] = []
   const linkStatements = new Map<string, LinkStatement>()
   let inClassBody = false
-  // Decode before splitting physical lines, just as the render waist does:
-  // &#10; may introduce an entire interaction statement (or split one).
-  // Retain the authored physical line for each decoded segment in sidecars.
-  const physicalLines = source.split(/\r?\n/)
-  const authoredSegments = physicalLines.flatMap((line, index) => splitAuthoredClassLine(line).map(text => ({ text, line: index + 1 })))
-  for (const sourceLine of actionSourceLines(decodeXML(source))) {
-    const authoredSegment = authoredSegments[sourceLine.line - 1]
-    const authoredLine = authoredSegment?.line ?? sourceLine.line
-    const semanticStatements = expandInlineNamespaceStatement(sourceLine.text)
-    const authoredStatements = expandInlineNamespaceStatement(authoredSegment?.text.trim() ?? '')
-    for (const [index, text] of semanticStatements.entries()) {
+  // The drawing's reading (readClassDrawingLines): the lines as written, each
+  // reference a marker, so none splits a statement or spells its syntax.
+  for (const sourceLine of actionSourceLines(source)) {
+    const authoredLine = sourceLine.line
+    const statements = expandInlineNamespaceStatement(toCharacterReferenceMarkers(sourceLine.text))
+    const authoredStatements = expandInlineNamespaceStatement(sourceLine.text)
+    for (const [index, marked] of statements.entries()) {
+      const shown = projectCharacterReferenceMarkers
       if (inClassBody) {
-        if (text.trim() === '}') inClassBody = false
+        if (marked.trim() === '}') inClassBody = false
         continue
       }
-      const declaration = parseClassDeclaration(text)
+      const declaration = parseClassDeclaration(marked)
       if (declaration?.opensBody) {
         inClassBody = true
         continue
       }
-      const authoredText = authoredStatements.length === semanticStatements.length && decodeXML(authoredStatements[index]!) === text ? authoredStatements[index] : undefined
-      // The statement's link, as the parser reads it; where references
-      // spell its syntax, as decoded.
-      const link = authoredText === undefined ? parseClassInteraction(text) : parseClassInteractionWithAuthored(authoredText)
+      // The statement's link, as the drawing reads it.
+      const link = parseClassInteractionWithAuthored(marked)
       if (link) {
-        linkStatements.set(link.id, { line: authoredLine, raw: (authoredText ?? text).replace(/^\S+\s+\S+\s+/, '') })
+        const authoredText = authoredStatements.length === statements.length ? authoredStatements[index]! : characterReferenceMarkerSpelling(marked)
+        linkStatements.set(link.id, { line: authoredLine, raw: authoredText.replace(/^\S+\s+\S+\s+/, '') })
         continue
       }
       // Unknown Class interaction syntax remains source-only. Do not export
       // raw terminal controls from a rejected tooltip into action metadata.
-      if (/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(text)) continue
-      const callback = text.match(/^(callback)\s+(`[^`]+`(?:~[^~]+~)?|[\w$]+(?:~[^~]+~)?)\s+(.+)$/i)
+      if (/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(shown(marked))) continue
+      const callback = marked.match(/^(callback)\s+(`[^`]+`(?:~[^~]+~)?|[\w$]+(?:~[^~]+~)?)\s+(.+)$/i)
       if (callback) {
         const ref = parseClassReference(callback[2]!)
-        if (ref) out.push(actionRecord('class', ref.id, 'callback', callback[3]!, authoredLine))
+        if (ref) out.push(actionRecord('class', ref.id, 'callback', shown(callback[3]!), authoredLine))
         continue
       }
       // A link the parser leaves unread (`link`, `href` or a quoted target)
       // draws nothing and names no callback.
-      const match = text.match(/^click\s+(`[^`]+`(?:~[^~]+~)?|[\w$]+(?:~[^~]+~)?)\s+(.+)$/i)
+      const match = marked.match(/^click\s+(`[^`]+`(?:~[^~]+~)?|[\w$]+(?:~[^~]+~)?)\s+(.+)$/i)
       if (!match) continue
-      // A decoded line break inside a quoted tooltip leaves an incomplete
-      // statement. Do not manufacture an action from its first fragment.
-      if ((text.match(/"/g)?.length ?? 0) % 2 !== 0) continue
+      // An unclosed quoted tooltip leaves an incomplete statement. Do not
+      // manufacture an action from its first fragment.
+      if ((marked.match(/"/g)?.length ?? 0) % 2 !== 0) continue
       const ref = parseClassReference(match[1]!)
       if (!ref) continue
       const rest = match[2]!.trim()
       const explicit = rest.match(/^(call|callback)\s+(.+)$/i)
-      if (explicit) out.push(actionRecord('class', ref.id, explicit[1]!.toLowerCase() as 'call' | 'callback', explicit[2]!, authoredLine))
-      else if (!/^(?:href\s|["'])/i.test(rest)) out.push(actionRecord('class', ref.id, 'callback', rest, authoredLine))
+      if (explicit) out.push(actionRecord('class', ref.id, explicit[1]!.toLowerCase() as 'call' | 'callback', shown(explicit[2]!), authoredLine))
+      else if (!/^(?:href\s|["'])/i.test(rest)) out.push(actionRecord('class', ref.id, 'callback', shown(rest), authoredLine))
     }
   }
   const diagram = view && readDrawing(() => parseClassDrawing(view))
   for (const cls of diagram?.classes ?? []) {
     if (cls.href === undefined) continue
     const statement = linkStatements.get(cls.id)
-    out.push({ ...linkRecord('class', cls.id, statement?.raw ?? cls.href, cls.href, statement?.line), ...(cls.tooltip !== undefined ? { tooltip: cls.tooltip } : {}) })
+    // A control the tooltip holds is written as its reference, as every
+    // writer writes one: no action text carries a raw control.
+    out.push({ ...linkRecord('class', cls.id, statement?.raw ?? cls.href, cls.href, statement?.line), ...(cls.tooltip !== undefined ? { tooltip: writeControlReferences(cls.tooltip) } : {}) })
   }
   return inLineOrder(out)
 }

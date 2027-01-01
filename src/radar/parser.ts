@@ -8,6 +8,11 @@ import {
 } from '../shared/accessibility-directives.ts'
 import { joinQuotedTextLines, quotedTextEnds, stripTrailingComment, type QuotedTextRule } from '../shared/trailing-comment.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
+import { projectCharacterReferenceMarkers, spellingMarkersInErrors, toCharacterReferenceMarkers } from '../shared/character-references.ts'
+
+/** A text field as shown: its references (markers to the grammar) read
+ * once, a line break one as a line break. */
+const shown = (text: string): string => projectCharacterReferenceMarkers(text, true)
 
 // ============================================================================
 // Radar chart parser
@@ -244,7 +249,7 @@ function parseAxisItem(item: string): RadarAxis {
   }
   const id = match[1]!
   const label = match[2] !== undefined
-    ? normalizeBrTags(decodeQuotedString(match[2]!, `axis "${id}" label`))
+    ? shown(normalizeBrTags(decodeQuotedString(match[2]!, `axis "${id}" label`)))
     : id
   return { id, label }
 }
@@ -260,7 +265,7 @@ function parseCurveItem(item: string, axes: RadarAxis[]): RadarCurve {
   }
   const id = match[1]!
   const label = match[2] !== undefined
-    ? normalizeBrTags(decodeQuotedString(match[2]!, `curve "${id}" label`))
+    ? shown(normalizeBrTags(decodeQuotedString(match[2]!, `curve "${id}" label`)))
     : id
   const entries = splitTopLevel(match[3]!, `curve "${id}" value block`)
 
@@ -300,6 +305,10 @@ function parseCurveItem(item: string, axes: RadarAxis[]): RadarCurve {
 
 /** Parse Mermaid radar source after wrapper normalization/comment extraction. */
 export function parseRadarChart(lines: string[], options: RadarParseOptions = {}): RadarChart {
+  return spellingMarkersInErrors(() => readRadarChart(lines, options))
+}
+
+function readRadarChart(lines: string[], options: RadarParseOptions): RadarChart {
   // Mermaid's hidden SINGLE_LINE_COMMENT token applies after every statement,
   // including title/accessibility free text and multiline curve blocks, but
   // not inside a quoted label, which runs to its closing quote across line
@@ -313,7 +322,12 @@ export function parseRadarChart(lines: string[], options: RadarParseOptions = {}
   const header = source.match(HEADER_RE)
   if (!header) throw new Error(`Radar chart must start with "radar-beta", got: "${source.split(/\r?\n/, 1)[0]}"`)
   if (parserObservationActive('radar')) observeParserStatement('radar', 'header', header[0], { offset: 0, endOffset: header[0].length, unit: 'normalized' })
+  // A character reference is content (owner decision 110): the grammar reads
+  // it as a marker, so it never separates a list or spells an id, and the
+  // text it stands in shows its character once (shown). An accessibility
+  // statement is the universal directive's, read as written.
   const statements = bodyStatements(source.slice(header[0].length), header[0].length)
+    .map(statement => /^acc(?:Title|Descr)\b/i.test(statement) ? statement : toCharacterReferenceMarkers(statement))
 
   let title = options.title
   if (title !== undefined && parserObservationActive('radar')) observeParserMutation('radar', 'setFrontmatterTitle', title)
@@ -353,7 +367,7 @@ export function parseRadarChart(lines: string[], options: RadarParseOptions = {}
       continue
     }
     if ((match = line.match(TITLE_RE))) {
-      title = normalizeBrTags((match[1] ?? '').trim())
+      title = shown(normalizeBrTags((match[1] ?? '').trim()))
       if (parserObservationActive('radar')) observeParserMutation('radar', 'setTitle', title)
       continue
     }

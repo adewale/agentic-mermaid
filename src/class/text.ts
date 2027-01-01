@@ -2,6 +2,7 @@ import type { ClassMember } from './types.ts'
 import { normalizeBrTags, writeLineBreaks } from '../multiline-utils.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { encodeMermaidAuthoredEntities, encodeMermaidEntities } from '../shared/mermaid-entities.ts'
+import { projectCharacterReferenceMarkers } from '../shared/character-references.ts'
 import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, type LabelContent } from '../shared/display-text.ts'
 
 const CLASS_TEXT_TOKENS = /&#(?:\d+|[xX][0-9a-fA-F]+);|#\w+;/g
@@ -12,12 +13,14 @@ const decodeClassToken = (text: string): string => text.startsWith('&') ? text :
 /** Literal contexts call this only after their own grammar and display
  * punctuation have been read; generated characters cannot become syntax. */
 export function decodeClassText(text: string): string {
-  return text.replace(CLASS_TEXT_TOKENS, decodeClassToken)
+  return projectCharacterReferenceMarkers(text, true).replace(CLASS_TEXT_TOKENS, decodeClassToken)
 }
 
 /** Class text is lexed before entity expansion. Formatting belongs to the
  * authored payload: an entity-produced tag or asterisk remains literal. */
-export function classTextLabel(authored: string, normalize = true, normalizeDisplay = true): { label: string; labelContent?: LabelContent } {
+export function classTextLabel(marked: string, normalize = true, normalizeDisplay = true): { label: string; labelContent?: LabelContent } {
+  // The drawing's reading holds each reference as a marker: it shows once.
+  const authored = projectCharacterReferenceMarkers(marked, true)
   const normalized = normalize ? normalizeBrTags(authored) : authored
   // XML character references belong to the existing source wrapper; they
   // must not be promoted into the later Mermaid entity layer here.

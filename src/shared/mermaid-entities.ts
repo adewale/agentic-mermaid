@@ -129,7 +129,9 @@ const WORD_RE = /\w/
  *
  * With `references`, for a reader that reads a character reference as
  * content and shows it once (owner decision 110), an `&` that would start
- * one (`&amp;`, `&#38;`, `&#x26;`) is written `#amp;` too.
+ * one (`&amp;`, `&#38;`, `&#x26;`) is written `#amp;` too. Without it, the
+ * text is authored text that holds its references as written, and each is
+ * written as it stands.
  */
 export function encodeMermaidEntities(text: string, reserved = '', references = false): string {
   const reservedSet = new Set(reserved)
@@ -163,7 +165,13 @@ export function encodeMermaidEntities(text: string, reserved = '', references = 
   let out = ''
   for (let index = 0; index < characters.length; index++) {
     const character = characters[index]!
-    if (reservedSet.has(character)) out += entityFor(character)
+    // Without `references`, a reference is authored text its reader shows as
+    // one: it is written as it stands, a reserved `;` ending it included.
+    const reference = !references && character === '&' && !reservedSet.has('&') ? characterReferenceAt(characters.slice(index, index + 40).join(''), 0) : undefined
+    if (reference) {
+      out += characters.slice(index, index + reference.end).join('')
+      index += reference.end - 1
+    } else if (reservedSet.has(character)) out += entityFor(character)
     else if (character === '#' && startsEntityCode(index)) out += entityFor('#')
     else if (references && character === '&' && startsCharacterReference(index)) out += entityFor('&')
     else if ((character === 'ﬂ' && literal(index + 1) === '°') || (character === '¶' && literal(index + 1) === 'ß')) out += entityFor(character)

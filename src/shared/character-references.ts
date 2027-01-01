@@ -201,6 +201,33 @@ export function toCharacterReferenceMarkers(text: string): string {
   return marked + text.slice(from)
 }
 
+/** Where an offset in toCharacterReferenceMarkers(`text`) falls in `text`:
+ * an offset inside a marker falls at the start of its reference. The
+ * references are read once; each lookup is a binary search. */
+export function unmarkedOffsets(text: string): (offset: number) => number {
+  const markedStarts: number[] = [], markedEnds: number[] = [], references = characterReferences(text)
+  let shift = 0
+  for (const reference of references) {
+    const markerLength = [...reference.value].map(character => character.codePointAt(0)!.toString(16)).join('.').length + 4
+    markedStarts.push(reference.start - shift)
+    markedEnds.push(reference.start - shift + markerLength)
+    shift += reference.end - reference.start - markerLength
+  }
+  return offset => {
+    let low = 0, high = markedStarts.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (markedStarts[middle]! < offset) low = middle + 1
+      else high = middle
+    }
+    // references[low - 1] is the last one that starts before `offset`.
+    if (low === 0) return offset
+    const reference = references[low - 1]!
+    if (offset < markedEnds[low - 1]!) return reference.start
+    return reference.end + offset - markedEnds[low - 1]!
+  }
+}
+
 const markerValue = (points: string): string => String.fromCodePoint(...points.split('.').map(point => Number.parseInt(point, 16)))
 
 /** Markers shown as referenceText reads their references. */
@@ -215,6 +242,17 @@ export function projectCharacterReferenceMarkers(text: string, lineBreaks = fals
  * authored text. */
 export function characterReferenceMarkerSpelling(text: string): string {
   return text.includes('ﬂ¤') ? text.replace(REFERENCE_MARKER_RE, (_marker, points: string) => points.split('.').map(point => `&#${Number.parseInt(point, 16)};`).join('')) : text
+}
+
+/** `read()`, with an error it throws quoting the text as written: each
+ * marker in its message spelled back as a numeric reference. */
+export function spellingMarkersInErrors<T>(read: () => T): T {
+  try {
+    return read()
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('ﬂ¤')) error.message = characterReferenceMarkerSpelling(error.message)
+    throw error
+  }
 }
 
 /** Text written for a reader that reads references (decodeCharacterReferences):

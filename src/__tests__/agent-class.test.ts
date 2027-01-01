@@ -6,7 +6,7 @@ import { classUnsupportedSyntaxWarnings } from '../agent/class-body.ts'
 import { applyOps, asClass, mutate, mutateChecked, mutatePreservingSource, parseRegisteredMermaid as parseMermaid, renderMermaidSVG, renderMermaidASCII, serializeMermaid, verifyMermaid, synthesizeFromGraph } from '../agent/index.ts'
 import { renderMermaidSVG as renderSourceSVG, renderMermaidASCII as renderSourceASCII } from '../index.ts'
 import type { ClassMutationOp } from '../agent/types.ts'
-import { parseClassDiagram } from '../class/parser.ts'
+import { parseClassDiagram, parseClassDrawing } from '../class/parser.ts'
 import { normalizeMermaidSource, withFrontmatterTitle } from '../mermaid-source.ts'
 import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
@@ -27,7 +27,7 @@ const parse = (s: string) => {
 describe('class — explicit source-preserving member edits', () => {
   const familyModel = (source: string) => {
     const normalized = normalizeMermaidSource(source, {}, 'render')
-    return withFrontmatterTitle(withAccessibilityFields(parseClassDiagram(normalized.familyLines, normalized.authoredFamilyLines ?? normalized.familyLines), normalized.accessibility), normalized.frontmatter)
+    return withFrontmatterTitle(withAccessibilityFields(parseClassDrawing(normalized), normalized.accessibility), normalized.frontmatter)
   }
 
   test.each([

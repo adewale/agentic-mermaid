@@ -35,6 +35,7 @@
 // is a parse failure of a modeled statement (Mermaid rejects it too).
 // ============================================================================
 
+import { writeReferenceText } from '../shared/character-references.ts'
 import { MIDLINE_ACCESSIBILITY_MESSAGE, midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import type {
@@ -150,15 +151,15 @@ export function parseQuadrantBody(lines: string[]): QuadrantBody | null {
 
 /** Mermaid represents semantic line breaks inside one statement as `<br/>`. */
 function encodeMultilineText(text: string): string {
-  return text.replaceAll('&', '&amp;').replace(/\r?\n/g, '<br/>')
+  return writeReferenceText(text).replace(/\r?\n/g, '<br/>')
 }
 
 /** Label, axis or quadrant text, quoted where Mermaid reads it only quoted.
  * A "…" string runs across a line break, so the break is written as one. */
 function renderText(text: string): string {
-  // The shared render request resolves XML transport references once. Keep
-  // literal reference-looking text intact through that same source boundary.
-  return quadrantTextSource(text.replaceAll('&', '&amp;'), true)
+  // The reader reads a character reference as the character it names: an
+  // `&` that would start one, and a control, are written as references.
+  return quadrantTextSource(writeReferenceText(text), true)
 }
 
 function renderAxis(keyword: 'x-axis' | 'y-axis', axis: QuadrantAxis): string {

@@ -15,7 +15,7 @@ import type { Point, RenderOptions } from '../types.ts'
 
 const parse = (source: string) => {
   const lines = source.split('\n').slice(1)
-  return parseClassDiagram(lines, lines)
+  return parseClassDiagram(lines)
 }
 
 // Two hollow markers meeting the same card: the later one's background fill

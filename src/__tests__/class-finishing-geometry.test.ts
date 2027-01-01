@@ -188,7 +188,7 @@ function view(p: ClassPlacement) {
 
 describe('Class finishing geometry', () => {
   for (const { name, source, title, options = {}, look, expected } of CASES) test(name, () => {
-    const lines = source.split('\n').slice(1), diagram = { ...parseClassDiagram(lines, lines), ...(title ? { title } : {}) }
+    const lines = source.split('\n').slice(1), diagram = { ...parseClassDiagram(lines), ...(title ? { title } : {}) }
     const face = look ? resolveStyleStackWithFace(look).face : undefined
     if (look) expect(face?.edge?.bendRadius).toBeGreaterThan(0)
     expect(view(layoutClassModel(classModel(diagram, options, source, face)))).toEqual(expected)

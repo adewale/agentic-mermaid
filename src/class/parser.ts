@@ -1,5 +1,5 @@
 import { familyDirectiveEnds } from '../shared/accessibility-colon.ts'
-import { spelledCharacters } from '../shared/character-references.ts'
+import { characterReferenceMarkerSpelling, characterReferences, projectCharacterReferenceMarkers, spelledCharacters, spellingMarkersInErrors, toCharacterReferenceMarkers } from '../shared/character-references.ts'
 import type { FamilyStatement } from '../shared/statement-reader.ts'
 import { decodeXML } from 'entities'
 import { appendClassName } from '../shared/graph-classes.ts'
@@ -89,69 +89,6 @@ function scanInlineNamespaceStatement(line: string): ClassStatementFragment[] {
   }
   append(tail.slice(start))
   return [{ text: opener, ...(compactSemicolon ? { compactSemicolon: true } : {}) }, ...body]
-}
-
-/** Split entity-created physical lines while retaining every other authored
- * entity for Class quote-boundary validation. */
-export function splitAuthoredClassLine(line: string): string[] {
-  return line
-    .replace(/&(?:#(?:[xX][0-9a-fA-F]+|[0-9]+)|[A-Za-z][A-Za-z0-9]+);/g, token => {
-      const decoded = decodeXML(token)
-      return /[\r\n]/.test(decoded) ? decoded : token
-    })
-    .split(/\r\n|\r|\n/)
-}
-
-/** Match decoded Class statements to authored bytes one statement at a time.
- * Entity-created comments/directives and compact namespace expansions must
- * never shift quote provenance for an unrelated later link. */
-function authoredClassStatements(lines: string[]): Array<string | undefined> {
-  const authored = lines
-    .flatMap(splitAuthoredClassLine)
-    .map(line => line.trim())
-    .filter(line => {
-      const semantic = decodeXML(line).trim()
-      return semantic.length > 0 && !semantic.startsWith('%%')
-    })
-  const semantic = authored.map(line => decodeXML(line))
-  const statements: Array<string | undefined> = []
-  const add = (raw: string | undefined, decoded: string): void => {
-    const decodedParts = expandInlineNamespaceStatement(decoded)
-    const rawParts = raw === undefined ? [] : expandInlineNamespaceStatement(raw)
-    if (rawParts.length === decodedParts.length && rawParts.every((part, index) => decodeXML(part) === decodedParts[index])) {
-      statements.push(...rawParts)
-    } else {
-      statements.push(...decodedParts.map(() => undefined))
-    }
-  }
-  const ends = classDirectiveEnds(semantic)
-  for (let index = 0; index < authored.length; index++) {
-    const directive = parseAccessibilityDirective(semantic, index)
-    if (directive === undefined) {
-      for (; index < authored.length; index++) add(authored[index], semantic[index]!)
-      break
-    }
-    if (directive === null) {
-      for (const end = statementEndAt(ends, index, authored.length); index < end; index++) add(authored[index], semantic[index]!)
-      add(authored[index], semantic[index]!)
-      continue
-    }
-    if (directive.suffixLine) {
-      const rawClosing = authored[directive.endIndex]!
-      const braceTokens = /}|&(?:#(?:[xX][0-9a-fA-F]+|[0-9]+)|[A-Za-z][A-Za-z0-9]+);/g
-      let braceEnd = -1
-      for (const match of rawClosing.matchAll(braceTokens)) {
-        if (decodeXML(match[0]) === '}') {
-          braceEnd = match.index + match[0].length
-          break
-        }
-      }
-      const candidate = braceEnd < 0 ? undefined : rawClosing.slice(braceEnd).trim()
-      add(candidate !== undefined && decodeXML(candidate).trim() === directive.suffixLine.trim() ? candidate : undefined, directive.suffixLine.trim())
-    }
-    index = directive.endIndex
-  }
-  return statements
 }
 
 // Shared class declaration grammar. The structured serializer emits bracket
@@ -474,11 +411,13 @@ function classifyClassStatement(text: string, authored: string | undefined): Cla
   const plainNote = noteSource.match(/^note(?:\s+for\s+(\S+))?\s+"([^"]*)"\s*$/i)
   const note = plainNote ?? noteSource.match(/^note(?:\s+for\s+(\S+))?\s+"((?:\\.|[^"\\])*)"\s*$/i)
   if (note) {
-    const reference = note[1] ? parseClassReference(decodeXML(note[1])) : undefined
+    // A line the drawing reads holds its references as markers
+    // (readClassDrawingLines); one the typed body reads holds them as written.
+    const reference = note[1] ? parseClassReference(projectCharacterReferenceMarkers(decodeXML(note[1]))) : undefined
     if (!note[1] || reference)
       return {
         kind: 'note',
-        text: decodeXML(plainNote ? note[2]! : note[2]!.replace(/\\(["\\])/g, '$1')),
+        text: projectCharacterReferenceMarkers(decodeXML(plainNote ? note[2]! : note[2]!.replace(/\\(["\\])/g, '$1')), true),
         ...(reference ? { reference } : {}),
         ...(!plainNote ? { escapedQuotes: true } : {}),
       }
@@ -940,8 +879,20 @@ export function classCommentRejections(bodyLines: readonly string[]): Array<{ in
   return rejections
 }
 
-/** Shared link grammar for renderer and agent class parsers. */
-const CLASS_COMMENT_START_RE = /(?:%|&#(?:0*37|x0*25);){2}/iy
+/** Label text without its Mermaid entity codes (`#59;`) and character
+ * references (`&amp;`, as the one reader reads them): their `;` is text. */
+function withoutTextTokens(text: string): string {
+  let kept = '', from = 0
+  for (const reference of characterReferences(text)) {
+    kept += text.slice(from, reference.start)
+    from = reference.end
+  }
+  return (kept + text.slice(from)).replace(/#\w+;/g, '')
+}
+
+/** Shared link grammar for renderer and agent class parsers. A reference
+ * spelling `%` is content, as everywhere, and opens no comment. */
+const CLASS_COMMENT_START_RE = /%%/y
 
 function startsClassComment(line: string, index = 0): boolean {
   CLASS_COMMENT_START_RE.lastIndex = index
@@ -990,67 +941,23 @@ export function parseClassInteraction(line: string): { id: string; generic?: str
   return ref && !/[\u0000-\u001f\u007f-\u009f]/.test(href) && (tooltip === undefined || !/[\u0000-\u001f\u007f-\u009f]/.test(tooltip)) ? { id: ref.id, ...(ref.generic ? { generic: ref.generic } : {}), href, ...(tooltip ? { tooltip } : {}) } : null
 }
 
-/** A link statement's bounds found on the line as written, so a reference
- * is never the quote that ends its target or hover text; then each reads as
- * the characters it spells (spelledCharacters). drawableLinkTarget decides
- * whether the target is drawn; verify reports one it does not draw. A line
- * this reading rejects is read as before (parseClassInteractionDecoded),
- * where a pair of quote references may delimit its target. */
+/** A link statement's bounds found on the line with each reference held as
+ * a marker, so a reference is never the quote that ends its target or hover
+ * text; then each reads as exactly the characters it spells. A raw quote
+ * inside hover text is refused, as Mermaid's string ends there.
+ * drawableLinkTarget decides whether the target is drawn; verify reports one
+ * it does not draw. */
 export function parseClassInteractionWithAuthored(authoredLine: string): ReturnType<typeof parseClassInteraction> {
-  const parsed = parseClassInteraction(authoredLine)
-  // A raw quote inside hover text, or a reference spelling one in a bare
-  // target, is left to the decoded reading, which refuses both.
-  const href = parsed && spelledCharacters(parsed.href)
-  const tooltip = parsed?.tooltip === undefined ? undefined : spelledCharacters(parsed.tooltip)
-  if (!parsed || parsed.tooltip?.includes('"') || (href!.includes('"') && !/^\s*\S+\s+\S+\s+(?:href\s+)?"/i.test(authoredLine))
-    || (tooltip !== undefined && /[\u0000-\u001f\u007f-\u009f]/.test(tooltip))) return parseClassInteractionDecoded(authoredLine)
-  return { ...parsed, href: href!, ...(tooltip !== undefined ? { tooltip } : {}) }
+  const parsed = parseClassInteraction(toCharacterReferenceMarkers(authoredLine))
+  if (!parsed || parsed.tooltip?.includes('"')) return null
+  const href = spelledMarkers(parsed.href)
+  const tooltip = parsed.tooltip === undefined ? undefined : spelledMarkers(parsed.tooltip)
+  return { ...parsed, href, ...(tooltip !== undefined ? { tooltip } : {}) }
 }
 
-/** Decode authored syntax once while shielding entity-encoded quotes from the
- * grammar. A raw extra quote remains a delimiter; an entity quote remains
- * content until after the strict boundary check. */
-function parseClassInteractionDecoded(authoredLine: string): ReturnType<typeof parseClassInteraction> {
-  // Choose a marker absent from the *decoded* input: an entity can itself
-  // represent any private-use code point, so checking authored bytes is not
-  // enough to keep content distinct from protected quote provenance.
-  const occupied = new Set<number>()
-  for (const character of decodeXML(authoredLine)) {
-    const code = character.charCodeAt(0)
-    if (code >= 0xe000 && code <= 0xf8ff) occupied.add(code)
-  }
-  let markerCode = 0xe000
-  while (occupied.has(markerCode)) markerCode++
-  if (markerCode > 0xf8ff) return null
-  const quoteMarker = String.fromCharCode(markerCode)
-  const protectedLine = decodeXML(authoredLine.replace(/&quot;|&#0*34;|&#x0*22;/gi, token => (decodeXML(token) === '"' ? quoteMarker : token)))
-  const parseProtected = (line: string): ReturnType<typeof parseClassInteraction> => {
-    const parsed = parseClassInteraction(line)
-    if (!parsed || parsed.tooltip?.includes('"')) return null
-    // A quote entity inside a destination cannot relax the URL token grammar.
-    if (parsed.href.includes(quoteMarker)) return null
-    const href = parsed.href
-    const tooltip = parsed.tooltip?.replaceAll(quoteMarker, '"')
-    if (/[\u0000-\u001f\u007f-\u009f]/.test(href) || (tooltip !== undefined && /[\u0000-\u001f\u007f-\u009f]/.test(tooltip))) return null
-    return { ...parsed, href, ...(tooltip !== undefined ? { tooltip } : {}) }
-  }
-  const direct = parseProtected(protectedLine)
-  if (direct) return direct
-  const restorePair = (line: string): string | null => {
-    const first = line.indexOf(quoteMarker)
-    const second = first < 0 ? -1 : line.indexOf(quoteMarker, first + 1)
-    if (second < 0) return null
-    return line.slice(0, first) + '"' + line.slice(first + 1, second) + '"' + line.slice(second + 1)
-  }
-  const withOuterQuotes = restorePair(protectedLine)
-  if (!withOuterQuotes) return null
-  const outerParsed = parseProtected(withOuterQuotes)
-  if (outerParsed) return outerParsed
-  // A second encoded pair can delimit the tooltip. More remaining entities
-  // are ambiguous with an encoded target, so do not pair across them.
-  if ([...withOuterQuotes].filter(character => character === quoteMarker).length !== 2) return null
-  const withTooltipQuotes = restorePair(withOuterQuotes)
-  return withTooltipQuotes === null ? null : parseProtected(withTooltipQuotes)
+/** Markers read back as exactly the characters their references spell. */
+function spelledMarkers(text: string): string {
+  return spelledCharacters(characterReferenceMarkerSpelling(text))
 }
 
 export function parseAuthoredClassInteraction(line: string): ReturnType<typeof parseClassInteraction> {
@@ -1084,22 +991,43 @@ export function parseAuthoredClassInteraction(line: string): ReturnType<typeof p
  * that its layout and the actions sidecar (its links, verify's
  * LINK_NOT_DRAWN) share. */
 export function parseClassDrawing(source: { readonly familyLines: string[]; readonly authoredFamilyLines?: string[] }): ClassDiagram {
-  return parseClassDiagram(source.familyLines, source.authoredFamilyLines ?? source.familyLines)
+  return readClassDrawingLines(source.authoredFamilyLines ?? source.familyLines)
+}
+
+/** The drawing's reading of authored Class lines: each character reference
+ * is held as a marker (owner decision 110), so none is the syntax it spells
+ * (a line break, a quote, a `:` or `;`); its text fields show each reference
+ * once, and a reference names no identity. */
+export function readClassDrawingLines(lines: readonly string[]): ClassDiagram {
+  return spellingMarkersInErrors(() => projectClassMarkers(parseClassDiagram(lines.map(line => toCharacterReferenceMarkers(line)))))
+}
+
+/** Every marker the reader left in a drawn value, shown: a text field read
+ * its own (classTextLabel, decodeClassText, notes, links), so this reaches
+ * member text, generics and styles, where a line break reads as a space. */
+function projectClassMarkers<T>(value: T, seen = new Set<object>()): T {
+  if (typeof value === 'string') return projectCharacterReferenceMarkers(value) as T
+  if (typeof value !== 'object' || value === null || Object.isFrozen(value) || seen.has(value)) return value
+  seen.add(value)
+  if (value instanceof Map) {
+    for (const [key, item] of value) value.set(key, projectClassMarkers(item, seen))
+  } else {
+    const record = value as Record<string, unknown>
+    for (const key of Object.keys(record)) record[key] = projectClassMarkers(record[key], seen)
+  }
+  return value
 }
 
 /**
  * Parse a Mermaid class diagram.
  * Expects the first line to be "classDiagram".
  */
-export function parseClassDiagram(lines: string[], authoredLines?: string[]): ClassDiagram {
+export function parseClassDiagram(lines: string[]): ClassDiagram {
   const accessibility = scanAccessibilityDirectives(lines, classDirectiveEnds(lines))
   requireClosedAccessibility(accessibility)
   const familyLines = accessibility.familyLines
-  const authoredExpanded = authoredLines ? authoredClassStatements(authoredLines) : undefined
-  // Align compact authored fragments before reading, preserving link quote
-  // provenance while the reader owns the namespace expansion and blocks.
   const expanded = familyLines.flatMap(expandInlineNamespaceStatement)
-  const tree = readClassStatements(expanded, authoredExpanded)
+  const tree = readClassStatements(expanded)
   if (tree.diagnostics.length > 0) {
     const diagnostic = tree.diagnostics[0]!
     throw syntaxError({
@@ -1516,7 +1444,7 @@ function parseClassRelationEndpoints(leftSource: string, rightSource: string): (
     }
     if (char === ':') {
       const rawLabel = right.slice(i + 1).trim()
-      if (!rawLabel || /[:;]/.test(rawLabel.replace(/(?<!&)#\w+;/g, ''))) return null
+      if (!rawLabel || /[:;]/.test(withoutTextTokens(rawLabel))) return null
       label = rawLabel
       right = right.slice(0, i).trimEnd()
       break
@@ -1597,7 +1525,7 @@ function parseMarkerlessClassRelationship(line: string): (ClassRelationship & { 
       const rawLabel = right.slice(i + 1).trim()
       // Mermaid requires non-empty Class label text and rejects a second
       // colon or semicolon outside a protected Mermaid entity token.
-      if (!rawLabel || /[:;]/.test(rawLabel.replace(/(?<!&)#\w+;/g, ''))) return null
+      if (!rawLabel || /[:;]/.test(withoutTextTokens(rawLabel))) return null
       label = rawLabel
       right = right.slice(0, i).trim()
       break

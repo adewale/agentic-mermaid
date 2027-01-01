@@ -163,16 +163,13 @@ describe('Class safe-link tooltip fidelity', () => {
     // The drawing refuses the link, so no action carries its target.
     if (unsafeParsed.ok) expect(collectActionRecords(unsafeParsed.value).filter(record => record.action === 'href')).toEqual([])
 
+    // A quote reference is content (owner decision 110): it delimits no
+    // target, so this line is no link, as Mermaid reads it.
     const encoded = 'classDiagram\nclass A\nlink A &quot;https://example.com&quot; &quot;tip&quot;'
-    const rendered = renderMermaidWithActions(encoded, { format: 'svg' })
-    expect(rendered.actionSurface.actions[0]).toEqual(expect.objectContaining({
-      href: 'https://example.com', tooltip: 'tip', security: 'safe', disposition: 'embedded-inert',
-    }))
-    const encodedUnsafe = parseRegisteredMermaid('classDiagram\nclass A\nlink A &quot;javascript:alert(1)&quot; &quot;tip&quot;')
-    expect(encodedUnsafe.ok).toBe(true)
-    if (encodedUnsafe.ok) expect(collectActionRecords(encodedUnsafe.value)[0]).toEqual(expect.objectContaining({
-      href: 'javascript:alert(1)', security: 'unsafe', executable: false,
-    }))
+    expect(() => renderMermaidSVG(encoded)).toThrow(UNRECOGNIZED_LINK)
+    const encodedParsed = parseRegisteredMermaid(encoded)
+    expect(encodedParsed.ok).toBe(true)
+    if (encodedParsed.ok) expect(collectActionRecords(encodedParsed.value)).toEqual([])
   })
 
   test('entity-quoted text inside a tooltip stays coherent across the structured and rendered surfaces', async () => {
@@ -208,77 +205,40 @@ describe('Class safe-link tooltip fidelity', () => {
     ])
   })
 
-  test('entity newlines split Class actions at the same boundary as rendering', () => {
-    const introduced = 'classDiagram\nclass A&#10;link A "https://example.com" "Tip"'
-    expect(renderMermaidSVG(introduced)).toContain('<title>Tip</title>')
-    expect(renderMermaidWithActions(introduced, { format: 'svg' }).actionSurface.actions).toEqual([
-      expect.objectContaining({ href: 'https://example.com', tooltip: 'Tip', security: 'safe', line: 2 }),
-    ])
-    const unrelated = 'classDiagram\nclass A&#10;class B\nlink A "https://example.com" "Tip" _self ""'
-    expect(() => renderMermaidSVG(unrelated)).toThrow(UNRECOGNIZED_LINK)
-    const unrelatedParsed = parseRegisteredMermaid(unrelated)
-    expect(unrelatedParsed.ok).toBe(true)
-    if (unrelatedParsed.ok) {
-      expect(unrelatedParsed.value.body.kind).toBe('opaque')
-      expect(collectActionRecords(unrelatedParsed.value)[0]?.tooltip).toBeUndefined()
+  // A reference is content wherever it stands: it never ends a statement, a
+  // comment, a directive or a quoted string, so the drawing, the typed body and
+  // the action records read each line below as one statement, or refuse it.
+  test('a reference that spells link, line or comment syntax is content', () => {
+    const tooltip = 'classDiagram\nclass A\nlink A "https://e.com/?a=1&#38;b=2" "First&#10;Second"'
+    expect(renderMermaidSVG(tooltip)).toContain('<title>First\n  Second</title>')
+    const parsed = parseRegisteredMermaid(tooltip)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(asClass(parsed.value)?.body.classes[0]).toEqual(expect.objectContaining({ href: 'https://e.com/?a=1&b=2', tooltip: 'First\nSecond' }))
+    expect(collectActionRecords(parsed.value)).toEqual([expect.objectContaining({ target: 'A', href: 'https://e.com/?a=1&b=2', tooltip: 'First\nSecond', line: 3 })])
+    for (const [statement, drawn] of [
+      ['link A "https&#58;//example.com" "tip"', true],
+      ['link A "https://example.com" "tip&quot; _self &quot;"', true],
+      ['link A https://example.com&#34;tail', true],
+      ['class A&#10;link A "https://example.com" "tip"', false],
+      ['&#37;&#37; encoded comment', false],
+      ['accTitle&#58; Diagram', false],
+      ['link&#32;A "https://example.com" "tip"', false],
+      ['link A "https://example.com" "tip" &#37;&#37; trailing', false],
+      ['link A https&#58;//example.com', false],
+    ] as const) {
+      const source = `classDiagram\nclass A\n${statement}`
+      if (drawn) expect(renderMermaidSVG(source)).toContain('data-href')
+      else expect(() => renderMermaidSVG(source)).toThrow(/Unrecognized class/)
+      const typed = parseRegisteredMermaid(source)
+      expect(typed.ok).toBe(true)
+      if (typed.ok) expect({ statement, typed: typed.value.body.kind, actions: collectActionRecords(typed.value).length }).toEqual({ statement, typed: drawn ? 'class' : 'opaque', actions: drawn ? 1 : 0 })
     }
-    const sameLine = 'classDiagram\nclass A&#10;link A "https://example.com" "Tip" _self ""'
-    expect(() => renderMermaidSVG(sameLine)).toThrow(UNRECOGNIZED_LINK)
-    const splitTooltip = 'classDiagram\nclass A\nlink A "https://example.com" "First&#10;Second"'
-    expect(() => renderMermaidSVG(splitTooltip)).toThrow(UNRECOGNIZED_LINK)
-    const parsed = parseRegisteredMermaid(splitTooltip)
-    expect(parsed.ok).toBe(true)
-    if (parsed.ok) expect(collectActionRecords(parsed.value)).toEqual([])
-  })
-
-  test('encoded comments, blank lines, and accessibility directives do not shift link provenance', () => {
-    const prefixes = [
-      '&#37;&#37; encoded comment',
-      '&#32;',
-      'accTitle&#58; Diagram',
-      'accDescr&#58; Description',
-    ]
-    for (const prefix of prefixes) {
+    for (const prefix of ['accTitle: Diagram', 'accDescr: Description']) {
       const source = `classDiagram\nclass A\n${prefix}\nlink A "https://example.com" "tip"`
-      expect(renderMermaidSVG(source)).toContain('<title>tip</title>')
       expect(renderMermaidWithActions(source, { format: 'svg' }).actionSurface.actions).toEqual([
-        expect.objectContaining({ target: 'A', href: 'https://example.com', tooltip: 'tip', security: 'safe', line: 4 }),
+        expect.objectContaining({ target: 'A', href: 'https://example.com', tooltip: 'tip', line: 4 }),
       ])
     }
-    const trailing = 'classDiagram\nclass A\nlink A "https://example.com" "tip" &#37;&#37; trailing'
-    expect(renderMermaidSVG(trailing)).toContain('<title>tip</title>')
-    expect(renderMermaidWithActions(trailing, { format: 'svg' }).actionSurface.actions).toEqual([
-      expect.objectContaining({ target: 'A', href: 'https://example.com', tooltip: 'tip', security: 'safe', line: 3 }),
-    ])
-    const encodedBrace = 'classDiagram\nclass A\naccDescr {\nhello\n&#125; link A "https://example.com" "tip"'
-    expect(renderMermaidSVG(encodedBrace)).toContain('<title>tip</title>')
-    // The action scanner retains authored physical provenance here; the agent
-    // tooltip gap for an entity-created accDescr closer is tracked separately.
-    expect(renderMermaidWithActions(encodedBrace, { format: 'svg' }).actionSurface.actions).toEqual([
-      expect.objectContaining({ target: 'A', href: 'https://example.com', security: 'safe', line: 5 }),
-    ])
-    const notAComment = 'classDiagram\nclass A\nlink A "https://example.com" "tip" &percnt;&percnt; trailing'
-    expect(() => renderMermaidSVG(notAComment)).toThrow(UNRECOGNIZED_LINK)
-  })
-
-  test('authored quote boundaries survive entities used in otherwise valid link syntax', () => {
-    const statements = [
-      'link A "https&#58;//example.com" "tip"',
-      'link&#32;A "https://example.com" "tip"',
-      'link A&#32;"https://example.com" "tip"',
-      'link A "https://example.com"&#32;"tip"',
-      '&#32;link A "https://example.com" "tip"',
-      'link A "https://example.com" "tip"&#32;',
-    ]
-    for (const statement of statements) {
-      const source = `classDiagram\nclass A\n${statement}`
-      expect(renderMermaidSVG(source)).toContain('<title>tip</title>')
-      const parsed = parseRegisteredMermaid(source)
-      expect(parsed.ok).toBe(true)
-      if (parsed.ok) expect(asClass(parsed.value)?.body.classes[0]?.tooltip).toBe('tip')
-    }
-    expect(() => renderMermaidSVG('classDiagram\nclass A\nlink&#32;A "https://example.com" "tip" _self ""')).toThrow(UNRECOGNIZED_LINK)
-    expect(renderMermaidSVG('classDiagram\nclass A\nlink A https&#58;//example.com')).toContain('data-href="https://example.com"')
   })
 
   test('structured Class URL entities survive serialize and reparse', () => {
@@ -304,7 +264,6 @@ describe('Class safe-link tooltip fidelity', () => {
       expect(asClass(parsed.value)?.body.classes[0]?.tooltip).toBe('x\uE000y')
     }
     expect(renderMermaidSVG(source)).toContain('<title>x\uE000y</title>')
-    expect(() => renderMermaidSVG('classDiagram\nclass A\nlink A https://example.com&#34;tail')).toThrow(UNRECOGNIZED_LINK)
     expect(() => renderMermaidSVG('classDiagram\nclass A\nlink A https://example.com"tail"')).toThrow(UNRECOGNIZED_LINK)
     expect(() => renderMermaidSVG('classDiagram\nclass A\nlink A https://example.com "tail"')).toThrow(UNRECOGNIZED_LINK)
   })
@@ -327,56 +286,23 @@ describe('Class safe-link tooltip fidelity', () => {
     }
   })
 
-  test('encoded controls cannot bypass semantic Class validation', () => {
+  test('an encoded control is held, drawn as ? and written back as its reference', () => {
     const encodedControl = 'classDiagram\nclass A\nlink A "https://example.com" "x&#27;y"'
     const controlParsed = parseRegisteredMermaid(encodedControl)
-    expect(controlParsed.ok).toBe(true)
-    if (controlParsed.ok) {
-      expect(controlParsed.value.body.kind).toBe('opaque')
-      expect(serializeMermaid(controlParsed.value)).toContain('"x&#27;y"')
-      expect(serializeMermaid(controlParsed.value)).not.toContain('\u001b')
-      expect(collectActionRecords(controlParsed.value)).toEqual([])
-    }
-    expect(() => renderMermaidSVG(encodedControl)).toThrow(UNRECOGNIZED_LINK)
-
+    if (!controlParsed.ok) throw new Error(JSON.stringify(controlParsed.error))
+    expect(asClass(controlParsed.value)?.body.classes[0]?.tooltip).toBe('x\u001by')
+    expect(serializeMermaid(controlParsed.value)).toContain('"x&#27;y"')
+    expect(serializeMermaid(controlParsed.value)).not.toContain('\u001b')
+    expect(collectActionRecords(controlParsed.value)).toEqual([expect.objectContaining({ tooltip: 'x&#27;y' })])
+    expect(renderMermaidSVG(encodedControl)).toContain('<title>x?y</title>')
   })
 
-  test('authored quote provenance separates encoded tooltip text from a raw navigation target', () => {
-    const encoded = 'classDiagram\nclass A\nlink A "https://example.com" "tip&quot; _self &quot;"'
+  test('a raw navigation target after a quoted tooltip is refused', () => {
     const raw = 'classDiagram\nclass A\nlink A "https://example.com" "tip" _self ""'
-    const encodedParsed = parseRegisteredMermaid(encoded)
-    expect(encodedParsed.ok).toBe(true)
-    if (encodedParsed.ok) expect(asClass(encodedParsed.value)?.body.classes[0]?.tooltip).toBe('tip" _self "')
-    expect(renderMermaidSVG(encoded)).toContain('<title>tip&quot; _self &quot;</title>')
-    expect(renderMermaidWithActions(encoded, { format: 'svg' }).actionSurface.actions[0]).toEqual(expect.objectContaining({
-      href: 'https://example.com', tooltip: 'tip" _self "', executable: false,
-    }))
     const rawParsed = parseRegisteredMermaid(raw)
     expect(rawParsed.ok).toBe(true)
     if (rawParsed.ok) expect(rawParsed.value.body.kind).toBe('opaque')
     expect(() => renderMermaidSVG(raw)).toThrow(UNRECOGNIZED_LINK)
-
-    const encodedUrl = 'classDiagram\nclass A\nlink A &quot;https://example.com&quot; "tip"'
-    expect(renderMermaidSVG(encodedUrl)).toContain('<title>tip</title>')
-    const typedEncoded = parseRegisteredMermaid('classDiagram\nclass A\nlink A &quot;https://example.com&quot; &quot;tip&quot;')
-    expect(typedEncoded.ok).toBe(true)
-    if (typedEncoded.ok) expect(asClass(typedEncoded.value)?.body.classes[0]?.tooltip).toBe('tip')
-    const encodedUrlWithRawTarget = 'classDiagram\nclass A\nlink A &quot;https://example.com&quot; "tip" _self ""'
-    expect(() => renderMermaidSVG(encodedUrlWithRawTarget)).toThrow(UNRECOGNIZED_LINK)
-    const rejected = parseRegisteredMermaid(encodedUrlWithRawTarget)
-    expect(rejected.ok).toBe(true)
-    if (rejected.ok) {
-      expect(rejected.value.body.kind).toBe('opaque')
-      expect(collectActionRecords(rejected.value)[0]?.tooltip).toBeUndefined()
-    }
-    const fullyEncodedTarget = 'classDiagram\nclass A\nlink A &quot;https://example.com&quot; &quot;tip&quot; _self &quot;&quot;'
-    expect(() => renderMermaidSVG(fullyEncodedTarget)).toThrow(UNRECOGNIZED_LINK)
-    const encodedRejected = parseRegisteredMermaid(fullyEncodedTarget)
-    expect(encodedRejected.ok).toBe(true)
-    if (encodedRejected.ok) {
-      expect(encodedRejected.value.body.kind).toBe('opaque')
-      expect(collectActionRecords(encodedRejected.value)[0]?.tooltip).toBeUndefined()
-    }
   })
 
   test('malformed comment-rich tooltip parsing remains linear-sized', () => {

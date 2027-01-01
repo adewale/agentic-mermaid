@@ -36,7 +36,7 @@ import { classInterfaceSide, createClassInterfaceAllocator } from '../class/inte
 import { decodeXML } from 'entities'
 import { appendClassName } from '../shared/graph-classes.ts'
 import type { ClassStatementNode } from '../class/parser.ts'
-import { CLASS_LINK_TEXT_AFTER_QUOTE, classCommentRejections, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
+import { CLASS_LINK_TEXT_AFTER_QUOTE, classCommentRejections, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassDrawing, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
 import { classTextLabel, decodeClassText, hasClassDirectionToken, memberToString, writeClassText } from '../class/text.ts'
 import { toMermaidLines } from '../mermaid-source-wrapper.ts'
 import { parseAccessibilityDirective, scanAccessibilityDirectives, statementEndAt, withAccessibilityFields } from '../shared/accessibility-directives.ts'
@@ -160,7 +160,10 @@ export function parseClassRelationSyntax(line: string): (ClassRelation & { fromG
 }
 
 export function parseClassBody(lines: string[], source?: string): ClassBody | null {
-  const tree = readClassStatements(lines)
+  // The typed body holds Class text as written, where a control's spelling
+  // is its reference (writeControlReferences, the writers' one rule): a raw
+  // control reads as the reference it is written back as.
+  const tree = readClassStatements(lines.map(line => writeControlReferences(line)))
   if (tree.diagnostics.length > 0) return null
   const body: ClassBody = { kind: 'class', classes: [], relations: [], notes: [] }
   let preservesStatements = false
@@ -838,7 +841,7 @@ export function mutateClassSource(source: string, op: ClassMutationOp): Result<r
     const normalized = normalizeMermaidSource(text, {}, 'render')
     // Without a distinct authored grammar, our reader already uses
     // each semantic statement as its own quote provenance.
-    return withFrontmatterTitle(withAccessibilityFields(parseClassDiagram(normalized.familyLines, normalized.authoredFamilyLines), normalized.accessibility), normalized.frontmatter)
+    return withFrontmatterTitle(withAccessibilityFields(parseClassDrawing(normalized), normalized.accessibility), normalized.frontmatter)
   }
   try {
     const id = op.kind === 'rename_class' ? op.from : op.kind === 'remove_class' ? op.id : op.class

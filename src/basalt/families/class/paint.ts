@@ -271,10 +271,11 @@ function drawRelationshipTexts<T>(marks: DrawingFactory<T>, placement: ClassPlac
     out.push(marks.text({ id: `rel-label:${key}`, role: 'label', text: block.text, block, x: at.x, y: at.y - RELATION_LABEL_OFFSET_Y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint }))
   }
   for (const side of ['from', 'to'] as const) {
-    const text = rel[`${side}Cardinality`]
-    if (!text) continue
-    const at = pointOf(slab, route[`${side}Cardinality`]) ?? fallbackCardinality(points, side)
-    out.push(marks.text({ id: `rel-card:${key}:${side}`, role: 'cardinality', text, block: blocks[side]!, x: at.x, y: at.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint }))
+    if (!rel[`${side}Cardinality`]) continue
+    // The prepared block's display text, as the label's: it shows a control
+    // as the display rule shows one.
+    const at = pointOf(slab, route[`${side}Cardinality`]) ?? fallbackCardinality(points, side), block = blocks[side]!
+    out.push(marks.text({ id: `rel-card:${key}:${side}`, role: 'cardinality', text: block.text, block, x: at.x, y: at.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint }))
   }
   return out
 }
