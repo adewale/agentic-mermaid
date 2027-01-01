@@ -819,6 +819,14 @@ export function resolveInlineColorAttribute(value: string, colors: DiagramColors
  * complete color phase; standalone callers retain their context-free policy.
  * Callers supply typed source-owned CSS values, not markup to inspect.
  */
+export function createCommonPaletteCssResolver(colors: DiagramColors, styleContexts: readonly string[]): {
+  css: (value: string) => string
+  attribute: (value: string) => string
+}
+export function createCommonPaletteCssResolver(colors: DiagramColors, styleContexts?: readonly string[]): {
+  css: (value: string) => string
+  attribute: (value: string) => string | undefined
+}
 export function createCommonPaletteCssResolver(colors: DiagramColors, styleContexts?: readonly string[]): {
   css: (value: string) => string
   attribute: (value: string) => string | undefined

@@ -9,6 +9,7 @@
 
 import { readFileSync } from 'node:fs'
 import { expect, spyOn, test } from 'bun:test'
+import fc from 'fast-check'
 import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
 import { applyOps, layoutMermaidWithReceipt, renderMermaidPNGWithReceipt, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
@@ -18,6 +19,7 @@ import { withPerformanceObserver, type PerformanceObservation } from '../perform
 import * as assertions from '../scene/assertions.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
 import { withSceneDrawing } from './helpers/scene-drawing.ts'
+import { fcParameters } from './helpers/fc-parameters.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { LATE_CERTIFICATE_BYTES, withLateCertificateBound } from '../shared/late-certificate.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
@@ -422,6 +424,7 @@ test("verify gives an entry kept without a certificate its own, never replacing 
 // at which the writer's text bands, when it read them back from its rounded
 // textLength, differed from the Scene's by about 1e-11 px, and the text
 // index's sort counted a few comparisons more or fewer than verify's.
+const wideStroke = 'flowchart LR\nA-->|a|B\nstyle A stroke-width:120px'
 const labelledFan = (edges: number) => ['flowchart LR', ...Array.from({ length: edges }, (_, i) => `H-->|l${i}|N${i}`)].join('\n')
 const labelledStateFan = (edges: number) => ['stateDiagram-v2', 'direction LR', ...Array.from({ length: edges }, (_, i) => `H-->N${i}: l${i}`)].join('\n')
 test.each<[string, string, RenderOptions]>([
@@ -435,6 +438,20 @@ test.each<[string, string, RenderOptions]>([
   ['flowchart, a labelled fan of 200', labelledFan(200), {}],
   ['flowchart, a labelled fan of 240', labelledFan(240), {}],
   ['state, a labelled fan of 225', labelledStateFan(225), {}],
+  // A paint written invisible draws no ink, whatever variable names it:
+  // verify's drawing reads the colour the writer writes, so its viewport and
+  // certificate are the writer's.
+  ['flowchart, a wide stroke written #0000', wideStroke, { border: '#0000', padding: 0 }],
+  ['flowchart, a wide stroke written transparent', wideStroke, { border: 'transparent', padding: 0 }],
+  ['flowchart, a wide stroke written #0000 in dracula', wideStroke, { style: 'dracula', border: '#0000', padding: 0 }],
+  ['state, a classDef stroke written #0000', 'stateDiagram-v2\nclassDef fat stroke-width:60px\n[*] --> A\nA --> B\nclass A fat', { border: '#0000', padding: 0 }],
+  ['flowchart, borders written #0000', 'flowchart LR\nA-->|a|B', { border: '#0000', padding: 0 }],
+  ['flowchart, text written #0000', 'flowchart LR\nA-->|a|B', { fg: '#0000', padding: 0 }],
+  ['state, text written #0000', 'stateDiagram-v2\n[*] --> A\nA --> B: go', { fg: '#0000', padding: 0 }],
+  // A compound shape's summary paint, and each child's, are read as written.
+  ['flowchart, a cylinder with a wide stroke written #0000', 'flowchart LR\n  A[(db)] --> B\n  style A stroke-width:120px', { border: '#0000', padding: 0 }],
+  ['flowchart, a subroutine and a double circle with wide strokes written #0000', 'flowchart LR\nA[[sub]] --> B((("dc")))\nstyle A stroke-width:120px\nstyle B stroke-width:120px', { border: '#0000', padding: 0 }],
+  ['state, start and end written with text #0000', 'stateDiagram-v2\n[*] --> A\nA --> [*]', { fg: '#0000', padding: 0 }],
 ])("after verify, a staged family's SVG receipt is the uncached one without drawing again: %s", (label, source, options) => asPackaged(() => {
   const unique = `${source}\n%% verified ${label}`
   const asked = (run: () => { svg: string; receipt: unknown }) => { const { svg, receipt } = run(); return JSON.stringify({ svg, receipt }) }
@@ -449,6 +466,43 @@ test.each<[string, string, RenderOptions]>([
     expect({ label, drawnAgain, ...read }).toEqual({ label, drawnAgain: 0, plain: cold, certify: cold })
   })
 }))
+
+// The same over generated paints: transparent and near-transparent colours
+// for each palette role, authored strokes, fills, text colours and widths,
+// palettes and looks. Whatever the writer writes, verify's drawing kept for
+// the request is the one the request draws cold.
+test("after verify, a staged family's SVG receipt is the uncached one over generated paints", () => asPackaged(() => {
+  const graph = 'flowchart LR\nA-->|a|B', state = 'stateDiagram-v2\n[*] --> A\nA --> B: go'
+  const scenario = fc.record({
+    source: fc.constantFrom(graph, state, wideStroke, `${graph}\nlinkStyle 0 stroke-width:200px`, `${state}\nclassDef fat stroke-width:60px\nclass A fat`,
+      `${graph}\nstyle A stroke:#0000,stroke-width:40px`, `${graph}\nstyle A fill:transparent,stroke:#fff0,stroke-width:30px`, `${graph}\nstyle A color:#0000`,
+      `${graph}\nstyle A stroke-width:50px,stroke-opacity:0`, `${graph}\nstyle A opacity:0.5,stroke-width:50px`,
+      // Compound shapes: a summary paint over child paints.
+      'flowchart LR\nA[(db)] --> B\nstyle A stroke-width:120px', 'flowchart LR\nA[[x]] --> B\nstyle A stroke-width:90px', 'flowchart LR\nA((("x"))) --> B\nstyle A stroke-width:90px',
+      'stateDiagram-v2\n[*] --> A\nA --> [*]'),
+    key: fc.constantFrom('bg', 'fg', 'border', 'line', 'accent'),
+    paint: fc.constantFrom('#0000', '#00000001', '#fff0', 'transparent', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.004)', 'hsl(0 0% 0% / 0)', '#f00'),
+    style: fc.constantFrom<RenderOptions['style']>(undefined, 'dracula', 'nord', 'hand-drawn', ['crisp', 'zinc-dark'], 'blueprint'),
+  })
+  type Scenario = typeof scenario extends fc.Arbitrary<infer T> ? T : never
+  let id = 0
+  fc.assert(fc.property(scenario, ({ source, key, paint, style }) => {
+    const unique = `${source}\n%% verified paint ${++id}`
+    const options: RenderOptions = { [key]: paint, padding: 0, ...(style ? { style } : {}) }
+    const asked = (run: () => { svg: string; receipt: unknown }) => { const { svg, receipt } = run(); return JSON.stringify({ svg, receipt }) }
+    const cold = withCache(false, () => asked(() => renderMermaidSVGWithReceipt(unique, { ...options, certify: true })))
+    withCache(true, () => {
+      verifyMermaid(unique, { renderOptions: options })
+      const plain = asked(() => { const rendered = renderMermaidSVGWithReceipt(unique, options); return { svg: rendered.svg, receipt: rendered.receipt } })
+      expect({ plain, certify: asked(() => renderMermaidSVGWithReceipt(unique, { ...options, certify: true })) }).toEqual({ plain: cold, certify: cold })
+    })
+  }), fcParameters<[Scenario]>({ numRuns: 60, examples: [
+    [{ source: wideStroke, key: 'border', paint: '#0000', style: undefined }],
+    [{ source: `${state}\nclassDef fat stroke-width:60px\nclass A fat`, key: 'border', paint: 'transparent', style: 'dracula' }],
+    [{ source: state, key: 'fg', paint: '#0000', style: undefined }],
+    [{ source: 'flowchart LR\nA[(db)] --> B\nstyle A stroke-width:120px', key: 'border', paint: '#0000', style: undefined }],
+  ] }))
+}), 120_000)
 
 // Review R72-1: the byte bound is judged from what a render would keep, so a
 // route nothing draws (an invisible link) counts as a drawn one does. At a
