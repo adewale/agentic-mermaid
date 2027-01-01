@@ -398,7 +398,7 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
           build.onResolve({ filter: /[\\/](?:mermaid-entity-display|html-entity-table)\.ts$/ }, args =>
             [displayPath, tablePath].includes(resolve(args.resolveDir, args.path)) ? { path: entityPath } : undefined)
           build.onLoad({ filter: /[\\/]src[\\/]shared[\\/]mermaid-entities\.ts$/ }, ({ path }) => path !== entityPath ? undefined : ({
-            contents: `${readFileSync(path, 'utf8')}\n${readFileSync(resolve(dirname(path), 'html-entity-table.lazy.ts'), 'utf8')}\n${withoutRuntimeImport(withoutRuntimeImport(readFileSync(displayPath, 'utf8'), path, './mermaid-entities.ts', ['ENTITY_MARKER_RE', 'TERMINAL_CONTROL_RE', 'toEntityMarkers', 'XML_NAMED_ENTITIES']), path, './html-entity-table.ts', ['decodeHtmlEntityReference'])}`,
+            contents: `${readFileSync(path, 'utf8')}\n${readFileSync(resolve(dirname(path), 'html-entity-table.lazy.ts'), 'utf8')}\n${withoutRuntimeImport(withoutRuntimeImport(readFileSync(displayPath, 'utf8'), path, './mermaid-entities.ts', ['ENTITY_MARKER_RE', 'TERMINAL_CONTROL_RE', 'toEntityMarkers']), path, './html-entity-table.ts', ['decodeHtmlEntityReference'])}`,
             loader: 'ts', resolveDir: dirname(path),
           }))
         }

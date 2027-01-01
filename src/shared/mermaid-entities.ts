@@ -31,8 +31,6 @@ export const ENTITY_MARKER_RE = /ﬂ°°(\d+)¶ß|ﬂ°(\w+)¶ß/g
 
 import { characterReferenceAt } from './character-references.ts'
 
-export { XML_NAMED_ENTITIES } from './character-references.ts'
-
 /**
  * Upstream's first `encodeEntities` step, per physical line: strip the last
  * `;` of a line where `style`/`classDef` precedes a `:` whose non-space run

@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 12:00 UTC, by the integrator (owner's
+Updated 1 January 2027, about 13:20 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -79,6 +79,12 @@ the remaining lanes merge and the gates are measured again on the final head.
   pass, 0 fail; digest unchanged):** CI finding P: verify reads the render's own
   admitted copy of the options, so a `mermaidConfig` the render draws is never
   refused by verify.
+- **Merged 1 January 2027, about 13:20 UTC (`basalt/lazy-entities`; suite 22,255
+  pass, 0 fail; digest unchanged):** the lazy browser bundle binds the XML entity
+  table it reads. Since the character-reference merge it threw
+  `XML_NAMED_ENTITIES is not defined` at the first decoded entity
+  (check:browser-lazy and E2E browser-site failed); readers import the table from
+  `character-references.ts`, its owner.
 - **Open lanes:**
   - `basalt/route-own-end` (decision 114: beautiful-mermaid#25's E->H route):
     fixing review round 104; merge waits for the owner's decision on candidate
