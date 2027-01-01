@@ -98,8 +98,10 @@ describe('parseMermaid – node shapes (original)', () => {
     ['é 家 👨‍👩‍👧', 'é 家 👨‍👩‍👧'],
     ['<b>bold</b><br/>tail', '<b>bold</b>\ntail'],
     ['#amp;', '&'],
-    ['ﬂ°°65¶ß', 'A'],
-    ['ﬂ°amp¶ß', '&'],
+    // Text shaped like Mermaid's entity marker is text (divergences.md).
+    ['ﬂ°°65¶ß', 'ﬂ°°65¶ß'],
+    ['ﬂ°amp¶ß', 'ﬂ°amp¶ß'],
+    ['ﬂ°°1¶ß', 'ﬂ°°1¶ß'],
     ['ﬂ°°', 'ﬂ°°'],
     ['ﬂ°bad¶', 'ﬂ°bad¶'],
   ])('parses rectangle label %s', (authored, label) => {
@@ -110,7 +112,7 @@ describe('parseMermaid – node shapes (original)', () => {
     expect(node!.label).toBe(label)
   })
 
-  it.each(['#1;', 'ﬂ°°1¶ß'])('refuses rectangle label entity %s that projects a terminal control', authored => {
+  it.each(['#1;'])('refuses rectangle label entity %s that projects a terminal control', authored => {
     expect(() => parseMermaid(`graph TD\n  A["${authored}"]`)).toThrow('projects a terminal control character')
   })
 

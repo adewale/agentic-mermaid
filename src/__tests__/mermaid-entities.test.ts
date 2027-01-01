@@ -41,11 +41,17 @@ describe('decodeMermaidEntities', () => {
     expect(decodeMermaidEntities('a\tb\nc')).toBe('a\tb\nc')
   })
 
-  test('the marker form is upstream\'s DB key: #35; and a literal marker are one key', () => {
-    expect(toEntityMarkers('#35;')).toBe(toEntityMarkers('ﬂ°°35¶ß'))
+  // Upstream reads an authored `ﬂ°°35¶ß` as the code `#35;`; here authored
+  // text shaped like a marker is text (docs/project/divergences.md).
+  test('the marker form is the identity key of a code, and authored marker-shaped text is text', () => {
+    expect(toEntityMarkers('#35;')).not.toBe(toEntityMarkers('ﬂ°°35¶ß'))
     expect(projectEntityMarkers(toEntityMarkers('a #quot; b'))).toBe('a " b')
     // fromEntityMarkers spells markers back as the codes they came from.
     expect(fromEntityMarkers(toEntityMarkers('a #quot; #35; #x_1; b'))).toBe('a #quot; #35; #x_1; b')
+    for (const text of ['ﬂ°°35¶ß', 'xﬂ°amp¶ß#35;y', 'ﬂ°¶ß', 'ﬂ°ﬂ°°1¶ß¶ß', 'ﬂ°#35;']) {
+      expect(fromEntityMarkers(toEntityMarkers(text))).toBe(text)
+      expect(projectEntityMarkers(toEntityMarkers(text))).toBe(text.replace('#35;', '#'))
+    }
   })
 
   test('the prepass strips the last semicolon of a qualifying style/classDef line only', () => {

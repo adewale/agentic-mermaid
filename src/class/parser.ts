@@ -12,7 +12,7 @@ import { parseClassLikeStyleDeclarations, parseClassLikeStyleProps } from '../sh
 import { mergeStyleProps } from '../shared/style-props.ts'
 import { locateSyntaxError, MermaidSyntaxError, syntaxError } from '../shared/syntax-error.ts'
 import { classInterfaceSide, createClassInterfaceAllocator } from './interface-occurrences.ts'
-import { classTextLabel, decodeClassText } from './text.ts'
+import { classTextLabel, memberFieldText, showClassText } from './text.ts'
 import type { ClassDiagram, ClassMember, ClassNamespace, ClassNode, ClassRelationship, RelationshipType } from './types.ts'
 
 // ---- Shared namespace grammar ----------------------------------------------
@@ -257,8 +257,8 @@ function applyClassAnnotation(node: ClassNode, annotation: string): void {
       example: `class ${node.id} <<${annotation}>>`,
     })
   }
-  // The drawing's reading: the annotation shown once, after its codes.
-  node.annotation = projectCharacterReferenceMarkers(decodeClassText(annotation))
+  // The drawing's reading: the annotation shown once, with its codes.
+  node.annotation = showClassText(annotation)
 }
 
 /** Mermaid's class grammar is `classDiagram NEWLINE statements EOF`, so
@@ -1017,16 +1017,29 @@ export function readClassDrawingLines(lines: readonly string[]): ClassDiagram {
 /** A marked value shown, where a line break reads as a space. */
 const shown = (text: string): string => projectCharacterReferenceMarkers(text)
 
-/** A member the drawing reads: each of its text fields shown once. */
+/** A member the drawing reads: each of its text fields as memberToString
+ * reads it (memberFieldText), so each is shown once. */
 export function shownClassMember(member: ClassMember): ClassMember {
   const out: Record<string, unknown> = { ...member }
-  for (const [key, value] of Object.entries(out)) if (typeof value === 'string') out[key] = shown(value)
+  for (const [key, value] of Object.entries(out)) if (typeof value === 'string') out[key] = memberFieldText(value)
+  // memberToString reads the visibility off the source text by its length.
+  const { visibility, sourceText } = member
+  if (visibility && sourceText?.startsWith(visibility)) out.sourceText = visibility + memberFieldText(sourceText.slice(visibility.length))
   return out as unknown as ClassMember
 }
 
 /** Relation text the statement reader read as written, shown once. */
 function shownRelationText(label: string, content: LabelContent | undefined): { label: string; labelContent?: LabelContent } {
   return content?.authored !== undefined ? classTextLabel(content.authored, true, true, true) : classTextLabel(label, false, false, true)
+}
+
+/** Relation text read from an unmarked line (parseClassRelationship), shown
+ * as the drawing shows it: a typed relation label holds this, as a note
+ * holds the text it shows, so its spelling does not change on writing. It
+ * keeps its display plan wherever the shown text, written as it is, would
+ * read as another (`&lt;br&gt;`, a `<br>` that shows as text). */
+export function shownAuthoredRelationText(label: string, content: LabelContent | undefined): { label: string; labelContent?: LabelContent } {
+  return content?.authored !== undefined ? classTextLabel(toCharacterReferenceMarkers(content.authored), true, true, true) : classTextLabel(toCharacterReferenceMarkers(label), false, true, true)
 }
 
 /**

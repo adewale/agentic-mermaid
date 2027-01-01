@@ -252,7 +252,12 @@ export function toCharacterReferenceMarkers(text: string): string {
   return markCharacterReferences(text).marked
 }
 
-const markerValue = (points: string): string => points === '' ? 'ﬂ' : String.fromCodePoint(...points.split('.').map(point => Number.parseInt(point, 16)))
+// A point no reference names (past U+10FFFF, from authored digits that reach
+// here) shows as U+FFFD, as such a reference does: projection never throws.
+const markerValue = (points: string): string => points === '' ? 'ﬂ' : points.split('.').map(point => {
+  const value = Number.parseInt(point, 16)
+  return value <= 0x10ffff ? String.fromCodePoint(value) : '\ufffd'
+}).join('')
 
 /** Markers shown as referenceText reads their references, and an escaped
  * opener as the `ﬂ` it holds. */
@@ -285,18 +290,22 @@ export function spellingMarkersInErrors<T>(read: () => T): T {
  * syntax: an `&` that would start a reference written `&amp;`; each control
  * as writeControlReferences writes it; a line or paragraph separator
  * (U+2028, U+2029) as its reference; each `%` of a `%%`, which opens a
- * comment or a directive, as `&#37;`; the `<` of a `<br>` tag, which the
- * field would read as a line break, as `&#60;`. A line break is written as
- * `lineBreak` where the field spells one (`<br/>`), raw where the caller
- * holds it (`'raw'`), and otherwise as its reference. */
+ * comment or a directive, as `&#37;`; the `<` of a `<br>` tag and the `\`
+ * of a `\n`, which the field would read as a line break, as `&#60;` and
+ * `&#92;`. A line break is written as `lineBreak` where the field spells one
+ * (`<br/>`), with a space beside it as `&#32;`, which the field would read
+ * as source spacing around the tag (breakLineTags); raw where the caller
+ * holds it (`'raw'`); and otherwise as its reference. */
 export function writeReferenceText(text: string, lineBreak: string = 'reference'): string {
   const escaped = text.includes('&') ? text.replace(/&/g, (amp, offset: number) => characterReferenceAt(text, offset) ? '&amp;' : amp) : text
   const written = writeControlReferences(escaped)
     .replace(/[\u2028\u2029]/g, separator => `&#${separator.charCodeAt(0)};`)
     .replace(/%(?=%)|(?<=%)%/g, '&#37;')
     .replace(/<(?=br\s*\/?>)/gi, '&#60;')
+    .replace(/\\(?=n)/g, '&#92;')
   if (lineBreak === 'raw') return written
-  return written.replace(/\r\n|[\r\n]/g, lineBreakText => lineBreak === 'reference' ? [...lineBreakText].map(character => `&#${character.charCodeAt(0)};`).join('') : lineBreak)
+  if (lineBreak === 'reference') return written.replace(/\r\n|[\r\n]/g, lineBreakText => [...lineBreakText].map(character => `&#${character.charCodeAt(0)};`).join(''))
+  return written.replace(/( *)(?:\r\n|[\r\n])( *)/g, (_, before: string, after: string) => '&#32;'.repeat(before.length) + lineBreak + '&#32;'.repeat(after.length))
 }
 
 // The characters no writer may emit unless the source held them raw: every

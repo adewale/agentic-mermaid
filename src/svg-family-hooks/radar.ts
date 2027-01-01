@@ -8,11 +8,16 @@ import { authoredFamilySource, familyParserLines } from '../shared/parser-source
 import { preservedMermaidFamilyText, type NormalizedMermaidSource } from '../mermaid-source.ts'
 import { lowerRadarScene } from '../radar/renderer.ts'
 
-/** The chart the drawing reads: the authored rows the typed parse reads,
+/** The rows the drawing reads: the authored rows the typed parse reads,
  * where a character reference is content, with the accessibility
- * directives the radar grammar reads among them. */
+ * directives the radar grammar reads among them. The terminal drawing
+ * reads the same rows. */
+export function radarDrawingLines(source: NormalizedMermaidSource): string[] {
+  return familyParserLines({ familyBody: preservedMermaidFamilyText(source, 'authored'), familyLines: authoredFamilySource(source).familyLines })
+}
+
 function radarDrawing(source: NormalizedMermaidSource) {
-  return parseRadarChart(familyParserLines({ familyBody: preservedMermaidFamilyText(source, 'authored'), familyLines: authoredFamilySource(source).familyLines }), {
+  return parseRadarChart(radarDrawingLines(source), {
     title: typeof source.frontmatter.title === 'string' ? source.frontmatter.title : undefined,
   })
 }

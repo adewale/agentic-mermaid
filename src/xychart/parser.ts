@@ -15,8 +15,8 @@ import type {
 import { ACCESSIBILITY_LINE, parseAccessibilityDirective, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { splitCssColorList } from '../shared/css-color.ts'
 import { encodeMermaidEntities, ENTITY_MARKER_RE, toEntityMarkers } from '../shared/mermaid-entities.ts'
-import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
-import { characterReferenceMarkerSpelling, projectCharacterReferenceMarkers, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
+import { projectTextMarkers } from '../shared/mermaid-entity-display.ts'
+import { characterReferenceMarkerSpelling, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
 import { quotedTextEnds, statementText, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 import { MermaidSyntaxError, syntaxError } from '../shared/syntax-error.ts'
@@ -370,10 +370,10 @@ const ENTITY_REFUSAL = { subject: 'XYChart text entity', example: 'title "Say #q
 
 /** The text a field shows: its markers (an entity code in a string, a
  * character reference anywhere) projected once, after the grammar. */
-const shown = (value: string): string => projectCharacterReferenceMarkers(projectEntityMarkers(value, ENTITY_REFUSAL))
+const shown = (value: string): string => projectTextMarkers(value, ENTITY_REFUSAL)
 
 /** Markers spelled back as references, for a report on authored text. */
-const referenceSpelling = (value: string): string => characterReferenceMarkerSpelling(value).replace(ENTITY_MARKER_RE, (_token, numeric: string | undefined, named: string | undefined) => `&${numeric === undefined ? named : `#${numeric}`};`)
+const referenceSpelling = (value: string): string => characterReferenceMarkerSpelling(value).replace(ENTITY_MARKER_RE, (_token, numeric: string | undefined, named: string | undefined) => named === '' ? 'ﬂ°' : `&${numeric === undefined ? named : `#${numeric}`};`)
 
 function parseLeadingTextToken(text: string): { value: string; rest: string } | undefined {
   const trimmed = text.trim()

@@ -49,6 +49,7 @@ import { graphClassNames } from '../shared/graph-classes.ts'
 import { edgeSelectorIndices } from '../shared/edge-selectors.ts'
 import { normalizeMermaidSource, normalizeMermaidRenderSource, preservedMermaidFamilySource } from '../mermaid-source.ts'
 import { sourceLineStarts } from '../shared/source-spans.ts'
+import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { mermaidLinkTargetSpelling, writeMermaidLinkTarget } from '../shared/mermaid-link-target.ts'
 import { appendSourceStatement, applySourceEdits, sameSourceMeaning, type SourceEdit } from './source-mutation.ts'
 
@@ -573,7 +574,7 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
     for (const nid of sg.nodeIds) {
       const node = graph.nodes.get(nid)
       if (node && needsExplicitDeclaration(node)) {
-        lines.push(`${indent}  ${node.id}${renderShape(node)}`)
+        lines.push(`${indent}  ${lineDeclaration(node)}`)
         declaredInline.add(nid)
       } else {
         lines.push(`${indent}  ${nid}`)
@@ -590,9 +591,16 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
     if (edge.id) for (const id of [edge.source, edge.target]) {
       const node = graph.nodes.get(id)
       if (node && !declaredInline.has(id) && (node.authoredShape !== undefined || node.icon !== undefined || node.image !== undefined)) {
-        lines.push(`  ${id}${renderShape(node)}`)
+        lines.push(`  ${lineDeclaration(node)}`)
         declaredInline.add(id)
       }
+    }
+    // A source declared on the link's own line would start an accessibility
+    // line there: declare it on a line of its own first.
+    const source = graph.nodes.get(edge.source)
+    if (source && needsExplicitDeclaration(source) && !declaredInline.has(edge.source) && readsAsAccessibilityLine(`${source.id}${renderShape(source)}`)) {
+      lines.push(`  ${lineDeclaration(source)}`)
+      declaredInline.add(edge.source)
     }
     lines.push('  ' + renderEdge(edge, graph.nodes, declaredInline))
     const metadata = renderEdgeMetadata(edge)
@@ -606,7 +614,7 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
     // text the `"` would be `#quot;`, which upstream keeps in its raw label.
     // No keyword holds a `"`, so the bare id is a node statement.
     if (orphan && !needsExplicitDeclaration(node) && node.id.includes('"')) lines.push(`  ${node.id}`)
-    else if (orphan || needsExplicitDeclaration(node)) lines.push('  ' + `${node.id}${renderShape(node)}`)
+    else if (orphan || needsExplicitDeclaration(node)) lines.push(`  ${lineDeclaration(node)}`)
   }
 
   for (const [name, props] of graph.classDefs) lines.push(`  classDef ${name} ${styleProps(props, true)}`)
@@ -643,6 +651,18 @@ function nodesDeclaredFirst(graph: MermaidGraph): string[] {
   let first = 0
   for (let index = 0; index + 1 < table.length; index++) if (mentioned.get(table[index]!)! > mentioned.get(table[index + 1]!)!) first = index + 1
   return table.slice(0, first)
+}
+
+/** A line the accessibility reader takes as an `accDescr {…}` or
+ * `accTitle:` line, which no family statement is. */
+const readsAsAccessibilityLine = (line: string): boolean => parseAccessibilityDirective([line], 0) !== null
+
+/** A node declared at the start of a line. A declaration that would read
+ * there as an accessibility line (`accDescr{x}`) is written after its own
+ * name (`accDescr & accDescr{x}`), which declares the same node once. */
+function lineDeclaration(node: MermaidNode): string {
+  const declaration = `${node.id}${renderShape(node)}`
+  return readsAsAccessibilityLine(declaration) ? `${node.id} & ${declaration}` : declaration
 }
 
 function needsExplicitDeclaration(node: MermaidNode): boolean {

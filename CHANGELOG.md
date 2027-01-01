@@ -634,6 +634,35 @@ read **Breaking changes** before upgrading.
   is laid out before its parser admits the source, so a source both calls
   refuse fails with the SVG call's error. Parsed diagrams are laid out as
   before.
+  Authored text shaped like Mermaid's own entity marker is text in every
+  family: `xﬂ°°65¶ßy` was drawn `xAy` in State, Sequence, Pie, Journey,
+  Timeline, XYChart, Kanban, C4 and Gantt tasks, `x#65;y` in Mindmap,
+  Treemap and Ishikawa, and as written elsewhere; a Sequence message holding
+  it was drawn differently from its written source, and two Pie labels
+  `"A&#35;B"` and `"A&ﬂ°°35¶ßB"` were one slice. A Class relation label
+  holds the text it shows, as a note does: `A --> B : uses &lt;T&gt;` is
+  typed `uses <T>` (it was `uses &lt;T&gt;`, and `uses &#60;T&#62;` after
+  writing), and is written `uses <T>`. A `#` a reference spells in a Class
+  member is shown once: `+x&#35;59;y int` was drawn `x;y int`, and a tilde
+  a reference spells is no generic bracket. Writers read back what they
+  write: a space beside a line break in a Quadrant or Radar title was
+  written raw and dropped on reading (`title q &#10;z`), and a text `\n`
+  (`&#92;n`) was written raw and read back as a line break; both are written
+  as references. Block writes a text `&` before `%` or a backtick as
+  `#amp;`, and now reads it back as `&` (`A["&%-"]` was read back as
+  `#amp;%-`). The Quadrant writer no longer writes the `%%` of a title as a
+  comment line after the diagram (`title a %% b`). A Flowchart or Swimlane
+  node named `accDescr` or `accTitle` that the writer declares is declared
+  after an `&`, where Mermaid reads no accessibility line; verify reported
+  it lost (`CONTENT_DROPPED_ON_ROUNDTRIP`) inside a subgraph or lane. The
+  terminal reads Quadrant, Radar and XYChart text as the drawing does,
+  spaces and tabs beside a line break included. Class, Gantt task, Timeline
+  and XYChart text reads its entity codes and its references in one pass:
+  `class A["#64258;¤41¶ß"]` (a code spelling `ﬂ`, then `¤41¶ß`) was drawn
+  `A`, `¤3c.73.76.67¶ß` after it `<svg`, and `note "#64258;¤110000¶ß"`
+  threw a RangeError from the render and from verify (batch verify
+  reported `INTERNAL_ERROR`); each is drawn as written. 0 of the 656 real
+  diagrams change on any surface.
 
 - **Drawing is faster.** Building and writing the drawn marks costs less:
   mark fields are set directly, identity attributes are read with fixed

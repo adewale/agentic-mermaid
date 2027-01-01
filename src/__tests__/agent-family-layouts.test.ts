@@ -702,6 +702,26 @@ describe('a layout call parses its source only to read it', () => {
       'radar-beta\n  title x\uFB02\u00A441\u00B6\u00DFy\n  axis a, b\n  curve c{1, 2}', 'requirementDiagram\n  requirement r {\n    text: "x\uFB02\u00A441\u00B6\u00DFy"\n  }', 'xychart-beta\n  title "x\uFB02\u00A441\u00B6\u00DFy"\n  x-axis [a, b]\n  bar [1, 2]',
       'gantt\n  dateFormat YYYY-MM-DD\n  x\uFB02\u00A441\u00B6\u00DFy :a1, 2026-01-01, 1d', 'timeline\n  2025 : x\uFB02\u00A441\u00B6\u00DFy', 'block-beta\n  A["x\uFB02\u00A441\u00B6\u00DFy"]', 'erDiagram\n  A["x\uFB02\u00A441\u00B6\u00DFy"]', 'gitGraph\n  commit id:"x\uFB02\u00A441\u00B6\u00DFy"',
     ].map(source => [source, 'x\uFB02\u00A441\u00B6\u00DFy']),
+    // Authored text shaped like Mermaid's entity marker is text too, in every
+    // family, never the code Mermaid's pre-parser reads it as.
+    ...[
+      'flowchart TD\n  A["xM"] --> B', 'swimlane-beta\n  A["xM"] --> B', 'stateDiagram-v2\n  A : xM', 'sequenceDiagram\n  A->>B: xM', 'classDiagram\n  class A["xM"]', 'erDiagram\n  A["xM"]',
+      'pie\n  "xM" : 1', 'journey\n  section s\n    xM: 5: Me', 'timeline\n  2025 : xM', 'xychart-beta\n  title "xM"\n  x-axis [a, b]\n  bar [1, 2]', 'kanban\n  Todo\n    t[xM]',
+      'C4Context\n  Person(p, "xM")', 'gantt\n  dateFormat YYYY-MM-DD\n  title xM\n  section s\n  T :a1, 2026-01-01, 1d', 'gantt\n  dateFormat YYYY-MM-DD\n  xM :a1, 2026-01-01, 1d',
+      'mindmap\n  root[xM]', 'treemap-beta\n  "xM": 1', 'ishikawa-beta\n  xM', 'block-beta\n  A["xM"]', 'quadrantChart\n  title xM', 'gitGraph\n  commit id:"xM"',
+    ].map(source => [source.replace('xM', 'x\uFB02\u00B0\u00B065\u00B6\u00DFy'), 'x\uFB02\u00B0\u00B065\u00B6\u00DFy']),
+    // Entity codes and reference markers are read in one pass: a code that
+    // spells the marker's opener before authored `¤41¶ß` makes no marker.
+    ...[
+      'classDiagram\n  class A["T"]', 'classDiagram\n  class A\n  note for A "T"', 'classDiagram\n  class A\n  note "T"', 'classDiagram\n  A --> B : T',
+      'classDiagram\n  A "T" --> B', 'classDiagram\n  class A {\n    <<T>>\n  }', 'gantt\n  dateFormat YYYY-MM-DD\n  T :a1, 2026-01-01, 1d',
+      'timeline\n  2025 : T', 'xychart-beta\n  title "T"\n  x-axis [a, b]\n  bar [1, 2]',
+    ].map(source => [source.replace('T', '#64258;\u00A441\u00B6\u00DF'), '\uFB02\u00A441\u00B6\u00DF']),
+    ['classDiagram\n  class A["#64258;\u00A4110000\u00B6\u00DF"]', '\uFB02\u00A4110000\u00B6\u00DF'],
+    // A `#` a reference spells in a Class member is shown once: with what
+    // follows it, it is no entity code.
+    ['classDiagram\n  class A {\n    +x&#35;59;y int\n  }', 'x#59;y int'],
+    ['classDiagram\n  class A {\n    +f(a&#35;60;b) int\n  }', 'f(a#60;b)'],
   ])('%j draws its reference as content', (source, text) => {
     const svg = renderMermaidSVGWithReceipt(source).svg
     const texts = (drawn: string) => [...drawn.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
@@ -893,6 +913,31 @@ describe('written source reads back to the same body', () => {
     ['radar title percent signs', 'radar-beta\n  title 50&#37;&#37; off\n  axis a, b\n  curve c{1, 2}', body => body.title],
     ['radar axis directive opener', 'radar-beta\n  axis a["q&#37;&#37;{z"], b\n  curve c{1, 2}', body => body.axes[0].label],
     ['requirement line break before percent signs', 'requirementDiagram\n  requirement r {\n    text: "q&#10;&#37;&#37; z"\n  }', body => body.requirements[0].text],
+    // A space beside a line break is written as its reference, as is the
+    // `\` of a text `\n`: Mermaid drops the one and reads the other as a
+    // line break.
+    ['quadrant title space before a line break', 'quadrantChart\n  title q &#10;z\n  "p": [0.3, 0.6]', body => body.title],
+    ['radar title space after a line break', 'radar-beta\n  title q&#10; z\n  axis a, b\n  curve c{1, 2}', body => body.title],
+    ['quadrant point spelled backslash n', 'quadrantChart\n  title t&#92;nu\n  "q&#92;nz": [0.3, 0.6]', body => body],
+    ['radar title spelled backslash n', 'radar-beta\n  title t&#92;nu\n  axis a, b\n  curve c{1, 2}', body => body.title],
+    // The terminal reads quoted Quadrant text as the drawing does, spaces
+    // and tabs beside a line break included.
+    ['quadrant point tab after a line break', 'quadrantChart\n  "q&#10;&Tab;z": [0.3, 0.6]', body => body.points[0].text],
+    ['quadrant point spaces beside a line break', 'quadrantChart\n  "q &#10; z": [0.3, 0.6]', body => body.points[0].text],
+    ['quadrant axis space after a line break', 'quadrantChart\n  x-axis "q&#10; z" --> b', body => body.xAxis],
+    // A Quadrant title owns the rest of its line, a `%%` included.
+    ['quadrant title percent signs after a line break', 'quadrantChart\n  title a&#10;%% b\n  "p": [0.3, 0.6]', body => body.title],
+    ['quadrant title percent signs', 'quadrantChart\n  title a %% b\n  "p": [0.3, 0.6]', body => body.title],
+    // A relation label holds the text it shows, as a note does.
+    ['class relation label shown text', 'classDiagram\n  A --> B : uses &lt;T&gt;', body => body.relations[0].label],
+    // Block writes a text `&` before `%` or a backtick as `#amp;`.
+    ['block & before percent', 'block-beta\n  A["&%-"]', body => body.root.children[0].label],
+    ['block & before backtick', 'block-beta\n  A["a&`b"]', body => body.root.children[0].label],
+    ['block marker-shaped text', 'block-beta\n  A["x\uFB02\u00B0\u00B065\u00B6\u00DFy"]', body => body.root.children[0].label],
+    // A marker-shaped point past U+10FFFF is text too, and nothing throws.
+    ['class note code before marker-shaped text', 'classDiagram\n  class A\n  note "#64258;\u00A4110000\u00B6\u00DF"', body => body.notes[0].text],
+    // Authored marker-shaped text is text, in the written source too.
+    ['sequence marker-shaped text', 'sequenceDiagram\n  A->>B: x\uFB02\u00B0\u00B065\u00B6\u00DFy', body => body.messages[0].text],
   ]
   for (const [name, source, typed] of CASES) {
     it(name, () => {
@@ -905,6 +950,9 @@ describe('written source reads back to the same body', () => {
       if (!reread.ok) throw new Error(JSON.stringify(reread.error))
       expect(typed(reread.value.body)).toEqual(typed(parsed.value.body))
       expect(serializeMermaid(reread.value)).toBe(output)
+      // The writer writes the comment lines the source holds, and no other.
+      const comments = (text: string) => text.split('\n').map(line => line.trim()).filter(line => line.startsWith('%%'))
+      expect(comments(output)).toEqual(comments(source))
       expect(renderMermaidASCIIWithReceipt(output).text).toBe(renderMermaidASCIIWithReceipt(source).text)
       expect(verifyMermaid(output).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX' || warning.code === 'RENDER_FAILED')).toEqual([])
       expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'CONTENT_DROPPED_ON_ROUNDTRIP')).toEqual([])

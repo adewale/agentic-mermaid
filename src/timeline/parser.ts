@@ -68,9 +68,12 @@ export function parseTimelineDiagram(
   lines = scanned.familyLines
   const diagram: TimelineDiagram = {
     sections: [],
-    ...accessibilityFields(Object.fromEntries(Object.entries({ ...accessibility, ...scanned.accessibility })
-      .filter((entry): entry is [string, string] => entry[1] !== undefined)
-      .map(([key, value]) => [key, readTimelineText(toEntityMarkers(value), 'accessibility')]))),
+    // The scanned values come from the lexical lines, marked once already.
+    ...accessibilityFields(Object.fromEntries([
+      ...Object.entries(accessibility).filter(([key]) => (scanned.accessibility as Record<string, string | undefined>)[key] === undefined).map(([key, value]) => [key, value === undefined ? undefined : toEntityMarkers(value)] as const),
+      ...Object.entries(scanned.accessibility),
+    ].filter((entry): entry is [string, string] => entry[1] !== undefined)
+      .map(([key, value]) => [key, readTimelineText(value, 'accessibility')]))),
   }
 
   const header = parseTimelineHeader(lines[0] ?? '')
