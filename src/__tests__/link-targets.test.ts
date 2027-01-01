@@ -217,6 +217,11 @@ const SPELLINGS: Array<[name: string, source: string, syntax: string | undefined
   ['flowchart unquoted mailto', 'flowchart TD\n  A --> B\n  click A href mailto:a@example.com', 'flowchart_link_spelling', 'mailto:a@example.com', 'click A href "mailto:a@example.com"'],
   ['flowchart quote inside', 'flowchart TD\n  A --> B\n  click A href "/a\\"b"', 'flowchart_link_spelling', undefined, 'click A href "/a\\"b"'],
   ['flowchart empty', 'flowchart TD\n  A --> B\n  click A href ""', 'flowchart_link_spelling', '', 'click A href ""'],
+  // An unquoted target holding `"` has no Mermaid spelling: the line reads no
+  // link and is kept as written, with or without a comment in the source.
+  ['flowchart unquoted holding a quote', 'flowchart TD\n  A --> B\n  click A href https://example.com/"x', 'flowchart_link_spelling', undefined, 'click A href https://example.com/"x'],
+  ['flowchart unquoted holding a quote after a comment', '%% note\nflowchart TD\n  A --> B\n  click A href https://example.com/"x', 'flowchart_link_spelling', undefined, 'click A href https://example.com/"x'],
+  ['swimlane unquoted holding a quote after a comment', '%% note\nswimlane-beta LR\n  subgraph L\n    A --> B\n  end\n  click A href https://example.com/"x', 'flowchart_link_spelling', undefined, 'click A href https://example.com/"x'],
   ['class double-quoted', 'classDiagram\n  class A\n  click A href "https://example.com"', undefined, 'https://example.com', 'click A href "https://example.com"'],
   ['class backslash', 'classDiagram\n  class A\n  click A href "/a\\b"', undefined, '/a\\b', 'click A href "/a\\b"'],
   ['class two backslashes', 'classDiagram\n  class A\n  click A href "/a\\\\b"', undefined, '/a\\\\b', 'click A href "/a\\\\b"'],

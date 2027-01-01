@@ -2,7 +2,7 @@ import { MIDLINE_ACCESSIBILITY_MESSAGE, midlineAccessibilityWords } from '../sha
 import type { LayoutWarning } from './types.ts'
 import type { PrematureStatement } from './family-registry.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
-import { emptyFlowchartGraph, flowchartInteractionTarget, flowchartStatementNotes, parseMermaid, splitFlowchartStatements, splitInlineHeaderStatements } from '../parser.ts'
+import { emptyFlowchartGraph, flowchartInteractionTarget, flowchartStatementNotes, isFlowchartLinkAlone, parseMermaid, splitFlowchartStatements, splitInlineHeaderStatements } from '../parser.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { coalesceFlowchartLines, type FlowchartLineGroup, FLOWCHART_EDGE_ID_PREFIX_SOURCE, FLOWCHART_LINK_SOURCE, flowchartIdCharMermaidRejects, flowchartNodeIdLength, flowchartStatementSpans, flowchartStyleValueCanSerialize, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
 import { metadataText, readMetadataBlock } from '../shared/metadata-yaml.ts'
@@ -511,7 +511,7 @@ function isUnsupportedFlowchartInteraction(statement: string): boolean {
   if (!isFlowchartInteractionDirective(statement)) return false
   // A link alone (flowchartInteractionTarget) is modelled, whatever its
   // target; drawableLinkTarget decides whether it is drawn.
-  return !/^(?:click\s+)?\S+\s+(?:href\s+)?(?:"[^"]*"|(?:https?:\/\/|mailto:)\S+)\s*$/i.test(statement.trim())
+  return !isFlowchartLinkAlone(statement)
 }
 
 function declaredEdgeIds(statements: FlowchartStatement[]): Set<string> {
