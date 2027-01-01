@@ -139,7 +139,7 @@ describe('command-specific flag validity', () => {
 describe('--timeout deadline', () => {
   const am = (args: string[], input?: string, env?: NodeJS.ProcessEnv) => {
     const started = Date.now()
-    const result = spawnSync(process.execPath, [join(import.meta.dir, '..', '..', 'bin', 'am.ts'), ...args], { input, encoding: 'utf8', timeout: 30_000, env })
+    const result = spawnSync(process.execPath, [join(import.meta.dir, '..', '..', 'bin', 'am.ts'), ...args], { input, encoding: 'utf8', timeout: 30_000, env, maxBuffer: 16 * 1024 * 1024 })
     return { status: result.status, stdout: result.stdout, stderr: result.stderr, elapsed: Date.now() - started }
   }
 
@@ -153,6 +153,16 @@ describe('--timeout deadline', () => {
     })
     expect(result.stderr).toContain('RENDER_TIMEOUT')
     expect(result.elapsed).toBeLessThan(5_000)
+  }, 30_000)
+
+  test.each([[[]], [['--timeout', '0']]])('a failing command writes its whole answer before it exits (%p)', extra => {
+    // Over the pipe buffer: exiting before stdout drains cut this answer short.
+    const file = temp.file('long-unknown.mmd', `foo ${'x'.repeat(300_000)}\n`)
+    const result = am(['verify', file, ...extra])
+    expect({ status: result.status, stdout: JSON.parse(result.stdout) }).toMatchObject({
+      status: 3,
+      stdout: { ok: false, error: { code: 'UNKNOWN_HEADER' } },
+    })
   }, 30_000)
 
   test('the supervised command reads piped stdin and keeps its own exit status', () => {

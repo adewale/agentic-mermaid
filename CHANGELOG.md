@@ -994,6 +994,12 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **A failing `am` or `agentic-mermaid-mcp` command writes its whole answer.**
+  A command that failed with an answer larger than the pipe buffer (about
+  64-128 KB) exited before its output drained, so the JSON on stdout was cut
+  short and could not be read; the exit code was right. The process now sets
+  its exit code and ends when its output is written.
+
 - **Class relationships keep both markers apart in every look.** The gap
   between Class layers is now at least the two drawn markers, as the look
   scales them, plus one visible shaft, and an explicit `layerSpacing` smaller
