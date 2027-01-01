@@ -102,6 +102,15 @@ describe('radar parser', () => {
     expect(empty.title).toBe('')
   })
 
+  // The universal directive reads an accessibility value as written; the
+  // chart stores it as it is shown, each reference read once.
+  test.each([
+    'radar-beta\n accTitle: A &amp; B\n accDescr: C &lt; D\n axis a\n curve x{1}',
+    'radar-beta\n axis a accTitle: A &amp; B\n curve x{1} accDescr: C &lt; D',
+  ])('stores accessibility text as it is shown: %j', source => {
+    expect(parseRadarChart(lines(source)).accessibility).toEqual({ title: 'A & B', description: 'C < D' })
+  })
+
   test('accepts the portable upstream options-only source', () => {
     const chart = parseRadarChart(lines('radar-beta ticks 10 showLegend false graticule polygon min 1 max 10'))
     expect(chart.axes).toEqual([])

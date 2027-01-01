@@ -18,6 +18,7 @@ import { asQuadrant } from '../agent/types.ts'
 import type { QuadrantValidDiagram, QuadrantMutationOp } from '../agent/types.ts'
 import { parseQuadrantChart } from '../quadrant/parser.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
+import { authoredFamilySource } from '../shared/family-parser-lines.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import { normalizeSvg } from './helpers/svg-normalize.ts'
 import { renderMermaidSVG, renderMermaidASCII } from '../index.ts'
@@ -47,7 +48,7 @@ test('Quadrant transport references preserve authored label spacing through savi
       expect(diagram.body[axis]?.near).toBe(near)
       const saved = serializeMermaid(diagram, { wrapper: 'canonical' })
       expect(await upstream.publicAccepts(saved)).toBe(true)
-      expect(parseQuadrantChart(normalizeMermaidSource(saved, {}, 'render').familyLines)[axis]?.near).toBe(near)
+      expect(parseQuadrantChart(authoredFamilySource(normalizeMermaidSource(saved, {}, 'render')).familyLines)[axis]?.near).toBe(near)
       expect(renderMermaidSVG(saved)).toBe(renderMermaidSVG(source))
       expect(renderMermaidASCII(saved)).toBe(renderMermaidASCII(source))
       const edited = mutate(diagram, { kind: 'set_title', title: 'Edited' })
@@ -354,7 +355,6 @@ describe('quadrant structured-or-opaque fallback', () => {
   test.each([
     ['leading comment marker', 'quadrant-4 "%%["', 'quadrant_text'],
     ['embedded directive marker', 'quadrant-4 "Delet%%{e(* +=[❤"', 'quadrant_text'],
-    ['literal double quote', 'x-axis Say "hi"', 'quadrant_text'],
     ['fractional radius', 'A: [0.2, 0.8] radius: 1.5', 'quadrant_style_value'],
     ['fractional width', 'A: [0.2, 0.8] stroke-width: 1.5px', 'quadrant_style_value'],
     ['alpha color', 'A: [0.2, 0.8] color: #ff08', 'quadrant_style_value'],
@@ -389,7 +389,7 @@ describe('quadrant structured-or-opaque fallback', () => {
 
   test('refuses unsupported newly supplied text and styles at typed authoring boundaries', () => {
     const diagram = quadrant()
-    for (const label of ['%%[', 'Say "hi"', 'Delet%%{e(* +=[❤']) {
+    for (const label of ['%%[', 'Delet%%{e(* +=[❤']) {
       expect(mutate(diagram, { kind: 'set_quadrant_label', quadrant: 1, label }).ok).toBe(false)
       expect(synthesizeFromGraph({ kind: 'quadrant', body: { ...diagram.body, quadrants: [label, undefined, undefined, undefined] } }).ok).toBe(false)
     }

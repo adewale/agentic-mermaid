@@ -5,7 +5,7 @@ import { parseAgentflow } from '../../src/agentflow/parser.ts'
 import { architectureSourceLines, parseArchitectureDiagram } from '../../src/architecture/parser.ts'
 import { parseBlockDiagram } from '../../src/block/parser.ts'
 import { parseC4Diagram } from '../../src/c4/parser.ts'
-import { parseClassDiagram } from '../../src/class/parser.ts'
+import { parseClassDrawing } from '../../src/class/parser.ts'
 import { parseErDiagram } from '../../src/er/parser.ts'
 import { parseEventModeling } from '../../src/eventmodeling/parser.ts'
 import { applyResolvedGanttFrontmatterConfig, parseGanttModel, resolveGanttFrontmatterConfig } from '../../src/gantt/parser.ts'
@@ -30,7 +30,7 @@ import { resolveSequenceConfig } from '../../src/sequence/config.ts'
 import { sequenceFamilySource } from '../../src/sequence/family-source.ts'
 import { authoredSequenceLine, parseSequenceDiagram } from '../../src/sequence/parser.ts'
 import { withAccessibilityFields, withAccessibilityObject } from '../../src/shared/accessibility-directives.ts'
-import { familyParserLines } from '../../src/shared/parser-source.ts'
+import { authoredFamilySource, familyParserLines } from '../../src/shared/parser-source.ts'
 import { type ParserObservation, snapshotParserObservationValue, withParserObservation } from '../../src/shared/parser-observation.ts'
 import { parseSwimlaneRenderSource } from '../../src/swimlane/parser.ts'
 import { parseTimelineDiagram } from '../../src/timeline/parser.ts'
@@ -86,7 +86,7 @@ function agenticParserForRequest(family: string, request: ReturnType<typeof reso
       case 'architecture':
         return withFrontmatterTitle(withAccessibilityFields(parseArchitectureDiagram(architectureSourceLines(normalized)), normalized.accessibility), normalized.frontmatter)
       case 'class':
-        return parseClassDiagram(lines, normalizeMermaidSource(normalized.originalText).familyLines)
+        return parseClassDrawing(normalized)
       case 'er':
         return withFrontmatterTitle(withAccessibilityFields(parseErDiagram(lines), normalized.accessibility), normalized.frontmatter)
       case 'gantt': {
@@ -104,9 +104,9 @@ function agenticParserForRequest(family: string, request: ReturnType<typeof reso
       case 'pie':
         return withFrontmatterTitle(parsePieChart(pieFamilyLines(normalized)), normalized.frontmatter)
       case 'quadrant':
-        return withFrontmatterTitle(withAccessibilityObject(parseQuadrantChart(familyParserLines(normalized)), normalized.accessibility), normalized.frontmatter)
+        return withFrontmatterTitle(withAccessibilityObject(parseQuadrantChart(familyParserLines(authoredFamilySource(normalized))), normalized.accessibility), normalized.frontmatter)
       case 'radar':
-        return parseRadarChart(familyParserLines({ familyBody: normalized.body, familyLines: normalized.lines }), {
+        return parseRadarChart(familyParserLines({ familyBody: preservedMermaidFamilyText(normalized, 'authored'), familyLines: authoredFamilySource(normalized).familyLines }), {
           title: typeof normalized.frontmatter.title === 'string' ? normalized.frontmatter.title : undefined,
         })
       case 'sankey':
@@ -146,7 +146,7 @@ function agenticParserForRequest(family: string, request: ReturnType<typeof reso
       case 'kanban':
         return parseKanbanDiagram(normalized.familyBody, normalized.accessibility)
       case 'requirement': {
-        const body = parseRequirementDiagram(normalized.familyBody)
+        const body = parseRequirementDiagram(authoredFamilySource(normalized).familyBody)
         body.title ??= frontmatterTitle(normalized.frontmatter)
         return body
       }

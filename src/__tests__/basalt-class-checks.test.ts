@@ -12,7 +12,7 @@ import type { Point } from '../types.ts'
 
 const parse = (source: string) => {
   const lines = source.split('\n').slice(1)
-  return parseClassDiagram(lines, lines)
+  return parseClassDiagram(lines)
 }
 const place = (source: string) => layoutClassModel(classModel(parse(source), {}, source))
 const setRoute = (placement: ClassPlacement, index: number, points: Point[]) =>

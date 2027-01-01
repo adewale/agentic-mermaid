@@ -14,6 +14,7 @@ import { describe, expect, it, spyOn } from 'bun:test'
 import { decodeXML } from 'entities'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
+import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import type { RenderedLayout } from '../agent/index.ts'
 import { layoutCertificateProof, layoutMermaid, layoutMermaidWithReceipt, measureQuality, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithReceipt, renderMermaidSVGWithReceipt, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
@@ -695,6 +696,12 @@ describe('a layout call parses its source only to read it', () => {
     ['block-beta\n  A["x &amp;lt;y"] B["Caf&eacute; #35;"]', 'x &lt;y'],
     ['erDiagram\n&#65; ||--o{ B : x\nB ||--o{ C : y', 'A'],
     ['erDiagram\n"R&amp;D" ||--o{ B : "x&amp;y"\nB { string n "Caf&eacute; &lt;br&gt;" }', 'Café <br>'],
+    // Authored text shaped like a reference's marker is text.
+    ...[
+      'quadrantChart\n  title x\uFB02\u00A441\u00B6\u00DFy', 'classDiagram\n  class A["x\uFB02\u00A441\u00B6\u00DFy"]', 'classDiagram\n  A --> B : x\uFB02\u00A441\u00B6\u00DFy', 'classDiagram\n  class A\n  note for A "x\uFB02\u00A441\u00B6\u00DFy"',
+      'radar-beta\n  title x\uFB02\u00A441\u00B6\u00DFy\n  axis a, b\n  curve c{1, 2}', 'requirementDiagram\n  requirement r {\n    text: "x\uFB02\u00A441\u00B6\u00DFy"\n  }', 'xychart-beta\n  title "x\uFB02\u00A441\u00B6\u00DFy"\n  x-axis [a, b]\n  bar [1, 2]',
+      'gantt\n  dateFormat YYYY-MM-DD\n  x\uFB02\u00A441\u00B6\u00DFy :a1, 2026-01-01, 1d', 'timeline\n  2025 : x\uFB02\u00A441\u00B6\u00DFy', 'block-beta\n  A["x\uFB02\u00A441\u00B6\u00DFy"]', 'erDiagram\n  A["x\uFB02\u00A441\u00B6\u00DFy"]', 'gitGraph\n  commit id:"x\uFB02\u00A441\u00B6\u00DFy"',
+    ].map(source => [source, 'x\uFB02\u00A441\u00B6\u00DFy']),
   ])('%j draws its reference as content', (source, text) => {
     const svg = renderMermaidSVGWithReceipt(source).svg
     const texts = (drawn: string) => [...drawn.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
@@ -727,6 +734,8 @@ describe('a layout call parses its source only to read it', () => {
     'gantt\n  dateFormat YYYY-MM-DD\n  Implement :a1, 2026-01-05, 5d\n  Review :after a1&#44; 2d',
     'gantt\n  dateFormat YYYY-MM-DD\n  Implement :a1, 2026-01-05, 5d&#59; Review :a2, 2026-01-06, 2d',
     'block-beta\n  A&#91;"API"] B["Database"]',
+    // A note's target, like a relation's end, is a name and no reference.
+    'classDiagram\n  class A\n  class AB\n  note for A&#66; "x"',
   ])('%j reads its body references with one reader on every surface', source => {
     const drawn = failure(() => renderMermaidSVGWithReceipt(source))
     expect(failure(() => renderMermaidASCIIWithReceipt(source))).toEqual(drawn)
@@ -747,6 +756,15 @@ describe('a layout call parses its source only to read it', () => {
       expect(verified.warnings).toContainEqual(expect.objectContaining({ reason: expect.stringContaining(drawn.message) }))
     }
   })
+
+  // A class name is never spelled by references: a relation end or a note
+  // target holding one names no class, and the diagram is refused.
+  it.each([
+    'classDiagram\n  class A\n  class AB\n  note for A&#66; "x"',
+    'classDiagram\n  class AB\n  A&#66; --> C',
+  ])('%j names no class', source => {
+    expect(failure(() => renderMermaidSVGWithReceipt(source))).not.toBe('drawn')
+  })
 })
 
 // A reference is content to every family's one reader, whatever it
@@ -755,16 +773,27 @@ describe('a layout call parses its source only to read it', () => {
 // line break); the drawing shows a tab as a space, another control as `?`
 // and a noncharacter as U+FFFD; the writer writes each control back as a
 // reference, so its output holds no control the source did not, and reads
-// back the same. Block's typed body holds its label as written.
+// back the same. A reference that spells its field's syntax (a quote, a
+// separator, a bracket) is content too. Block's typed body holds its label as
+// written, where a control is spelled as its reference.
 describe('a reference to any character is content in every family', () => {
   const FIELDS: Array<[family: string, source: (text: string) => string, typed: (body: any) => string, lineBreaks: boolean]> = [
     ['gitGraph', text => `gitGraph\n  commit tag:"${text}"`, body => body.commits[0].tags[0], false],
+    ['gitGraph id', text => `gitGraph\n  commit id:"${text}"`, body => body.commits[0].id, false],
     ['timeline', text => `timeline\n  2025 : ${text}`, body => body.sections[0].periods[0].events[0].text, true],
     ['xychart', text => `xychart-beta\n  title "${text}"\n  x-axis [Q1, Q2]\n  bar [1, 2]`, body => body.title, false],
     ['gantt', text => `gantt\n  dateFormat YYYY-MM-DD\n  ${text} :a1, 2026-01-01, 1d`, body => body.sections[0].tasks[0].label, false],
     ['er', text => `erDiagram\n  A["${text}"]`, body => body.entities.find((entity: { id: string }) => entity.id === 'A').label, true],
     ['er relationship', text => `erDiagram\n  A ||--o{ B : "${text}"`, body => body.relations[0].label, true],
     ['block', text => `block-beta\n  A["${text}"]`, body => body.root.children[0].label, true],
+    ['class label', text => `classDiagram\n  class A["${text}"]`, body => body.classes[0].label, true],
+    ['class cardinality', text => `classDiagram\n  A "${text}" --> B`, body => body.relations[0].fromCardinality, true],
+    ['radar curve', text => `radar-beta\n  axis a, b\n  curve c["${text}"]{1, 2}`, body => body.curves[0].label, true],
+    ['radar title', text => `radar-beta\n  title ${text}\n  axis a, b\n  curve c{1, 2}`, body => body.title, true],
+    ['quadrant point', text => `quadrantChart\n  "${text}": [0.3, 0.6]`, body => body.points[0].label, true],
+    ['quadrant axis', text => `quadrantChart\n  x-axis ${text} --> High`, body => body.xAxis.near, true],
+    ['requirement text', text => `requirementDiagram\n  requirement R {\n    text: ${text}\n  }`, body => body.requirements[0].text, true],
+    ['requirement name', text => `requirementDiagram\n  element "${text}" {\n  }`, body => body.elements[0].name, true],
   ]
   // What each reference spells, and how the drawing shows it.
   const TEXTS: Array<[written: string, spelled: string, shown: string]> = [
@@ -773,8 +802,10 @@ describe('a reference to any character is content in every family', () => {
     ['alpha&#13;omega', 'alpha\romega', 'alpha\nomega'],
     ['alpha&#27;[2Jomega', 'alpha\u001b[2Jomega', 'alpha?[2Jomega'],
     ['alpha&#7;omega', 'alpha\u0007omega', 'alpha?omega'],
+    ['alpha&#127;omega', 'alpha\u007fomega', 'alpha?omega'],
     ['alpha&#65534;omega', 'alpha\ufffeomega', 'alpha\ufffdomega'],
     ['alpha&foo;omega', 'alpha&foo;omega', 'alpha&foo;omega'],
+    ['alpha&#34;&#44;&#58;&#59;&#93;&#125;&#45;&#45;&gt;omega', 'alpha",:;]}-->omega', 'alpha",:;]}-->omega'],
   ]
   const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/
   const leaves = (svg: string) => [...svg.matchAll(/>([^<>]*)</g)].map(match => decodeXML(match[1]!))
@@ -784,11 +815,13 @@ describe('a reference to any character is content in every family', () => {
       const lines = lineBreaks ? shown.split('\n') : [shown.replace('\n', ' ')]
       const svg = renderMermaidSVGWithReceipt(text).svg
       for (const line of lines) expect({ family, line, drawn: leaves(svg).some(leaf => leaf.includes(line)) }).toEqual({ family, line, drawn: true })
+      // No control reaches the markup, in text, identities or attributes.
+      expect(CONTROL.test(svg)).toBe(false)
       const terminal = renderMermaidASCIIWithReceipt(text).text.split('\n')
       for (const line of lines) expect({ family, line, drawn: terminal.some(row => row.includes(line)) }).toEqual({ family, line, drawn: true })
       const parsed = parseMermaid(text)
       if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
-      const value = family === 'block' ? written : lineBreaks ? spelled.replace('\r', '\n') : spelled.replace(/[\n\r]/, ' ')
+      const value = family === 'block' || family.startsWith('class') ? written : lineBreaks ? spelled.replace('\r', '\n') : spelled.replace(/[\n\r]/, ' ')
       expect(typed(parsed.value.body)).toBe(value)
       const output = serializeMermaid(parsed.value)
       expect(CONTROL.test(output)).toBe(false)
@@ -798,4 +831,100 @@ describe('a reference to any character is content in every family', () => {
       expect(verifyMermaid(text).ok).toBe(true)
     })
   }
+})
+
+// The writers' one rule: a typed value that holds a raw control is written
+// with the control as its numeric reference, and reads back the same, in
+// Block as in every other family; Block's typed label, which is authored
+// text, holds the control as that reference.
+describe('a raw control in a typed value is written as its reference', () => {
+  const CONTROL = /[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f]/
+  const CASES: Array<[family: string, source: string, typed: (body: any) => string, value: string]> = [
+    ['block', 'block-beta\n  A["alpha\u0007omega"]', body => body.root.children[0].label, 'alpha&#7;omega'],
+    ['class', 'classDiagram\n  class A["alpha\u0007omega"]', body => body.classes[0].label, 'alpha&#7;omega'],
+    ['quadrant', 'quadrantChart\n  "alpha\u0007omega": [0.3, 0.6]', body => body.points[0].label, 'alpha\u0007omega'],
+    ['radar', 'radar-beta\n  axis a["alpha\u0007omega"], b\n  curve c{1, 2}', body => body.axes[0].label, 'alpha\u0007omega'],
+    ['requirement', 'requirementDiagram\n  element "alpha\u0007omega" {\n  }', body => body.elements[0].name, 'alpha\u0007omega'],
+    ['er', 'erDiagram\n  A["alpha\u0007omega"]', body => body.entities.find((entity: { id: string }) => entity.id === 'A').label, 'alpha\u0007omega'],
+  ]
+  for (const [family, source, typed, value] of CASES) {
+    it(family, () => {
+      const parsed = parseMermaid(source)
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+      expect(typed(parsed.value.body)).toBe(value)
+      const output = serializeMermaid(parsed.value)
+      expect(CONTROL.test(output)).toBe(false)
+      const reread = parseMermaid(output)
+      if (!reread.ok) throw new Error(JSON.stringify(reread.error))
+      expect(typed(reread.value.body)).toBe(value)
+    })
+  }
+})
+
+// Writers read back what they write, on the one rule of each writer: an ER
+// name holding a reference stays quoted, a line or paragraph separator is
+// written as its reference, and a text `&` is escaped wherever the
+// characters written after it would read with it as a reference.
+describe('written source reads back to the same body', () => {
+  const CASES: Array<[name: string, source: string, typed: (body: any) => unknown]> = [
+    ['er quoted relation end', 'erDiagram\n  "R&amp;D" ||--o{ B : x', body => body.relations[0].from],
+    ['er quoted entity block', 'erDiagram\n  "Caf&eacute;" { string n }', body => body.entities[0].id],
+    ['er & before a marker', 'erDiagram\n  A["x &\uFB02\u00B0y"]', body => body.entities[0].label],
+    // Block's typed label holds its spelling, and a raw marker pair has
+    // none Mermaid reads: the drawing shows the same text from the output.
+    ['block & before a marker', 'block-beta\n  A["x &\uFB02\u00B0y"]', () => undefined],
+    ['xychart & before a backslash', 'xychart-beta\n  x-axis ["Q1 &amp;\\n Q2", Q3]\n  bar [1, 2]', body => body.xAxis.categories[0]],
+    // Mermaid reads no raw `;` in a Class relation label: a reference is
+    // written as the numeric references of what it spells.
+    ['class relation label named reference', 'classDiagram\n  A --> B : x&amp;y caf&eacute;', () => undefined],
+    ['class relation label numeric reference', 'classDiagram\n  A --> B : x&#38;y #59;', body => body.relations[0].label],
+    ['gantt title line separator', 'gantt\n  title a&#8232;b\n  dateFormat YYYY-MM-DD\n  section s\n  T :a1, 2026-01-01, 1d', body => body.title],
+    ['gantt section paragraph separator', 'gantt\n  dateFormat YYYY-MM-DD\n  section s&#8233;t\n  T :a1, 2026-01-01, 1d', body => body.sections[0].name],
+    // A note holds the text it shows; a control in it is written back as
+    // its reference, as a control in a link target is.
+    ['class note named reference', 'classDiagram\n  class A\n  note for A "Qcaf&eacute;Q"', body => body.notes[0].text],
+    ['class note control', 'classDiagram\n  class A\n  note for A "q&#27;z"', body => body.notes[0].text],
+    ['class note spelled break tag', 'classDiagram\n  class A\n  note for A "q&lt;br&gt;z"', body => body.notes[0].text],
+    ['class link target tab', 'classDiagram\n  class A\n  link A "https://example.com/a&#9;b"', body => body.classes[0].link],
+    // A `<br>` a reference spells, a `%%` and a line break are written as
+    // references, so none reads back as a line break or a comment.
+    ['quadrant spelled break tag', 'quadrantChart\n  title t&lt;br&gt;u\n  x-axis "a&lt;br&gt;b" --> c\n  quadrant-1 "q&lt;br&gt;r"\n  "q&lt;br&gt;z": [0.3, 0.6]', body => body],
+    ['radar spelled break tag', 'radar-beta\n  title r&lt;br&gt;s\n  axis a["q&lt;br&gt;z"], b\n  curve c["k&lt;br&gt;m"]{1, 2}', body => body],
+    ['radar title percent signs', 'radar-beta\n  title 50&#37;&#37; off\n  axis a, b\n  curve c{1, 2}', body => body.title],
+    ['radar axis directive opener', 'radar-beta\n  axis a["q&#37;&#37;{z"], b\n  curve c{1, 2}', body => body.axes[0].label],
+    ['requirement line break before percent signs', 'requirementDiagram\n  requirement r {\n    text: "q&#10;&#37;&#37; z"\n  }', body => body.requirements[0].text],
+  ]
+  for (const [name, source, typed] of CASES) {
+    it(name, () => {
+      const parsed = parseMermaid(source)
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+      expect(parsed.value.body.kind).not.toBe('opaque')
+      const output = serializeMermaid(parsed.value)
+      expect(/[\u2028\u2029]/.test(output)).toBe(false)
+      const reread = parseMermaid(output)
+      if (!reread.ok) throw new Error(JSON.stringify(reread.error))
+      expect(typed(reread.value.body)).toEqual(typed(parsed.value.body))
+      expect(serializeMermaid(reread.value)).toBe(output)
+      expect(renderMermaidASCIIWithReceipt(output).text).toBe(renderMermaidASCIIWithReceipt(source).text)
+      expect(verifyMermaid(output).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX' || warning.code === 'RENDER_FAILED')).toEqual([])
+      expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'CONTENT_DROPPED_ON_ROUNDTRIP')).toEqual([])
+    })
+  }
+
+  // A writer writes a character its field would read as syntax (a line
+  // break, a `%%` that opens a comment or a directive, a `<br>` tag) as its
+  // reference, so pinned Mermaid reads what it reads in the source.
+  it('pinned Mermaid reads what the writers write where it reads the source', async () => {
+    const sources = CASES.map(([, source]) => source).filter(source => /&#37;&#37;|&lt;br&gt;/.test(source))
+    const upstream = startUpstreamMermaid()
+    try {
+      for (const source of sources) {
+        const parsed = parseMermaid(source)
+        if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+        const output = serializeMermaid(parsed.value)
+        expect({ source, accepted: await upstream.accepts(source) }).toEqual({ source, accepted: true })
+        expect({ output, accepted: await upstream.accepts(output) }).toEqual({ output, accepted: true })
+      }
+    } finally { upstream.close() }
+  })
 })

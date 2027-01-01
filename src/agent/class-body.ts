@@ -1,5 +1,5 @@
 import { MIDLINE_ACCESSIBILITY_MESSAGE, midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
-import { writeControlReferences } from '../shared/character-references.ts'
+import { characterReferences, decodeCharacterReferences, projectCharacterReferenceMarkers, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
 import { classInterfaceSide, createClassInterfaceAllocator } from '../class/interface-occurrences.ts'
 
 // ============================================================================
@@ -33,10 +33,10 @@ import { classInterfaceSide, createClassInterfaceAllocator } from '../class/inte
 //   - styled / classDef
 // ============================================================================
 
-import { decodeXML } from 'entities'
 import { appendClassName } from '../shared/graph-classes.ts'
 import type { ClassStatementNode } from '../class/parser.ts'
-import { CLASS_LINK_TEXT_AFTER_QUOTE, classCommentRejections, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
+import type { ClassMember } from '../class/types.ts'
+import { CLASS_LINK_TEXT_AFTER_QUOTE, classCommentRejections, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassDrawing, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, shownClassMember, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
 import { classTextLabel, decodeClassText, hasClassDirectionToken, memberToString, writeClassText } from '../class/text.ts'
 import { toMermaidLines } from '../mermaid-source-wrapper.ts'
 import { parseAccessibilityDirective, scanAccessibilityDirectives, statementEndAt, withAccessibilityFields } from '../shared/accessibility-directives.ts'
@@ -160,7 +160,10 @@ export function parseClassRelationSyntax(line: string): (ClassRelation & { fromG
 }
 
 export function parseClassBody(lines: string[], source?: string): ClassBody | null {
-  const tree = readClassStatements(lines)
+  // The typed body holds Class text as written, where a control's spelling
+  // is its reference (writeControlReferences, the writers' one rule): a raw
+  // control reads as the reference it is written back as.
+  const tree = readClassStatements(lines.map(line => writeControlReferences(line)))
   if (tree.diagnostics.length > 0) return null
   const body: ClassBody = { kind: 'class', classes: [], relations: [], notes: [] }
   let preservesStatements = false
@@ -269,10 +272,12 @@ export function parseClassBody(lines: string[], source?: string): ClassBody | nu
         case 'note':
           // Decoded physical line breaks cannot be emitted inside a quoted
           // Class note. Keep authored source rather than expose an unsafe edit.
-          if (/[\r\n]/.test(value.text)) return false
-          if (value.reference) upsert(value.reference.id, undefined, value.reference.generic)
+          // A note holds the text the drawing shows: its references read by
+          // the one reader, once (classTextLabel's drawing reading).
           {
-            const { label: text, labelContent: textContent } = classTextLabel(value.text, false)
+            const { label: text, labelContent: textContent } = classTextLabel(toCharacterReferenceMarkers(value.text), false, true, true)
+            if (/[\r\n]/.test(text)) return false
+            if (value.reference) upsert(value.reference.id, undefined, value.reference.generic)
             body.notes.push({ text, for: value.reference?.id, ...(textContent ? { textContent } : {}) })
           }
           break
@@ -549,9 +554,15 @@ export function renderClass(body: ClassBody, writeTitle = true): string {
   // Notes can introduce a class on read. Emit them after declarations so a
   // reload cannot move their target ahead of the authored class identities.
   for (const n of body.notes) {
-    const text = n.textContent || /#\w+;/.test(n.text)
-      ? writeClassText(n.text, n.textContent, '"&\\')
-      : n.text.replace(/&/g, '&amp;').replace(/\\/g, '&#92;').replace(/"/g, '&quot;').replace(/%%\{/g, '%%#123;')
+    // Note text is the text shown. Its authored spelling, kept while the
+    // text is unchanged, holds each reference as one; an edited text writes
+    // `&` as a code, so none reads as a reference.
+    const authored = n.textContent?.value === n.text
+    const text = authored ? writeClassText(n.text, n.textContent, '"\\') : (/#\w+;/.test(n.text)
+      ? writeClassText(n.text, undefined, '"&\\')
+      : writeControlReferences(n.text.replace(/&/g, '&amp;').replace(/\\/g, '&#92;').replace(/"/g, '&quot;').replace(/%%\{/g, '%%#123;')
+        // Mermaid reads a `ﬂ°` or `¶ß` piece as its entity marker.
+        .replace(/ﬂ(?=°)|¶(?=ß)/g, piece => `#${piece.codePointAt(0)};`)))
     if (n.for) lines.push(`  note for ${quoteIfNeeded(n.for)} "${text}"`)
     else lines.push(`  note "${text}"`)
   }
@@ -678,7 +689,7 @@ function validateClassId(id: string): MutationError | undefined {
 
 function validateClassMembers(members: readonly string[]): MutationError | undefined {
   for (const member of members) {
-    const decoded = typeof member === 'string' ? decodeXML(member) : undefined
+    const decoded = typeof member === 'string' ? decodeCharacterReferences(member, true) : undefined
     if (decoded === undefined || /[\r\n]/.test(decoded)) {
       return { code: 'INVALID_OP', message: 'Class members must be single lines; add each member separately' }
     }
@@ -797,7 +808,7 @@ function classMemberSourceEdit(source: string, id: string, index: number, target
   const members: ClassSourceMember[] = [], counts = { attributes: 0, methods: 0 }
   const add = (node: ClassStatementNode, text?: string): void => {
     if (text === undefined) { members.push({ node, index: -1 }); return }
-    const parsed = parseClassMember(decodeXML(text))
+    const parsed = parseClassMember(toCharacterReferenceMarkers(text))
     if (!parsed) { members.push({ node, text, index: -1 }); return }
     const field = parsed.isMethod ? 'methods' : 'attributes'
     members.push({ node, text, field, index: counts[field]++ })
@@ -816,7 +827,7 @@ function classMemberSourceEdit(source: string, id: string, index: number, target
   }
   if (!Number.isInteger(index) || index < 0 || index >= members.length) return err({ code: 'MEMBER_NOT_FOUND', message: `member index ${index} out of range` })
   if (counts.attributes !== target.attributes.length || counts.methods !== target.methods.length
-    || members.some(member => member.field && !sameSourceMeaning(parseClassMember(decodeXML(member.text!))?.member, target[member.field][member.index]))) return refuse()
+    || members.some(member => member.field && !sameSourceMeaning(shownMember(member.text!), target[member.field][member.index]))) return refuse()
   const selected = members[index]!, field = selected.field
   if (!field) return refuse()
   const rowIndex = selected.node.source.line - 1, row = scanned.familyLines[rowIndex]!
@@ -827,7 +838,7 @@ function classMemberSourceEdit(source: string, id: string, index: number, target
   const authoredStarts = sourceLineStarts(source), authoredRow = sourcePointAt(authoredStarts, start).line - 1
   const lineStart = authoredStarts[authoredRow]!, lineEnd = authoredStarts[authoredRow + 1] ?? source.length
   const content = source.slice(lineStart, lineEnd).replace(/\r\n$|[\r\n]$/, '')
-  if (start !== lineStart || end !== lineStart + content.length || decodeXML(content).includes('%%')) return refuse()
+  if (start !== lineStart || end !== lineStart + content.length || decodeCharacterReferences(content, true).includes('%%')) return refuse()
   return ok({ edit: { start: lineStart, end: lineEnd, text: '' }, field, index: selected.index })
 }
 
@@ -838,7 +849,7 @@ export function mutateClassSource(source: string, op: ClassMutationOp): Result<r
     const normalized = normalizeMermaidSource(text, {}, 'render')
     // Without a distinct authored grammar, our reader already uses
     // each semantic statement as its own quote provenance.
-    return withFrontmatterTitle(withAccessibilityFields(parseClassDiagram(normalized.familyLines, normalized.authoredFamilyLines), normalized.accessibility), normalized.frontmatter)
+    return withFrontmatterTitle(withAccessibilityFields(parseClassDrawing(normalized), normalized.accessibility), normalized.frontmatter)
   }
   try {
     const id = op.kind === 'rename_class' ? op.from : op.kind === 'remove_class' ? op.id : op.class
@@ -874,7 +885,7 @@ export function mutateClassSource(source: string, op: ClassMutationOp): Result<r
       const member = parseClassMember(op.text)
       if (parseClassBodyAnnotationToken(op.text.trim()) !== null || !member?.member.name.trim()) return err({ code: 'INVALID_OP', message: 'Source-preserving add_member requires an attribute or method, not an annotation or empty member' })
       const field = member.isMethod ? 'methods' : 'attributes'
-      expected = { ...before, classes: before.classes.map(node => node === target ? { ...node, [field]: [...node[field], member.member] } : node) }
+      expected = { ...before, classes: before.classes.map(node => node === target ? { ...node, [field]: [...node[field], shownMember(op.text)!] } : node) }
       // Reopening retains the original namespace claim; `ID : member` cannot
       // address every quoted identity (notably IPC::Sender).
       edits = appendSourceStatement(source, `class ${quoteIfNeeded(target.id)} {\n  ${op.text}\n}`)
@@ -1321,6 +1332,10 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_accessibility_name', line: header + 1 + node.source.line,
         message: `${MIDLINE_ACCESSIBILITY_MESSAGE}, or put it in backticks.`,
       })
+      if (value.kind === 'relationship' && value.relationship.label !== undefined && characterReferences(value.relationship.labelContent?.authored ?? value.relationship.label).some(reference => /^&[A-Za-z]/.test((value.relationship.labelContent?.authored ?? value.relationship.label!).slice(reference.start, reference.end)))) warnings.push({
+        code: 'UNSUPPORTED_SYNTAX', syntax: 'class_relation_label_named_reference', line: header + 1 + node.source.line,
+        message: 'A named character reference in a relation label (`&lt;`) is read as the character it names. Pinned Mermaid rejects the line, as its relation label reads no raw `;`; the writer writes the reference as its numeric form (`&#60;`), which it reads.',
+      })
       if (value.kind === 'header') warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_repeated_header', line: header + 1 + node.source.line,
         message: 'A second `classDiagram` header is read as nothing, and the writer leaves it out. Pinned Mermaid rejects it. Remove it.',
@@ -1567,10 +1582,11 @@ export function verifyClass(body: ClassBody, opts: VerifyOptions): LayoutWarning
   for (const c of body.classes) {
     if (c.label) overflow(c.id, resolveLabelContent(c.label, c.labelContent))
     for (let i = 0; i < c.members.length; i++) {
-      const authored = decodeXML(c.members[i]!)
-      const annotation = parseClassBodyAnnotationToken(authored)
-      const member = annotation === null ? parseClassMember(authored) : null
-      const text = annotation !== null ? `<<${decodeClassText(annotation)}>>` : member ? memberToString(member.member) : ''
+      // Measured as the drawing shows it (shownClassMember).
+      const marked = toCharacterReferenceMarkers(c.members[i]!)
+      const annotation = parseClassBodyAnnotationToken(marked)
+      const member = annotation === null ? parseClassMember(marked) : null
+      const text = annotation !== null ? `<<${projectCharacterReferenceMarkers(decodeClassText(annotation))}>>` : member ? memberToString(shownClassMember(member.member)) : ''
       overflow(`${c.id}#m${i}`, prepareDisplayText(text, 'literal'))
     }
   }
@@ -1602,7 +1618,14 @@ export function verifyClass(body: ClassBody, opts: VerifyOptions): LayoutWarning
 
 /** A Class link's target or hover text as written: the statement reads its
  * references after its bounds (parseClassInteractionWithAuthored), so `&`,
- * `"` and a control are each written as one. */
+ * `"`, a tab or line break (a statement is one line; a link target holds no
+ * raw white space) and a control are each written as one. */
 function writeClassLinkText(text: string): string {
-  return writeControlReferences(text.replace(/&/g, '&amp;').replace(/"/g, '&quot;'))
+  return writeControlReferences(text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/[\t\n\r]/g, character => `&#${character.charCodeAt(0)};`))
+}
+
+/** A member's source text as the drawing reads it (shownClassMember). */
+function shownMember(text: string): ClassMember | undefined {
+  const parsed = parseClassMember(toCharacterReferenceMarkers(text))
+  return parsed ? shownClassMember(parsed.member) : undefined
 }

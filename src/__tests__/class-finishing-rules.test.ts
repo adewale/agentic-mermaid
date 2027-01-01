@@ -24,7 +24,7 @@ interface Arranged {
   style?: Partial<{ lineWidth: number; edgeBendRadius: number; cornerRadius: number }>
 }
 
-const parse = (source: string) => { const lines = source.split('\n').slice(1); return parseClassDiagram(lines, lines) }
+const parse = (source: string) => { const lines = source.split('\n').slice(1); return parseClassDiagram(lines) }
 /** A converged placement whose geometry is replaced by literal numbers before
  * any finishing stage has run: the rules below bind only where boxes, markers
  * and routes nearly touch, which a source rarely arranges. */
