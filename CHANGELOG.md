@@ -856,6 +856,14 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **A transparent stroke no longer widens a compound shape's frame.** A
+  cylinder, subroutine or double circle whose wide stroke is drawn in a
+  transparent palette colour counted that stroke as ink, so the SVG's
+  viewBox made room for it. `flowchart LR\n  A[(db)] --> B\n  style A
+  stroke-width:40px` with `{ border: 'transparent' }` was drawn in
+  `-40 -40 399.736452614 211` and is now drawn in `0 0 248 130.90625`.
+  Drawings of the real diagrams are unchanged.
+
 - **A registered family whose parse result cannot be read, or is malformed,
   is reported as a descriptor fault.** A `data`, `kind`, `family`, `ok` or
   `error` accessor that threw, an error whose text cannot be read (a throwing
