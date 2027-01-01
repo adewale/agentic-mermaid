@@ -24,8 +24,7 @@ import { boolean, configValue, nonEmptyString, oneOfInsensitive, positiveSpacing
 import { parseAccessibilityDirective, type ParsedAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { stripTrailingComment, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { readGanttTaskLabel } from './task-text.ts'
-import { decodeXML } from 'entities'
-import { characterReferences, decodeCharacterReferences } from '../shared/character-references.ts'
+import { characterReferences, decodeCharacterReferences, spelledCharacters } from '../shared/character-references.ts'
 import { parseTodayMarkerStyle } from './today-marker.ts'
 
 export const GANTT_TASK_TAGS: readonly GanttTaskTag[] = ['active', 'done', 'crit', 'milestone', 'vert']
@@ -196,12 +195,12 @@ export function ganttClickTarget(rest: string): { href: string; token: string; m
   return { href, token, mermaid: quoted?.[1] !== undefined && href !== '' && /^(?:\s*$|\s+call\s)/i.test(rest.slice(token.length)) }
 }
 
-/** The drawing's link: the target read on the statement with its XML
- * references decoded, as every drawn link target is read (the render view's
- * reading; see collectActionRecords). */
+/** The drawing's link: the target found on the authored statement, then
+ * its references read as the characters they spell, so a reference is never
+ * the quote that ends the target. */
 const ganttClickHref = (rest: string): { href?: string } => {
-  const target = ganttClickTarget(decodeXML(rest))
-  return target ? { href: target.href } : {}
+  const target = ganttClickTarget(rest)
+  return target ? { href: spelledCharacters(target.href) } : {}
 }
 
 /** Each task's link as read: the last `click … href` naming a task id. The

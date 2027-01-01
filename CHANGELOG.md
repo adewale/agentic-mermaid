@@ -515,6 +515,11 @@ read **Breaking changes** before upgrading.
   as it shows one written raw. Every writer writes a control back as its
   numeric reference, so its output holds no control its source did not: a
   gitGraph `msg:"a&#27;[2Jb"` was written back with a raw escape sequence.
+  A `click` target in Flowchart, Class and Gantt is found as written and its
+  references read after, so `&quot;` in it is part of the target
+  (`href "https://x.y/?q=&quot;a&quot;"`), where it ended the target early
+  (the link was dropped, or cut at the reference, or Class refused the
+  diagram), and a target the check refuses is reported (LINK_NOT_DRAWN).
   Flowchart: an id that a `;` makes an entity code of for Mermaid
   (`&#32;A-->B`) is reported as an id Mermaid rejects
   (`flowchart_non_letter_id`), and the body is kept as written. A `click`

@@ -1,4 +1,5 @@
 import { MIDLINE_ACCESSIBILITY_MESSAGE, midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
+import { writeControlReferences } from '../shared/character-references.ts'
 import { classInterfaceSide, createClassInterfaceAllocator } from '../class/interface-occurrences.ts'
 
 // ============================================================================
@@ -587,7 +588,7 @@ export function renderClass(body: ClassBody, writeTitle = true): string {
   for (const c of body.classes) {
     if (c.style) lines.push(classStyleStatement(`  style ${quoteDirectiveTarget(c.id)} `, c.style, c.styleDeclarations))
     if (c.href !== undefined) {
-      lines.push(`  click ${quoteIfNeeded(c.id)} href ${writeMermaidLinkTarget(c.href.replace(/&/g, '&amp;'))}${c.tooltip !== undefined ? ` "${c.tooltip.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}`)
+      lines.push(`  click ${quoteIfNeeded(c.id)} href ${writeMermaidLinkTarget(writeClassLinkText(c.href))}${c.tooltip !== undefined ? ` "${writeClassLinkText(c.tooltip)}"` : ''}`)
     }
   }
   return lines.join('\n') + '\n'
@@ -1597,4 +1598,11 @@ export function verifyClass(body: ClassBody, opts: VerifyOptions): LayoutWarning
   }
 
   return warnings
+}
+
+/** A Class link's target or hover text as written: the statement reads its
+ * references after its bounds (parseClassInteractionWithAuthored), so `&`,
+ * `"` and a control are each written as one. */
+function writeClassLinkText(text: string): string {
+  return writeControlReferences(text.replace(/&/g, '&amp;').replace(/"/g, '&quot;'))
 }
