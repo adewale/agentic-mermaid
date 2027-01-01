@@ -25,7 +25,11 @@
  */
 
 import { decodeHtmlEntityReference, isHtmlEntityName } from './html-entity-table.ts'
-import { XML_NAMED_ENTITIES } from './mermaid-entities.ts'
+
+/** The five names XML defines. Every other name resolves only through the HTML5 table. */
+export const XML_NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
+  ['amp', '&'], ['apos', "'"], ['gt', '>'], ['lt', '<'], ['quot', '"'],
+])
 
 /** One reference in a text: `text.slice(start, end)`, spelling `value`. */
 export interface CharacterReference {
@@ -34,7 +38,8 @@ export interface CharacterReference {
   readonly value: string
 }
 
-const enum State { Amp, Hash, HexMark, Decimal, Hex, Name }
+// Plain constants, not a `const enum`: Node's type stripping runs this file.
+const State = { Amp: 0, Hash: 1, HexMark: 2, Decimal: 3, Hex: 4, Name: 5 } as const
 
 const isDigit = (code: number) => code >= 48 && code <= 57
 const isLetter = (code: number) => (code | 32) >= 97 && (code | 32) <= 122
@@ -63,7 +68,7 @@ function namedValue(name: string): string | undefined {
 /** The reference that starts at `start`, if one does. */
 export function characterReferenceAt(text: string, start: number): CharacterReference | undefined {
   if (text.charCodeAt(start) !== 38) return undefined
-  let state = State.Amp
+  let state: (typeof State)[keyof typeof State] = State.Amp
   for (let index = start + 1; index < text.length; index++) {
     const code = text.charCodeAt(index)
     switch (state) {
@@ -110,8 +115,24 @@ export function characterReferences(text: string): CharacterReference[] {
   return found
 }
 
-/** `text` with each reference replaced by what it spells. */
-export function decodeCharacterReferences(text: string): string {
+/**
+ * What a reference reads as in a field: the one rule every family's reader
+ * uses (owner decision 110). A reference reads as the characters it spells,
+ * except a line break (`&#10;`, `&#13;`), which reads as the field's line
+ * break (`\n`) where the field holds one, and as a space elsewhere. Any other
+ * control is held as it is, so no diagram is refused over one: the display
+ * projection (sanitizeTextControls) draws a tab as a space and any other
+ * control as `?`, and a writer writes it back as a reference
+ * (writeControlReferences).
+ */
+export function referenceText(reference: CharacterReference, lineBreaks = false): string {
+  return reference.value === '\n' || reference.value === '\r' ? (lineBreaks ? '\n' : ' ') : reference.value
+}
+
+/** `text` with each reference replaced by exactly what it spells, controls
+ * and line breaks included: a link target, which is no displayed text and
+ * which drawableLinkTarget judges as read. */
+export function spelledCharacters(text: string): string {
   if (!text.includes('&')) return text
   let decoded = ''
   let from = 0
@@ -120,4 +141,98 @@ export function decodeCharacterReferences(text: string): string {
     from = reference.end
   }
   return decoded + text.slice(from)
+}
+
+/** `text` with each reference read as referenceText reads it. */
+export function decodeCharacterReferences(text: string, lineBreaks = false): string {
+  if (!text.includes('&')) return text
+  let decoded = ''
+  let from = 0
+  for (const reference of characterReferences(text)) {
+    decoded += text.slice(from, reference.start) + referenceText(reference, lineBreaks)
+    from = reference.end
+  }
+  return decoded + text.slice(from)
+}
+
+// A reference held as the code points it spells, in a spelling no grammar
+// reads as syntax and no entity-code pass reads (it holds no `#`).
+const REFERENCE_MARKER_RE = /ﬂ¤([0-9a-f]+(?:\.[0-9a-f]+)*)¶ß/g
+
+/** Where a display pass reads references as tokens: each span that may be
+ * one. readReferenceToken decides, by the one reader. */
+export const REFERENCE_TOKEN_RE = /&#?[0-9A-Za-z]+;/g
+
+/** A REFERENCE_TOKEN_RE span as referenceText reads it, or as written when
+ * the one reader reads no reference there (`&foo;`). */
+export function readReferenceToken(token: string, lineBreaks = false): string {
+  const reference = characterReferenceAt(token, 0)
+  return reference?.end === token.length ? referenceText(reference, lineBreaks) : token
+}
+
+/** `text` with each line break reference written as the field's own
+ * line-break token (`<br>`), for a display that reads its line breaks
+ * before its references. */
+export function lineBreakReferencesAs(text: string, lineBreak: string): string {
+  if (!text.includes('&')) return text
+  let written = ''
+  let from = 0
+  for (const reference of characterReferences(text)) {
+    if (reference.value !== '\n' && reference.value !== '\r') continue
+    written += text.slice(from, reference.start) + lineBreak
+    from = reference.end
+  }
+  return written + text.slice(from)
+}
+
+/** `text` with each reference held as a marker of what it spells, so a
+ * grammar that reads markers as plain text reads a reference as content and
+ * never as the syntax it spells; projectCharacterReferenceMarkers shows it
+ * once, after the grammar, as referenceText reads it. */
+export function toCharacterReferenceMarkers(text: string): string {
+  if (!text.includes('&')) return text
+  let marked = ''
+  let from = 0
+  for (const reference of characterReferences(text)) {
+    const points = [...reference.value].map(character => character.codePointAt(0)!.toString(16)).join('.')
+    marked += `${text.slice(from, reference.start)}ﬂ¤${points}¶ß`
+    from = reference.end
+  }
+  return marked + text.slice(from)
+}
+
+const markerValue = (points: string): string => String.fromCodePoint(...points.split('.').map(point => Number.parseInt(point, 16)))
+
+/** Markers shown as referenceText reads their references. */
+export function projectCharacterReferenceMarkers(text: string, lineBreaks = false): string {
+  return text.includes('ﬂ¤') ? text.replace(REFERENCE_MARKER_RE, (_marker, points: string) => {
+    const value = markerValue(points)
+    return value === '\n' || value === '\r' ? (lineBreaks ? '\n' : ' ') : value
+  }) : text
+}
+
+/** Markers spelled back as numeric references, for a report that quotes
+ * authored text. */
+export function characterReferenceMarkerSpelling(text: string): string {
+  return text.includes('ﬂ¤') ? text.replace(REFERENCE_MARKER_RE, (_marker, points: string) => points.split('.').map(point => `&#${Number.parseInt(point, 16)};`).join('')) : text
+}
+
+/** Text written for a reader that reads references (decodeCharacterReferences):
+ * an `&` that would start one written `&amp;`, and each control as
+ * writeControlReferences writes it, so the reader reads the text back. */
+export function writeReferenceText(text: string): string {
+  const escaped = text.includes('&') ? text.replace(/&/g, (amp, offset: number) => characterReferenceAt(text, offset) ? '&amp;' : amp) : text
+  return writeControlReferences(escaped)
+}
+
+// The characters no writer may emit unless the source held them raw: every
+// C0 control but tab, line feed and carriage return, DEL, and C1.
+const WRITTEN_CONTROL_RE = /[\x01-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g
+
+/** A writer's last step: each control a value holds, written as the numeric
+ * reference its reader reads back. A character no reference spells came
+ * from the source raw, and stays: NUL (`&#0;` reads as U+FFFD) and a C1
+ * control HTML reads otherwise (`&#128;` as `€`). */
+export function writeControlReferences(text: string): string {
+  return text.replace(WRITTEN_CONTROL_RE, character => C1_REPLACEMENTS.has(character.charCodeAt(0)) ? character : `&#${character.charCodeAt(0)};`)
 }

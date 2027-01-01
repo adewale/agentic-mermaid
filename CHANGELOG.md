@@ -398,6 +398,12 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **JSON admission reads only own data.** `validateSerializableRenderOptions`
+  and the configuration checks now apply the rule a registered family's parse
+  data already had: a value with a getter, a symbol key, a non-enumerable
+  property or a custom array property is reported instead of being read
+  through. JSON, parsed frontmatter and directives are unaffected.
+
 - **A Flowchart, Class or Gantt link target in double quotes is read as
   Mermaid 12.2.0 reads it: as written, with no escapes.** `click A href
   "a\\b"` links to `a\\b` (two backslashes) in the drawing, the actions
@@ -467,6 +473,67 @@ read **Breaking changes** before upgrading.
   them out. A reference after the header is the family's to read, as before.
   0 of the 657 real diagrams have a character reference on or before the
   header line.
+  In the body, a family's drawing now reads the authored lines its typed
+  parse reads, so a reference there is content on every surface and never
+  the syntax it spells (TRANS-20). GitGraph: `&#99;ommit`,
+  `commit id&#58;"base"` and `type:&#72;IGHLIGHT` are refused by the
+  drawing, the terminal text and the layout call as the typed parse and
+  verify refuse them, where the drawing used to read them as `commit`,
+  `id:` and `HIGHLIGHT`; a reference in a name, id, tag or message is read
+  once with the string's escapes (`\&amp;` stays `&amp;`), and written back
+  escaped where it would read as one.
+  Timeline: `2025 &#58; Alpha : Beta` is one period `2025 : Alpha` with the
+  event `Beta` on every surface, where the drawing read three texts; a
+  reference in a title, section, period or event shows its character in the
+  typed body and its written source too (`title R&amp;D` was written back as
+  `R#amp;amp;D` and drawn `R&amp;D`).
+  XYChart: `x-axis [Q1&#44; Q2, Q3]` has the two categories `Q1, Q2` and
+  `Q3` on every surface, where the drawing read three, and a reference in
+  unquoted text no longer ends a statement at its `;` (`title R&amp;D` was
+  kept as preserved source by the typed parse); verify still reports the
+  unquoted text Mermaid rejects. A literal reference in text is written
+  back as `#amp;` (`"x #amp;amp; y"`), so it reads back as written.
+  Gantt: a reference in a date, a format, task data or between statements
+  (`:a1&#44; 2026-01-05, 5d`, `dateFormat YYYY&#45;MM-DD`, `5d&#59; Review
+  …`) is content on every surface, so the schedule the drawing refused to
+  resolve is refused by the layout call and verify too, where the drawing
+  used to read it as the character's syntax; a title or section shows its
+  reference once, as a task label does. Block: `A&#91;"API"]` is one block
+  with that text on every surface, as the typed parse read it, where the
+  drawing read a `[` shape.
+  ER: the drawing reads the authored lines its typed parse reads, with a
+  character reference as content. A bare name holding one (`&#65; ||--o{ B`)
+  is drawn and verify reports `er_name_reference` (Mermaid rejects it),
+  where verify said it was preserved but not drawn; a reference in quoted
+  text shows its character once (`&eacute;` draws é, `&lt;br&gt;` draws the
+  text `<br>`, not a line break), and one in an attribute type or name reads
+  as its character, and is written back as authored (verify no longer reports
+  `varchar&#40;10&#41;` as content dropped). A bare name holds only references
+  the one reader reads: `A&foo;B` is refused, as Mermaid refuses it, where it
+  was drawn and reported as `er_name_reference`.
+  In every one of these families a reference to a control character or a
+  noncharacter refuses nothing, as Mermaid refuses none, where a Block label,
+  an XYChart, a Timeline and a Gantt task refused the whole diagram over one
+  (`&#9;` and `&#10;` included, which they used to draw). The typed body holds
+  the character; the drawing shows a tab as a space, a line break as a line
+  break where the field holds one (Timeline events, ER and Block labels) and
+  as a space elsewhere, another control as `?` and a noncharacter as U+FFFD,
+  as it shows one written raw. Every writer writes a control back as its
+  numeric reference, so its output holds no control its source did not: a
+  gitGraph `msg:"a&#27;[2Jb"` was written back with a raw escape sequence.
+  A `click` target in Flowchart, Class and Gantt is found as written and its
+  references read after, so `&quot;` in it is part of the target
+  (`href "https://x.y/?q=&quot;a&quot;"`), where it ended the target early
+  (the link was dropped, or cut at the reference, or Class refused the
+  diagram), and a target the check refuses is reported (LINK_NOT_DRAWN).
+  Flowchart: an id that a `;` makes an entity code of for Mermaid
+  (`&#32;A-->B`) is reported as an id Mermaid rejects
+  (`flowchart_non_letter_id`), and the body is kept as written. A `click`
+  target in double quotes that runs across lines is read as written, line
+  break included, and reported as not drawn (LINK_NOT_DRAWN), where it was
+  drawn with the break as `<br>`; a `"` inside an unquoted target no longer
+  opens a string that took the next line into the `click` statement
+  (`click A href https://a.b/"x` then `B-->C` lost the statement `B-->C`).
   A Sequence participant declared with an ID that cannot be written back
   (`participant B:start`, a colon pinned Mermaid rejects) is now refused by
   the drawing, the layout call and verify as the typed body refuses it, by
@@ -855,6 +922,14 @@ read **Breaking changes** before upgrading.
   as in MCP `verify`.
 
 ### Fixed
+
+- **A transparent stroke no longer widens a compound shape's frame.** A
+  cylinder, subroutine or double circle whose wide stroke is drawn in a
+  transparent palette colour counted that stroke as ink, so the SVG's
+  viewBox made room for it. `flowchart LR\n  A[(db)] --> B\n  style A
+  stroke-width:40px` with `{ border: 'transparent' }` was drawn in
+  `-40 -40 399.736452614 211` and is now drawn in `0 0 248 130.90625`.
+  Drawings of the real diagrams are unchanged.
 
 - **A registered family whose parse result cannot be read, or is malformed,
   is reported as a descriptor fault.** A `data`, `kind`, `family`, `ok` or

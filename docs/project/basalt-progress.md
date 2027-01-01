@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 09:30 UTC, by the integrator (owner's
+Updated 1 January 2027, about 11:05 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -42,7 +42,8 @@ the remaining lanes merge and the gates are measured again on the final head.
     routing allowance uses the same rule (R100-2). A layout can be redrawn when a
     first attempt fails: 4 real diagrams change under some options (CHANGELOG).
 - **Merged 1 January 2027, about 08:05 UTC (`basalt/settle-once` and
-  `basalt/paint-promotion` together; suite 22,150 pass, 0 fail; digest unchanged):**
+  `basalt/paint-promotion` together; suite 22,150 pass, 0 fail; digest unchanged over
+  real input):**
   - Decision 113(4): the CLI deadline supervisor, the MCP source executor and the
     preview worker each settle a request exactly once, under one shared scheduler
     property; `--output` is written in place and terminal colour survives the
@@ -50,7 +51,8 @@ the remaining lanes merge and the gates are measured again on the final head.
   - Basalt's writer resolves colours through the Scene's shared functions, so a
     render after verify returns the same public SVG as a cold one (owner's
     correctness document P0-1; review round 99; TRANS-21 records the Scene
-    adapter's unresolved paint).
+    adapter's unresolved paint). A compound shape's transparent wide stroke no
+    longer widens its viewBox (constructed input only; CHANGELOG, R101-1).
 - **Merged 1 January 2027, about 09:30 UTC (`basalt/codemode-reuse`; suite
   22,152 pass, 0 fail; digest unchanged):**
   - Decision 113(6): local Code Mode's verify keeps its layout, and a layout
@@ -59,11 +61,22 @@ the remaining lanes merge and the gates are measured again on the final head.
     1,924 real Code Mode steps placements and paint checks halve (3,849 to 1,926),
     library calls take about 0.75 of the time, and all five outputs are identical.
     Review round 103's two design findings fixed before merge.
+- **Merged 1 January 2027, about 10:20 UTC (`basalt/round-101`; suite 22,153
+  pass, 0 fail; digest unchanged):** review round 101's fixes (one JSON admission
+  rule with the copy outside the browser core, paint resolved on one path in
+  Basalt's writer, the transparent-stroke viewBox change in the CHANGELOG), and
+  the output cache shares an uncertified receipt frozen once instead of copying it
+  on every hit (beautiful-mermaid#25 repeat renders about 1.07x faster).
+- **Merged 1 January 2027, about 11:05 UTC (`basalt/reference-reading`; suite
+  22,247 pass, 0 fail; digest unchanged):** TRANS-20's first group. gitGraph,
+  Timeline, XYChart, Gantt, Block and ER read a character reference as content
+  through one reader; no control-character reference refuses a diagram; writers
+  write remaining controls back as `&#N;`; click targets are bounded in the
+  authored text before decoding (CI findings J, K, M1, M1b; review round 102's
+  five findings fixed before merge). Left: a `&#10;` in a Class link target, and
+  Block's typed body holds labels as written.
 - **Open lanes:**
-  - `basalt/reference-reading` (TRANS-20, with CI findings J, K, M1, M1b and the
-    Flowchart `&#32;` node): fixing pre-merge review round 102.
-  - `basalt/round-101` (review round 101 fixes, the output cache's shared
-    uncertified receipt and the browser-core admission split): done; merging.
+  - `basalt/finding-p` (CI finding P: verify reads the admitted options snapshot).
   - `basalt/route-own-end` (decision 114: beautiful-mermaid#25's E->H route).
 
 - **State at `basalt-backend` (decisions up to 97).**

@@ -12,6 +12,7 @@ import { parseStyleProps } from '../shared/style-props.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { stripTrailingComment, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { createErCreationFold, type ErPlacement } from './creation.ts'
+import { characterReferenceAt, characterReferences, decodeCharacterReferences, REFERENCE_TOKEN_RE } from '../shared/character-references.ts'
 import { decodeErText, erTextLabel, erTextContent, type ErQuotedTextReport, readErQuotedName, readErRelationLabel } from './text.ts'
 
 // Mermaid ER accepts ordinary names, numeric/decimal names, and fully quoted
@@ -21,7 +22,12 @@ import { decodeErText, erTextLabel, erTextContent, type ErQuotedTextReport, read
 // Mermaid's ER lexer takes every non-ASCII code unit as a name character
 // (`éx`, `x٣`, `一¼`, `a😀`), so astral characters count through their
 // surrogate halves.
-const ER_BARE_ENTITY_ID_SOURCE = String.raw`(?:[^\x00-\x7F]|[A-Za-z0-9_])(?:[^\x00-\x7F]|[\w.-])*(?!(?:[^\x00-\x7F]|[\w.-]))`
+// A character reference in a bare name is content (owner decision 110): it
+// is part of the name as written, and shows its character once. The grammar
+// takes each span that may be one; bareNameReferencesResolve keeps a name
+// only where the one reader (characterReferenceAt) reads each.
+const ER_NAME_REFERENCE_SOURCE = REFERENCE_TOKEN_RE.source
+const ER_BARE_ENTITY_ID_SOURCE = String.raw`(?:[^\x00-\x7F]|[A-Za-z0-9_]|${ER_NAME_REFERENCE_SOURCE})(?:[^\x00-\x7F]|[\w.-]|${ER_NAME_REFERENCE_SOURCE})*(?!(?:[^\x00-\x7F]|[\w.-]))`
 // A quoted name as the lexer hands it over. A `\"` stays inside the token, and
 // readErQuotedName reads it as `"` (Mermaid ER quoted text has no escapes).
 const ER_QUOTED_NAME_SOURCE = String.raw`"(?:\\.|[^"\\])*"`
@@ -58,11 +64,19 @@ export interface ParsedErEntityReference {
   quoted?: true
 }
 
+/** A bare name's `&`s each start a reference the one reader resolves
+ * (characterReferenceAt); `A&foo;B` is no name. */
+function bareNameReferencesResolve(name: string): boolean {
+  if (name.startsWith('"')) return true
+  for (let at = name.indexOf('&'); at >= 0; at = name.indexOf('&', at + 1)) if (characterReferenceAt(name, at) === undefined) return false
+  return true
+}
+
 /** Shared renderer/agent grammar for bare and aliased ER entity references.
  * `report` hears quoted text Mermaid rejects (src/er/text.ts). */
 export function parseErEntityReference(value: string, report?: ErQuotedTextReport): ParsedErEntityReference | null {
   const match = value.trim().match(ER_ENTITY_REFERENCE_RE)
-  if (!match) return null
+  if (!match || !bareNameReferencesResolve(match[1]!)) return null
   const id = match[1]!.startsWith('"') ? readErQuotedName(match[1]!, 'ER entity name', report) : match[1]!
   const alias = match[2] !== undefined ? readErQuotedName(match[2], 'ER entity alias', report) : match[3]?.trim()
   return {
@@ -77,13 +91,20 @@ export function parseErEntityReference(value: string, report?: ErQuotedTextRepor
  * quoted name is text (`"Entity<br>Name"`); a bare name is drawn as written. */
 export function erEntityDisplayText(id: string, alias: string | undefined): Pick<ErEntity, 'label' | 'labelContent'> {
   if (alias !== undefined) return erTextLabel(alias, true)
-  return ER_ENTITY_ID_RE.test(id) ? { label: id } : erTextLabel(id, true)
+  // A name holding a reference is text, as a quoted one is.
+  return ER_ENTITY_ID_RE.test(id) && !id.includes('&') ? { label: id } : erTextLabel(id, true)
+}
+
+/** A bare name that holds a character reference, which Mermaid rejects
+ * there. */
+export function erNameHoldsReference(reference: ParsedErEntityReference): boolean {
+  return !reference.quoted && reference.id.includes('&')
 }
 
 /** Shared renderer/agent grammar for a plain ER entity identifier. */
 export function parseErEntityId(value: string): string | null {
   const id = value.trim()
-  return ER_ENTITY_ID_RE.test(id) ? id : null
+  return ER_ENTITY_ID_RE.test(id) && bareNameReferencesResolve(id) ? id : null
 }
 
 /** Mermaid's `class id,id name,name` lists share one bounded lexer on both paths. */
@@ -473,7 +494,9 @@ function erAttribute(type: string, name: string, keys: ErAttribute['keys'], quot
   // A quoted comment may hold <br> tags and entity codes.
   const comment = quoted === undefined ? undefined : decodeErText(normalizeBrTags(quoted))
   const commentContent = quoted === undefined ? undefined : erTextContent(quoted, comment!, true)
-  return { type: word(type), name: word(name), keys, comment, ...(commentContent ? { commentContent } : {}) }
+  // A character reference in a word is content (owner decision 110): it
+  // reads as the character it names.
+  return { type: decodeCharacterReferences(word(type)), name: decodeCharacterReferences(word(name)), keys, comment, ...(commentContent ? { commentContent } : {}) }
 }
 
 /** Whether an attribute's keys form Mermaid's key list, parted by commas
@@ -1141,7 +1164,9 @@ function readMermaidErAttribute(line: string): ErAttribute | null {
  * other text is kept as written.
  */
 export function portableErAttributeText(text: string): string {
-  if (readMermaidErAttribute(text)) return text
+  // A reference is content: respelling its attribute would write the
+  // characters it spells (`varchar&#40;10&#41;` as `varchar(10)`).
+  if (readMermaidErAttribute(text) || characterReferences(text).length > 0) return text
   const generous = parseErAttribute(text)
   if (!generous) return text
   const comment = (text.match(/^\S+\s+\S+\s+(.+)$/)?.[1] ?? '').match(/"[^"]*"/)?.[0]

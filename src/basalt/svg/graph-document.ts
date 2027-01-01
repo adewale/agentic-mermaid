@@ -18,7 +18,7 @@ import { drawingHeaderFields, type DrawingFactory, type GraphConnectorRecipe, ty
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
 import { directPaintOccurrenceMatrix, leafPaintBounds, retainUnmeasuredPaintText, shapePaints, type DirectPaintReadSource, type PaintGeometryRead, type ScenePaintGeometryInspection, type UnmeasuredPaintText } from '../../scene/inspection.ts'
 import type { ConnectorContourSemantics, ConnectorMark, ConnectorStroke, Geometry, MarkerDescriptor, MarkPaint, SceneDoc, SceneOwner, SceneRole, SceneTransform } from '../../scene/ir.ts'
-import { connector as sceneConnector, writtenColours, writtenConnectorFields, writtenMarks, writtenPaint as writtenMarkPaint, writtenPoint, writtenShapeFields, writtenTextFields } from '../../scene/marks.ts'
+import { connector as sceneConnector, writtenColours, writtenConnectorFields, writtenMarks, writtenPaint as writtenMarkPaint, writtenPoint, writtenTextFields } from '../../scene/marks.ts'
 import { imageLandscapePathLiteral, roundedHeaderPathLiteral, squareHeaderPathLiteral, type NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
 import { PaintLayoutCertificationError, type PaintLabelVisitor, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
@@ -253,10 +253,13 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
    * child: its summary paint is the source's, and each piece keeps its own. */
   const shape = (source: ShapeFields, box?: number): Mark => {
     if (source.transform) refuse()
-    const fields = writtenShapeFields(source, colour), { id, role, owner, geometry } = fields, className = fields.attributes?.className
-    if (geometry.kind !== 'compound') return shapeMark(id, role, owner, geometryPiece(geometry, fields.paint, id, role, className, box))
-    const pieces = geometry.children.map((child, at) => geometryPiece(child, fields.childPaints?.[at] ?? fields.paint, at ? undefined : id, role, at ? undefined : className, at ? undefined : box))
-    return compoundMark(id, role, owner, pieces, geometry.children.map(child => Object.keys(child)), fields.paint)
+    // Only the colours need this document's spelling: geometryPiece writes
+    // the numbers.
+    const { id, role, owner, geometry } = source, className = source.attributes?.className
+    const paint = writtenMarkPaint(source.paint, colour), childPaints = source.childPaints?.map(each => writtenMarkPaint(each, colour))
+    if (geometry.kind !== 'compound') return shapeMark(id, role, owner, geometryPiece(geometry, paint, id, role, className, box))
+    const pieces = geometry.children.map((child, at) => geometryPiece(child, childPaints?.[at] ?? paint, at ? undefined : id, role, at ? undefined : className, at ? undefined : box))
+    return compoundMark(id, role, owner, pieces, geometry.children.map(child => Object.keys(child)), paint)
   }
   type TextFields = Parameters<DrawingFactory<Token>['text']>[0]
   const text = (source: TextFields): Mark => {
@@ -360,9 +363,10 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     return found.written
   }
   /** The Scene's connector, spelled as this document writes it: its colours
-   * through the palette and its markers as their definitions are written. */
-  const spelled: Pick<DrawingFactory<ConnectorMark>, 'connector'> = { connector: ({ markers, ...fields }) => sceneConnector(writtenConnectorFields({ ...fields,
-    ...(markers ? { markers: { ...(markers.start ? { start: defined(markers.start) } : {}), mid: (markers.mid ?? []).map(marker => defined(marker)!), ...(markers.end ? { end: defined(markers.end) } : {}) } } : {}) }, colour)) }
+   * through the palette and its markers as their definitions are written,
+   * which already hold this document's colours. */
+  const spelled: Pick<DrawingFactory<ConnectorMark>, 'connector'> = { connector: ({ markers, ...fields }) => sceneConnector({ ...writtenConnectorFields(fields, colour),
+    ...(markers ? { markers: { ...(markers.start ? { start: defined(markers.start) } : {}), mid: (markers.mid ?? []).map(marker => defined(marker)!), ...(markers.end ? { end: defined(markers.end) } : {}) } } : {}) }) }
   /** A connector's stroke as this document writes it, with the defaults the
    * Scene's connector takes for a paint that names none. */
   const writtenStroke = (color: string, width: string, dash: string | undefined): ConnectorStroke => ({ color: colour(color), width, ...(dash === undefined ? {} : { dash: { array: dash } }), lineCap: 'butt', lineJoin: 'miter', miterLimit: 4, nonScaling: false })

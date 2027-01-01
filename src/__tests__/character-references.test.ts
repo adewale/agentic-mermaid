@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { decodeHTMLStrict } from 'entities/decode'
 
-import { characterReferenceAt, characterReferences, decodeCharacterReferences } from '../shared/character-references.ts'
+import { characterReferenceAt, characterReferences, spelledCharacters } from '../shared/character-references.ts'
 
 // The specification, written independently of the state machine: the
 // leftmost-longest reading of the reference grammar, each match spelling what
@@ -50,7 +50,7 @@ describe('character references', () => {
       // reference remains for a grammar to read, and every other character a
       // grammar reads is the author's.
       if (characterReferences(protectedText).length > 0 || protectedText.replaceAll(MARK, '') !== text.replace(SPEC, match => decodeHTMLStrict(match) === match ? match : '')) failures.push(`${JSON.stringify(text)}: protected as ${JSON.stringify(protectedText)}`)
-      if (decodeCharacterReferences(text) !== specDecode(text)) failures.push(`${JSON.stringify(text)}: decodes to ${JSON.stringify(decodeCharacterReferences(text))}, not ${JSON.stringify(specDecode(text))}`)
+      if (spelledCharacters(text) !== specDecode(text)) failures.push(`${JSON.stringify(text)}: decodes to ${JSON.stringify(spelledCharacters(text))}, not ${JSON.stringify(specDecode(text))}`)
       if (failures.length > 5) break
     }
     expect(failures).toEqual([])
@@ -71,7 +71,7 @@ describe('character references', () => {
     ['&foo; &ampx; &#65 &#x; &#;', '&foo; &ampx; &#65 &#x; &#;'],
     ['#35; #quot;', '#35; #quot;'],
   ])('%j spells %j', (text, value) => {
-    expect(decodeCharacterReferences(text)).toBe(value)
+    expect(spelledCharacters(text)).toBe(value)
     expect(specDecode(text)).toBe(value)
   })
 })

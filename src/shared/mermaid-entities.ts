@@ -29,10 +29,9 @@ const ENTITY_CODE_RE = /#\w+;/g
 /** Upstream's markers: `ﬂ°°123¶ß` (digits) or `ﬂ°name¶ß`. */
 export const ENTITY_MARKER_RE = /ﬂ°°(\d+)¶ß|ﬂ°(\w+)¶ß/g
 
-/** The five names XML defines. Every other name resolves only through the HTML5 table. */
-export const XML_NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
-  ['amp', '&'], ['apos', "'"], ['gt', '>'], ['lt', '<'], ['quot', '"'],
-])
+import { characterReferenceAt } from './character-references.ts'
+
+export { XML_NAMED_ENTITIES } from './character-references.ts'
 
 /**
  * Upstream's first `encodeEntities` step, per physical line: strip the last
@@ -127,8 +126,12 @@ const WORD_RE = /\w/
  * Upstream's prepass turns every entity into a marker before any grammar
  * runs, so an entity spelling never reintroduces a reserved character.
  * Terminal controls cannot be reserved: projection refuses their entities.
+ *
+ * With `references`, for a reader that reads a character reference as
+ * content and shows it once (owner decision 110), an `&` that would start
+ * one (`&amp;`, `&#38;`, `&#x26;`) is written `#amp;` too.
  */
-export function encodeMermaidEntities(text: string, reserved = ''): string {
+export function encodeMermaidEntities(text: string, reserved = '', references = false): string {
   const reservedSet = new Set(reserved)
   for (const character of reservedSet) {
     const code = character.codePointAt(0)!
@@ -147,11 +150,22 @@ export function encodeMermaidEntities(text: string, reserved = ''): string {
     while (literal(next) !== undefined && WORD_RE.test(literal(next)!)) next++
     return next > index + 1 && literal(next) === ';'
   }
+  // Does the unreserved run after `&` at `index` read as a reference, as
+  // the one reader (characterReferenceAt) reads it?
+  const startsCharacterReference = (index: number): boolean => {
+    let run = '&'
+    for (let next = index + 1; literal(next) !== undefined && run.length < 40; next++) {
+      run += literal(next)
+      if (literal(next) === ';') break
+    }
+    return characterReferenceAt(run, 0) !== undefined
+  }
   let out = ''
   for (let index = 0; index < characters.length; index++) {
     const character = characters[index]!
     if (reservedSet.has(character)) out += entityFor(character)
     else if (character === '#' && startsEntityCode(index)) out += entityFor('#')
+    else if (references && character === '&' && startsCharacterReference(index)) out += entityFor('&')
     else if ((character === 'ﬂ' && literal(index + 1) === '°') || (character === '¶' && literal(index + 1) === 'ß')) out += entityFor(character)
     else if (character === '%' && characters[index - 1] === '%' && literal(index + 1) === '{') out += entityFor(character)
     else out += character

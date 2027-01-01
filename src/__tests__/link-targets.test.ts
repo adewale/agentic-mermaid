@@ -9,6 +9,7 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { decodeHTML, decodeXML } from 'entities'
+import { decodeHTMLStrict } from 'entities/decode'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { collectActionRecords } from '../agent/analyze.ts'
 import { parseRegisteredMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
@@ -21,9 +22,10 @@ type Carrier = {
   name?: string
   source: (target: string) => string
   /** The link the drawing reads for a plain target (no reference that reads
-   * as a quote, line break or space, and no quote): the render view reads XML
-   * references before the Flowchart, Gantt and Kanban grammars (Kanban's
-   * config included), Class and Sequence read them in their statements (a
+   * as a quote, line break or space, and no quote): Flowchart, Swimlane,
+   * Class and Gantt find a target's bounds as written and then read its
+   * references; the render view reads XML references before the Kanban
+   * grammar (its config included), Sequence reads them in its statements (a
    * Sequence `#` stays as its author spelled it), C4 reads Mermaid's entity
    * codes in its arguments, and Sequence's `link` and C4 trim the target.
    * Absent for a carrier whose target ends at a space (unquoted), which only
@@ -37,19 +39,23 @@ type Carrier = {
 }
 
 const decoded = (target: string): string => decodeXML(target)
+// A target whose bounds are found as written, then read by the reference
+// grammar (the HTML5 names included), as the specification decodes it.
+const REFERENCE = /&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g
+const spelled = (target: string): string => target.replace(REFERENCE, match => decodeHTMLStrict(match))
 // Sequence spells a reference XML does not define as Mermaid's entity code.
 const sequenceDecoded = (target: string): string => decodeXML(target).replace(/&(\w+);/g, '#$1;')
 const CARRIERS: readonly Carrier[] = [
-  { family: 'flowchart', source: target => `flowchart TD\n  A --> B\n  click A href "${target}"`, link: decoded, spelling: 'double' },
+  { family: 'flowchart', source: target => `flowchart TD\n  A --> B\n  click A href "${target}"`, link: spelled, spelling: 'double' },
   { family: 'flowchart', name: 'flowchart unquoted', source: target => `flowchart TD\n  A --> B\n  click A href ${target}`, spelling: 'bare' },
-  { family: 'class', source: target => `classDiagram\n  class A\n  click A href "${target}"`, link: decoded, spelling: 'double' },
+  { family: 'class', source: target => `classDiagram\n  class A\n  click A href "${target}"`, link: spelled, spelling: 'double' },
   // Swimlane and Agentflow read Flowchart's click grammar with their own drawing.
-  { family: 'swimlane', source: target => `swimlane-beta LR\n  subgraph L\n    A --> B\n  end\n  click A href "${target}"`, link: decoded, spelling: 'double' },
+  { family: 'swimlane', source: target => `swimlane-beta LR\n  subgraph L\n    A --> B\n  end\n  click A href "${target}"`, link: spelled, spelling: 'double' },
   // Agentflow's render view reads no reference before its grammar, so the link is the target as written.
   { family: 'agentflow', source: target => `agentflow-beta LR\n  A --> B\n  click A href "${target}"`, link: target => target, spelling: 'double' },
-  { family: 'gantt', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href "${target}"`, link: decoded, spelling: 'double' },
+  { family: 'gantt', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href "${target}"`, link: spelled, spelling: 'double' },
   // Mermaid reads only a double-quoted Gantt target; ours reads a single-quoted one too.
-  { family: 'gantt', name: 'gantt single-quoted', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href '${target}'`, link: decoded, spelling: 'single' },
+  { family: 'gantt', name: 'gantt single-quoted', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href '${target}'`, link: spelled, spelling: 'single' },
   { family: 'gantt', name: 'gantt unquoted', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href ${target}`, spelling: 'bare' },
   { family: 'kanban', source: target => `---\nconfig:\n  kanban:\n    ticketBaseUrl: '${target}#TICKET#'\n---\nkanban\n  col[Todo]\n    t1[Task]@{ ticket: X1 }`, link: target => `${decoded(target)}X1` },
   // A numeric ticket is a ticket: the card shows it, and its link carries it.
@@ -258,6 +264,59 @@ describe('a link target spelled as Mermaid does not read it', () => {
   })
 })
 
+// A `click` string opens where a word begins, and runs across lines as
+// written: Mermaid reads the target `"a⏎b"` with its line break, which
+// drawableLinkTarget refuses (reported, kept by the writer). A `"` inside an
+// unquoted target opens none, so the next line is its own statement.
+const TARGET_LINES: Array<[name: string, source: string, href: string | undefined, edges: string[]]> = [
+  ['a quoted target across lines', 'flowchart LR\nD-->E\nclick D href "direction LR\nhttps://www.github.com"', 'direction LR\nhttps://www.github.com', ['D->E']],
+  ['an unquoted target holding a quote', 'flowchart LR\nA-->B\nclick A href https://a.b/"o="x\nB-->C', undefined, ['A->B', 'B->C']],
+  ['an unquoted target ending in a quote', 'flowchart LR\nA-->B\nclick A href https://a.b/"x\nB-->C', undefined, ['A->B', 'B->C']],
+]
+
+describe('a link target is read on the lines it is written on', () => {
+  for (const [name, source, href, edges] of TARGET_LINES) test(name, () => {
+    const svg = renderMermaidSVG(source)
+    expect([...svg.matchAll(/data-id="([^"]*-&gt;[^"]*)"/g)].map(match => decodeXML(match[1]!))).toEqual(edges)
+    expect(dataHrefs(svg)).toEqual([])
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(`${name} parse failed: ${JSON.stringify(parsed.error)}`)
+    expect(hrefRecords(parsed.value).map(record => [record.href, record.security])).toEqual(href === undefined ? [] : [[href, 'unsafe']])
+    expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'LINK_NOT_DRAWN' ? [warning.href] : [])).toEqual(href === undefined ? [] : [href])
+    const reread = parseRegisteredMermaid(serializeMermaid(parsed.value))
+    expect(reread.ok ? hrefRecords(reread.value).map(record => record.href) : 'refused').toEqual(href === undefined ? [] : [href])
+  })
+})
+
+// A target's bounds are found as written, and then its references read:
+// a reference that spells `"` is content, never the quote that ends the
+// target, and a target the check refuses is reported, not dropped.
+const QUOTED_TARGETS: Array<[target: string, href: string, drawn: boolean]> = [
+  ['https://x.y/?q=&quot;a&quot;', 'https://x.y/?q="a"', true],
+  ['https://x.y/&quot; onmouseover=&quot;x', 'https://x.y/" onmouseover="x', true],
+  ['https://x.y/&#10;z', 'https://x.y/\nz', false],
+]
+const QUOTED_CARRIERS: Array<[family: string, source: (target: string) => string]> = [
+  ['flowchart', target => `flowchart TD\n  a1 --> B\n  click a1 href "${target}"`],
+  ['class', target => `classDiagram\n  class a1\n  click a1 href "${target}"`],
+  ['gantt', target => `${GANTT}  Build :a1, 2024-01-02, 1d\n  click a1 href "${target}"`],
+]
+
+describe('a reference in a link target is content', () => {
+  // Class reads a line break reference before its statements (its render
+  // view), so that target ends its line: not covered here.
+  for (const [family, source] of QUOTED_CARRIERS) for (const [target, href, drawn] of QUOTED_TARGETS) if (family !== 'class' || !target.includes('&#10;')) test(`${family}: ${JSON.stringify(target)}`, () => {
+    const text = source(target)
+    const parsed = parseRegisteredMermaid(text)
+    if (!parsed.ok) throw new Error(`${family} parse failed: ${JSON.stringify(parsed.error)}`)
+    expect(hrefRecords(parsed.value).map(record => [record.href, record.security])).toEqual([[href, drawn ? 'safe' : 'unsafe']])
+    expect(dataHrefs(renderMermaidSVG(text))).toEqual(drawn ? [href] : [])
+    expect(verifyMermaid(text).warnings.flatMap(warning => warning.code === 'LINK_NOT_DRAWN' ? [warning.href] : [])).toEqual(drawn ? [] : [href])
+    const reread = parseRegisteredMermaid(serializeMermaid(parsed.value))
+    expect(reread.ok ? hrefRecords(reread.value).map(record => record.href) : 'refused').toEqual([href])
+  })
+})
+
 // verify names the authored line of every warning: a link not drawn is
 // reported on the line that wrote it, after comments, blank lines and front
 // matter, whether the body is typed or kept as written.
@@ -300,13 +359,24 @@ describe('an edit never writes a link target Mermaid cannot spell', () => {
     expect(serializeMermaid(edited.value).split('\n').map(line => line.trim()).filter(line => /^click\s/.test(line))).toEqual(['click C href "https://example.com"'])
     expect(spellingWarnings(edited.value)).toEqual([])
   })
-  test('the writer refuses a target holding a double quote', () => {
-    for (const source of ['flowchart TD\n  A --> B\n  click A href "x"', 'classDiagram\n  class A\n  link A "x"']) {
+  // A Flowchart body holds its target as written, where no `"` can stand;
+  // a Class body holds it read, and writes a quote as the reference it
+  // reads back from.
+  test('the writer refuses a Flowchart target holding a double quote, and writes a Class one as a reference', () => {
+    for (const [source, written] of [['flowchart TD\n  A --> B\n  click A href "x"', undefined], ['classDiagram\n  class A\n  link A "x"', 'click A href "a&quot;b"']] as const) {
       const parsed = parseRegisteredMermaid(source)
       if (!parsed.ok) throw new Error('parse failed')
       const body = structuredClone(parsed.value.body) as { graph?: { nodes: Map<string, { href?: string }> }; classes?: Array<{ href?: string }> }
       for (const entry of body.graph?.nodes.values() ?? body.classes ?? []) if (entry.href !== undefined) entry.href = 'a"b'
-      expect(() => serializeMermaid({ ...parsed.value, body } as ParsedDiagram)).toThrow('double quote')
+      const edited = { ...parsed.value, body } as ParsedDiagram
+      if (written === undefined) {
+        expect(() => serializeMermaid(edited)).toThrow('double quote')
+        continue
+      }
+      const output = serializeMermaid(edited)
+      expect(output.split('\n').map(line => line.trim()).filter(line => /^click\s/.test(line))).toEqual([written])
+      const reread = parseRegisteredMermaid(output)
+      expect(reread.ok ? hrefRecords(reread.value).map(record => record.href) : 'refused').toEqual(['a"b'])
     }
   })
 })
