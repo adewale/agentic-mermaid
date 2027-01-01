@@ -421,7 +421,6 @@ const descriptorData = Object.freeze({
   "example": "C4Context\n  Person(user, \"Customer\")\n  System(api, \"API\", \"Serves requests\")\n  Rel(user, api, \"Uses\", \"HTTPS\")"
 } as const),
   detect: familyDetection.detectsC4Family,
-  detectLoose: familyDetection.detectsC4FamilyLoose,
 })
 
 export default descriptorData

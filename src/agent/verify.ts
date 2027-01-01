@@ -48,9 +48,9 @@ import { builtinFamilyMetadata, extractLabelsGeneric, getFamily } from './famili
 import { detectsFlowchartFamily, familyRoutingRevision } from '../shared/family-router.ts'
 import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact, retainVerifiedLayout } from './family-layouts.ts'
-import { flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
+import { flowchartLinkSpellingWarnings, flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { subgraphsFollowingParentDirection } from '../flowchart/subgraph-direction.ts'
-import { accessibilityColonWarnings, headerSeparatorWarnings, mermaidCleanupWarnings } from './cleanup-warnings.ts'
+import { accessibilityColonWarnings, mermaidCleanupWarnings } from './cleanup-warnings.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
 import { hasCompleteRectangle, projectedOutlineLengths } from '../flowchart-shape-style.ts'
 import { authoredNodeFontFamily } from '../shared/authored-font.ts'
@@ -74,6 +74,7 @@ import { DEFAULT_LABEL_CHAR_CAP, WARNING_SEVERITY } from './types.ts'
 import type { PositionedC4Diagram } from '../basalt/families/c4/layout.ts'
 import { c4DiagnosticMessage } from '../c4/parser.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
+import { linkNotDrawnWarnings } from './analyze.ts'
 
 function familyConfigShapeWarnings(d: ValidDiagram): LayoutWarning[] {
   const roots: unknown[] = [d.meta.frontmatter, ...d.meta.initDirectives.map(directive => directive.parsed)]
@@ -216,9 +217,10 @@ function verifyMermaidInternal(input: ParsedDiagram | string, opts: VerifyOption
   // Capture source evidence before any config/layout/render early return.
   // Result branches and diagnostic suppression cannot revoke an observed loss.
   const sourceEvidence = parsed.ok ? [...commentLossWarnings(parsed.value), ...roundtripFaithfulnessWarnings(parsed.value)] : []
+  const links = parsed.ok ? linkNotDrawnWarnings(parsed.value) : []
   const result = verifyParsedMermaid(input, opts, parsed, shared)
   const suppressed = new Set(opts.suppress ?? [])
-  const warnings = dedupedConcat(result.warnings, sourceEvidence.filter(warning => !suppressed.has(warning.code)))
+  const warnings = dedupedConcat(result.warnings, [...sourceEvidence, ...links].filter(warning => !suppressed.has(warning.code)))
   const suppressedErrors = (opts.suppress ?? []).some(code => WARNING_SEVERITY[code] === 'error')
   const renderFailed = warnings.some(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR')
   return { ...result, warnings, checks: {
@@ -238,10 +240,14 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
     // and a wrapper that does not normalize leaves no body to read.
     // Suppressing the finding cannot make a source that does not parse verify.
     const code = parsed.error[0]?.code
-    const flowchart = typeof input === 'string' && code !== 'INVALID_FRONTMATTER' && code !== 'CONFIG_REJECTED' && detectsFlowchartFamily(normalizeMermaidSource(input).firstLine)
+    // A source the normalizer refused (frontmatter, config, a reference in
+    // the header, words a header does not take) has no body for these lints
+    // to read.
+    const admitted = typeof input === 'string' && code !== 'INVALID_FRONTMATTER' && code !== 'CONFIG_REJECTED' && code !== 'REFERENCE_AS_SYNTAX' && code !== 'HEADER_WORDS_NOT_TAKEN'
+    const flowchart = admitted && detectsFlowchartFamily(normalizeMermaidSource(input).firstLine)
     const sourceWarnings = [
       ...(flowchart ? flowchartUnsupportedSyntaxWarnings(input) : []),
-      ...(typeof input === 'string' && code !== 'INVALID_FRONTMATTER' && code !== 'CONFIG_REJECTED' ? mermaidCleanupWarnings(input) : []),
+      ...(admitted ? mermaidCleanupWarnings(input) : []),
     ]
     return { ...finalize([parseFailureWarning(parsed.error), ...sourceWarnings], emptyRenderedLayout('flowchart'), opts), ok: false }
   }
@@ -596,7 +602,7 @@ function cleanupWarningsForDiagram(d: ParsedDiagram, authored?: string): LayoutW
     message: 'Directive closing delimiters must be contiguous in pinned Mermaid. Our reading repairs the separated close; canonical serialization emits }%%.',
   })
   const cleanup = sourceCleanup(d.source)
-  if (cleanup) return [...wrapperWarnings, ...headerSeparatorWarnings(cleanup), ...accessibilityColonWarnings(cleanup, d.kind), ...mermaidCleanupWarnings(cleanup)]
+  if (cleanup) return [...wrapperWarnings, ...accessibilityColonWarnings(cleanup, d.kind), ...mermaidCleanupWarnings(cleanup)]
   if (authored !== undefined) return [...wrapperWarnings, ...mermaidCleanupWarnings(authored)]
   return [...wrapperWarnings, ...mermaidCleanupWarnings(d.canonicalSource).map(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.line !== undefined
     ? { ...warning, line: authoredLineForCanonical(d.source, warning.line) } : warning)
@@ -898,7 +904,7 @@ function verifyStructure(parsed: ParsedDiagram, opts: VerifyOptions, positioned:
 
   const d = parsed as ValidDiagram
   const familySourceWarnings =
-    d.kind === 'flowchart' ? dedupedConcat(dedupedConcat(atAuthoredLines(flowchartUnsupportedSyntaxWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)), flowchartShapeSubstitutionWarnings(d)), flowchartSubgraphDirectionWarnings(d)) : d.kind === 'quadrant' ? quadrantInertStyleWarnings(d) : d.kind === 'treemap' ? treemapNumericExtensionWarnings(d) : []
+    d.kind === 'flowchart' ? dedupedConcat(dedupedConcat(atAuthoredLines(flowchartUnsupportedSyntaxWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)), flowchartShapeSubstitutionWarnings(d)), flowchartSubgraphDirectionWarnings(d)) : d.body.kind === 'swimlane' || d.body.kind === 'agentflow' ? atAuthoredLines(flowchartLinkSpellingWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)) : d.kind === 'quadrant' ? quadrantInertStyleWarnings(d) : d.kind === 'treemap' ? treemapNumericExtensionWarnings(d) : []
   const sourceWarnings = dedupedConcat(familySourceWarnings, upstreamRejectedSyntaxWarnings(d, authored))
   // Grammar comment metadata is absent from canonical grammar lines. Diagnose
   // the semantic portability boundary even after source comment cleanup.

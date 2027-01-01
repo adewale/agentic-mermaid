@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
-import type { BoxInput, EllipseInput, GeometryCheckpoint, GeometryUnit, GeometryView, PathInput, PointInput } from '../basalt/core/geometry.ts'
+import type { BoxInput, BoxRole, EllipseInput, GeometryCheckpoint, GeometrySlab, GeometryUnit, GeometryView, PathInput, PointInput, PointRole } from '../basalt/core/geometry.ts'
+import { BasaltInvariantError } from '../basalt/invariant-error.ts'
 import { createIdentityTable } from '../basalt/core/ids.ts'
 import { createSpatialIndex } from '../basalt/core/index.ts'
 import { createGeometrySlab } from '../basalt/core/slab.ts'
@@ -310,34 +311,80 @@ describe('Basalt ordered query bounds', () => {
   })
 })
 
-test('transaction traces match an ordinary row model through growth, nested commits and rollback', () => {
-  const operation = fc.record({ kind: fc.constantFrom('box', 'point', 'path', 'set-box', 'set-point', 'set-path', 'ellipse', 'set-ellipse', 'begin', 'commit', 'rollback'), a: fc.integer({ min: 0, max: 50 }), x: fc.integer({ min: -500, max: 500 }), y: fc.integer({ min: -500, max: 500 }), width: fc.integer({ min: 0, max: 100 }), height: fc.integer({ min: 0, max: 100 }) })
-  fc.assert(fc.property(fc.constantFrom<GeometryUnit>('layout-grid', 'raw-pixel', 'cell'), fc.array(operation, { maxLength: 150 }), (unit, operations) => {
-    const slab = createGeometrySlab(unit, identities())
-    let model: ReturnType<typeof rows> = { boxes: [], points: [], paths: [], ellipses: [] }
-    const frames: Array<{ token: GeometryCheckpoint; rows: typeof model }> = []
-    for (const op of operations) {
-      const priorRevision = slab.revision, scale = unit === 'raw-pixel' ? 0.01 : 1
-      const box: BoxInput = { owner: op.a % 4, role: op.a % 2 ? 'label' : 'node', ...rectangleFromEdges(op.x * scale, op.y * scale, (op.x + op.width) * scale, (op.y + op.height) * scale) }
-      const ellipse: EllipseInput = { owner: op.a % 4, cx: op.x * scale, cy: op.y * scale, rx: op.width * scale, ry: op.height * scale }
-      const point: PointInput = { owner: op.a % 4, role: op.a % 2 ? 'port' : 'route', x: op.x * scale, y: op.y * scale }
-      const start = op.a % (model.points.length + 1), path: PathInput = { owner: 3, pointStart: start, pointCount: model.points.length - start }
-      switch (op.kind) {
-        case 'box': slab.appendBox(box); model.boxes.push(box); break
-        case 'ellipse': slab.appendEllipse(ellipse); model.ellipses.push(ellipse); break
-        case 'set-ellipse': if (model.ellipses.length) { const at = op.a % model.ellipses.length; slab.setEllipse(at, ellipse); model.ellipses[at] = ellipse } break
-        case 'point': slab.appendPoint(point); model.points.push(point); break
-        case 'path': slab.appendPath(path); model.paths.push(path); break
-        case 'set-box': if (model.boxes.length) { const at = op.a % model.boxes.length; slab.setBox(at, box); model.boxes[at] = box } break
-        case 'set-point': if (model.points.length) { const at = op.a % model.points.length; slab.setPoint(at, point); model.points[at] = point } break
-        case 'set-path': if (model.paths.length) { const at = op.a % model.paths.length; slab.setPath(at, path); model.paths[at] = path } break
-        case 'begin': frames.push({ token: slab.checkpoint(), rows: structuredClone(model) }); break
-        case 'commit': if (frames.length) slab.commit(frames.pop()!.token); break
-        case 'rollback': if (frames.length) { const frame = frames.pop()!; slab.rollback(frame.token); model = frame.rows } break
+// The slab against an ordinary row model with a stack of open checkpoints,
+// each holding the rows it opened on. A checkpoint closes innermost first:
+// closing any other, an enclosing one or one already closed, throws and
+// changes nothing. A revision names one state: a revision seen again is the
+// rows it was first seen with.
+type SlabModel = { rows: ReturnType<typeof rows> & { active: number[] }; open: Array<{ token: GeometryCheckpoint; rows: SlabModel['rows'] }>; closed: GeometryCheckpoint[]; revisions: Map<number, string> }
+type SlabReal = GeometrySlab<GeometryUnit>
+type SlabCommand = fc.Command<SlabModel, SlabReal>
+test('transaction traces match a row model with a checkpoint stack through growth, nested commits and rollback', () => {
+  // Hundredths, so raw-pixel operands are not all integers.
+  const coordinate = fc.integer({ min: -50_000, max: 50_000 }).map(value => value / 100), size = fc.nat({ max: 10_000 }).map(value => value / 100), index = fc.nat({ max: 50 })
+  const box = fc.record({ owner: fc.nat({ max: 3 }), role: fc.constantFrom<BoxRole>('node', 'label', 'group'), x: coordinate, y: coordinate, width: size, height: size })
+    .map(({ x, y, width, height, ...rest }): BoxInput => ({ ...rest, ...rectangleFromEdges(x, y, x + width, y + height) }))
+  const point = fc.record({ owner: fc.nat({ max: 3 }), role: fc.constantFrom<PointRole>('route', 'port'), x: coordinate, y: coordinate })
+  const ellipse = fc.record({ owner: fc.nat({ max: 3 }), cx: coordinate, cy: coordinate, rx: size, ry: size })
+  const values = fc.array(fc.record({ x: coordinate, y: coordinate }), { maxLength: 4 })
+  const write = (name: string, valid: (model: SlabModel) => boolean, apply: (model: SlabModel, slab: SlabReal) => void): SlabCommand => ({
+    check: valid,
+    run(model, slab) {
+      const prior = slab.revision
+      apply(model, slab)
+      expect(slab.revision).toBeGreaterThanOrEqual(prior)
+      expect([observed(slab), observed(slab.snapshot())]).toEqual([model.rows, model.rows])
+      expect(slab.currentCheckpoint).toBe(model.open.at(-1)?.token)
+      const state = JSON.stringify(model.rows), seen = model.revisions.get(slab.revision)
+      if (seen !== undefined) expect(state).toBe(seen)
+      model.revisions.set(slab.revision, state)
+    },
+    toString: () => name,
+  })
+  const appendBox = (input: BoxInput) => write(`appendBox(${JSON.stringify(input)})`, () => true, (model, slab) => { slab.appendBox(input); model.rows.boxes.push(input) })
+  const checkpoint = write('checkpoint', () => true, (model, slab) => { model.open.push({ token: slab.checkpoint(), rows: structuredClone(model.rows) }) })
+  const closeAnother = (commit: boolean, at: number) => write(`${commit ? 'commit' : 'rollback'}(another ${at})`, model => model.open.length > 1 || model.closed.length > 0, (model, slab) => {
+    const others = [...model.open.slice(0, -1).map(frame => frame.token), ...model.closed], token = others[at % others.length]!
+    expect(() => commit ? slab.commit(token) : slab.rollback(token)).toThrow(BasaltInvariantError)
+  })
+  const commands = [
+    box.map(appendBox),
+    fc.tuple(index, box).map(([at, input]) => write(`setBox(${at}, ${JSON.stringify(input)})`, model => model.rows.boxes.length > 0, (model, slab) => { const row = at % model.rows.boxes.length; slab.setBox(row, input); model.rows.boxes[row] = input })),
+    point.map(input => write(`appendPoint(${JSON.stringify(input)})`, () => true, (model, slab) => { slab.appendPoint(input); model.rows.points.push(input); model.rows.active.push(1) })),
+    fc.tuple(index, point).map(([at, input]) => write(`setPoint(${at}, ${JSON.stringify(input)})`, model => model.rows.points.length > 0, (model, slab) => { const row = at % model.rows.points.length; slab.setPoint(row, input); model.rows.points[row] = input; model.rows.active[row] = 1 })),
+    index.map(at => write(`appendPath(${at})`, () => true, (model, slab) => { const pointStart = at % (model.rows.points.length + 1), input = { owner: 3, pointStart, pointCount: model.rows.points.length - pointStart }; slab.appendPath(input); model.rows.paths.push(input) })),
+    fc.tuple(index, index).map(([at, start]) => write(`setPath(${at}, ${start})`, model => model.rows.paths.length > 0, (model, slab) => { const row = at % model.rows.paths.length, pointStart = start % (model.rows.points.length + 1), input = { owner: 3, pointStart, pointCount: model.rows.points.length - pointStart }; slab.setPath(row, input); model.rows.paths[row] = input })),
+    ellipse.map(input => write(`appendEllipse(${JSON.stringify(input)})`, () => true, (model, slab) => { slab.appendEllipse(input); model.rows.ellipses.push(input) })),
+    fc.tuple(index, ellipse).map(([at, input]) => write(`setEllipse(${at}, ${JSON.stringify(input)})`, model => model.rows.ellipses.length > 0, (model, slab) => { const row = at % model.rows.ellipses.length; slab.setEllipse(row, input); model.rows.ellipses[row] = input })),
+    fc.tuple(index, fc.nat({ max: 3 }), values).map(([at, owner, next]) => write(`replacePathPoints(${at}, ${owner}, ${JSON.stringify(next)})`, model => model.rows.paths.length > 0, (model, slab) => {
+      const row = at % model.rows.paths.length, { pointStart, pointCount } = model.rows.paths[row]!
+      slab.replacePathPoints(row, owner, next)
+      if (next.length === pointCount) {
+        if (next.every((value, i) => Object.is(model.rows.points[pointStart + i]!.x, value.x) && Object.is(model.rows.points[pointStart + i]!.y, value.y))) return
+        next.forEach((value, i) => { model.rows.points[pointStart + i] = { ...model.rows.points[pointStart + i]!, owner, ...value }; model.rows.active[pointStart + i] = 1 })
+        return
       }
-      expect(rows(slab)).toEqual(model)
-      expect(slab.revision).toBeGreaterThanOrEqual(priorRevision)
-      expect(Array.from(slab.boxes.role)).toEqual(model.boxes.map(box => box.role))
-    }
-  }), fcParameters({ numRuns: 180 }))
+      for (let i = 0; i < pointCount; i++) model.rows.active[pointStart + i] = 0
+      const start = model.rows.points.length
+      for (const value of next) { model.rows.points.push({ owner, role: 'route', ...value }); model.rows.active.push(1) }
+      model.rows.paths[row] = { owner, pointStart: start, pointCount: next.length }
+    })),
+    fc.constant(checkpoint),
+    fc.constant(write('commit(innermost)', model => model.open.length > 0, (model, slab) => { const { token } = model.open.pop()!; slab.commit(token); model.closed.push(token) })),
+    fc.constant(write('rollback(innermost)', model => model.open.length > 0, (model, slab) => { const { token, rows } = model.open.pop()!; slab.rollback(token); model.rows = rows; model.closed.push(token) })),
+    fc.tuple(fc.boolean(), index).map(([commit, at]) => closeAnother(commit, at)),
+  ]
+  fc.assert(fc.property(fc.constantFrom<GeometryUnit>('layout-grid', 'raw-pixel', 'cell'), fc.commands(commands, { maxCommands: 120 }), (unit, trace) => {
+    const slab = createGeometrySlab(unit, identities())
+    fc.modelRun(() => ({ model: { rows: { boxes: [], points: [], paths: [], ellipses: [], active: [] }, open: [], closed: [], revisions: new Map([[slab.revision, JSON.stringify({ boxes: [], points: [], paths: [], ellipses: [], active: [] })]]) }, real: slab }), trace)
+  }), fcParameters({ numRuns: 180, examples: [
+    // Close the outer of two open checkpoints. A commit of it used to leave
+    // the inner one's later rollback closing nothing and the outer one's
+    // rollback running an undo the commit had dropped.
+    ...[true, false].map((commit): [GeometryUnit, Iterable<SlabCommand>] => ['raw-pixel', [appendBox({ owner: 1, role: 'node', ...rectangleFromSize(0, 0, 1, 1) }), checkpoint, appendBox({ owner: 2, role: 'node', ...rectangleFromSize(2, 0, 1, 1) }), checkpoint, closeAnother(commit, 0)]]),
+  ] }))
 })
+
+function observed(view: GeometryView<GeometryUnit>) {
+  return { ...rows(view), active: Array.from({ length: view.points.length }, (_, i) => view.points.active[i]!) }
+}

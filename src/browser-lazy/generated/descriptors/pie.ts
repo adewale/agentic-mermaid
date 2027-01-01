@@ -157,7 +157,6 @@ const descriptorData = Object.freeze({
   "example": "pie title Plans\n  \"Free\" : 60\n  \"Pro\" : 30\n  \"Enterprise\" : 10"
 } as const),
   detect: familyDetection.detectsPieFamily,
-  detectLoose: familyDetection.detectsPieFamily,
 })
 
 export default descriptorData

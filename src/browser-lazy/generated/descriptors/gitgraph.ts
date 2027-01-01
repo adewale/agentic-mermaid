@@ -146,7 +146,6 @@ const descriptorData = Object.freeze({
   "example": "gitGraph\n  commit id:\"base\"\n  branch feature\n  commit id:\"work\"\n  checkout main\n  commit id:\"release\"\n  merge feature id:\"merge\""
 } as const),
   detect: familyDetection.detectsGitgraphFamily,
-  detectLoose: familyDetection.detectsGitgraphFamilyLoose,
 })
 
 export default descriptorData

@@ -129,9 +129,9 @@ describe('Class safe-link tooltip fidelity', () => {
     const withEmptyTooltip = `${source} ""`
     expect(parseClassDiagram(withEmptyTooltip.split('\n')).classes[0]?.tooltip).toBe('First')
     const rendered = renderMermaidWithActions(source, { format: 'svg' })
+    // One record per link the drawing reads: the later statement's.
     expect(rendered.actionSurface.actions).toEqual([
-      expect.objectContaining({ href: 'https://one.example', tooltip: 'First', disposition: 'sidecar-only' }),
-      expect.objectContaining({ href: 'https://two.example', tooltip: 'First', disposition: 'embedded-inert' }),
+      expect.objectContaining({ href: 'https://two.example', tooltip: 'First', disposition: 'embedded-inert', line: 4 }),
     ])
   })
 
@@ -160,9 +160,8 @@ describe('Class safe-link tooltip fidelity', () => {
     expect(() => parseClassDiagram(unsafeWhitespace.split('\n'))).toThrow(UNRECOGNIZED_LINK)
     const unsafeParsed = parseRegisteredMermaid(unsafeWhitespace)
     expect(unsafeParsed.ok).toBe(true)
-    if (unsafeParsed.ok) expect(collectActionRecords(unsafeParsed.value)[0]).toEqual(expect.objectContaining({
-      href: 'https://ok.example\tjavascript:evil', security: 'unsafe', executable: false,
-    }))
+    // The drawing refuses the link, so no action carries its target.
+    if (unsafeParsed.ok) expect(collectActionRecords(unsafeParsed.value).filter(record => record.action === 'href')).toEqual([])
 
     const encoded = 'classDiagram\nclass A\nlink A &quot;https://example.com&quot; &quot;tip&quot;'
     const rendered = renderMermaidWithActions(encoded, { format: 'svg' })

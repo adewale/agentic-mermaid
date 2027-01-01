@@ -6,6 +6,7 @@ import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.t
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import type { RenderContext } from '../types.ts'
 import type { KanbanText, PositionedKanbanDiagram } from './types.ts'
+import { linkInMode } from '../output-security.ts'
 
 export function lowerKanbanDrawing<T>(marks: DrawingFactory<T>, { positioned: diagram, colors, resolved }: RenderContext<PositionedKanbanDiagram>): DrawingDocument<T> {
   const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace)
@@ -49,7 +50,8 @@ export function lowerKanbanDrawing<T>(marks: DrawingFactory<T>, { positioned: di
         ?.split(/\s+/)
         .filter(token => /^[\w-]+$/.test(token))
         .join(' ')
-      const link = task.ticketUrl && resolved.renderOptions.security !== 'strict' ? ` data-href="${escapeAttr(task.ticketUrl)}" role="link" tabindex="0"` : ''
+      const href = linkInMode(task.ticketUrl, resolved.renderOptions.security)
+      const link = href ? ` data-href="${escapeAttr(href)}" role="link" tabindex="0"` : ''
       children.push(marks.group({ id: task.id, role: 'node', open: `<g data-id="${escapeAttr(task.id)}" data-parent="${escapeAttr(column.id)}"${classes ? ` class="${escapeAttr(classes)}"` : ''}${link}>`, close: '</g>', children: nodes.map(node => ({ node, indent: 2 })) }))
     }
     const classes = column.className

@@ -11,12 +11,15 @@
 // ============================================================================
 
 import { describe, expect, it, spyOn } from 'bun:test'
+import fc from 'fast-check'
+import { fcParameters } from './helpers/fc-parameters.ts'
 import type { RenderedLayout } from '../agent/index.ts'
 import { layoutCertificateProof, layoutMermaid, layoutMermaidWithReceipt, measureQuality, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithReceipt, renderMermaidSVGWithReceipt, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import * as assertions from '../scene/assertions.ts'
+import * as geometryCertification from '../scene/geometry-certification.ts'
 import * as typedParse from '../agent/parse.ts'
 import type { RenderOptions } from '../types.ts'
 
@@ -487,6 +490,44 @@ describe('a late read of a layout certificate', () => {
     // of the kept layout, which asks.
     expect(JSON.parse(new TextDecoder().decode(result.stdout))).toEqual(['layout', 'direct-drawing miss', 'read passed'])
   }, 60000)
+  // A read that throws partway (an interruption, as a Code Mode timeout or a
+  // stack overflow ends one) leaves the certificate to compute again: each
+  // read stopped there throws what stopped it, and the next read answers what
+  // an up-front ask answers, never an error of the read's own. The throw is
+  // injected into the certificate's last step, after the drawing it reads
+  // from was taken, on the layout's receipt (the positioned path) and on the
+  // SVG receipt of a Flowchart (the written graph) and of the other families
+  // (the positioned path).
+  it('a read stopped partway leaves the certificate to a later read', () => {
+    const switched = spyOn(assertions, 'sceneAssertionsSwitch').mockImplementation(() => false)
+    const compose = geometryCertification.composeGeometryCertification
+    let stop: Error | undefined
+    const spy = spyOn(geometryCertification, 'composeGeometryCertification').mockImplementation((...args) => {
+      if (stop) throw stop
+      return compose(...args)
+    })
+    try {
+      const sources = ['flowchart', 'state', 'class', 'er', 'sequence'].map(id => BUILTIN_FAMILY_METADATA.find(family => family.id === id)!.example!)
+      const surfaces = {
+        layout: (source: string, options: RenderOptions = {}) => layoutMermaidWithReceipt(source, options).receipt,
+        svg: (source: string, options: RenderOptions = {}) => renderMermaidSVGWithReceipt(source, options).receipt,
+      }
+      const asked = new Map<string, string>()
+      let trial = 0
+      fc.assert(fc.property(fc.constantFrom(...sources), fc.constantFrom('layout' as const, 'svg' as const), fc.integer({ min: 1, max: 3 }), fc.integer({ min: 1, max: 3 }), (source, surface, stopped, later) => {
+        const key = `${surface}\n${source}`
+        if (!asked.has(key)) asked.set(key, JSON.stringify(surfaces[surface](`${source}\n%% asked`, { certify: true }).layoutCertification))
+        const receipt = surfaces[surface](`${source}\n%% read ${trial++}`)
+        const reads: string[] = []
+        for (let read = 0; read < stopped + later; read++) {
+          const thrown = new Error(`stopped at read ${read}`)
+          stop = read < stopped ? thrown : undefined
+          try { reads.push(JSON.stringify(receipt.layoutCertification)) } catch (error) { reads.push(error === thrown ? 'stopped' : String(error)) } finally { stop = undefined }
+        }
+        expect(reads).toEqual([...Array(stopped).fill('stopped'), ...Array(later).fill(asked.get(key))])
+      }), fcParameters({ numRuns: 30, includeErrorInReport: true }))
+    } finally { spy.mockRestore(); switched.mockRestore() }
+  })
 })
 
 // Owner decision 104(3): the layout call of a built-in family's source reads
@@ -545,81 +586,105 @@ describe('a layout call parses its source only to read it', () => {
     for (const ask of ASKS) expect({ ask, failure: failure(() => layoutMermaidWithReceipt(source, { ...options, ...ask })) }).toEqual({ ask, failure: svg })
   })
 
-  // A character reference spelling a separator around the header (whitespace
-  // or a line break before it, the space or `;` after it, the line break that
-  // ends its line) reads as that separator written out, on every surface: the drawing, the terminal text,
-  // the layout asked or not, and the typed parse with its own layout. The
-  // drawn text is the whole diagram, and verify says pinned Mermaid reads the
-  // reference otherwise. Source lines stay the authored ones, so they are
-  // left out of the comparison.
-  const drawnText = (svg: string) => [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => match[1]!.replace(/<[^>]*>/g, ''))
-  const read = (source: string) => {
-    const parsed = parseMermaid(source)
-    return {
-      svg: drawnText(renderMermaidSVGWithReceipt(source).svg),
-      ascii: renderMermaidASCIIWithReceipt(source).text,
-      layouts: ASKS.map(ask => JSON.parse(JSON.stringify(layoutMermaidWithReceipt(source, ask).layout, (key, value: unknown) => key === 'sourceLine' ? undefined : value)) as unknown),
-      parsed: parsed.ok ? { kind: parsed.value.kind, body: parsed.value.body, layout: layoutMermaid(parsed.value) } : parsed.error,
-    }
-  }
-  it.each<[string, string, string[], number | undefined]>([
-    ['journey&#32;section Work\nShip: 5: Me', 'journey section Work\nShip: 5: Me', ['Work', 'Ship'], 1],
-    ['journey&#10;section Work\nShip: 5: Me', 'journey\nsection Work\nShip: 5: Me', ['Work', 'Ship'], 1],
-    ['journey&#32;title My day\nsection Work\nShip: 5: Me', 'journey title My day\nsection Work\nShip: 5: Me', ['My day', 'Work', 'Ship'], 1],
-    ['journey&#32;Ship: 5: Me\nRest: 3: Me', 'journey Ship: 5: Me\nRest: 3: Me', ['Ship', 'Rest'], 1],
-    ['kanban&#10;a', 'kanban\na', ['a'], 1],
-    ['requirementDiagram&#10;requirement r {\nid: 1\n}', 'requirementDiagram\nrequirement r {\nid: 1\n}', ['r'], 1],
-    ['block&#10;a', 'block\na', ['a'], 1],
-    ['mindmap&#32;root', 'mindmap root', ['root'], 1],
-    ['mindmap&#10;  root\n    leaf', 'mindmap\n  root\n    leaf', ['root', 'leaf'], 1],
-    ['treeView-beta&#10;  "src/"', 'treeView-beta\n  "src/"', ['src/'], 1],
-    ['C4Context&#10;  Person(user, "Customer")', 'C4Context\n  Person(user, "Customer")', ['Customer'], 1],
-    ['agentflow-beta&#10; A[Plan]@{ shape: task }', 'agentflow-beta\n A[Plan]@{ shape: task }', ['Plan'], 1],
-    ['flowchart TD&#10;  A[Start] --> B', 'flowchart TD\n  A[Start] --> B', ['Start', 'B'], 1],
-    ['erDiagram&#32;A ||--o{ B : r', 'erDiagram A ||--o{ B : r', ['A', 'B'], 1],
-    ['gitGraph&#32;  commit\n  commit', 'gitGraph   commit\n  commit', [], 1],
-    ['stateDiagram-v2&#13;&#10;A --> B', 'stateDiagram-v2\r\nA --> B', ['A', 'B'], 1],
-    ['xychart-beta&#32;horizontal\n  bar [1, 2]', 'xychart-beta horizontal\n  bar [1, 2]', [], 1],
-    ['cynefin-beta&#32;complex\n  "Explore"', 'cynefin-beta complex\n  "Explore"', ['Explore'], 1],
-    ['pie title Plans&#10;  "Free" : 60', 'pie title Plans\n  "Free" : 60', ['Plans', 'Free'], 1],
-    ['stateDiagram-v2&#59;A --> B', 'stateDiagram-v2;A --> B', ['A', 'B'], 1],
-    // A keyword spelled with a reference is read decoded, with the statement
-    // its header line holds (review R89-1); its spelling is no separator.
-    ['&#101;rDiagram A ||--o{ B : r', 'erDiagram A ||--o{ B : r', ['A', 'B'], undefined],
-    ['&#101;rDiagram&#32;A ||--o{ B : r', 'erDiagram A ||--o{ B : r', ['A', 'B'], 1],
-    ['&#103;itGraph   commit\n  commit', 'gitGraph   commit\n  commit', [], undefined],
-    ['&#106;ourney section Work\nShip: 5: Me', 'journey section Work\nShip: 5: Me', ['Work', 'Ship'], undefined],
-    // Whitespace and line breaks references spell before the keyword, after
-    // frontmatter too (review R89-2).
-    ['&#10;journey&#32;section Work\nShip: 5: Me', '\njourney section Work\nShip: 5: Me', ['Work', 'Ship'], 1],
-    ['&#32;erDiagram&#32;A ||--o{ B : r', ' erDiagram A ||--o{ B : r', ['A', 'B'], 1],
-    ['&#13;&#10;kanban&#10;a', '\r\nkanban\na', ['a'], 1],
-    ['---\ntitle: T\n---\n&#10;kanban&#10;a', '---\ntitle: T\n---\n\nkanban\na', ['T', 'a'], 4],
-    ['&#10;block\na', '\nblock\na', ['a'], 1],
-    ['%% c&#10;treeView-beta&#10;  "src/"', '%% c\ntreeView-beta\n  "src/"', ['src/'], 1],
-    ['%%{init: {"theme": "dark"}}%%&#10;kanban&#10;a', '%%{init: {"theme": "dark"}}%%\nkanban\na', ['a'], 1],
-    ['&#10;C4Context&#10;  Person(user, "Customer")', '\nC4Context\n  Person(user, "Customer")', ['Customer'], 1],
-  ])('%j reads as %j on every surface', (source, written, texts, line) => {
-    const reading = read(source)
-    expect(reading).toEqual(read(written))
-    // The writer writes the separators themselves, as the written form does.
-    const [parsed, expected] = [parseMermaid(source), parseMermaid(written)]
-    if (parsed.ok && expected.ok) expect(serializeMermaid(parsed.value)).toBe(serializeMermaid(expected.value))
-    for (const text of texts) {
-      expect(reading.svg.some(drawn => drawn.includes(text))).toBe(true)
-      expect(reading.ascii).toContain(text)
-    }
+  // A character reference is content, never syntax (owner decision 110). One
+  // in the header (the keyword and its options, the separator after them, a
+  // line break on the header line, whitespace before the keyword) is refused
+  // with one message, the same on every surface: the drawing, the terminal
+  // text, the layout asked or not, the typed parse and verify.
+  it.each<[string, string, number]>([
+    ['journey&#32;section Work\nShip: 5: Me', '&#32;', 1],
+    ['journey&#10;section Work\nShip: 5: Me', '&#10;', 1],
+    ['kanban&#10;a', '&#10;', 1],
+    ['kanban;&#32;a', '&#32;', 1],
+    ['kanban&nbsp;a', '&nbsp;', 1],
+    ['requirementDiagram&#10;requirement r {\nid: 1\n}', '&#10;', 1],
+    ['block&#10;a', '&#10;', 1],
+    ['mindmap&#32;root', '&#32;', 1],
+    ['treeView-beta&#10;  "src/"', '&#10;', 1],
+    ['C4Context&#10;  Person(user, "Customer")', '&#10;', 1],
+    ['agentflow-beta&#10; A[Plan]@{ shape: task }', '&#10;', 1],
+    ['flowchart TD&#10;  A[Start] --> B', '&#10;', 1],
+    ['flowchart LR&#59;A-->B', '&#59;', 1],
+    ['flowchart&#32;LR\nA[&lt;b&gt;Start&lt;/b&gt;] --> B[Finish]', '&#32;', 1],
+    ['timeline&#32;TB\n  2020 : Launch', '&#32;', 1],
+    ['erDiagram&#32;A ||--o{ B : r', '&#32;', 1],
+    ['erDiagram &#10;A ||--o{ B : r', '&#10;', 1],
+    ['erDiagram&amp;#32;A ||--o{ B : r', '&amp;', 1],
+    ['gitGraph&#32;  commit\n  commit', '&#32;', 1],
+    ['stateDiagram-v2&#13;&#10;A --> B', '&#13;', 1],
+    ['stateDiagram-v2&#59;A --> B', '&#59;', 1],
+    ['xychart-beta&#32;horizontal\n  bar [1, 2]', '&#32;', 1],
+    ['xychart-beta horizontal&#32;\n  bar [1, 2]', '&#32;', 1],
+    ['cynefin-beta&#32;complex\n  "Explore"', '&#32;', 1],
+    ['pie title Plans&#10;  "Free" : 60', '&#10;', 1],
+    ['sequenceDiagram&#8232;A->>B: hi', '&#8232;', 1],
+    ['&#101;rDiagram A ||--o{ B : r', '&#101;', 1],
+    ['&#106;ourney section Work\nShip: 5: Me', '&#106;', 1],
+    ['classDia&#103;ram\nclass A', '&#103;', 1],
+    ['&#10;journey&#32;section Work\nShip: 5: Me', '&#10;', 1],
+    ['&#13;&#10;kanban&#10;a', '&#13;', 1],
+    ['---\ntitle: T\n---\n&#10;kanban&#10;a', '&#10;', 4],
+    ['%% c\n%% d\nerDiagram&#32;A ||--o{ B : r', '&#32;', 3],
+    ['%%{init: {"theme": "dark"}}%%&#10;kanban&#10;a', '&#10;', 1],
+  ])('%j is refused on every surface for its reference %j', (source, reference, line) => {
+    const message = `Character reference ${reference} on line ${line} stands where Mermaid syntax is required; write the character itself`
+    const refused = { name: 'MermaidReferenceSyntaxError', message }
+    expect(failure(() => renderMermaidSVGWithReceipt(source))).toEqual(refused)
+    expect(failure(() => renderMermaidASCIIWithReceipt(source))).toEqual(refused)
+    for (const ask of ASKS) expect({ ask, failure: failure(() => layoutMermaidWithReceipt(source, ask)) }).toEqual({ ask, failure: refused })
+    expect(parseMermaid(source)).toEqual({ ok: false, error: [{ code: 'REFERENCE_AS_SYNTAX', message, line }] })
     const verified = verifyMermaid(source)
-    expect(verified.ok).toBe(verifyMermaid(written).ok)
-    expect(verified.warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'entity_separated_header')).toEqual(line === undefined ? [] : [expect.objectContaining({ line })])
+    expect(verified.ok).toBe(false)
+    expect(verified.warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: message })])
   })
 
-  // Colon participant IDs: the SVG call and a plain layout draw them, but the
-  // typed Sequence body refuses them, so regions, actions and debug do: a
-  // remaining gap.
-  it.each(['sequenceDiagram\nparticipant B:start\nA->>C: hi'])('regions, actions and debug still refuse colon participant IDs: %p', source => {
-    expect(() => renderMermaidSVGWithReceipt(source)).not.toThrow()
-    expect(layoutMermaidWithReceipt(source).layout.nodes.map(node => node.id)).toEqual(['B:start', 'A', 'C'])
-    for (const ask of ASKS.slice(1)) expect(() => layoutMermaidWithReceipt(source, ask)).toThrow('pinned Mermaid rejects colons in declaration IDs')
+  // Every surface detects a family with its one detector (owner decision
+  // 111): words after a family's header that it does not take on that line
+  // are refused with one message, where the drawing used to report a
+  // descriptor mismatch and the typed parse read the header loosely (and
+  // wrote `classDiagram foo` back as `classDiagram`).
+  it.each<[string, string, string, number]>([
+    ['classDiagram foo\n  class A', 'classDiagram', 'foo', 1],
+    ['classDiagram-v2 direction RL\n  class A', 'classDiagram-v2', 'direction RL', 1],
+    ['stateDiagram-v2 direction LR\n  A --> B', 'stateDiagram-v2', 'direction LR', 1],
+    ['gantt foo\n  title T', 'gantt', 'foo', 1],
+    ['sankey-beta foo\nA,B,1', 'sankey-beta', 'foo', 1],
+    ['gitGraph LR foo\n  commit', 'gitGraph LR', 'foo', 1],
+    ['kanban foo\n  a', 'kanban', 'foo', 1],
+    ['packet-beta foo\n  0-1: "a"', 'packet-beta', 'foo', 1],
+    ['---\ntitle: T\n---\n%% c\nclassDiagram   foo bar %% z\n  class A', 'classDiagram', 'foo bar', 5],
+    ['%%{init: {\n"theme": "dark"\n}} %%\nclassDiagram foo\n  class A', 'classDiagram', 'foo', 4],
+    ['flowchart foo\n  A', 'flowchart', 'foo', 1],
+  ])('%j is refused on every surface for the words after its header', (source, header, words, line) => {
+    const message = `${JSON.stringify(words)} after the ${header} header on line ${line} is not read on the header line; write it on a line of its own or remove it`
+    const refused = { name: 'MermaidHeaderWordsError', message }
+    expect(failure(() => renderMermaidSVGWithReceipt(source))).toEqual(refused)
+    expect(failure(() => renderMermaidASCIIWithReceipt(source))).toEqual(refused)
+    for (const ask of ASKS) expect({ ask, failure: failure(() => layoutMermaidWithReceipt(source, ask)) }).toEqual({ ask, failure: refused })
+    expect(parseMermaid(source)).toEqual({ ok: false, error: [{ code: 'HEADER_WORDS_NOT_TAKEN', message, line }] })
+    const verified = verifyMermaid(source)
+    expect(verified.ok).toBe(false)
+    expect(verified.warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: message })])
+  })
+
+  // A family whose header line holds statements reads a reference in them as
+  // content: the statement draws the same on the header line as on its own.
+  it.each(['wardley-beta', 'railroad-beta', 'railroad-ebnf-beta', 'railroad-abnf-beta', 'railroad-peg-beta', 'cynefin-beta', 'xychart-beta', 'pie', 'radar-beta', 'timeline', 'journey', 'gantt', 'quadrantChart'])('%s title R&amp;D draws as the title on its own line', header => {
+    const title = 'title R&amp;D Caf&eacute; &#38; &lt;b&gt;'
+    const drawn = (source: string) => { try { return renderMermaidSVGWithReceipt(source).svg } catch (error) { return failure(() => { throw error }) } }
+    expect(drawn(`${header} ${title}`)).toEqual(drawn(`${header}\n${title}`))
+    expect(failure(() => renderMermaidSVGWithReceipt(`${header} ${title}`))).not.toEqual(expect.objectContaining({ name: 'MermaidReferenceSyntaxError' }))
+  })
+
+  // A reference after the header is the family's content, on every surface.
+  it.each([
+    ['sequenceDiagram\n  A->>B: x&#59;y', 'x;y'],
+    ['%% c&#10;\nflowchart LR\n  A[x&#59;y] --> B', 'x;y'],
+    ['journey\ntitle Day&#32;one\nsection Work\nShip: 5: Me', 'Day one'],
+  ])('%j draws its reference as content', (source, text) => {
+    const svg = renderMermaidSVGWithReceipt(source).svg
+    expect([...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => match[1]!.replace(/<[^>]*>/g, '')).some(drawn => drawn.includes(text))).toBe(true)
+    expect(renderMermaidASCIIWithReceipt(source).text).toContain(text)
+    expect(parseMermaid(source).ok).toBe(true)
   })
 })

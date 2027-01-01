@@ -7,6 +7,8 @@ import type { GraphicalSvgArtifact } from '../graphical-render.ts'
 import { captureRenderOptions, capturedRenderBackend, resolveRenderRequestForExecution, type ResolvedRenderRequest } from '../render-contract.ts'
 import { deferredDependency } from '../layout/certification-error.ts'
 import { measureRenderStage } from '../render-stages.ts'
+// The entry admits a header no family claims with the core it loads anyway.
+export { assertHeaderPlaced, assertHeaderWithoutReference } from '../header-admission.ts'
 import { captureGraphicalSelection, forwardingStagedRenderer, type CapturedGraphicalSelection, type FamilyStagedGraphicalResolver, type StagedGraphicalRenderer } from '../render-options-snapshot.ts'
 
 export async function renderLoadedFamilySvg(

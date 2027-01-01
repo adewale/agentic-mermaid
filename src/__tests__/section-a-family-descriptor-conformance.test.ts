@@ -308,14 +308,6 @@ describe('family descriptor capability authority', () => {
           hit('detection')
           return descriptor.detect(line)
         },
-        ...(descriptor.detectLoose
-          ? {
-              detectLoose: (line: string) => {
-                hit('detection')
-                return descriptor.detectLoose!(line)
-              },
-            }
-          : {}),
         normalizeRequest: ctx => {
           hit('normalization')
           return descriptor.normalizeRequest?.(ctx) ?? {}

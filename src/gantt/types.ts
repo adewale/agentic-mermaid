@@ -74,6 +74,8 @@ export interface GanttClick {
   action: 'href' | 'call'
   /** The remainder of the click line, verbatim (sanitized at render time). */
   rest: string
+  /** An href's target, as read (ganttClickTarget). */
+  href?: string
   line: number
 }
 
@@ -288,7 +290,8 @@ export interface GanttLayoutResult extends PositionedDiagram {
   rows: GanttRowLayout[]
   sections: GanttSectionBand[]
   bars: GanttBarLayout[]
-  /** Safe, inert href metadata keyed by task index; callbacks never enter output. */
+  /** Each task's link (ganttTaskLinks) that drawableLinkTarget passes, keyed
+   * by task index. Callbacks never enter output. */
   links: Array<{ taskIndex: number; href: string }>
   verts: GanttVertLayout[]
   ticks: GanttTick[]

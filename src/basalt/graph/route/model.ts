@@ -28,7 +28,9 @@ import type { IdentityEntry, IdentityTable } from '../../core/tables.ts'
 import { BasaltInvariantError } from '../../invariant-error.ts'
 
 export type RoutingSetup = GraphPlacementRouting
-export interface RouteNode { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidNode>; readonly labelBlock: PixelTextBlock; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle>; readonly classNames?: readonly string[]; readonly iconFallbackBlock?: PixelTextBlock }
+/** `link`: the node's link (source.href) that drawableLinkTarget passes,
+ * decided once for its positioned view and its paint. */
+export interface RouteNode { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidNode>; readonly link?: string; readonly labelBlock: PixelTextBlock; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle>; readonly classNames?: readonly string[]; readonly iconFallbackBlock?: PixelTextBlock }
 export interface RouteGroup { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidSubgraph>; readonly labelBlock: PixelTextBlock; readonly headerHeight: number; readonly children: readonly number[]; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle> }
 export interface RouteEdge {
   readonly sourceIndex: number
@@ -112,7 +114,7 @@ export interface RouteFinalInputs extends Omit<RouteLaneInputs, 'nodes' | 'group
 export interface RouteDrawingInputs {
   readonly geometry: GeometrySlab<'raw-pixel'>
   readonly identities: IdentityTable
-  readonly nodes: readonly (Pick<RouteNode, 'owner' | 'box' | 'labelBlock' | 'inlineStyle' | 'classNames' | 'iconFallbackBlock'> & { readonly source: Readonly<Pick<MermaidNode, 'id' | 'label' | 'labelContent' | 'shape' | 'semanticShape' | 'borders' | 'floatingNoteId' | 'href' | 'icon' | 'image' | 'imageFrame' | 'iconForm'>> })[]
+  readonly nodes: readonly (Pick<RouteNode, 'owner' | 'box' | 'link' | 'labelBlock' | 'inlineStyle' | 'classNames' | 'iconFallbackBlock'> & { readonly source: Readonly<Pick<MermaidNode, 'id' | 'label' | 'labelContent' | 'shape' | 'semanticShape' | 'borders' | 'floatingNoteId' | 'icon' | 'image' | 'imageFrame' | 'iconForm'>> })[]
   readonly groups: readonly (Pick<RouteGroup, 'owner' | 'box' | 'children' | 'labelBlock' | 'headerHeight' | 'inlineStyle'> & { readonly source: Readonly<Pick<MermaidSubgraph, 'id' | 'label' | 'labelContent' | 'concurrencyRegion' | 'headerMinHeight' | 'titleOffset'> & Pick<PositionedGroup, 'poolLane' | 'sideHeader'>> })[]
   readonly edges: readonly (Pick<RouteEdge, 'owner' | 'from' | 'to' | 'path' | 'label' | 'labelPositionPresent' | 'labelBlock'> & { readonly presentation: Pick<PositionedEdge, Exclude<keyof RouteEdge['presentation'], 'publicId'>> & { readonly publicId: string } })[]
   readonly notes: readonly Omit<RouteNote, 'sourceIndex'>[]

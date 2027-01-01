@@ -146,7 +146,6 @@ const descriptorData = Object.freeze({
   "example": "wardley-beta\ncomponent API [0.8, 0.3]\ncomponent Database [0.3, 0.8]\nAPI -> Database"
 } as const),
   detect: familyDetection.detectsWardleyFamily,
-  detectLoose: familyDetection.detectsWardleyFamily,
 })
 
 export default descriptorData

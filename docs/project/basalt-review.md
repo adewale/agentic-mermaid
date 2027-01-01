@@ -6989,7 +6989,7 @@ cross-examination was run. Not merged yet.
   so serializing or any accepted edit silently removes the statement and its tooltip; the base refused the
   edit. The property excluded empty targets. Introduced.
 - **Suggested change:** write the link whenever it is present; remove the property's empty-target filter.
-- **Response:**
+- **Response:** Fixed in `228c77c6a`: the writers test `!== undefined`, so an empty target is written back. Fix-of-fix `e114ae84f`: a spelling Mermaid 12.2.0 rejects (Flowchart `""`, `\"` or unquoted; Gantt single-quoted or unquoted) is drawn and reported `UNSUPPORTED_SYNTAX`. Fix-of-fix `ef18c3f86`: a rename refuses a target Mermaid cannot spell (`mermaidLinkTargetSpelling`).
 
 ### R94-2. Important. Verify and the actions sidecar read link targets with their own reader
 
@@ -7007,7 +7007,7 @@ cross-examination was run. Not merged yet.
 - **Suggested change:** one target reading per family, at its parser or model, which drawing, verify and the
   sidecar consume; a law that the drawn links equal the sidecar's safe records and `LINK_NOT_DRAWN` the
   unsafe ones, over domains that reach these cases.
-- **Response:**
+- **Response:** Fixed in `228c77c6a`: verify, the actions sidecar and the drawing read one drawing parse per family (`parseFlowchartDrawing`, `parseClassDrawing`, `sequence/drawing-source.ts`, `ganttClickTarget`, `kanbanTaskLink`). Fix-of-fix `ef18c3f86`: a double-quoted target is read with no escapes, as Mermaid 12.2.0 reads it (checked against its parser).
 
 ### R94-3. Minor. The link check runs at about 12 consumer sites, twice on one value in four families
 
@@ -7016,7 +7016,7 @@ cross-examination was run. Not merged yet.
 - **Claim:** each consumer re-decides instead of the link being decided once where it is read. Introduced; no
   user-visible failure beyond R94-2.
 - **Suggested change:** decide once with the reading from R94-2; paint applies only the security mode.
-- **Response:**
+- **Response:** Fixed in `228c77c6a`: `drawableLinkTarget` decides once per value, where the drawing reads it; paint applies `linkInMode` only.
 
 ### R94-4. Minor. `c4LinkArgument` near-copies `c4DisplayArgument`
 
@@ -7024,4 +7024,39 @@ cross-examination was run. Not merged yet.
 - **Claim:** the two share the last-match loop and the `$name=` strip and differ only in the final decode;
   `fields.link` is computed and no longer read. Introduced.
 - **Suggested change:** one raw-argument reader plus the two decodes; drop the unused reads.
-- **Response:**
+- **Response:** Fixed in `830c3ad32`: one `c4RawArgument` reader serves display and link arguments.
+
+## Round 95 (30 December 2026, about 16:23-16:40 UTC, pre-merge)
+
+Target: `basalt/reference-content` `7b5f3bc94` against `4df8f8b8b`. Both reviewers reported; the
+integrator confirmed R95-1 and R95-2 by probe at base and head. No cross-examination: the reports did
+not overlap.
+
+### R95-1. Important (introduced). Header-line statements read as the declaration
+- **Where:** header admission for Wardley, Railroad, Venn, Use Case, Cynefin, Agentflow, Tree View, Swimlane and C4.
+- **Claim:** a statement on the header line is read as part of the declaration, so a character reference there is refused. Mermaid accepts these diagrams, and the base drew them.
+- **Response:** Fixed in `a07e96261`: the declaration is found by the family's own detector (`claims`). Six detectors were made strict (flowchart/graph, swimlane, agentflow, xychart, pie, radar-beta). Header sweep: 0 disagreements. Kanban, packet, treemap, ishikawa, block-beta and zenuml header-line statements, and treeView-beta and C4Context header-line titles, are recorded under TRANS-20.
+
+### R95-2. Minor (introduced). Header admission's own header-line finder misses init directives
+- **Claim:** the finder does not use `INIT_DIRECTIVE_REGEX`; a separated init close makes it check a line inside the directive.
+- **Response:** Fixed in `a07e96261`: one header-line finder, `mermaidHeaderLine(text)`, serves detection and both admission checks, so a multi-line init directive no longer shifts the line.
+
+### R95-3. Minor (present). The Flowchart identifier rule uses `\p{L}`
+- **Claim:** Mermaid's UNICODE_TEXT table is older; 521 BMP letters differ, so `add_node` can write IDs Mermaid rejects.
+- **Response:** Fixed in `09c169494`: `scripts/generate-flowchart-unicode-text.ts` writes `src/flowchart-unicode-text.json` from the pinned `flow.jison` (and refuses any other commit); an ID Mermaid's lexer rejects makes the typed body opaque and gets a verify warning.
+
+### R95-4. Minor (introduced). Message, divergence row and CHANGELOG out of step
+- **Response:** Fixed in `a07e96261` (the `HEADER_WORDS_NOT_TAKEN` message no longer claims the header cannot take the words) and in the branch's docs commits (divergences row rewritten; the CHANGELOG names the `classifyMermaidFamilyFromFirstLine` change).
+
+### R95-5. Minor (design). Three numeric character-reference decoders
+- **Response:** Recorded under TRANS-20 (one decoder, `character-references.ts`); no code in this branch.
+
+### R95-6. Minor (introduced). A non-letter ID warning names the wrong line
+- **Response:** Fixed in `09c169494`: one walk, `flowchartIdsMermaidRejects`, gives each warning the line of the statement the ID stands in.
+
+## Round 96 (30 December 2026, about 17:52-17:57 UTC, pre-merge)
+
+Target: `basalt/lazy-cert-state` `52cce8226` and `basalt/mcp-certify-key` `e756a8cc9`. Both reviewers
+reported no findings. Reviewer B noted that rewriting the wrapper as one pending/done value changes no
+behaviour by itself; the fix is removing the hand-clearing of the held certificate at its two callers.
+

@@ -4,7 +4,7 @@ import type { PrematureStatement } from './family-registry.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { emptyFlowchartGraph, flowchartInteractionTarget, flowchartStatementNotes, parseMermaid, splitFlowchartStatements, splitInlineHeaderStatements } from '../parser.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
-import { coalesceFlowchartLines, type FlowchartLineGroup, FLOWCHART_EDGE_ID_PREFIX_SOURCE, FLOWCHART_LINK_SOURCE, flowchartNodeIdLength, flowchartStatementSpans, flowchartStyleValueCanSerialize, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
+import { coalesceFlowchartLines, type FlowchartLineGroup, FLOWCHART_EDGE_ID_PREFIX_SOURCE, FLOWCHART_LINK_SOURCE, flowchartIdCharMermaidRejects, flowchartNodeIdLength, flowchartStatementSpans, flowchartStyleValueCanSerialize, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
 import { metadataText, readMetadataBlock } from '../shared/metadata-yaml.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
@@ -36,6 +36,19 @@ export function containsFlowchartOpaqueSyntax(source: string): boolean {
   )
 }
 
+// Mermaid reads a target after `href` only as a string, which ends at the
+// next `"`: an unquoted one, which ours may read as a link, and one with
+// text against its closing quote (`"a\"b"`) are rejected.
+function flowchartLinkSpellingWarning(text: string, line: number): LayoutWarning[] {
+  return isFlowchartInteractionDirective(text) && (flowchartInteractionTarget(text)?.unlikeMermaid || /^click\s+\S+\s+href\s+(?:[^\s"]|"[^"]*"(?=\S))/i.test(text.trim())) ? [{ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_link_spelling', message: 'Pinned Mermaid reads a `click … href` target only between double quotes, as written and not empty, and rejects this line. Ours reads an unquoted URL as that link and an empty target as a link it does not draw, and keeps any other such line as authored. The writer writes a target between double quotes; Mermaid has no spelling for an empty target or one holding `"`.' }] : []
+}
+
+/** Swimlane and Agentflow read Flowchart's `click` grammar, and pinned Mermaid
+ * reads their links as it reads Flowchart's: the same spelling report. */
+export function flowchartLinkSpellingWarnings(source: string): LayoutWarning[] {
+  return flowchartStatements(source, coalesceFlowchartLines).flatMap(({ text, line }) => flowchartLinkSpellingWarning(text, line))
+}
+
 export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
   const statements = flowchartStatements(source, coalesceFlowchartLines)
@@ -55,8 +68,9 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_image_placeholder', message: 'Flowchart img metadata is typed and preserved, but static offline rendering uses a deterministic placeholder instead of fetching the authored URL.' })
     }
     if (isUnsupportedFlowchartInteraction(text)) {
-      warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_interaction_directive', message: 'Flowchart callbacks and unsafe href directives are preserved but never made executable; safe http(s)/mailto hrefs render as inert data-href metadata.' })
+      warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_interaction_directive', message: 'Flowchart callbacks, and links with a tooltip or target window, are preserved as source but never made executable. A plain link is modelled, and drawn as inert data-href metadata unless its target is refused (LINK_NOT_DRAWN).' })
     }
+    warnings.push(...flowchartLinkSpellingWarning(text, line))
     if (hasMarkdownString(text)) {
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_markdown_string', message: 'Flowchart markdown strings render with bold/italic styled runs, explicit breaks, and wrapping, but remain source-preserved rather than structurally mutable. The source is preserved verbatim.' })
     }
@@ -65,7 +79,40 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: malformed.syntax, message: malformed.message })
     }
   }
+  warnings.push(...nonMermaidIdWarnings(source))
   return warnings
+}
+
+/** An id holding a character our reader takes and pinned Mermaid does not
+ * (flowchartIdCharMermaidRejects: a non-ASCII digit such as `¹`, or a letter
+ * outside Mermaid's UNICODE_TEXT table) draws; the typed body keeps the
+ * source as written. */
+function nonMermaidIdWarnings(source: string): LayoutWarning[] {
+  return flowchartIdsMermaidRejects(source).map(({ id, char, line }) => ({ code: 'UNSUPPORTED_SYNTAX' as const, line, syntax: 'flowchart_non_letter_id', message: `Flowchart id ${JSON.stringify(id)} holds ${JSON.stringify(char)}, which pinned Mermaid does not read in an id, so it rejects the diagram. We draw it, and keep the source as written; rename the id with ASCII letters and digits or letters Mermaid reads.` }))
+}
+
+/** The one walk for the identifier rule: each statement-level id token our
+ * reader takes (flowchartNodeIdLength) that holds a character pinned Mermaid
+ * does not read in an id (flowchartIdCharMermaidRejects), with the authored
+ * line of the statement it stands in, first occurrence of each id only. The
+ * typed body is opaque when there is one, and verify warns for each. */
+export function flowchartIdsMermaidRejects(source: string): Array<{ readonly id: string; readonly char: string; readonly line: number }> {
+  if (!/[^\x00-\x7F]/.test(source)) return []
+  const found = new Map<string, { id: string; char: string; line: number }>()
+  for (const { text, line } of flowchartStatements(source, coalesceFlowchartLines)) {
+    if (!/[^\x00-\x7F]/.test(text)) continue
+    const { topLevel } = scanFlowchart(text)
+    for (let index = 0; index < text.length; index++) {
+      if (!topLevel[index]) continue
+      const length = flowchartNodeIdLength(text, index)
+      if (length === 0) continue
+      const id = text.slice(index, index + length)
+      const char = flowchartIdCharMermaidRejects(id)
+      if (char !== undefined && !found.has(id)) found.set(id, { id, char, line })
+      index += length - 1
+    }
+  }
+  return [...found.values()]
 }
 
 // ---- Source ours reads where pinned Mermaid rejects it -----------------------
@@ -466,7 +513,9 @@ function isFlowchartInteractionDirective(statement: string): boolean {
 
 function isUnsupportedFlowchartInteraction(statement: string): boolean {
   if (!isFlowchartInteractionDirective(statement)) return false
-  return !/^(?:click\s+)?\S+\s+(?:href\s+)?(?:"(?:https?:|mailto:)[^"]*"|(?:https?:|mailto:)\S+)\s*$/i.test(statement.trim())
+  // A link alone (flowchartInteractionTarget) is modelled, whatever its
+  // target; drawableLinkTarget decides whether it is drawn.
+  return !/^(?:click\s+)?\S+\s+(?:href\s+)?(?:"[^"]*"|(?:https?:\/\/|mailto:)\S+)\s*$/i.test(statement.trim())
 }
 
 function declaredEdgeIds(statements: FlowchartStatement[]): Set<string> {

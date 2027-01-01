@@ -6,8 +6,8 @@ import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from 
 import { withFrontmatterTitle } from '../mermaid-source.ts'
 import { resolveSequenceConfig } from '../sequence/config.ts'
 import { layoutSequenceDiagram } from '../sequence/layout.ts'
-import { sequenceFamilySource } from '../sequence/family-source.ts'
-import { authoredSequenceColumn, authoredSequenceLine, parseSequenceDiagram, parseSequenceStatement } from '../sequence/parser.ts'
+import { parseSequenceDrawing } from '../sequence/drawing-source.ts'
+import { parseSequenceStatement } from '../sequence/parser.ts'
 import { lowerSequenceScene } from '../sequence/renderer.ts'
 import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
 
@@ -30,10 +30,8 @@ export const SEQUENCE_SVG_HOOKS = {
     const seqConfig = (ctx.familyConfig as {
       sequence?: ReturnType<typeof resolveSequenceConfig>
     } | undefined)?.sequence ?? {}
-    const family = sequenceFamilySource(ctx.source, 'decoded')
-    const coordinates = family === ctx.source ? family : { ...ctx.source, familyLines: family.familyLines }
     const diagram = withFrontmatterTitle(withAccessibilityFields(
-      parseSequenceDiagram(family.familyLines, { ...seqConfig, authoredLine: authoredSequenceLine(coordinates), authoredColumn: authoredSequenceColumn(coordinates) }),
+      parseSequenceDrawing(ctx.source, seqConfig),
       ctx.source.accessibility,
     ), ctx.source.frontmatter)
     return layoutResult(layoutSequenceDiagram(diagram, ctx.renderOptions, seqConfig, ctx.styleFace))
