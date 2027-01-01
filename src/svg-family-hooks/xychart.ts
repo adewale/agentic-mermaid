@@ -12,7 +12,7 @@ import {
 } from '../xychart/parser.ts'
 import { lowerXYChartScene } from '../xychart/renderer.ts'
 import { withAccessibilityObject } from '../shared/accessibility-directives.ts'
-import { familyParserLines } from '../shared/parser-source.ts'
+import { authoredFamilySource, familyParserLines } from '../shared/parser-source.ts'
 import { withoutKeys } from '../shared/config-value-rules.ts'
 import type { FamilyLayoutContext } from '../agent/family-registry.ts'
 
@@ -24,7 +24,7 @@ const chartConfig = (ctx: FamilyLayoutContext): XYChartConfig =>
 function layoutChart(ctx: FamilyLayoutContext, config: XYChartConfig) {
   const familyAppearance = ctx.familyAppearance as { theme: ReturnType<typeof resolveXYChartTheme> } | undefined
   return layoutResult(layoutXYChart(applyResolvedXYChartConfig(
-    withFrontmatterTitle(withAccessibilityObject(parseXYChart(familyParserLines(ctx.source)), ctx.source.accessibility), ctx.source.frontmatter),
+    withFrontmatterTitle(withAccessibilityObject(parseXYChart(familyParserLines(authoredFamilySource(ctx.source))), ctx.source.accessibility), ctx.source.frontmatter),
     config,
     familyAppearance?.theme ?? resolveXYChartTheme({}),
   ), ctx.renderOptions, ctx.styleFace), { injectAccessibility: false })

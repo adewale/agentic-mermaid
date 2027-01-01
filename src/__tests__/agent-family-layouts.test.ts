@@ -688,6 +688,8 @@ describe('a layout call parses its source only to read it', () => {
     ['gitGraph\n  commit id:"R&amp;D" tag:"v&lt;1&gt; Caf&eacute;"\n  branch f&amp;g\n  commit msg:"a&#58;b"\n  checkout main\n  merge "f&amp;g"', 'v<1> Café'],
     ['gitGraph\n  commit id:"x\\&amp;y"', 'x&amp;y'],
     ['timeline\n  title R&amp;D Caf&eacute; &lt;b&gt; &#38;\n  2025 : A&amp;B\n  section S&amp;T\n  2026 : x', 'R&D Café <b> &'],
+    ['xychart-beta\n  title R&amp;D\n  x-axis [A&amp;B, "Q&lt;2&gt;"]\n  bar "s&#59;1" [1 "p&amp;q", 2]', 'R&D'],
+    ['xychart-beta\n  title "x &amp;amp; y"\n  x-axis [Q1, Q2]\n  bar [1, 2]', 'x &amp; y'],
   ])('%j draws its reference as content', (source, text) => {
     const svg = renderMermaidSVGWithReceipt(source).svg
     const texts = (drawn: string) => [...drawn.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
@@ -712,6 +714,9 @@ describe('a layout call parses its source only to read it', () => {
     'timeline\n  2025 &#58; Alpha : Beta\n  2026 : GA',
     'timeline\n  2025 : Alpha &#58; Beta\n  2026 &#58; GA',
     'timeline\n  2025 : a&#10;b',
+    'xychart-beta\n  x-axis [Q1&#44; Q2, Q3]\n  bar [1, 2]',
+    'xychart-beta\n  x-axis [Q1, Q2&#44; Q3]\n  bar [1, 2]',
+    'xychart-beta\n  title R&amp;D&#59; x-axis [A, B]\n  bar [1, 2]',
   ])('%j reads its body references with one reader on every surface', source => {
     const drawn = failure(() => renderMermaidSVGWithReceipt(source))
     expect(failure(() => renderMermaidASCIIWithReceipt(source))).toEqual(drawn)

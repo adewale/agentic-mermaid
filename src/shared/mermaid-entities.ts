@@ -127,8 +127,12 @@ const WORD_RE = /\w/
  * Upstream's prepass turns every entity into a marker before any grammar
  * runs, so an entity spelling never reintroduces a reserved character.
  * Terminal controls cannot be reserved: projection refuses their entities.
+ *
+ * With `references`, for a reader that reads a character reference as
+ * content and shows it once (owner decision 110), an `&` that would start
+ * one (`&amp;`, `&#38;`, `&#x26;`) is written `#amp;` too.
  */
-export function encodeMermaidEntities(text: string, reserved = ''): string {
+export function encodeMermaidEntities(text: string, reserved = '', references = false): string {
   const reservedSet = new Set(reserved)
   for (const character of reservedSet) {
     const code = character.codePointAt(0)!
@@ -147,11 +151,22 @@ export function encodeMermaidEntities(text: string, reserved = ''): string {
     while (literal(next) !== undefined && WORD_RE.test(literal(next)!)) next++
     return next > index + 1 && literal(next) === ';'
   }
+  // Does the unreserved run after `&` at `index` read as a reference? By its
+  // spelling alone: an unknown name written `#amp;` still shows as written.
+  const startsCharacterReference = (index: number): boolean => {
+    let run = ''
+    for (let next = index + 1; literal(next) !== undefined && run.length < 40; next++) {
+      run += literal(next)
+      if (literal(next) === ';') break
+    }
+    return /^(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/.test(run)
+  }
   let out = ''
   for (let index = 0; index < characters.length; index++) {
     const character = characters[index]!
     if (reservedSet.has(character)) out += entityFor(character)
     else if (character === '#' && startsEntityCode(index)) out += entityFor('#')
+    else if (references && character === '&' && startsCharacterReference(index)) out += entityFor('&')
     else if ((character === 'ﬂ' && literal(index + 1) === '°') || (character === '¶' && literal(index + 1) === 'ß')) out += entityFor(character)
     else if (character === '%' && characters[index - 1] === '%' && literal(index + 1) === '{') out += entityFor(character)
     else out += character

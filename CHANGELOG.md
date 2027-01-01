@@ -482,6 +482,12 @@ read **Breaking changes** before upgrading.
   typed body and its written source too (`title R&amp;D` was written back as
   `R#amp;amp;D` and drawn `R&amp;D`), and one spelling a control character
   (`&#10;`) is refused as `#10;` is.
+  XYChart: `x-axis [Q1&#44; Q2, Q3]` has the two categories `Q1, Q2` and
+  `Q3` on every surface, where the drawing read three, and a reference in
+  unquoted text no longer ends a statement at its `;` (`title R&amp;D` was
+  kept as preserved source by the typed parse); verify still reports the
+  unquoted text Mermaid rejects. A literal reference in text is written
+  back as `#amp;` (`"x #amp;amp; y"`), so it reads back as written.
   A Sequence participant declared with an ID that cannot be written back
   (`participant B:start`, a colon pinned Mermaid rejects) is now refused by
   the drawing, the layout call and verify as the typed body refuses it, by
