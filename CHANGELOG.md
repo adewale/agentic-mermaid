@@ -927,6 +927,17 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **Class relationships keep both markers apart in every look.** The gap
+  between Class layers is now at least the two drawn markers, as the look
+  scales them, plus one visible shaft, and an explicit `layerSpacing` smaller
+  than that is widened. In looks that draw heavier markers, a relationship with
+  a marker at each end could overlap its two heads, and certification failed
+  the drawing: official `Animal <|--|> Zebra` in `accessible-high-contrast`
+  placed the classes 60px apart and now places them 82px apart. The default look
+  does not change. Across the real diagrams in all 17 looks at two spacings,
+  17 Class renders change: the 5 that overlapped are certified again, and 12
+  gain a few pixels where the markers came close.
+
 - **A transparent stroke no longer widens a compound shape's frame.** A
   cylinder, subroutine or double circle whose wide stroke is drawn in a
   transparent palette colour counted that stroke as ink, so the SVG's
