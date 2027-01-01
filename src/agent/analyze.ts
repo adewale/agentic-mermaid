@@ -7,6 +7,7 @@
 // This module never executes callbacks and never mutates source/render output.
 // ============================================================================
 
+import { authoredFamilySource } from '../shared/family-parser-lines.ts'
 import { parseRegisteredMermaid } from './parse.ts'
 import { renderSourceForParsedDiagram } from './render-input.ts'
 import type { DiagramActionRecord, DiagramAnalysis, LayoutWarning, ParseError, Result, ParsedDiagram } from './types.ts'
@@ -353,7 +354,7 @@ function maskMarkdownStringContent(line: string, initiallyOpen: boolean): { text
 }
 
 function collectGanttActions(view: NormalizedMermaidSource | undefined): DiagramActionRecord[] {
-  const model = view && readDrawing(() => parseGanttModel(view.familyLines))
+  const model = view && readDrawing(() => parseGanttModel(authoredFamilySource(view).familyLines))
   if (!model) return []
   const calls = model.clicks.flatMap(click => click.action === 'call' ? [actionRecord('gantt', click.taskId, 'call', click.rest, click.line)] : [])
   const links = ganttTaskLinks(model).map(({ click }) => linkRecord('gantt', click.taskId, click.rest, click.href, click.line))

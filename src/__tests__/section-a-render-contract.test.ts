@@ -785,6 +785,10 @@ xychart-beta
     ['flowchart TD\nA --> éaccDescr{x}', 'flowchart_accessibility_name'], ['flowchart TD\nA --> 1accTitle:::hot', 'flowchart_accessibility_name'],
     ['classDiagram\nB -- éaccTitle : go', 'class_accessibility_name'], ['classDiagram\nB -- x-accTitle : go', 'class_accessibility_name'],
     ['quadrantChart\nx1accTitle: [0.1, 0.2]', 'quadrant_accessibility_name'],
+    // A character reference is content: in a bare ER name, or in a Flowchart
+    // id the `;` after it makes an entity code of for Mermaid.
+    ['erDiagram\n&#65; ||--o{ B : x\nB ||--o{ C : y', 'er_name_reference'],
+    ['flowchart LR\n&#32;A-->B', 'flowchart_non_letter_id'], ['flowchart LR\nA#1;B-->C', 'flowchart_non_letter_id'],
   ])('%j is drawn and reported', (source, syntax) => {
     expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: expect.arrayContaining([expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax })]) })
   })

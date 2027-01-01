@@ -16,7 +16,7 @@ import { flowchartUsesSwimlaneLayout } from './swimlane/config.ts'
 import { TREEVIEW_SVG_HOOKS } from './svg-family-hooks/treeview.ts'
 import { renderTreeviewTerminal } from './ascii/treeview.ts'
 import { expandInlineNamespaceStatement } from './class/parser.ts'
-import { withParserSource } from './shared/parser-source.ts'
+import { authoredFamilySource, withParserSource } from './shared/parser-source.ts'
 import { ZENUML_SVG_HOOKS } from './svg-family-hooks/zenuml.ts'
 import { renderZenUMLTerminal } from './ascii/zenuml.ts'
 import { EVENTMODELING_SVG_HOOKS } from './svg-family-hooks/eventmodeling.ts'
@@ -191,12 +191,12 @@ export const CLASS_RENDER_HOOKS = {
 
 export const ER_RENDER_HOOKS = {
   ...ER_SVG_HOOKS,
-  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => withParserSource(ctx.source, () => ctx.source.familyLines, () => renderErTerminal(ctx.source.familyText, ctx.config, ctx.colorMode, ctx.theme, ctx.options.targetWidth))),
+  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => { const drawn = authoredFamilySource(ctx.source).familyLines; return withParserSource(ctx.source, () => drawn, () => renderErTerminal(drawn.join('\n'), ctx.config, ctx.colorMode, ctx.theme, ctx.options.targetWidth)) }),
 } satisfies BuiltinRenderHooks
 
 export const TIMELINE_RENDER_HOOKS = {
   ...TIMELINE_SVG_HOOKS,
-  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderTimelineTerminal(ctx.source.familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.options.maxWidth)),
+  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderTimelineTerminal(authoredFamilySource(ctx.source).familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.options.maxWidth)),
 } satisfies BuiltinRenderHooks
 
 export const JOURNEY_RENDER_HOOKS = {
@@ -209,7 +209,7 @@ export const XYCHART_RENDER_HOOKS = {
   renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => {
     const config = (ctx.familyConfig as { config?: ReturnType<typeof resolveXYChartConfig> } | undefined)?.config
     const theme = (ctx.familyAppearance as { theme?: ReturnType<typeof resolveXYChartTheme> } | undefined)?.theme
-    return renderXYChartTerminal(ctx.source.familyText, ctx.config, ctx.colorMode, ctx.theme, {}, ctx.options.targetWidth, config && theme ? { config, theme } : undefined)
+    return renderXYChartTerminal(authoredFamilySource(ctx.source).familyLines.join('\n'), ctx.config, ctx.colorMode, ctx.theme, {}, ctx.options.targetWidth, config && theme ? { config, theme } : undefined)
   }),
 } satisfies BuiltinRenderHooks
 
@@ -236,7 +236,7 @@ export const SANKEY_RENDER_HOOKS = {
 export const GANTT_RENDER_HOOKS = {
   ...GANTT_SVG_HOOKS,
   renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx =>
-    renderGanttTerminal(ctx.source.familyLines, ctx.config, ctx.colorMode, ctx.theme, undefined, {
+    renderGanttTerminal(authoredFamilySource(ctx.source).familyLines, ctx.config, ctx.colorMode, ctx.theme, undefined, {
       maxWidth: ctx.options.maxWidth,
       today: ctx.options.ganttToday,
       resolvedConfig: (
@@ -265,8 +265,9 @@ export const GITGRAPH_RENDER_HOOKS = {
           title?: string
         }
       | undefined
+    const drawn = authoredFamilySource(ctx.source).familyBody
     return renderGitGraphTerminal(
-      withParserSource(ctx.source, () => ctx.source.familyBody.split('\n'), () => parseGitGraph(ctx.source.familyBody, {
+      withParserSource(ctx.source, () => drawn.split('\n'), () => parseGitGraph(drawn, {
         mainBranchName: familyConfig?.position?.mainBranchName,
         mainBranchOrder: familyConfig?.position?.mainBranchOrder,
         title: familyConfig?.title,
@@ -299,7 +300,7 @@ export const TREEMAP_RENDER_HOOKS = /* @__PURE__ */ { ...TREEMAP_SVG_HOOKS, rend
 
 export const ISHIKAWA_RENDER_HOOKS = /* @__PURE__ */ { ...ISHIKAWA_SVG_HOOKS, renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderIshikawaTerminal(ctx)) }
 
-export const BLOCK_RENDER_HOOKS = /* @__PURE__ */ { ...BLOCK_SVG_HOOKS, renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderBlockTerminal(ctx.source.familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.source.frontmatter, ctx.options.targetWidth)) }
+export const BLOCK_RENDER_HOOKS = /* @__PURE__ */ { ...BLOCK_SVG_HOOKS, renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderBlockTerminal(authoredFamilySource(ctx.source).familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.source.frontmatter, ctx.options.targetWidth)) }
 
 export const CYNEFIN_RENDER_HOOKS = { ...CYNEFIN_SVG_HOOKS, renderAscii: directTerminalRenderer(renderCynefinTerminal) }
 export const VENN_RENDER_HOOKS = { ...VENN_SVG_HOOKS, renderAscii: directTerminalRenderer(renderVennTerminal) }

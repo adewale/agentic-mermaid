@@ -1,4 +1,5 @@
 import { familyDirectiveEnds } from '../shared/accessibility-colon.ts'
+import { spelledCharacters } from '../shared/character-references.ts'
 import type { FamilyStatement } from '../shared/statement-reader.ts'
 import { decodeXML } from 'entities'
 import { appendClassName } from '../shared/graph-classes.ts'
@@ -989,10 +990,27 @@ export function parseClassInteraction(line: string): { id: string; generic?: str
   return ref && !/[\u0000-\u001f\u007f-\u009f]/.test(href) && (tooltip === undefined || !/[\u0000-\u001f\u007f-\u009f]/.test(tooltip)) ? { id: ref.id, ...(ref.generic ? { generic: ref.generic } : {}), href, ...(tooltip ? { tooltip } : {}) } : null
 }
 
+/** A link statement's bounds found on the line as written, so a reference
+ * is never the quote that ends its target or hover text; then each reads as
+ * the characters it spells (spelledCharacters). drawableLinkTarget decides
+ * whether the target is drawn; verify reports one it does not draw. A line
+ * this reading rejects is read as before (parseClassInteractionDecoded),
+ * where a pair of quote references may delimit its target. */
+export function parseClassInteractionWithAuthored(authoredLine: string): ReturnType<typeof parseClassInteraction> {
+  const parsed = parseClassInteraction(authoredLine)
+  // A raw quote inside hover text, or a reference spelling one in a bare
+  // target, is left to the decoded reading, which refuses both.
+  const href = parsed && spelledCharacters(parsed.href)
+  const tooltip = parsed?.tooltip === undefined ? undefined : spelledCharacters(parsed.tooltip)
+  if (!parsed || parsed.tooltip?.includes('"') || (href!.includes('"') && !/^\s*\S+\s+\S+\s+(?:href\s+)?"/i.test(authoredLine))
+    || (tooltip !== undefined && /[\u0000-\u001f\u007f-\u009f]/.test(tooltip))) return parseClassInteractionDecoded(authoredLine)
+  return { ...parsed, href: href!, ...(tooltip !== undefined ? { tooltip } : {}) }
+}
+
 /** Decode authored syntax once while shielding entity-encoded quotes from the
  * grammar. A raw extra quote remains a delimiter; an entity quote remains
  * content until after the strict boundary check. */
-export function parseClassInteractionWithAuthored(authoredLine: string): ReturnType<typeof parseClassInteraction> {
+function parseClassInteractionDecoded(authoredLine: string): ReturnType<typeof parseClassInteraction> {
   // Choose a marker absent from the *decoded* input: an entity can itself
   // represent any private-use code point, so checking authored bytes is not
   // enough to keep content distinct from protected quote provenance.

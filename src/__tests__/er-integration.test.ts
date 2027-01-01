@@ -398,6 +398,19 @@ describe('renderMermaidSVG – ER label positioning (multi-segment paths)', () =
     expect(verifyMermaid(`erDiagram\n${body}`).ok).toBe(true)
   })
 
+  // A reference in an attribute is content the writer keeps as written; a
+  // bare name holds only references the one reader reads (`&foo;` is none).
+  it.each([
+    ['A {\n  varchar&#40;10&#41; code\n}', 'er_attribute_form', true],
+    ['A&amp;B ||--o{ C : r', 'er_name_reference', true],
+    ['A&foo;B ||--o{ C : r', 'er_statement', false],
+  ] as const)('verify reads %j without dropping content, reporting %s', (body, syntax, ok) => {
+    const warnings = verifyMermaid(`erDiagram\n${body}`).warnings
+    expect(warnings.filter(warning => warning.code === 'CONTENT_DROPPED_ON_ROUNDTRIP')).toEqual([])
+    expect(warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [warning.syntax] : [])).toEqual([syntax])
+    expect(warnings.some(warning => warning.code === 'RENDER_FAILED')).toBe(!ok)
+  })
+
   // Captions of lines that run side by side each need room on their own line.
   it.each<string[]>([
     ['PERSON ||--|| CAR : "is"', 'CAR }o--|| PERSON : "of"', 'DRIVER |o--o| PERSON : "to"'],

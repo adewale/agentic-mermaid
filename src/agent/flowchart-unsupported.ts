@@ -80,10 +80,13 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
 
 /** An id holding a character our reader takes and pinned Mermaid does not
  * (flowchartIdCharMermaidRejects: a non-ASCII digit such as `¹`, or a letter
- * outside Mermaid's UNICODE_TEXT table) draws; the typed body keeps the
- * source as written. */
+ * outside Mermaid's UNICODE_TEXT table), or whose end the `;` after it makes
+ * an entity code (`&#32;A-->B`), draws; the typed body keeps the source as
+ * written. */
 function nonMermaidIdWarnings(source: string): LayoutWarning[] {
-  return flowchartIdsMermaidRejects(source).map(({ id, char, line }) => ({ code: 'UNSUPPORTED_SYNTAX' as const, line, syntax: 'flowchart_non_letter_id', message: `Flowchart id ${JSON.stringify(id)} holds ${JSON.stringify(char)}, which pinned Mermaid does not read in an id, so it rejects the diagram. We draw it, and keep the source as written; rename the id with ASCII letters and digits or letters Mermaid reads.` }))
+  return flowchartIdsMermaidRejects(source).map(({ id, char, line }) => ({ code: 'UNSUPPORTED_SYNTAX' as const, line, syntax: 'flowchart_non_letter_id', message: char.endsWith(';') && char.length > 1
+  ? `Flowchart id ${JSON.stringify(id)} ends where a \`;\` ends its statement, and pinned Mermaid reads ${JSON.stringify(char)} there as an entity code, a character it does not read in an id, so it rejects the diagram. We draw the id as written and keep the source as written; put the statement after the \`;\` on its own line, or rename the id.`
+  : `Flowchart id ${JSON.stringify(id)} holds ${JSON.stringify(char)}, which pinned Mermaid does not read in an id, so it rejects the diagram. We draw it, and keep the source as written; rename the id with ASCII letters and digits or letters Mermaid reads.` }))
 }
 
 /** The one walk for the identifier rule: each statement-level id token our
@@ -92,17 +95,24 @@ function nonMermaidIdWarnings(source: string): LayoutWarning[] {
  * line of the statement it stands in, first occurrence of each id only. The
  * typed body is opaque when there is one, and verify warns for each. */
 export function flowchartIdsMermaidRejects(source: string): Array<{ readonly id: string; readonly char: string; readonly line: number }> {
-  if (!/[^\x00-\x7F]/.test(source)) return []
+  if (!/[^\x00-\x7F]|#\w+;/.test(source)) return []
   const found = new Map<string, { id: string; char: string; line: number }>()
+  const lines = source.split(/\r?\n/)
   for (const { text, line } of flowchartStatements(source, coalesceFlowchartLines)) {
-    if (!/[^\x00-\x7F]/.test(text)) continue
+    // Style and class values are no ids (`classDef hot fill:#f96;`).
+    const codes = /#\w+;/.test(lines[line - 1] ?? '') && !/^(?:style|classDef|class|linkStyle|click|href|subgraph|direction)\s/.test(text)
+    if (!codes && !/[^\x00-\x7F]/.test(text)) continue
     const { topLevel } = scanFlowchart(text)
     for (let index = 0; index < text.length; index++) {
       if (!topLevel[index]) continue
       const length = flowchartNodeIdLength(text, index)
       if (length === 0) continue
       const id = text.slice(index, index + length)
-      const char = flowchartIdCharMermaidRejects(id)
+      // An id ending where the `;` that ends its statement makes an entity
+      // code of its end (`&#32;A`, `A#1;B`): Mermaid's entity prepass reads
+      // the code before its grammar, so its id holds the coded character.
+      const code = codes && index + length === text.length ? /#\w+$/.exec(id) : null
+      const char = code !== null && lines[line - 1]!.includes(`${id};`) ? `${code[0]};` : flowchartIdCharMermaidRejects(id)
       if (char !== undefined && !found.has(id)) found.set(id, { id, char, line })
       index += length - 1
     }

@@ -1,4 +1,5 @@
 import { parseClassLikeStyleProps } from './shared/class-like-style.ts'
+import { spelledCharacters } from './shared/character-references.ts'
 import { scanStateComments } from './state/comment.ts'
 import { readStateLabel, readStateText } from './state/text.ts'
 import { resolveStateIdentities, type StateIdentities } from './state/identity.ts'
@@ -63,9 +64,9 @@ import { locateSyntaxError, MermaidSyntaxError, syntaxError, type MermaidSyntaxE
  * Mermaid (`A --&gt; B`) to Mermaid's browser runner.
  */
 export function parseFlowchartRenderSource(authoredFamilyText: string, decodedFamilyText: string): MermaidGraph {
-  if (authoredFamilyText === decodedFamilyText) return parseMermaid(decodedFamilyText)
+  if (authoredFamilyText === decodedFamilyText) return parseMermaid(decodedFamilyText, { linkReferences: true })
   try {
-    return parseMermaid(labelReferencesAsEntityCodes(authoredFamilyText))
+    return parseMermaid(labelReferencesAsEntityCodes(authoredFamilyText), { linkReferences: true })
   } catch (error) {
     if (error instanceof DeferredDependencyError) throw error
     return parseMermaid(decodedFamilyText)
@@ -284,9 +285,10 @@ export function flowchartInteractionTarget(line: string): { id: string; href: st
  * (`pending`), then applied to that node unless a `click` after the node's
  * declaration gave it a link. Pinned Mermaid ignores it; verify reports it
  * (flowchart_statement_before_entity). */
-function applyFlowchartInteraction(graph: MermaidGraph, line: string, pending: Map<string, string>): void {
-  const target = flowchartInteractionTarget(line)
-  if (!target) return
+function applyFlowchartInteraction(graph: MermaidGraph, line: string, pending: Map<string, string>, linkReferences: boolean): void {
+  const read = flowchartInteractionTarget(line)
+  if (!read) return
+  const target = linkReferences ? { ...read, href: spelledCharacters(read.href) } : read
   const node = graph.nodes.get(target.id)
   if (!node) {
     pending.set(target.id, target.href)
@@ -332,6 +334,10 @@ interface MetadataStatement {
  * reads it. */
 export interface FlowchartParseOptions {
   readonly unreadMetadata?: string
+  /** A link target's references read as the characters they spell, once
+   * the target's bounds are found on the text as written (the render view;
+   * labelReferencesAsEntityCodes keeps them as written). */
+  readonly linkReferences?: true
 }
 
 /** Refuse a `@{…}` block the dialect did not read, if it asked to. */
@@ -456,7 +462,7 @@ function parseFlowchart(lines: string[], options: FlowchartParseOptions, breaks:
       try {
       // --- source-level directives that do not affect local layout ---
       if (isFlowchartInteractionDirective(line)) {
-        applyFlowchartInteraction(graph, line, pendingInteractions)
+        applyFlowchartInteraction(graph, line, pendingInteractions, options.linkReferences === true)
         continue
       }
       const edgeMetadata = edgeMetadataStatement(graph, line)

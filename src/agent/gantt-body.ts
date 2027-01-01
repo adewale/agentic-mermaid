@@ -22,6 +22,7 @@
 // structured bodies serialize-idempotent by construction.
 // ============================================================================
 
+import { decodeCharacterReferences, writeReferenceText } from '../shared/character-references.ts'
 import { mermaidLinkTargetSpelling } from '../shared/mermaid-link-target.ts'
 import { GANTT_DURATION_RE, GANTT_TASK_TAGS, ganttClickTarget, ganttDuration, type ParsedTaskMeta, readGanttStatements, renderGanttTaskMeta } from '../gantt/parser.ts'
 import { breakLineTags } from '../multiline-utils.ts'
@@ -113,14 +114,14 @@ export function parseGanttBody(trimmedLines: string[], rawLines?: string[]): Gan
     }
     if (syntax.kind === 'title') {
       if (syntax.value.includes('%%{')) return null
-      body.title = syntax.value
+      body.title = decodeCharacterReferences(syntax.value)
       // Re-declared titles keep their statement position (last wins for the value).
       statements.push({ kind: 'title' })
       continue
     }
     if (syntax.kind === 'section') {
       if (syntax.value.includes('%%{')) return null
-      body.sections.push({ id: `section-${sIdx++}`, label: syntax.value, tasks: [] })
+      body.sections.push({ id: `section-${sIdx++}`, label: decodeCharacterReferences(syntax.value), tasks: [] })
       currentSection = body.sections.length - 1
       statements.push({ kind: 'section', ref: currentSection })
       continue
@@ -218,10 +219,10 @@ export function renderGantt(body: GanttBody): string {
       if (st.kind === 'opaque-block') {
         for (const l of st.lines) lines.push(l)
       } else if (st.kind === 'title') {
-        if (body.title !== undefined) lines.push(`  title ${body.title}`)
+        if (body.title !== undefined) lines.push(`  title ${writeReferenceText(body.title)}`)
       } else if (st.kind === 'section') {
         const s = body.sections[st.ref]
-        if (s && s.label !== undefined) lines.push(`  section ${s.label}`)
+        if (s && s.label !== undefined) lines.push(`  section ${writeReferenceText(s.label)}`)
       } else {
         const t = body.sections[st.section]?.tasks[st.ref]
         if (t) lines.push(renderTaskLine(t))
@@ -231,9 +232,9 @@ export function renderGantt(body: GanttBody): string {
   }
 
   // Synthesized path (no statements): title, then sections in order.
-  if (body.title !== undefined) lines.push(`  title ${body.title}`)
+  if (body.title !== undefined) lines.push(`  title ${writeReferenceText(body.title)}`)
   for (const s of body.sections) {
-    if (s.label !== undefined) lines.push(`  section ${s.label}`)
+    if (s.label !== undefined) lines.push(`  section ${writeReferenceText(s.label)}`)
     for (const t of s.tasks) lines.push(renderTaskLine(t))
   }
   return lines.join('\n') + '\n'
