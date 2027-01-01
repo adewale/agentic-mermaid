@@ -16,7 +16,7 @@ import type { PositionedGraph, RenderOptions } from '../types.ts'
 import { onBasalt } from './helpers/basalt-public.ts'
 import { graphLayout } from './helpers/placed-routes.ts'
 
-const CROSSING = 'flowchart TD\nA[One]\nB[Two]\nC[Three]\nD[Four]\nA --> D\nB --> C'
+const CROSSING = 'flowchart TD\nA[One]\nB[Two]\nC[Three]\nD[Four]\nE[Five]\nF[Six]\nA --> D\nB --> E\nC --> D\nC --> F'
 
 /** Drive the live raw-vector comparison (the form Basalt's candidate
  * selection calls) over positioned records: every edge, its style and

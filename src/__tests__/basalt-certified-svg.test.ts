@@ -17,7 +17,7 @@ function titles(svg: string): number {
   parser.write(svg).close()
   return count
 }
-const crossing = 'flowchart TD\nA[One]\nB[Two]\nC[Three]\nD[Four]\nA --> D\nB --> C'
+const crossing = 'flowchart TD\nA[One]\nB[Two]\nC[Three]\nD[Four]\nE[Five]\nF[Six]\nA --> D\nB --> E\nC --> D\nC --> F'
 const fixture = (name: string) => readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')
 
 test('selected requests finish with the original bytes, certificate, title and layout evidence', () => {
@@ -98,7 +98,7 @@ test('custom and nested title measurement stays inside the original request and 
 })
 
 test('two nested balanced child requests cannot spend the parent request allowance', () => {
-  const chart = (id: string) => `flowchart TD\n${id}A[One]\n${id}B[Two]\n${id}C[Three]\n${id}D[Four]\n${id}A --> ${id}D\n${id}B --> ${id}C`
+  const chart = (id: string) => `flowchart TD\n${id}A[One]\n${id}B[Two]\n${id}C[Three]\n${id}D[Four]\n${id}E[Five]\n${id}F[Six]\n${id}A --> ${id}D\n${id}B --> ${id}E\n${id}C --> ${id}D\n${id}C --> ${id}F`
   const options = { graphLayout: { quality: 'balanced' as const } }
   const run = () => {
     let nested = false

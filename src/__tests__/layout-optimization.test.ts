@@ -4,7 +4,9 @@ import { executeGraphicalRequest } from '../graphical-render.ts'
 import type { PositionedGraph, RenderOptions } from '../types.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
 
-const CROSSING = 'flowchart TD\nA[One]\nB[Two]\nC[Three]\nD[Four]\nA --> D\nB --> C'
+// B --> E crosses C --> D, and no switch of two neighbours removes it (each
+// trades it for another), so the default layout keeps it for the search.
+const CROSSING = 'flowchart TD\nA[One]\nB[Two]\nC[Three]\nD[Four]\nE[Five]\nF[Six]\nA --> D\nB --> E\nC --> D\nC --> F'
 function layout(source: string, options: RenderOptions) {
   let positioned: PositionedGraph | undefined
   const result = executeGraphicalRequest(source, options, 'svg', undefined, {}, { validate() {}, consume(_request, value) { positioned = value.positioned as PositionedGraph } })
@@ -22,8 +24,8 @@ test('an optional ELK order candidate removes a crossing while preserving author
   expect(reason).toBe('non-regressing')
   expect(compared.at(-1)!.score).toEqual(selectedScore)
   expect(selectedScore).not.toHaveProperty('routeContacts')
-  expect(after.positioned.nodes.map(node => node.id).sort()).toEqual(['A', 'B', 'C', 'D'])
-  expect(after.positioned.edges.map(edge => [edge.source, edge.target])).toEqual([['A', 'D'], ['B', 'C']])
+  expect(after.positioned.nodes.map(node => node.id).sort()).toEqual(['A', 'B', 'C', 'D', 'E', 'F'])
+  expect(after.positioned.edges.map(edge => [edge.source, edge.target])).toEqual([['A', 'D'], ['B', 'E'], ['C', 'D'], ['C', 'F']])
   expect(after.receipt.layoutOptimization?.additionalProducerCalls).toBe(1)
   expect(after.receipt.layoutOptimization?.selected).toEqual(['prefer-model-order'])
 })
