@@ -867,6 +867,24 @@ read **Breaking changes** before upgrading.
   of the result, and each property inside its `data`, is read once, and the
   snapshot is of that read.
 
+- **The router no longer draws a route back behind its own end node.** Three
+  routing steps proved a route clear of every node except its own two ends.
+  So a route could leave a node, turn, and run back behind it, and the layout
+  was then drawn `LAYOUT_UNCERTIFIED`. The steps were the route contracts'
+  two-bend detour, the seat repair for an arrival at the wrong angle, and
+  port-lane alignment when it moves a node. Each now also tests the route
+  against its own ends: only the segment that meets an end at its port may
+  touch it. Four real diagrams change, and all four are certified again:
+  - beautiful-mermaid#25: the `否` route now steps down below the decision
+    before turning. Its renders take one layout attempt instead of three,
+    about 13 ms instead of 27 ms.
+  - mermaid#3739, in the high-contrast look and seven others: one more
+    crossing in the high-contrast look.
+  - mermaid-rs-renderer#29, in the high-contrast and status-dashboard looks:
+    one more crossing, and two more bends in the high-contrast look.
+  - frankenmermaid#16, in the status-dashboard look with `nodeSpacing: 20`:
+    two more bends.
+
 - **A route that runs behind its own end node is no longer certified.** The
   layout check skipped a route's own source and target entirely, so a route
   leaving a node and turning back across it passed the certificate, verify

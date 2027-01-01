@@ -22,9 +22,9 @@ import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countPara
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
-import { layoutMermaid, parseRegisteredMermaid as agentParse, verifyMermaid } from '../agent/index.ts'
+import { layoutMermaid, layoutMermaidWithReceipt, parseRegisteredMermaid as agentParse, verifyMermaid } from '../agent/index.ts'
 import { graphGeometryWarnings } from '../agent/verify.ts'
-import type { AnyPort, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from '../types.ts'
+import type { AnyPort, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, RenderOptions } from '../types.ts'
 import { EDGE_FORMS, renderEdgeLine } from './helpers/edge-vocabulary.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
@@ -4542,6 +4542,42 @@ it('an overflowing terminal displacement cannot bypass marker separation', () =>
   const candidate = [edge.points[0]!, { x: 0, y: 0 }, ...edge.points.slice(1)]
   const peer: PositionedEdge = { ...edge, source: 'C', target: 'D', points: [{ x: -9.5e307, y: 0 }, { x: -9e307, y: 0 }] }
   expect(routeCandidateMarkerBlocker(edge, candidate, [edge, peer], { ...resolveRenderStyle(), lineWidth: 1e306, edgeBendRadius: 0 })).toEqual(expect.objectContaining({ kind: 'port' }))
+})
+
+// A route meets its own end node only with its segment at the port. Four
+// real diagrams left a node and ran back behind it, each LAYOUT_UNCERTIFIED
+// in every candidate: lukilabs/beautiful-mermaid#25's E->H stepped off its
+// diamond's lower-right facet and jogged back under it (the route contracts'
+// Z, whose lane proofs leave both ends out); mermaid#3739's E->B and
+// mermaid-rs-renderer#29's Ke2->Baldr were re-seated on a hitch that ran back
+// across their source (the inward-approach repair); frankenmermaid#16's
+// Recording was moved by port-lane alignment over its own feedback riser.
+// Each is now certified, and no segment but a port segment enters its own
+// end's outline (sampled per pixel against the drawn diamond, circle or box).
+it.each<[string, RenderOptions]>([
+  ['beautiful-mermaid-25', {}],
+  ['mermaid-3739', { style: 'accessible-high-contrast' }],
+  ['mermaid-rs-renderer-29', { style: 'accessible-high-contrast' }],
+  ['frankenmermaid-16', { style: 'status-dashboard', nodeSpacing: 20 }],
+])('%s: no route runs behind its own end node', (name, options) => {
+  const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')
+  expect(verifyMermaid(source, { renderOptions: options }).warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED')).toEqual([])
+  const layout = layoutMermaidWithReceipt(source, options).layout, nodes = new Map(layout.nodes.map(node => [node.id, node]))
+  const behind: string[] = []
+  for (const edge of layout.edges) for (const [id, start] of [[edge.from, true], [edge.to, false]] as const) {
+    const node = nodes.get(id)
+    if (!node) continue
+    const cx = node.x + node.w / 2, cy = node.y + node.h / 2
+    const within = (x: number, y: number) => node.shape === 'diamond' ? Math.abs(x - cx) / (node.w / 2) + Math.abs(y - cy) / (node.h / 2) < 1 - 1e-3
+      : node.shape === 'circle' ? Math.hypot(x - cx, y - cy) < Math.min(node.w, node.h) / 2 - 0.5
+      : x > node.x + 0.5 && x < node.x + node.w - 0.5 && y > node.y + 0.5 && y < node.y + node.h - 0.5
+    for (let i = 1; i < edge.path.length; i++) {
+      if (i === (start ? 1 : edge.path.length - 1) || edge.from === edge.to && (i === 1 || i === edge.path.length - 1)) continue
+      const [ax, ay] = edge.path[i - 1]!, [bx, by] = edge.path[i]!, steps = Math.ceil(Math.hypot(bx - ax, by - ay))
+      for (let k = 0; k <= steps; k++) if (within(ax + (bx - ax) * k / steps, ay + (by - ay) * k / steps)) { behind.push(`${edge.id} segment ${i} in ${id}`); break }
+    }
+  }
+  expect(behind).toEqual([])
 })
 
 // lukilabs/beautiful-mermaid#25: peer equalization widened K after routing, so

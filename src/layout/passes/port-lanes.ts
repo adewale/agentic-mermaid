@@ -3,7 +3,7 @@ import { type PortLaneAccess, type PortLaneRead } from './port-access.ts'
 import type { DiamondFacet, Direction, Point } from '../../types.ts'
 import { shiftRoute, shiftTerminalRun } from '../route-values.ts'
 import { countEdgeCrossings, portGeometryCounts } from '../../layout-rubric.ts'
-import { segmentThroughShape } from '../../shape-footprint-crossing.ts'
+import { routeSegmentThroughNode, segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { diamondFacetPorts, invalidEndpointApproaches, labelRectangle, PORT_EXACT, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag } from '../geometry.ts'
@@ -83,7 +83,12 @@ export function portLaneGeometryInkClear<Node, Edge, Group>(after: PortLaneRead<
         if (!support) return false
         const box = card(node)
         if (!finiteBox(box)) return false
-        if (data.source !== after.id(node) && data.target !== after.id(node)) for (const shaft of support.shafts) if (!work() || boxesMeet(box, shaft)) return false
+        // An own end is met only by the route's segment at its port: moving
+        // the node or the route may put no other segment behind it.
+        const ownSource = data.source === after.id(node), ownTarget = data.target === after.id(node)
+        if (ownSource || ownTarget) {
+          if (routeSegmentThroughNode(points, after.shape(node), ownSource, ownTarget) > 0 && routeSegmentThroughNode(before.points(edge), before.shape(node), ownSource, ownTarget) === 0) return false
+        } else for (const shaft of support.shafts) if (!work() || boxesMeet(box, shaft)) return false
         for (const marker of support.markers) {
           const owner = marker.position === 'start' ? data.source : data.target
           if (owner !== after.id(node) && (!work() || !finiteBox(marker.bounds) || boxesMeet(box, marker.bounds))) return false

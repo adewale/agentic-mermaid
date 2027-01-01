@@ -1,6 +1,6 @@
 import type { MermaidGraph, Point, PositionedEdge, PositionedNode, PositionedGroup } from '../../types.ts'
 import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
-import { routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../shape-footprint-crossing.ts'
+import { routeBehindOwnEnd, routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { recertifyReroutedEdge, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import { layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
 import { seatCaption } from '../label-seat.ts'
@@ -784,6 +784,8 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
             const near = local.nodesNear(route)
             if (!read.clearNodes(tail.slice(1), near, others)) continue
             if (near.some(other => read.id(other) !== read.edge(edge).source && read.id(other) !== read.edge(edge).target && route.some((point, index) => index > 0 && segmentThroughShape(route[index - 1]!, point, read.shape(other))))) continue
+            // Nor behind its own ends: only the segment at each port meets one.
+            if (routeBehindOwnEnd(route, source === undefined ? undefined : read.shape(source), target === undefined ? undefined : read.shape(target))) continue
             if (!routeClearsTitleBandsGeometry(route, read)) continue
             // No seat may run the route along its own ends' borders or wrap
             // it round its own card (the audit's edge-along-own-border).

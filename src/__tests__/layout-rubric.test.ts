@@ -635,12 +635,6 @@ describe('a route behind its own end node', () => {
     // symbol sits in its middle.
     ['a loop beside its own symbol', 'flowchart TD\n  B@{ shape: bolt, label: "Node" }\n  B --> B', undefined, []],
     ['a route across its own symbol', 'flowchart TD\n  A@{ shape: bolt, label: "Node" } --> B', [{ x: 93.3125, y: 67.71 }, { x: 93.3125, y: 90 }, { x: 30, y: 90 }, { x: 30, y: 58 }, { x: 150, y: 58 }, { x: 150, y: 110 }, { x: 93.3125, y: 110 }, { x: 93.3125, y: 124 }], ['A->B segment 4 through A']],
-    // Generated with #636: N4->M0_0 leaves N4's right side, turns back 7px
-    // lower and passes behind the whole box to the left.
-    ['the generated N4->M0_0 example', 'flowchart LR\nsubgraph G0\ndirection TB\nM0_0 --> M0_1\nM0_1 --> M0_2\nend\nM0_1 --> N4\nN4 --> N0\nN2 --> N0\nN3 --> N0\nN4 --> N3\nN4 --> M0_0', undefined, ['N4->M0_0 segment 3 through N4']],
-    // Real: E->H leaves the diamond's lower-right facet, steps down and turns
-    // back under the diamond, out past its bottom corner.
-    ['beautiful-mermaid#25, a route under its own diamond', fixture('beautiful-mermaid-25.mmd'), undefined, ['E->H segment 2 through E']],
     // Real stadium nodes whose routes end on the rounded outline stay clean.
     ['mermaid#5876, a self-loop on a stadium', fixture('mermaid-5876.mmd'), undefined, []],
     ['mermaid#6049, a self-loop on a stadium', fixture('mermaid-6049.mmd'), undefined, []],

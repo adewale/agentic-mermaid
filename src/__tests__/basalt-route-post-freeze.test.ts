@@ -46,7 +46,7 @@ test('whole genuine post-freeze source sequence preserves both retries, header c
           markers = 0; payments = []; rerouteWork = undefined
           expect(repairRoutePostFreeze(state, units => payments.push(units))).toEqual({ titleBandRepairs: 0, repaired: scenario.repaired[attempt]!, inwardRepairs: scenario.inward[attempt]! })
           expect(rerouteWork as number | undefined).toBe(scenario.work[attempt]!)
-          expect(payments.reduce((sum, units) => sum + units, 0) - rerouteWork!).toBe(scenario.inward[attempt] ? [480, 478][attempt]! : 0)
+          expect(payments.reduce((sum, units) => sum + units, 0) - rerouteWork!).toBe(scenario.inward[attempt] ? [465, 463][attempt]! : 0)
           expect(markers).toBe(scenario.marker[attempt]!)
           attempt++
         } catch (error) { errors.push(error) } finally { state.rollback(frame) }
