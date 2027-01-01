@@ -43,6 +43,10 @@ const CARRIERS: readonly Carrier[] = [
   { family: 'flowchart', source: target => `flowchart TD\n  A --> B\n  click A href "${target}"`, link: decoded, spelling: 'double' },
   { family: 'flowchart', name: 'flowchart unquoted', source: target => `flowchart TD\n  A --> B\n  click A href ${target}`, spelling: 'bare' },
   { family: 'class', source: target => `classDiagram\n  class A\n  click A href "${target}"`, link: decoded, spelling: 'double' },
+  // Swimlane and Agentflow read Flowchart's click grammar with their own drawing.
+  { family: 'swimlane', source: target => `swimlane-beta LR\n  subgraph L\n    A --> B\n  end\n  click A href "${target}"`, link: decoded, spelling: 'double' },
+  // Agentflow's render view reads no reference before its grammar, so the link is the target as written.
+  { family: 'agentflow', source: target => `agentflow-beta LR\n  A --> B\n  click A href "${target}"`, link: target => target, spelling: 'double' },
   { family: 'gantt', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href "${target}"`, link: decoded, spelling: 'double' },
   // Mermaid reads only a double-quoted Gantt target; ours reads a single-quoted one too.
   { family: 'gantt', name: 'gantt single-quoted', source: target => `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :t1, 2024-01-01, 1d\n  click t1 href '${target}'`, link: decoded, spelling: 'single' },

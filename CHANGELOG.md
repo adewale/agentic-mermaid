@@ -412,6 +412,12 @@ read **Breaking changes** before upgrading.
   `class_link_form`), and the Gantt writer writes a single-quoted or unquoted
   target in double quotes.
 
+- **Swimlane and Agentflow links are read as Flowchart's are.** A Swimlane
+  `click … href` draws its link again (the Swimlane drawing had stopped
+  carrying it), and verify reports an unsafe Swimlane or Agentflow target
+  (`LINK_NOT_DRAWN`) and a spelling Mermaid 12.2.0 rejects
+  (`flowchart_link_spelling`), as it does for Flowchart.
+
 - **An action record's `raw` is the whole authored payload after the target
   id, as documented.** For `click A href "https://example.com" "Tip"` it is
   now `href "https://example.com" "Tip"` in Flowchart and Class; before,
