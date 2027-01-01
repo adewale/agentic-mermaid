@@ -120,6 +120,44 @@ function admittedExtensionData(value: unknown, family: string): unknown {
   return snapshotExtensionJson(value)
 }
 
+/**
+ * A registered family's parse result is the descriptor's value and may carry
+ * accessors. Read each field once, inside the descriptor-contract boundary,
+ * into values core owns: a throwing accessor is a FAMILY_DESCRIPTOR_CONTRACT
+ * fault, and the data core snapshots is the data it read.
+ */
+function admitExtensionParseResult(result: unknown, kind: string): Result<{ readonly data: unknown }, ParseError[]> {
+  const contract = (message: string): Result<never, ParseError[]> => err([{ code: 'FAMILY_DESCRIPTOR_CONTRACT', message, line: 1 }])
+  const reason = (error: unknown): string => error instanceof Error ? error.message : String(error)
+  let read: { readonly ok: true; readonly kind: unknown; readonly family: unknown; readonly data: unknown } | { readonly ok: false; readonly errors: ParseError[] }
+  try {
+    const returned = result as { readonly ok: unknown; readonly value?: unknown; readonly error?: unknown }
+    if (returned.ok) {
+      const value = returned.value as { readonly kind?: unknown; readonly family?: unknown; readonly data?: unknown }
+      read = { ok: true, kind: value.kind, family: value.family, data: value.data }
+    } else {
+      read = {
+        ok: false,
+        errors: Array.from(returned.error as Iterable<ParseError>, error => {
+          const owned = { ...error }
+          return { ...owned, diagramType: owned.diagramType ?? kind }
+        }),
+      }
+    }
+  } catch (error) {
+    return contract(`Family "${kind}" parse hook returned an unreadable result: ${reason(error)}`)
+  }
+  if (!read.ok) return err(read.errors)
+  if (read.kind === 'preserved') return contract(`Registered family "${kind}" cannot return a core preserved-family envelope`)
+  if (read.kind !== 'extension' || read.family !== kind) return contract(`Family "${kind}" parse hook must return an extension body for the same family`)
+  if (read.data === undefined) return ok({ data: undefined })
+  try {
+    return ok({ data: admittedExtensionData(read.data, kind) })
+  } catch (error) {
+    return contract(`Family "${kind}" parse hook returned invalid body.data: ${reason(error)}`)
+  }
+}
+
 function semanticFamilyLineSource(
   source: string,
   familyLineBoundary: number,
@@ -354,44 +392,10 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
       const reason = error instanceof Error ? error.message : String(error)
       return err([{ code: 'FAMILY_DESCRIPTOR_CONTRACT', message: `Family "${kind}" parse hook threw: ${reason}`, line: 1 }])
     }
-    if (!parsed.ok) {
-      for (const error of parsed.error) {
-        const mapsLocation = (kind === 'flowchart' || kind === 'mindmap' || kind === 'gitgraph') && error.line !== undefined
-        const location = mapsLocation
-          ? authoredSyntaxLocation(authoredEnvelope, normalizedSemanticSource.familyBody.split('\n'), error)
-          : error
-        errors.push({ ...error, ...location, diagramType: error.diagramType ?? kind })
-      }
-      return err(errors)
-    }
-    if (parsed.value.kind === 'preserved') {
-      return err([{
-        code: 'FAMILY_DESCRIPTOR_CONTRACT',
-        message: `Registered family "${kind}" cannot return a core preserved-family envelope`,
-        line: 1,
-      }])
-    }
     if (!isBuiltinFamilyId(kind)) {
-      if (parsed.value.kind !== 'extension' || parsed.value.family !== kind) {
-        return err([{
-          code: 'FAMILY_DESCRIPTOR_CONTRACT',
-          message: `Family "${kind}" parse hook must return an extension body for the same family`,
-          line: 1,
-        }])
-      }
-      let data: unknown
-      if (parsed.value.data !== undefined) {
-        try {
-          data = admittedExtensionData(parsed.value.data, kind)
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error)
-          return err([{
-            code: 'FAMILY_DESCRIPTOR_CONTRACT',
-            message: `Family "${kind}" parse hook returned invalid body.data: ${reason}`,
-            line: 1,
-          }])
-        }
-      }
+      const admitted = admitExtensionParseResult(parsed, kind)
+      if (!admitted.ok) return admitted
+      const { data } = admitted.value
       const diagram: ExtensionValidDiagram = {
         kind,
         descriptorIdentity: plugin.identity,
@@ -409,6 +413,23 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
         canonicalSource,
       }
       return ok(diagram)
+    }
+    if (!parsed.ok) {
+      for (const error of parsed.error) {
+        const mapsLocation = (kind === 'flowchart' || kind === 'mindmap' || kind === 'gitgraph') && error.line !== undefined
+        const location = mapsLocation
+          ? authoredSyntaxLocation(authoredEnvelope, normalizedSemanticSource.familyBody.split('\n'), error)
+          : error
+        errors.push({ ...error, ...location, diagramType: error.diagramType ?? kind })
+      }
+      return err(errors)
+    }
+    if (parsed.value.kind === 'preserved') {
+      return err([{
+        code: 'FAMILY_DESCRIPTOR_CONTRACT',
+        message: `Registered family "${kind}" cannot return a core preserved-family envelope`,
+        line: 1,
+      }])
     }
     if (parsed.value.kind === 'extension') {
       return err([{

@@ -455,12 +455,18 @@ family payload
 
   test('returns a descriptor-contract error for a throwing parse hook or non-JSON parse data on non-example sources', () => {
     const base = extensionDescriptor('parse-data-admission', 'parseDataAdmissionDiagram')
+    // A returned result may carry accessors; a throwing one is the
+    // descriptor's fault wherever it sits.
+    const exploding = (target: object, key: string): object => Object.defineProperty(target, key, { enumerable: true, get: () => { throw new Error(`${key} getter exploded`) } })
     const descriptor: FamilyDescriptor = {
       ...base,
       capabilityEvidence: base.capabilityEvidence.map(claim => (claim.capability === 'source-preservation' || claim.capability === 'parse' ? { ...claim, state: 'native' } : claim)),
       parse: context => {
         let data: unknown = { safe: true }
         if (context.opaqueSource.includes('throws')) throw new Error('hook exploded')
+        const getter = /getter-(\w+)/.exec(context.opaqueSource)?.[1]
+        if (getter === 'ok' || getter === 'error') return exploding(getter === 'ok' ? {} : { ok: false }, getter) as never
+        if (getter) return ok(exploding({ kind: 'extension', family: base.id, source: context.opaqueSource }, getter) as never)
         if (context.opaqueSource.includes('cycle')) {
           const cyclic: { self?: unknown } = {}
           cyclic.self = cyclic
@@ -482,6 +488,11 @@ family payload
         ['throws', /parse hook threw: hook exploded/],
         ['cycle', /acyclic/i],
         ['non-plain', /plain JSON object/i],
+        ['getter-ok', /ok getter exploded/],
+        ['getter-error', /error getter exploded/],
+        ['getter-kind', /kind getter exploded/],
+        ['getter-family', /family getter exploded/],
+        ['getter-data', /data getter exploded/],
       ] as const) {
         const source = `parseDataAdmissionDiagram\n  ${payload}`
         const parsed = parseRegisteredMermaid(source)
@@ -496,6 +507,34 @@ family payload
         // A descriptor fault is the extension's configuration, not the source.
         expect(verifyMermaid(source).warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'config', reason: expect.stringMatching(problem) })])
       }
+    } finally {
+      unregister()
+    }
+  })
+
+  test('reads each field of a returned body once and snapshots the data it read', () => {
+    const base = extensionDescriptor('parse-read-once', 'parseReadOnceDiagram')
+    const reads = new Map<string, number>()
+    const descriptor: FamilyDescriptor = {
+      ...base,
+      capabilityEvidence: base.capabilityEvidence.map(claim => (claim.capability === 'source-preservation' || claim.capability === 'parse' ? { ...claim, state: 'native' } : claim)),
+      parse: context => {
+        reads.clear()
+        // Each read returns the next answer: a reader that looks twice sees
+        // a cycle the first look would have refused, or a different family.
+        const answers: Record<string, unknown[]> = { kind: ['extension', 'preserved'], family: [base.id, 'family:test/other'], data: [{ version: 1 }, (() => { const cyclic: { self?: unknown } = {}; cyclic.self = cyclic; return cyclic })()] }
+        const value = { source: context.opaqueSource }
+        for (const [key, answer] of Object.entries(answers)) {
+          Object.defineProperty(value, key, { enumerable: true, get: () => { const count = reads.get(key) ?? 0; reads.set(key, count + 1); return answer[Math.min(count, answer.length - 1)] } })
+        }
+        return ok(value as never)
+      },
+    }
+    const unregister = registerFamily(descriptor)
+    try {
+      const parsed = parseRegisteredMermaid('parseReadOnceDiagram\n  payload')
+      expect<unknown>(parsed.ok && parsed.value.body).toEqual({ kind: 'extension', family: base.id, source: 'parseReadOnceDiagram\n  payload', data: { version: 1 } })
+      expect(Object.fromEntries(reads)).toEqual({ kind: 1, family: 1, data: 1 })
     } finally {
       unregister()
     }

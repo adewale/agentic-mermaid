@@ -856,6 +856,14 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **A registered family whose parse result throws on a read is reported as a
+  descriptor fault.** A `data`, `kind`, `family`, `ok` or `error` accessor that
+  threw on the returned result escaped `parseRegisteredMermaid` and
+  `verifyMermaid` as a raw error, because core read `data` once outside its
+  contract boundary and again inside it. Each field is now read once, inside
+  the boundary, and the data snapshot is of that read; a throwing accessor is
+  `FAMILY_DESCRIPTOR_CONTRACT` (verify: `RENDER_FAILED` from config).
+
 - **A route that runs behind its own end node is no longer certified.** The
   layout check skipped a route's own source and target entirely, so a route
   leaving a node and turning back across it passed the certificate, verify
