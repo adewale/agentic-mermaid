@@ -22,9 +22,11 @@ import { detectInstalledFamilyDescriptorFromFirstLine, detectInstalledFamilyFrom
 import type { FamilyDescriptor } from './agent/families.ts'
 import type { FamilyId } from './agent/types.ts'
 import {
+  admitJsonConfig,
   assertJsonConfigAdmission,
   assertJsonConfigSourceTextAdmission,
   JsonConfigAdmissionError,
+  type JsonConfigAdmitted,
 } from './shared/json-config-admission.ts'
 import {
   maskMermaidConfigForGrammar,
@@ -40,7 +42,7 @@ import { sourceLineStarts } from './shared/source-spans.ts'
 import { parseDirectiveYaml, parseMermaidYaml } from './shared/mermaid-yaml.ts'
 import { syntaxError } from './shared/syntax-error.ts'
 import { authoredMermaidSlice, cleanedMermaidOffset, cleanupMermaidSource, originalMermaidOffset, type MermaidCleanup, type MermaidCleanupBias } from './shared/mermaid-cleanup.ts'
-import { matchMermaidFrontmatter, mermaidFirstLine, INIT_DIRECTIVE_REGEX, stripMermaidDirectives, splitHeaderStatement, toMermaidLines } from './mermaid-source-wrapper.ts'
+import { matchMermaidFrontmatter, mermaidFirstLine, mermaidHeaderLine, INIT_DIRECTIVE_REGEX, stripMermaidDirectives, splitHeaderStatement, toMermaidLines } from './mermaid-source-wrapper.ts'
 import { assertHeaderPlaced, assertHeaderWithoutReference } from './header-admission.ts'
 import { joinStatementLines } from './shared/statement-lines.ts'
 
@@ -680,7 +682,10 @@ export function normalizeMermaidSource(
 }
 
 function grammarAccessibilityEdits(text: string, family: FamilyDescriptor | null): Array<{ start: number; end: number; text: string }> {
-  const grammar = text.includes('%% agentic-mermaid '), colonless = family !== null && /(?:^|[\n\r;])[^\S\r\n]*acc(?:Title|Descr)[^\S\r\n]+[^\s:{]/i.test(text)
+  const grammar = text.includes('%% agentic-mermaid ')
+  // On a line of its own, or after the header on the header line.
+  const colonless = family !== null && (/(?:^|[\n\r;])[^\S\r\n]*acc(?:Title|Descr)[^\S\r\n]+[^\s:{]/i.test(text)
+    || (/acc(?:Title|Descr)/i.test(text) && /[^\S\r\n]acc(?:Title|Descr)[^\S\r\n]+[^\s:{]/i.test(mermaidHeaderLine(text)?.text ?? '')))
   if (!grammar && !colonless) return []
   const start = matchMermaidFrontmatter(text)?.source.length ?? 0
   const body = text.slice(start), masked = maskMermaidConfigForGrammar(body)
@@ -786,13 +791,13 @@ function normalizeSource(
  * explicit RenderOptions win at the public render boundary. */
 export function normalizeMermaidSourceWithOverrides(
   text: string,
-  overrides: MermaidRuntimeConfig = {},
+  overrides?: AdmittedMermaidConfig,
   view: 'authored' | 'render' = 'authored',
   resolveFamily?: RegisteredFamilyResolver,
 ): NormalizedMermaidSource {
   const source = normalizeMermaidSource(text, {}, view, resolveFamily)
-  if (Object.keys(overrides).length === 0) return source
-  const frontmatter = mergeFrontmatterMaps(source.frontmatter, runtimeConfigToFrontmatterMap(overrides))
+  if (overrides === undefined || Object.keys(overrides).length === 0) return source
+  const frontmatter = mergeFrontmatterMaps(source.frontmatter, admittedConfigToFrontmatterMap(overrides))
   return {
     ...source,
     frontmatter,
@@ -802,7 +807,7 @@ export function normalizeMermaidSourceWithOverrides(
 
 /** Semantic input for render admission and hosts that load its family first.
  * Decode transport spelling once while retaining original bytes for receipts. */
-export function normalizeMermaidRenderSource(text: string, overrides?: MermaidRuntimeConfig, resolveFamily?: RegisteredFamilyResolver): NormalizedMermaidSource {
+export function normalizeMermaidRenderSource(text: string, overrides?: AdmittedMermaidConfig, resolveFamily?: RegisteredFamilyResolver): NormalizedMermaidSource {
   return normalizeMermaidSourceWithOverrides(text, overrides, 'render', resolveFamily)
 }
 
@@ -898,7 +903,7 @@ function sourceComments(text: string, frontmatter: ReturnType<typeof matchMermai
 
 export function preprocessMermaidSource(
   text: string,
-  baseFrontmatter: MermaidFrontmatterMap = {},
+  baseFrontmatter?: AdmittedFrontmatter,
   family: FamilyDescriptor | null = detectInstalledFamilyDescriptorFromFirstLine(mermaidFirstLine(text)),
 ): ProcessedMermaidSource {
   const protectedFields = grammarAccessibilityEdits(text, family)
@@ -906,7 +911,7 @@ export function preprocessMermaidSource(
   const frontmatterMatch = matchMermaidFrontmatter(text)
   const yamlFrontmatter = frontmatterMatch ? canonicalizeFrontmatterMap(parseYamlDocument(frontmatterMatch.yaml)) : {}
   const rawBody = frontmatterMatch ? text.slice(frontmatterMatch.source.length) : text
-  const extracted = extractInitDirectives(rawBody, mergeFrontmatterMaps(canonicalizeFrontmatterMap(baseFrontmatter), yamlFrontmatter), family)
+  const extracted = extractInitDirectives(rawBody, mergeFrontmatterMaps(baseFrontmatter ? canonicalizeFrontmatterMap(baseFrontmatter) : {}, yamlFrontmatter), family)
   const body = splitHeaderStatement(extracted.body)
   const frontmatter = extracted.frontmatter
 
@@ -994,11 +999,24 @@ export function getFrontmatterList<T extends MermaidFrontmatterValue = MermaidFr
   return Array.isArray(current) ? current as T[] : undefined
 }
 
-function runtimeConfigToFrontmatterMap(config: MermaidRuntimeConfig): MermaidFrontmatterMap {
+/** A Mermaid runtime configuration that passed admission: the render
+ * options' own, or one `admitJsonConfig` read. */
+export type AdmittedMermaidConfig = JsonConfigAdmitted<MermaidRuntimeConfig>
+export type AdmittedFrontmatter = JsonConfigAdmitted<MermaidFrontmatterMap>
+
+function runtimeConfigToFrontmatterMap(config: MermaidRuntimeConfig): AdmittedFrontmatter {
   // Every source is normalized over an empty runtime configuration.
-  if (emptyPlainMap(config)) return {}
-  assertJsonConfigAdmission(config, 'Mermaid runtime configuration')
-  return canonicalizeFrontmatterMap(toFrontmatterMap(config) ?? {})
+  if (emptyPlainMap(config)) return {} as AdmittedFrontmatter
+  return admittedConfigToFrontmatterMap(admitJsonConfig(config, 'Mermaid runtime configuration'))
+}
+
+function admittedConfigToFrontmatterMap(config: AdmittedMermaidConfig): AdmittedFrontmatter {
+  return emptyPlainMap(config) ? {} as AdmittedFrontmatter : canonicalizeFrontmatterMap(admittedFrontmatterCopy(config))
+}
+
+/** The JSON values of admitted data, copied: within its limits too. */
+function admittedFrontmatterCopy(value: JsonConfigAdmitted<unknown>): AdmittedFrontmatter {
+  return (toFrontmatterMap(value) ?? {}) as AdmittedFrontmatter
 }
 
 function normalizeMermaidRuntimeConfig(raw: MermaidFrontmatterMap): MermaidRuntimeConfig {
@@ -1128,14 +1146,15 @@ function emptyPlainMap(value: object): boolean {
   return (prototype === Object.prototype || prototype === null) && Reflect.ownKeys(value).length === 0
 }
 
-function canonicalizeFrontmatterMap(raw: MermaidFrontmatterMap): MermaidFrontmatterMap {
-  if (emptyPlainMap(raw)) return {}
-  assertJsonConfigAdmission(raw, 'Mermaid configuration')
+/** Hoist a `config` block over the rest. Its parts and their merge stay
+ * within the limits the admitted whole was read under. */
+function canonicalizeFrontmatterMap(raw: AdmittedFrontmatter): AdmittedFrontmatter {
+  if (emptyPlainMap(raw)) return {} as AdmittedFrontmatter
   const topLevel = cloneFrontmatterMap(raw)
   const configRoot = isFrontmatterMap(topLevel.config) ? topLevel.config : undefined
   delete topLevel.config
 
-  return configRoot ? mergeFrontmatterMaps(configRoot, topLevel) : topLevel
+  return (configRoot ? mergeFrontmatterMaps(configRoot, topLevel) : topLevel) as AdmittedFrontmatter
 }
 
 /** Frontmatter that is not valid YAML, which rejects the diagram, as upstream. */
@@ -1144,7 +1163,7 @@ export class MermaidFrontmatterError extends Error {}
 /** Frontmatter is read as upstream reads it (shared/metadata-yaml.ts): YAML
  * that does not parse rejects the diagram; a document that parses but is not
  * a mapping (a scalar, a list, nothing) is empty metadata. */
-function parseYamlDocument(text: string): MermaidFrontmatterMap {
+function parseYamlDocument(text: string): AdmittedFrontmatter {
   assertJsonConfigSourceTextAdmission(text, 'Mermaid frontmatter')
   const parsed = parseMermaidYaml(text)
   if (!parsed.ok) {
@@ -1154,8 +1173,7 @@ function parseYamlDocument(text: string): MermaidFrontmatterMap {
       example: '---\ntitle: "Order flow: v2"\n---',
     }).message)
   }
-  assertJsonConfigAdmission(parsed.value, 'Mermaid frontmatter')
-  return toFrontmatterMap(parsed.value) ?? {}
+  return admittedFrontmatterCopy(admitJsonConfig(parsed.value, 'Mermaid frontmatter'))
 }
 
 function extractInitDirectives(text: string, base: MermaidFrontmatterMap, family: FamilyDescriptor | null): { body: string; frontmatter: MermaidFrontmatterMap } {
@@ -1465,6 +1483,6 @@ export function detectDiagramTypeFromFirstLine(firstLine: string): FamilyId | nu
  */
 export function detectDiagramType(text: string): FamilyId | null {
   const family = detectInstalledFamilyDescriptorFromFirstLine(mermaidFirstLine(text))
-  preprocessMermaidSource(text, {}, family)
+  preprocessMermaidSource(text, undefined, family)
   return family?.id ?? null
 }

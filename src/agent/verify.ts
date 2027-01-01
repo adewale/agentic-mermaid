@@ -20,7 +20,7 @@ import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts
 import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
-import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
+import { admitRenderOptions, captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution, type AdmittedRenderOptionsView } from '../render-contract.ts'
 import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf, drawsCheckedScene } from '../scene/assertions.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
@@ -255,7 +255,17 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
     const { diagnostic } = parsed.value.body
     return finalize([{ code: 'RENDER_FAILED', reason: `${diagnostic.code}: ${diagnostic.message}`, origin: 'source' }], emptyRenderedLayout(parsed.value.kind), opts, false)
   }
-  const positioned = memoizedVerificationArtifact(parsed.value, opts, typeof input === 'string' ? input : undefined, shared)
+  // Verify reads the render options the render reads. The caller's object is
+  // admitted once, here, as the render's first step admits it; every check
+  // below and the render itself read that copy. Options the render refuses
+  // at admission are its refusal: nothing is drawn, and nothing reads them.
+  let refusedOptions: { error: unknown } | undefined
+  let admittedOptions: AdmittedRenderOptionsView | undefined
+  if (opts.renderOptions !== undefined) {
+    try { opts = { ...opts, renderOptions: admittedOptions = admitRenderOptions(opts.renderOptions) } }
+    catch (error) { refusedOptions = { error }; opts = { ...opts, renderOptions: undefined } }
+  }
+  const positioned = memoizedVerificationArtifact(parsed.value, opts, typeof input === 'string' ? input : undefined, shared, refusedOptions)
   // Check the merged source/options theme and family config colors before all
   // geometry tiers, while retaining any source loss already known at parse time.
   // A refused config value is reported first, but it is the configuration's
@@ -264,8 +274,9 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
   // nothing to measure and report the same refusal, which dedupes into this.
   let configRefusal: LayoutWarning | undefined
   try {
+    if (refusedOptions) throw refusedOptions.error
     const authored = typeof input === 'string' ? input : serializeMermaid(parsed.value)
-    const source = normalizeMermaidSourceWithOverrides(authored, opts.renderOptions?.mermaidConfig ?? {})
+    const source = normalizeMermaidSourceWithOverrides(authored, admittedOptions?.mermaidConfig)
     // The structured Architecture body may omit its authored theme envelope.
     // Resolve the authored request here so verify sees the same selected
     // visual/theme precedence as the render waist, before structural tiers.
@@ -368,11 +379,12 @@ function withBrandConstraints(result: VerifyResult, opts: VerifyOptions, positio
 
 /** One lazy artifact per verify call; failures are memoized as well as values,
  * and so is the ordinary render an engine failure is checked against. */
-function memoizedVerificationArtifact(d: ParsedDiagram, opts: VerifyOptions, authored?: string, shared?: SharedVerificationRender): VerificationArtifact {
-  let attempted = false
+function memoizedVerificationArtifact(d: ParsedDiagram, opts: VerifyOptions, authored?: string, shared?: SharedVerificationRender, refused?: { error: unknown }): VerificationArtifact {
+  // Options refused at admission fail the ordinary render at the same step.
+  let attempted = refused !== undefined
   let artifact: ProjectedFamilyArtifact | null = null
-  let failure: unknown
-  let defaultRender: DefaultRender | undefined
+  let failure: unknown = refused?.error
+  let defaultRender: DefaultRender | undefined = refused ? 'fails' : undefined
   const failureWarning = (error: unknown, prefix?: string) => renderFailureWarning(error, () => defaultRender ??= ordinaryRenderOutcome(d, opts, authored), prefix)
   return Object.assign(() => {
     if (attempted) {

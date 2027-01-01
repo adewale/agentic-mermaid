@@ -1,5 +1,4 @@
 import type { LayoutCostReceipt } from '../layout/layout-cost.ts'
-import { frozenUncertifiedLayout } from '../layout/uncertified-layout.ts'
 import type { UnfinishedLayoutCheck } from '../shared/retained-layout.ts'
 import { leaveUnverified, type PaintLayoutCertification } from './paint-certification.ts'
 
@@ -15,7 +14,7 @@ export function composeGeometryCertification(
   if (!uncertifiedLayout && !layoutCost && !unfinished.length) return certification
   const checked = unfinished.length ? leaveUnverified(certification, unfinished.map(check => ({ code: check.code, message: check.message }))) : certification
   if (!uncertifiedLayout && !layoutCost) return checked
-  return Object.freeze({ ...checked, ...(uncertifiedLayout ? { geometry: frozenUncertifiedLayout(uncertifiedLayout) } : {}), ...(layoutCost ? { layoutCost: frozenLayoutCost(layoutCost) } : {}) })
+  return Object.freeze({ ...checked, ...(uncertifiedLayout ? { geometry: uncertifiedLayout } : {}), ...(layoutCost ? { layoutCost: frozenLayoutCost(layoutCost) } : {}) })
 }
 
 /** A frozen copy: the layout keeps its own, which stays as mutable as it was. */

@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 11:05 UTC, by the integrator (owner's
+Updated 1 January 2027, about 16:30 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -75,9 +75,37 @@ the remaining lanes merge and the gates are measured again on the final head.
   authored text before decoding (CI findings J, K, M1, M1b; review round 102's
   five findings fixed before merge). Left: a `&#10;` in a Class link target, and
   Block's typed body holds labels as written.
+- **Merged 1 January 2027, about 12:00 UTC (`basalt/finding-p`; suite 22,255
+  pass, 0 fail; digest unchanged):** CI finding P: verify reads the render's own
+  admitted copy of the options, so a `mermaidConfig` the render draws is never
+  refused by verify.
+- **Merged 1 January 2027, about 13:20 UTC (`basalt/lazy-entities`; suite 22,255
+  pass, 0 fail; digest unchanged):** the lazy browser bundle binds the XML entity
+  table it reads. Since the character-reference merge it threw
+  `XML_NAMED_ENTITIES is not defined` at the first decoded entity
+  (check:browser-lazy and E2E browser-site failed); readers import the table from
+  `character-references.ts`, its owner.
+- **Merged 1 January 2027, about 15:00 UTC (`basalt/round-106`; suite 22,256
+  pass, 0 fail; digest unchanged):** review round 106's fixes: the uncertified
+  receipt is frozen where it is made and shared by reference (no brand), and
+  render options are admitted once, their copy typed as admitted (walks over the
+  config per render 5 to 2). Which admission rule applies waits for the owner.
+- **Merged 1 January 2027, about 16:30 UTC (`basalt/ci-hygiene`,
+  `basalt/class-marker-gap`; review round 107; suite 22,261 pass, 0 fail;
+  digest unchanged):** the browser admission table matches the reference-as-syntax
+  refusal; the payload job measures main without the head's structural rules;
+  a colonless `accTitle`/`accDescr` on the header line reads as on its own line;
+  `ws` 8.23.4 clears the dependency audit; the Class layer gap holds both ends'
+  markers (official `Animal <|--|> Zebra` certifies in every look). Pre-push
+  fails only G1a (beautiful-mermaid#25, the route fix) and the corpus audit,
+  which needs more memory than this machine allows.
 - **Open lanes:**
-  - `basalt/finding-p` (CI finding P: verify reads the admitted options snapshot).
-  - `basalt/route-own-end` (decision 114: beautiful-mermaid#25's E->H route).
+  - `basalt/route-own-end` (decision 114: beautiful-mermaid#25's E->H route):
+    fixing review round 104; merge waits for the owner's decision on candidate
+    selection (mermaid#4458 in ops-schematic, mermaid-rs-renderer#29 at
+    layerSpacing 20).
+  - `basalt/reference-reading-2` (TRANS-20's second group: Class, Radar,
+    Quadrant, Requirement, and Block's typed-body writer).
 
 - **State at `basalt-backend` (decisions up to 97).**
   - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,

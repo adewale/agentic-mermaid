@@ -3,6 +3,7 @@ import { ClassLayoutWorkLimitError } from '../../../class/errors.ts'
 import { resolveDiagramColors } from '../../../color-resolver.ts'
 import { LayoutCertificationError } from '../../../layout/certification-error.ts'
 import { runElkGraphBackend } from '../../../layout/backend.ts'
+import { uncertifiedLayoutReceipt } from '../../../layout/uncertified-layout.ts'
 import { observeWork } from '../../../performance-observations.ts'
 import { retainedRows, retainLayout } from '../../../shared/retained-layout.ts'
 import { admitClassModel, type ClassModel } from './model.ts'
@@ -74,7 +75,7 @@ export function retainedClassLayout(model: ClassModel): PositionedClassDiagram {
   const placement = layoutClassModel(model), verdict = placement.markerInk, view = positionedClassView(placement)
   // A cover is the layout's uncertified receipt; strict refuses it with the
   // paint refusal, as the certificate it leaves unfinished cannot pass.
-  if (typeof verdict === 'object') view.uncertifiedLayout = { status: 'uncertified', strategy: 'class-marker-meaning', attempts: 1, violations: [{ kind: 'markerCovers', targets: verdict.targets, detail: verdict.covered }] }
+  if (typeof verdict === 'object') view.uncertifiedLayout = uncertifiedLayoutReceipt('class-marker-meaning', 1, [{ kind: 'markerCovers', targets: verdict.targets, detail: verdict.covered }])
   return retainLayout(view, ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle', 'accessibilityDescription'], placement, verdict && verdict !== 'passed' ? [unfinishedMarkerInk(verdict)] : [])
 }
 /** The Basalt placement a positioned class view was made from. A host may

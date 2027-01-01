@@ -97,7 +97,31 @@ const OPTION_EFFECT_PROBES: Readonly<Record<string, { source?: string; value?: u
   'kanban/kanban': { source: `kanban\n${['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'].map((column, i) => `  c${i}[${column}]\n    t${i}[task ${i}]`).join('\n')}`, value: { maxWidth: 400 } },
 }
 
+// A caller's config object that is not plain data: a compiled module's
+// exports carry a hidden `__esModule`. The render reads it once, into the copy
+// it admits; each form is applied at the top and inside themeVariables.
+const CALLER_CONFIG_FORMS: ReadonlyArray<readonly [string, (target: Record<string, unknown>, key: string) => void]> = [
+  ['a non-enumerable property', target => { Object.defineProperty(target, '__esModule', { value: true }) }],
+  ['a getter', (target, key) => { const value = target[key]; Object.defineProperty(target, key, { get: () => value, enumerable: true }) }],
+  ['a symbol key', target => { Object.defineProperty(target, Symbol('meta'), { value: true, enumerable: true }) }],
+  ['a hidden getter', target => { Object.defineProperty(target, 'hidden', { get: () => 'unread' }) }],
+]
+const CALLER_CONFIGS = CALLER_CONFIG_FORMS.flatMap(([form, apply]) => (['the top', 'themeVariables'] as const).map(place => [`${form} at ${place}`, () => {
+  const config = { theme: 'dark', themeVariables: { primaryColor: '#ff0000' } }
+  if (place === 'the top') apply(config, 'theme')
+  else apply(config.themeVariables, 'primaryColor')
+  return config
+}] as const))
+
 describe('Section A canonical render contracts', () => {
+  test.each(CALLER_CONFIGS)('verify reads the mermaidConfig the render admits, with %s', (_name, config) => {
+    const plain = { mermaidConfig: { theme: 'dark', themeVariables: { primaryColor: '#ff0000' } } }
+    const expected = verifyMermaid(SOURCE, { renderOptions: plain })
+    expect(expected.ok).toBe(true)
+    expect(renderMermaidSVG(SOURCE, { mermaidConfig: config() })).toBe(renderMermaidSVG(SOURCE, plain))
+    expect(verifyMermaid(SOURCE, { renderOptions: { mermaidConfig: config() } })).toEqual(expected)
+  })
+
   test('deferred evidence captures mutable accessors once and rejects invalid data immediately', () => {
     const data = { label: 'captured' }
     let reads = 0
@@ -762,6 +786,10 @@ xychart-beta
     ['sankey-beta\nA,B,2\naccTitle Sales (2024), up', 3], ['usecase-beta\nactor A\naccTitle Sales (2024), up', 3],
     ['venn-beta\nset A\naccTitle Sales (2024), up', 3], ['wardley-beta\ncomponent A [0.5, 0.5]\naccTitle Sales (2024), up', 3],
     ['architecture-beta\nservice a(server)[A]\naccTitle Sales (2024), up', 3], ['gitGraph\ncommit\naccTitle Sales (2024), up', 3],
+    // On the header line, as on a line of its own.
+    ['journey accTitle Sales (2024), up\nsection S\nWake: 3: Me', 1], ['stateDiagram accTitle Sales (2024), up\nA --> B', 1],
+    ['radar-beta accTitle Sales (2024), up\naxis A, B', 1], ['radar-beta\u2028accTitle Sales (2024), up\naxis A, B', 1],
+    ['sequenceDiagram accTitle Sales (2024), up\nA->>B: hi', 1],
   ])('%j is titled by its last words, with a warning', (source, line) => {
     const verified = verifyMermaid(source)
     expect(verified.ok).toBe(true)

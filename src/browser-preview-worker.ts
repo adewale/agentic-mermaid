@@ -2,7 +2,7 @@ import type { EditorRasterResponse, EditorWorkerArtifact, PreviewWorkerRequest, 
 import type { BrowserPngRasterResult } from './browser-png.ts'
 import { detectBuiltinFamilyFromFirstLine, installBuiltinMutationHooks } from './agent/family-registry.ts'
 import { normalizeMermaidRenderSource } from './mermaid-source.ts'
-import { captureRenderOptions, capturedRenderBackend } from './render-contract.ts'
+import { admitRenderOptions, captureRenderOptions, capturedRenderBackend } from './render-contract.ts'
 import { sharedRenderOptionsOf } from './shared-render-options.ts'
 import { deferredDependency } from './layout/certification-error.ts'
 import { VERIFIED_FAMILY_LOADERS } from './browser-lazy/generated/verified-loaders.ts'
@@ -39,13 +39,15 @@ async function loadDependency<T>(load: () => Promise<T>): Promise<T> {
 
 async function execute(request: PreviewWorkerRequest): Promise<EditorWorkerArtifact> {
   const { source, options } = request
-  const family = detectBuiltinFamilyFromFirstLine(normalizeMermaidRenderSource(source, options.mermaidConfig ?? {}).firstLine)
+  // The render's own admission, read once: the family is found under the
+  // config the render draws with.
+  const graphicalOptions = admitRenderOptions(request.operation === 'ascii' || request.operation === 'unicode' ? sharedRenderOptionsOf(options) : options)
+  const family = detectBuiltinFamilyFromFirstLine(normalizeMermaidRenderSource(source, graphicalOptions.mermaidConfig).firstLine)
   if (family) await loadDependency(VERIFIED_FAMILY_LOADERS[family])
   // The worker renders synchronously, so it installs the family's Basalt
   // before the first render rather than when a later mutation happens to load
   // the family registry.
   if (family && Object.hasOwn(BASALT_FAMILY_LOADERS, family)) await loadDependency(BASALT_FAMILY_LOADERS[family]!)
-  const graphicalOptions = request.operation === 'ascii' || request.operation === 'unicode' ? sharedRenderOptionsOf(options) : options
   if (capturedRenderBackend(captureRenderOptions(graphicalOptions)) !== 'default') await loadDependency(() => import('./scene/builtin-backends.ts'))
   const loaded = new Set<() => Promise<void>>()
   for (;;) {

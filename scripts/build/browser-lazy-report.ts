@@ -137,7 +137,7 @@ const familyOutputs = Object.fromEntries(
 ) as Record<BrowserBuiltinFamilyId, string>
 
 const forbiddenInputs = Object.keys(metafile.inputs).filter(path => /(?:^|\/)(?:ascii\/|png(?:-|\/|\.ts)|browser-png\.ts|scene\/backend-conformance|agent\/families-builtin\.ts|agent\/family-layouts\.ts|agent\/verify\.ts|agent\/mutate\.ts|agent\/[^/]+-body\.ts)/.test(path) || path.includes('@resvg/'))
-if (forbiddenInputs.length > 0) {
+if (!MEASURE_ONLY && forbiddenInputs.length > 0) {
   throw new Error(`SVG-only browser graph contains forbidden capabilities:\n${forbiddenInputs.join('\n')}`)
 }
 

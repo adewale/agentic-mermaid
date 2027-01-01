@@ -10,7 +10,10 @@ import { assertClassMarkerInk } from '../basalt/families/class/marker-ink.ts'
 import { classModel } from '../basalt/families/class/model.ts'
 import { createClassWork } from '../basalt/families/class/surfaces.ts'
 import * as assertions from '../scene/assertions.ts'
+import { connectorMarkerPaintRegions } from '../scene/bounds.ts'
 import { MAX_OCCLUSION_OPERATIONS } from '../scene/direct-paint-emission.ts'
+import type { ConnectorMark } from '../scene/ir.ts'
+import { VISIBLE_SHAFT } from '../shared/edge-label-geometry.ts'
 import type { Point, RenderOptions } from '../types.ts'
 
 const parse = (source: string) => {
@@ -50,29 +53,55 @@ test.each([
   }
 })
 
+// The Class layer gap holds both ends' markers as the look scales them, with
+// a visible shaft between: official/class:classDiagram.md#14 in
+// accessible-high-contrast drew two 2.6-wide inheritance heads across the
+// fixed 60px gap, one's fill over the other's stroke, and its final paint
+// certificate failed.
+test('a class relationship\'s two markers stand apart in a look that scales them', async () => {
+  const { source } = (await realDiagrams()).find(row => row.id === 'official/class:classDiagram.md#14')!
+  const options: RenderOptions = { style: ['accessible-high-contrast'] }
+  expect(renderMermaidSVGWithReceipt(source, { ...options, certify: true }).receipt.layoutCertification?.status).toBe('passed')
+  const connectors: ConnectorMark[] = []
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== 'object') return
+    if ((node as { kind?: unknown }).kind === 'connector' && (node as { role?: unknown }).role === 'relationship' && 'route' in node) connectors.push(node as ConnectorMark)
+    for (const value of Object.values(node)) visit(value)
+  }
+  visit(renderResolvedScene(source, options))
+  expect(connectors).toHaveLength(1)
+  const [start, end] = connectorMarkerPaintRegions(connectors[0]!)
+  expect([start?.position, end?.position]).toEqual(['start', 'end'])
+  // The route runs down from Animal to Zebra: each head's painted ink, its
+  // stroke included, ends a visible shaft before the other's begins.
+  expect(end!.bounds!.y - start!.bounds!.bottom).toBeGreaterThanOrEqual(VISIBLE_SHAFT)
+})
+
 // Decision 15 at the receipt: a marker-ink check that did not pass never
-// certifies the layout as passed. With a 2.6 line, the two inheritance
-// markers of official/class:classDiagram.md#14 overlap and the later one's
-// fill hides the earlier one's base stroke: the paint proof finds it (one
-// connector paints its start marker before its end marker), and report
-// layout safety draws the layout recorded as uncertified while strict
-// refuses it as the paint refusal, at rounded and square bends alike, on SVG
-// and layout JSON, never as an engine defect (review R78-1). A hand-drawn diagram with a
-// note draws markers the check does not admit (review R76-1). Rounded routes
+// certifies the layout as passed. Placement keeps a relationship's two
+// markers apart (the 2.6 and 4 lines below certify), so a cover is drawn
+// where the markers are not admitted: hand-drawn with a note, whose two
+// 5-wide heads on Animal's face overlap and the later one's fill hides the
+// earlier one's base stroke. The paint proof finds it (a later opaque
+// endpoint-marker fill covers the stroke of a distinct marker), and report layout safety
+// draws the layout recorded as uncertified while strict refuses it as the
+// paint refusal, at rounded and square bends alike, on SVG and layout JSON,
+// never as an engine defect (review R78-1); the layout receipt reads the
+// sketched paint the SVG call draws (owner decision 108(4)). Rounded routes
 // whose markers stand apart pass (R76-2). Every receipt surface, read up
 // front or late, on the direct and the Scene path.
+const sketchedFan = 'classDiagram\n    direction LR\n    Animal <|-- Duck\n    Animal <|-- Fish\n    note "hi"'
 test.each([
-  ['two markers at rounded bends', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2.6, bendRadius: 8 }, 'failed', ['MARKER_OCCLUDED'], true],
-  ['two markers at square bends, covered', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2.6, bendRadius: 0 }, 'failed', ['MARKER_OCCLUDED'], true],
-  ['two markers at rounded bends, wide line', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 4, bendRadius: 8 }, 'failed', ['MARKER_OCCLUDED'], true],
+  ['two markers at rounded bends', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2.6, bendRadius: 8 }, 'passed', [], false],
+  ['two markers at square bends', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2.6, bendRadius: 0 }, 'passed', [], false],
+  // A 4-wide head's envelope reaches its card's text: unverified, not covered.
+  ['two markers at rounded bends, wide line', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 4, bendRadius: 8 }, 'unverified', [], false],
   ['one marker at rounded bends', 'classDiagram\n    Animal <|-- Zebra', { lineWidth: 2.6, bendRadius: 8 }, 'passed', [], false],
-  ['two markers at square bends', 'classDiagram\n    Animal <|--|> Zebra', { lineWidth: 2, bendRadius: 0 }, 'passed', [], false],
   ['markers apart at rounded bends', 'classDiagram\n    Animal <|-- Duck\n    Duck <|-- Fish\n    Animal --> Fish', { lineWidth: 2.6, bendRadius: 10 }, 'passed', [], false],
   // The paint proof leaves these markers' envelopes unverified on its own.
   ['markers near at rounded bends', 'classDiagram\n    Animal <|-- Duck\n    Animal <|-- Fish\n    Duck --> Fish', { lineWidth: 2.6, bendRadius: 10 }, 'unverified', [], false],
-  // The layout receipt reads the sketched paint the SVG call draws (owner
-  // decision 108(4)), so both name the occluded marker.
-  ['markers not admitted', 'classDiagram\n    direction LR\n    Animal <|--|> Zebra\n    note "hi"', ['hand-drawn', { roles: { edge: { lineWidth: 3 } } }], 'failed', ['MARKER_OCCLUDED'], true],
+  ['markers not admitted at square bends', sketchedFan, ['hand-drawn', { roles: { edge: { lineWidth: 5, bendRadius: 0 } } }], 'failed', ['MARKER_OCCLUDED'], true],
+  ['markers not admitted at rounded bends', sketchedFan, ['hand-drawn', { roles: { edge: { lineWidth: 5, bendRadius: 8 } } }], 'unverified', ['POTENTIAL_OCCLUSION'], true],
 ] as const)('class receipts and the marker-ink check: %s', (_, source, style, certified, issued, covered) => {
   const options = { style: Array.isArray(style) ? style : { roles: { edge: style } } } as RenderOptions
   type Receipt = { layoutCertification?: { status: string; issues: readonly { code: string; message: string }[] }; uncertifiedLayout?: { violations: readonly { kind: string }[] } }
@@ -132,14 +161,14 @@ test.each(['hand-drawn', 'freehand'])('verify fails a %s Class drawing whose pai
   } finally { unchecked.mockRestore() }
 })
 
-// Each relationship occurrence's cover warns once: of two parallel
-// relationships whose own markers cover each other, the check names the
-// first, and the paint proof's cover of the second still warns.
-test.each([[undefined], ['hand-drawn']] as const)('verify warns once for each covered relationship occurrence, style %p', look => {
-  const edge = { lineWidth: 2.6, bendRadius: 0 }
-  const options = { style: look ? [look, { roles: { edge } }] : { roles: { edge } } } as RenderOptions
-  const verification = verifyMermaid('classDiagram\n    Animal <|--|> Zebra\n    Animal <|--|> Zebra', { renderOptions: options })
-  expect(coverWarnings(verification)).toEqual([['markerCovers', ['Animal->Zebra']], ['MARKER_OCCLUDED', ['marker-overlay:1']]])
+// Each relationship occurrence's cover warns once: of three parallel
+// relationships whose markers cover each other in turn, the check names the
+// first cover, and the paint proof's cover of the second by the third still
+// warns, though all three share one name.
+test('verify warns once for each covered relationship occurrence', () => {
+  const options = { style: ['hand-drawn', { roles: { edge: { lineWidth: 5, bendRadius: 0 } } }] } as RenderOptions
+  const verification = verifyMermaid('classDiagram\n    Animal <|-- Duck\n    Animal <|-- Duck\n    Animal <|-- Duck\n    note "hi"', { renderOptions: options })
+  expect(coverWarnings(verification)).toEqual([['markerCovers', ['Animal->Duck']], ['MARKER_OCCLUDED', ['marker-overlay:1', 'marker-overlay:2']]])
 })
 
 const coverWarnings = (verification: ReturnType<typeof verifyMermaid>) => verification.warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' ? [[warning.violation, warning.targets]] : [])

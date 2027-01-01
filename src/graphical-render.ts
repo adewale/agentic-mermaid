@@ -35,7 +35,7 @@ import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertific
 import { lateCertificateRead } from './shared/late-certificate.ts'
 import { certificationAsked, withCertificationAsked } from './shared/certification-ask.ts'
 import { withLazyReceiptCertification } from './shared/receipt-certification.ts'
-import { frozenUncertifiedLayout, type UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
+import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { captureRenderScope } from './shared/render-scope.ts'
 import { cachedGraphicalOutput, graphicalOutputKey, outputEvidence, retainGraphicalOutput, verifyKeeping, type GraphicalOutput } from './output-cache.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
@@ -488,7 +488,7 @@ function graphicalReceipt(receipt: RenderRequestReceipt, svg: string, executionD
   const outputDigest = renderedSvgDigest(svg)
   const base: RenderRequestReceipt = Object.freeze({
     ...receipt,
-    ...(uncertifiedLayout ? { uncertifiedLayout: frozenUncertifiedLayout(uncertifiedLayout) } : {}),
+    ...(uncertifiedLayout ? { uncertifiedLayout } : {}),
     graphicalProjectionDigest: outputDigest,
     executionDecision,
   })

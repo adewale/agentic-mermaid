@@ -1,7 +1,7 @@
 import { decodeXML } from 'entities'
 import { normalizeMermaidSource, type NormalizedMermaidSource } from '../mermaid-source.ts'
+import { XML_NAMED_ENTITIES } from '../shared/character-references.ts'
 import { isHtmlEntityName } from '../shared/html-entity-table.ts'
-import { XML_NAMED_ENTITIES } from '../shared/mermaid-entities.ts'
 import type { ParserGrammarTrace } from '../shared/parser-source.ts'
 import { scanSequenceStatementLines } from './statements.ts'
 

@@ -10,8 +10,9 @@
  * the caller's concern; only entity-produced ones are refused here.
  */
 
+import { XML_NAMED_ENTITIES } from './character-references.ts'
 import { decodeHtmlEntityReference } from './html-entity-table.ts'
-import { ENTITY_MARKER_RE, TERMINAL_CONTROL_RE, toEntityMarkers, XML_NAMED_ENTITIES } from './mermaid-entities.ts'
+import { ENTITY_MARKER_RE, TERMINAL_CONTROL_RE, toEntityMarkers } from './mermaid-entities.ts'
 import { syntaxError } from './syntax-error.ts'
 
 const windows1252 = new TextDecoder('windows-1252')

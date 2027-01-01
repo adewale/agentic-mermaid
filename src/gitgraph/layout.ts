@@ -1,6 +1,6 @@
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { orthogonalFallback, routeOrthogonal, type RouterDirection } from '../layout/orthogonal-router.ts'
-import type { LayoutCertificationViolation } from '../layout/uncertified-layout.ts'
+import { uncertifiedLayoutReceipt, type LayoutCertificationViolation } from '../layout/uncertified-layout.ts'
 import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
@@ -460,7 +460,7 @@ export function layoutGitGraph(diagram: GitGraphDiagram, options: GitGraphLayout
     showBranches,
     showCommitLabel,
     rotateCommitLabel,
-    ...(violations.length > 0 ? { uncertifiedLayout: { status: 'uncertified' as const, strategy: GITGRAPH_ROUTE_STRATEGY, attempts: 1, violations } } : {}),
+    ...(violations.length > 0 ? { uncertifiedLayout: uncertifiedLayoutReceipt(GITGRAPH_ROUTE_STRATEGY, 1, violations) } : {}),
   }
 }
 

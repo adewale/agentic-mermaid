@@ -71,7 +71,9 @@ function finalCheck<Node, Edge, Group>(read: GraphProjectionRead<Node, Edge, Gro
 
 function finalResult(positioned: PositionedGraph, check: FinalCheck, records = finalRecords()): Required<FinalSourceValue> {
   const result: Fields = [['positioned', positioned]]
-  if (check.uncertifiedLayout) result.push(['uncertifiedLayout', records.value(check.uncertifiedLayout)])
+  // The receipt is frozen where it is made and shared; the positioned graph
+  // keeps the caller's own copy of it, as of every other field.
+  if (check.uncertifiedLayout) result.push(['uncertifiedLayout', check.uncertifiedLayout])
   return { result: records.record(result) as unknown as FamilyLayoutResult, projection: check.projection }
 }
 

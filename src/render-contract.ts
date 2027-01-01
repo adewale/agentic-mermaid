@@ -47,7 +47,9 @@ import {
   JSON_CONFIG_ADMISSION_LIMITS,
   limitJsonConfigDiagnostics,
   validateJsonConfigAdmission,
+  type JsonConfigAdmitted,
 } from './shared/json-config-admission.ts'
+import type { MermaidRuntimeConfig } from './mermaid-source.ts'
 import { negotiateRenderCapabilityTuple, type CapabilityDecision } from './capability-negotiation.ts'
 import type {
   CapabilityId,
@@ -500,6 +502,11 @@ export function validateSerializableRenderOptions(value: unknown): string[] {
   if (!isPlainRecord(value)) return ['render options must be a plain JSON object']
   const admissionProblems = renderOptionsAdmissionMessages(value)
   if (admissionProblems.length > 0) return admissionProblems
+  return admittedRenderOptionsProblems(value as AdmittedRenderOptionsData)
+}
+
+/** The option schema's problems with options admission already read. */
+function admittedRenderOptionsProblems(value: AdmittedRenderOptionsData): string[] {
   const problems: string[] = []
   // The schema is a projection of frozen module constants: build it once.
   const rootSchema = validationRootSchema ??= deepFreeze(sharedRenderOptionsJsonSchema())
@@ -1503,31 +1510,52 @@ function boundedImmutableJsonSnapshot<T>(value: T, context: string, admission?: 
   }
 }
 
+/** Render options as admission leaves them, its `mermaidConfig` included:
+ * own plain data within every JSON/config limit, which nothing walks again. */
+export type AdmittedRenderOptionsView = Readonly<RenderOptions> & { readonly mermaidConfig?: JsonConfigAdmitted<MermaidRuntimeConfig> }
+type AdmittedRenderOptionsData = JsonConfigAdmitted<AdmittedRenderOptionsView>
+
 interface AdmittedRenderOptions {
-  readonly serializable: Readonly<RenderOptions>
+  readonly serializable: AdmittedRenderOptionsData
   readonly onConfigDiagnostic?: NonNullable<RenderOptions['onConfigDiagnostic']>
   readonly certify?: true
   readonly capturedStyle?: ReturnType<typeof resolveStyleStackWithFace>
 }
 
 const EMPTY_ADMITTED_OPTIONS: AdmittedRenderOptions = Object.freeze({
-  serializable: immutableSnapshot({}),
+  serializable: immutableSnapshot({}) as AdmittedRenderOptionsData,
 })
 const CAPTURED_OPTIONS = new WeakMap<object, AdmittedRenderOptions>()
 const NO_EXPLICIT_OPTION_FIELDS: readonly never[] = Object.freeze([])
 const CAPTURED_STYLE_REFERENCES = new WeakMap<object, readonly ResolvedStyleReference[]>()
 
+/** The render's first step, taken by a surface that reads the options before
+ * it renders (verify): the caller's object is read once, into the copy every
+ * later read and the render itself use. Validation stays with the request. */
+export function admitRenderOptions(options: RenderOptions): AdmittedRenderOptionsView {
+  // Membership says admission made it.
+  if (CAPTURED_OPTIONS.has(options)) return options as AdmittedRenderOptionsView
+  const admitted = admitRenderOptionsInput(options)
+  const copy = admittedOptionsObject(admitted)
+  CAPTURED_OPTIONS.set(copy, admitted)
+  return copy
+}
+
+function admittedOptionsObject(admitted: AdmittedRenderOptions): AdmittedRenderOptionsView {
+  return Object.freeze({ ...admitted.serializable, ...(admitted.onConfigDiagnostic ? { onConfigDiagnostic: admitted.onConfigDiagnostic } : {}), ...(admitted.certify ? { certify: admitted.certify } : {}) })
+}
+
 /** Snapshot once before an async feature load. Only this private membership,
  * never a caller's freeze or object identity, authorizes admission reuse. */
 export function captureRenderOptions(options: RenderOptions): Readonly<RenderOptions> {
-  if (CAPTURED_OPTIONS.has(options)) return options
+  if (CAPTURED_OPTIONS.get(options)?.capturedStyle) return options
   const admitted = admitRenderOptionsInput(options)
   const asyncStyle = capturedOptionStyle(options)
   const capturedStyle = immutableSnapshot(asyncStyle?.resolved ?? resolveStyleStackWithFace(admitted.serializable.style))
-  const problems = validateSerializableRenderOptions(admitted.serializable)
+  const problems = admittedRenderOptionsProblems(admitted.serializable)
   if (problems.length) throw new RenderConfigError(`Invalid RenderOptions: ${problems.join('; ')}`)
   const references = asyncStyle?.references ?? resolveNamedStyleReferences(admitted.serializable.style)
-  const captured = Object.freeze({ ...admitted.serializable, ...(admitted.onConfigDiagnostic ? { onConfigDiagnostic: admitted.onConfigDiagnostic } : {}), ...(admitted.certify ? { certify: admitted.certify } : {}) })
+  const captured = admittedOptionsObject(admitted)
   CAPTURED_OPTIONS.set(captured, Object.freeze({ ...admitted, capturedStyle }))
   CAPTURED_STYLE_REFERENCES.set(admitted.serializable, references)
   return captured
@@ -1568,14 +1596,21 @@ function admitRenderOptionsInput(untrusted: RenderOptions): AdmittedRenderOption
   }
   if (serializableEntries.length === 0 && onConfigDiagnostic === undefined && certify !== true) return EMPTY_ADMITTED_OPTIONS
   const candidate = Object.fromEntries(serializableEntries)
-  let serializable: Readonly<RenderOptions>
+  let snapshot: Readonly<RenderOptions>
   try {
-    serializable = boundedImmutableJsonSnapshot(candidate, 'RenderOptions') as Readonly<RenderOptions>
+    snapshot = boundedImmutableJsonSnapshot(candidate, 'RenderOptions') as Readonly<RenderOptions>
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error))
       .replace('data exceeds maximum depth', 'render option tree exceeds maximum nesting depth')
     throw new RenderConfigError(`Invalid RenderOptions: ${message}`)
   }
+  // JSON serialization drops callable/symbol leaves and can invoke toJSON on
+  // them. Reject non-JSON data here, once: the copy's type then says so, and
+  // what reads it (a cache key, the option schema, the Mermaid config) does
+  // not walk it again.
+  const admissionProblems = renderOptionsAdmissionMessages(snapshot)
+  if (admissionProblems.length) throw new RenderConfigError(`Invalid RenderOptions: ${admissionProblems.join('; ')}`)
+  const serializable = snapshot as AdmittedRenderOptionsData
   return Object.freeze({
     serializable,
     ...(onConfigDiagnostic === undefined
@@ -1598,19 +1633,15 @@ function prepareOptionStyle(admitted: AdmittedRenderOptions): PreparedOptionStyl
   if (admitted === EMPTY_ADMITTED_OPTIONS) return NO_OPTION_STYLE
   const revision = styleRegistryRevision()
   if (revision !== preparedOptionsRevision) { preparedOptions.clear(); preparedOptionsRevision = revision }
-  const candidate = admitted.serializable as Readonly<Record<string, unknown>>
-  // JSON serialization drops callable/symbol leaves and can invoke toJSON on
-  // them. Reject non-JSON data before deriving a key or dispatching a family.
-  const admissionProblems = renderOptionsAdmissionMessages(candidate)
-  if (admissionProblems.length) throw new RenderConfigError(`Invalid RenderOptions: ${admissionProblems.join('; ')}`)
-  const serialized = JSON.stringify(candidate)
+  // Admission already refused non-JSON data, so the copy serializes as read.
+  const serialized = JSON.stringify(admitted.serializable)
   const key = serialized.length <= 4096 ? serialized : undefined
   const previous = key === undefined ? undefined : preparedOptions.get(key)
   if (previous) return previous
   // Keep the established StyleInput error boundary ahead of option schema
   // failures. Only successful preparations can be reused by later requests.
   const resolved = resolveStyleStackWithFace(admitted.serializable.style)
-  const problems = validateSerializableRenderOptions(candidate)
+  const problems = admittedRenderOptionsProblems(admitted.serializable)
   if (problems.length) throw new RenderConfigError(`Invalid RenderOptions: ${problems.join('; ')}`)
   if (key !== undefined && revision === styleRegistryRevision()) {
     const weight = (key.length + JSON.stringify(resolved).length) * 2 + 256
@@ -2187,7 +2218,7 @@ export function resolveRenderRequestForExecution(
   stagedRenderer?: StagedGraphicalRenderer,
 ): ResolvedRenderRequest {
   const admitted = admitRenderOptionsInput(options)
-  const admittedOptions = admitted.serializable as RenderOptions
+  const admittedOptions = admitted.serializable
   const resolvedStyle = prepareOptionStyle(admitted)
   const style = resolvedStyle.style
   const face = immutableSnapshot(resolvedStyle.face)
@@ -2208,7 +2239,7 @@ export function resolveRenderRequestForExecution(
     sharedSource = remembered.source
     detectedSource = requestSourceSnapshot(remembered.source)
   } else {
-    const normalizedSource = normalizeMermaidRenderSource(text, admittedOptions.mermaidConfig ?? {}, firstLine => {
+    const normalizedSource = normalizeMermaidRenderSource(text, admittedOptions.mermaidConfig, firstLine => {
       if (resolutionOptions.familyDescriptor) return resolutionOptions.familyDescriptor
       classification = classifyMermaidFamilyDescriptorFromFirstLine(firstLine)
       return classification.kind === 'registered' ? classification.family : null

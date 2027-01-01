@@ -402,7 +402,10 @@ read **Breaking changes** before upgrading.
   and the configuration checks now apply the rule a registered family's parse
   data already had: a value with a getter, a symbol key, a non-enumerable
   property or a custom array property is reported instead of being read
-  through. JSON, parsed frontmatter and directives are unaffected.
+  through. JSON, parsed frontmatter and directives are unaffected. A render
+  and `verifyMermaid` still read `RenderOptions` once, into the copy the render
+  draws from, so a `mermaidConfig` such as a compiled module's exports object
+  renders and verifies as its plain data does.
 
 - **A Flowchart, Class or Gantt link target in double quotes is read as
   Mermaid 12.2.0 reads it: as written, with no escapes.** `click A href
@@ -613,9 +616,10 @@ read **Breaking changes** before upgrading.
   accessible title. It now draws what Mermaid draws. A line that is no statement
   of the family, such as `accTitle Sales` in a flowchart, is still the accessible
   title, and `verify` now says that Mermaid needs the colon
-  (`accessibility_missing_colon`). It also warns where Mermaid reads a name
-  `accTitle` or `accDescr` in mid-line as an accessibility line
-  (`A --> accDescr{x}`). A Class member such as `accTitle: String` is a member
+  (`accessibility_missing_colon`). After the header on its line
+  (`journey accTitle Sales`) it is read as on a line of its own. It also warns
+  where Mermaid reads a name `accTitle` or `accDescr` in mid-line as an
+  accessibility line (`A --> accDescr{x}`). A Class member such as `accTitle: String` is a member
   now; it became the diagram's title and left the class.
 
 - **`verify` reports a Sequence or Journey source it cannot read.** It threw on a
@@ -922,6 +926,17 @@ read **Breaking changes** before upgrading.
   as in MCP `verify`.
 
 ### Fixed
+
+- **Class relationships keep both markers apart in every look.** The gap
+  between Class layers is now at least the two drawn markers, as the look
+  scales them, plus one visible shaft, and an explicit `layerSpacing` smaller
+  than that is widened. In looks that draw heavier markers, a relationship with
+  a marker at each end could overlap its two heads, and certification failed
+  the drawing: official `Animal <|--|> Zebra` in `accessible-high-contrast`
+  placed the classes 60px apart and now places them 82px apart. The default look
+  does not change. Across the real diagrams in all 17 looks at two spacings,
+  17 Class renders change: the 5 that overlapped are certified again, and 12
+  gain a few pixels where the markers came close.
 
 - **A transparent stroke no longer widens a compound shape's frame.** A
   cylinder, subroutine or double circle whose wide stroke is drawn in a
