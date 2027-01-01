@@ -412,6 +412,13 @@ read **Breaking changes** before upgrading.
   `class_link_form`), and the Gantt writer writes a single-quoted or unquoted
   target in double quotes.
 
+- **An action record's `raw` is the whole authored payload after the target
+  id, as documented.** For `click A href "https://example.com" "Tip"` it is
+  now `href "https://example.com" "Tip"` in Flowchart and Class; before,
+  Flowchart dropped `href` and Class kept only the address. The record's
+  `href`, target, line and security are unchanged, and `raw` is still never
+  executed.
+
 - **Layout calls are faster, lay out what the SVG call draws, and fail as it
   fails.** `layoutMermaidWithReceipt` given a built-in family's source no
   longer parses it into a typed diagram unless `regions`, `actions` or `debug`
