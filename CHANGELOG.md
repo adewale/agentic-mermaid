@@ -1009,7 +1009,8 @@ read **Breaking changes** before upgrading.
   short and could not be read; the exit code was right. The process now sets
   its exit code and ends when its output is written. A reader that closes
   early (`am render big.mmd | head`) no longer crashes `am` with a broken-pipe
-  trace and status 1: the command keeps its own exit code.
+  trace and status 1: the command keeps its own exit code, and `am render
+  --watch` stops once its reader is gone.
 
 - **Class relationships keep both markers apart in every look.** The gap
   between Class layers is now at least the two drawn markers, as the look

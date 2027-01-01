@@ -572,6 +572,8 @@ function cmdRenderWatch(file: string, format: string, args: ParsedArgs, json: bo
   // Capture the baseline before reading the first frame. Otherwise an edit
   // during rendering or at the readiness message can become the baseline.
   const handle = watchPathForChanges(file, emit)
+  // Watching writes only for its reader: once stdout's reader is gone, stop.
+  if (!outFile) process.stdout.on('error', error => { if ((error as NodeJS.ErrnoException).code === 'EPIPE') handle.close() })
   try {
     emit()
     process.stderr.write(`watching ${file} (Ctrl-C to stop)…\n`)

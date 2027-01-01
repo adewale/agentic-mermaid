@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { linkSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { linkSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BOOLEAN_FLAGS, COMMAND_FLAGS, COMMAND_HELP, COMMAND_POSITIONALS, FLAG_SPECS, flagEnabled, flagValue, GLOBAL_USAGE, parseArgs, runCli } from '../cli/index.ts'
@@ -296,6 +296,19 @@ describe.skipIf(process.platform === 'win32' || Bun.which('node') === null)('pub
     const file = JSON.stringify(temp.file('long-unknown-early.mmd', `foo ${'x'.repeat(300_000)}\n`))
     const result = shell(`node ${entry} verify ${file} ${extra} | head -c 10 >/dev/null; echo "\${PIPESTATUS[0]}"`)
     expect({ status: result.stdout.trim(), stderr: result.stderr }).toEqual({ status: '3', stderr: '' })
+  }, 60_000)
+
+  test('watch stops once its reader is gone', async () => {
+    // Ignoring a closed reader must not leave a watcher rendering to nobody.
+    const file = temp.file('watched.mmd', 'flowchart LR\n  A --> B\n')
+    const proc = Bun.spawn(['bash', '-c', `node ${entry} render ${JSON.stringify(file)} --watch 2>/dev/null | head -c 20 >/dev/null; echo "\${PIPESTATUS[0]}"`], { stdout: 'pipe' })
+    for (let change = 0; change < 3; change++) {
+      await Bun.sleep(1_500)
+      writeFileSync(file, `flowchart LR\n  A --> B${change}\n`)
+    }
+    const ended = await Promise.race([proc.exited.then(() => true), Bun.sleep(5_000).then(() => false)])
+    if (!ended) proc.kill()
+    expect({ ended, status: (await new Response(proc.stdout).text()).trim() }).toEqual({ ended: true, status: '0' })
   }, 60_000)
 
   test('a pipe whose writer pauses is read whole', () => {
