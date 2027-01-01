@@ -7376,3 +7376,25 @@ diagrams drawn through the lazy bundle match the source build. Reviewer B's two 
 - **Response:** Fixed in `1b970108b`: one constructor, `uncertifiedLayoutReceipt`, returns it frozen; all
   four producers use it and every receipt shares it by reference; the brand is deleted. A deep walk over the
   receipts of every uncertified real diagram (beautiful-mermaid#25) finds nothing unfrozen.
+
+## Round 107 (1 January 2027, about 15:20-15:40 UTC, pre-merge)
+
+Target: `basalt/ci-hygiene` `c96f790c2` (the stale browser admission table, payload measurement of main, a
+colonless `accTitle`/`accDescr` on the header line, the `ws` advisories) and `basalt/class-marker-gap`
+`dafe6467b` (the Class layer gap holds both ends' markers plus a visible shaft), merged together onto
+`a81493227`. Reviewer A found nothing wrong: about 110 header-line inputs differ from the base only where
+the base refused and the head reads with the `accessibility_missing_colon` warning, and 21 header forms by
+14 statements agree with the own-line form; about 1,700 Class renders in 17 looks down to `layerSpacing: 0`
+draw no `MARKER_OCCLUDED` (the base failed certification in 30 at 0); the default look is byte-identical.
+One behaviour change was judged a fix, not a defect: a Mindmap with its root on the header line and a
+colonless `accTitle X` below it now draws `accTitle X` as a child node, as the own-line form, the render
+reader and Mermaid do.
+
+### R107-1. Minor (introduced by `dafe6467b`). The Class layer-gap change had no CHANGELOG entry
+- **Where:** `src/basalt/families/class/place.ts` (`terminalDemands`, the `layerSpacing` floor);
+  `docs/design/families/class.md`; `src/__tests__/basalt-class-paint.test.ts`.
+- **Claim:** public SVG changes for Class in looks that scale markers, and an explicit `layerSpacing`
+  below the markers' painted depth is widened, with no CHANGELOG entry. The design note said the two heads
+  stand 82px apart (the classes do; the heads stand one shaft apart), and a test comment still described
+  the old two-headed fixture.
+- **Response:** Fixed in `797f70a64`: a CHANGELOG "Fixed" entry, the design note and the comment corrected.
