@@ -7475,7 +7475,9 @@ receipt freezing and admit-once changes were judged sound. Pre-merge findings ar
   produces is never scanned by the other; `markerValue` reports instead of throwing.
 - **How to confirm:** label, note and relation-label rows with the literal shown and no throw or
   `INTERNAL_ERROR`, failing at `9f587cc56`.
-- **Response:** assigned to `basalt/reference-reading-3`.
+- **Response:** Fixed in `cc179a443`: Class, Gantt, Timeline, XYChart and Class annotations read entity codes
+  and markers in one left-to-right pass; `markerValue` shows U+FFFD instead of throwing (12 rows red at
+  `9f587cc56`). Timeline accessibility text was missed; CI machine 2 found it (see round 109's follow-up).
 
 ### R108-2. Important (introduced by `c921ad179`, pre-merge). Batch verify parses every source twice
 - **Where:** the batch verify line in `src/cli/index.ts`; `verifySummaryPayload` in
@@ -7495,3 +7497,42 @@ receipt freezing and admit-once changes were judged sound. Pre-merge findings ar
   namespaced by line for one page); the docs say workflows writing one SVG per file pass a prefix, and the
   recipe derives one from the path. CI machine 2 then found the render recipe left a `null` file and stopped
   at a broken diagram; fixed in `e436b5655`.
+
+## Round 109 (1 January 2027, about 20:20-20:40 UTC)
+
+Target: pre-merge `basalt/reference-reading-3` `cc179a443` against `9f587cc56`: the one-pass readers
+(R108-1) and the eight follow-up gaps of round 105. Both reviewers judged sound the one-pass readers in 19
+families, the crash fix, space and line-break writing, Quadrant `%%` handling, and terminal text matching
+the SVG. Seven proposals; five kept after merging duplicates, all fixed in `6c840bac7`.
+
+### R109-1. Important (introduced). A node named `accDescr` is written in a form Mermaid rejects
+- **Where:** `src/agent/flowchart-body.ts` (`lineDeclaration`).
+- **Claim:** `accDescr & accDescr{x}` is a parse error in Mermaid 12.2.0 (the lexer reads `accDescr{`
+  anywhere), and a typed add_node the base refused was now accepted and written that way.
+- **Response:** Fixed in `6c840bac7`: written `accDescr@{ shape: diam, label: "x" }` wherever declared; a
+  shape with no such name keeps the base's refusal; Agentflow keeps its `&` form (no Mermaid reader).
+
+### R109-2. Important (introduced). Class relation labels lose edge whitespace on any edit
+- **Where:** the shown-text writer for Class relation labels.
+- **Claim:** `A --> B : &nbsp;x` plus any edit wrote `x`; controls were written raw.
+- **Response:** Fixed in `6c840bac7`: `writeShownClassText` writes trimmed edge white space as numeric
+  references and applies the control rule (6 rows).
+
+### R109-3. Important. Class members still read twice, and the escaped form leaked
+- **Where:** `memberFieldText`, `memberToString`, Class paint, `parseClassDiagram`.
+- **Claim:** members were escaped for a second reading with a 48-character lookahead (a longer code was
+  misread), and `~T~` appeared as `#126;T#126;` in `data-id` and the public parse.
+- **Response:** Fixed in `6c840bac7`: members held marked and read once with `showClassText`;
+  `memberFieldText` deleted; hosts read members shown (`+x#59;y` is named `x;y`, in the CHANGELOG).
+
+### R109-4. Minor. XYChart unquoted text not marked
+- **Response:** Fixed in `6c840bac7`: marked once; unquoted `#35;` reads as a code, as quoted text does.
+
+### R109-5. Minor. Leftovers
+- **Response:** Fixed in `6c840bac7`: the XYChart terminal takes rows only; `fromEntityMarkers` moved to
+  the test and eval helpers.
+
+**Follow-up found by CI machine 2 on `6c840bac7` (present at `9f587cc56`, not introduced):** Timeline
+`accTitle`/`accDescr` are not on the one-pass reader and are written so `R&amp;D` reads back `R&amp;amp;D`;
+a State transition label `R&amp;D` is written `R&amp#59;D` on any edit. Assigned to
+`basalt/reference-reading-4`.
