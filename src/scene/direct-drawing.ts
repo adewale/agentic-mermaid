@@ -135,8 +135,8 @@ const PAINT_CALL = /var\(|color-mix\(/
  * - Passed-through markup (document fragments, group tags, the backdrop)
  *   keeps the lexical pass, over that fragment only. */
 function drawingColours(colors: DiagramColors) {
-  const sheets: string[] = [], pending: (() => void)[] = [], spellings = new Map<string, string>()
-  let phase: ReturnType<typeof createCommonPaletteCssResolver> | undefined
+  const sheets: string[] = [], pending: (() => void)[] = []
+  let phase: { readonly css: (value: string) => string; readonly attribute: (value: string) => string } | undefined
   const write = (svg: string, projection: SvgCssProjection | undefined): string => {
     const coloured = projection && PAINT_CALL.test(svg) ? transformSvgCssValues(svg, phase!.css, projection) : svg
     return SVG_LONG_DECIMAL.test(coloured) ? formatSvgNumbers(coloured) : coloured
@@ -150,12 +150,8 @@ function drawingColours(colors: DiagramColors) {
   }
   return {
     seal,
-    /** A mark's colour as the document writes it, decoded. */
-    colour(value: string): string {
-      let found = spellings.get(value)
-      if (found === undefined) spellings.set(value, found = seal().attribute(value) ?? value)
-      return found
-    },
+    /** A mark's colour as the document writes it. */
+    colour: marks.writtenColours(value => seal().attribute(value)),
     /** Passed-through markup; `publish` receives its output bytes once the
      * stylesheets are known, which is now after the first mark. */
     markup(svg: string, publish: (written: string) => void): void {

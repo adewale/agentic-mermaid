@@ -448,6 +448,10 @@ test.each<[string, string, RenderOptions]>([
   ['flowchart, borders written #0000', 'flowchart LR\nA-->|a|B', { border: '#0000', padding: 0 }],
   ['flowchart, text written #0000', 'flowchart LR\nA-->|a|B', { fg: '#0000', padding: 0 }],
   ['state, text written #0000', 'stateDiagram-v2\n[*] --> A\nA --> B: go', { fg: '#0000', padding: 0 }],
+  // A compound shape's summary paint, and each child's, are read as written.
+  ['flowchart, a cylinder with a wide stroke written #0000', 'flowchart LR\n  A[(db)] --> B\n  style A stroke-width:120px', { border: '#0000', padding: 0 }],
+  ['flowchart, a subroutine and a double circle with wide strokes written #0000', 'flowchart LR\nA[[sub]] --> B((("dc")))\nstyle A stroke-width:120px\nstyle B stroke-width:120px', { border: '#0000', padding: 0 }],
+  ['state, start and end written with text #0000', 'stateDiagram-v2\n[*] --> A\nA --> [*]', { fg: '#0000', padding: 0 }],
 ])("after verify, a staged family's SVG receipt is the uncached one without drawing again: %s", (label, source, options) => asPackaged(() => {
   const unique = `${source}\n%% verified ${label}`
   const asked = (run: () => { svg: string; receipt: unknown }) => { const { svg, receipt } = run(); return JSON.stringify({ svg, receipt }) }
@@ -472,7 +476,10 @@ test("after verify, a staged family's SVG receipt is the uncached one over gener
   const scenario = fc.record({
     source: fc.constantFrom(graph, state, wideStroke, `${graph}\nlinkStyle 0 stroke-width:200px`, `${state}\nclassDef fat stroke-width:60px\nclass A fat`,
       `${graph}\nstyle A stroke:#0000,stroke-width:40px`, `${graph}\nstyle A fill:transparent,stroke:#fff0,stroke-width:30px`, `${graph}\nstyle A color:#0000`,
-      `${graph}\nstyle A stroke-width:50px,stroke-opacity:0`, `${graph}\nstyle A opacity:0.5,stroke-width:50px`),
+      `${graph}\nstyle A stroke-width:50px,stroke-opacity:0`, `${graph}\nstyle A opacity:0.5,stroke-width:50px`,
+      // Compound shapes: a summary paint over child paints.
+      'flowchart LR\nA[(db)] --> B\nstyle A stroke-width:120px', 'flowchart LR\nA[[x]] --> B\nstyle A stroke-width:90px', 'flowchart LR\nA((("x"))) --> B\nstyle A stroke-width:90px',
+      'stateDiagram-v2\n[*] --> A\nA --> [*]'),
     key: fc.constantFrom('bg', 'fg', 'border', 'line', 'accent'),
     paint: fc.constantFrom('#0000', '#00000001', '#fff0', 'transparent', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.004)', 'hsl(0 0% 0% / 0)', '#f00'),
     style: fc.constantFrom<RenderOptions['style']>(undefined, 'dracula', 'nord', 'hand-drawn', ['crisp', 'zinc-dark'], 'blueprint'),
@@ -493,6 +500,7 @@ test("after verify, a staged family's SVG receipt is the uncached one over gener
     [{ source: wideStroke, key: 'border', paint: '#0000', style: undefined }],
     [{ source: `${state}\nclassDef fat stroke-width:60px\nclass A fat`, key: 'border', paint: 'transparent', style: 'dracula' }],
     [{ source: state, key: 'fg', paint: '#0000', style: undefined }],
+    [{ source: 'flowchart LR\nA[(db)] --> B\nstyle A stroke-width:120px', key: 'border', paint: '#0000', style: undefined }],
   ] }))
 }), 120_000)
 

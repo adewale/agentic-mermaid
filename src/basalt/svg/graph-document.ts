@@ -18,7 +18,7 @@ import { drawingHeaderFields, type DrawingFactory, type GraphConnectorRecipe, ty
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
 import { directPaintOccurrenceMatrix, leafPaintBounds, retainUnmeasuredPaintText, shapePaints, type DirectPaintReadSource, type PaintGeometryRead, type ScenePaintGeometryInspection, type UnmeasuredPaintText } from '../../scene/inspection.ts'
 import type { ConnectorContourSemantics, ConnectorMark, ConnectorStroke, Geometry, MarkerDescriptor, MarkPaint, SceneDoc, SceneOwner, SceneRole, SceneTransform } from '../../scene/ir.ts'
-import { writtenMarks, writtenPoint, writtenTextFields } from '../../scene/marks.ts'
+import { connector as sceneConnector, writtenColours, writtenConnectorFields, writtenMarks, writtenPaint as writtenMarkPaint, writtenPoint, writtenShapeFields, writtenTextFields } from '../../scene/marks.ts'
 import { imageLandscapePathLiteral, roundedHeaderPathLiteral, squareHeaderPathLiteral, type NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
 import { PaintLayoutCertificationError, type PaintLabelVisitor, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
@@ -183,18 +183,16 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const header = { ...finalHeader, width: n(recipe.width), height: n(recipe.height) }
   let definitions: WrittenMarkerDefinitions | undefined
 
-  const spellings = new Map<string, string>()
-  /** A paint as the finished document spells it. */
-  const colour = (value: string): string => {
-    let found = spellings.get(value)
-    if (found === undefined) spellings.set(value, found = colors.attribute(value) ?? value)
-    return found
-  }
-  /** A paint as written, and its attributes in written order. */
+  /** A colour as the finished document spells it: the direct writer's
+   * resolution (marks.ts), so the two writers read one paint. Each mark's
+   * fields are resolved once, as it enters. */
+  const colour = writtenColours(colors.attribute)
+  /** A paint whose colours are resolved, as written, and its attributes in
+   * written order. */
   const paintOf = ({ fill, stroke, strokeWidth, strokeDasharray }: LeafPaint): Readonly<{ written: LeafPaint; attrs: string }> => {
     const written: { fill?: string; stroke?: string; strokeWidth?: string; strokeDasharray?: string } = {}
-    if (fill !== undefined) written.fill = colour(fill)
-    if (stroke !== undefined) written.stroke = colour(stroke)
+    if (fill !== undefined) written.fill = fill
+    if (stroke !== undefined) written.stroke = stroke
     if (strokeWidth !== undefined) written.strokeWidth = formatSvgNumericAttribute('stroke-width', strokeWidth)
     if (strokeDasharray !== undefined) written.strokeDasharray = formatSvgNumericAttribute('stroke-dasharray', strokeDasharray)
     return { written, attrs: attribute('fill', written.fill) + attribute('stroke', written.stroke) + attribute('stroke-width', written.strokeWidth) + attribute('stroke-dasharray', written.strokeDasharray) }
@@ -250,19 +248,19 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     return { group: false, kind: 'shape', id: partId(id, role), role, ...(owner ? { owner } : {}), svg: pieces.map(each => each.svg).join('\n'), elements: pieces.length, text: false, hidden, ...(bounds ? { bounds } : {}),
       reads: { kind: 'shape', geometry: read, paint: summary, childPaints: paints, ...(hidden ? {} : { pieceEnvelopes: pieces.map(each => each.geometry.paintedBounds(each.paint, WORLD)) }) } }
   }
-  type ShapeFields = Readonly<{ id: string; role: SceneRole; owner?: SceneOwner; geometry: Geometry; paint: MarkPaint; childPaints?: readonly MarkPaint[]; attributes?: Readonly<{ className?: string }>; transform?: unknown }>
+  type ShapeFields = Readonly<{ id: string; role: SceneRole; owner?: SceneOwner; geometry: Geometry; paint: MarkPaint; childPaints?: readonly MarkPaint[]; attributes?: Readonly<{ className?: string }>; transform?: SceneTransform }>
   /** A shape as one mark. A source compound stays one mark, even with one
    * child: its summary paint is the source's, and each piece keeps its own. */
-  const shape = (fields: ShapeFields, box?: number): Mark => {
-    if (fields.transform) refuse()
-    const { id, role, owner, geometry } = fields, className = fields.attributes?.className
+  const shape = (source: ShapeFields, box?: number): Mark => {
+    if (source.transform) refuse()
+    const fields = writtenShapeFields(source, colour), { id, role, owner, geometry } = fields, className = fields.attributes?.className
     if (geometry.kind !== 'compound') return shapeMark(id, role, owner, geometryPiece(geometry, fields.paint, id, role, className, box))
     const pieces = geometry.children.map((child, at) => geometryPiece(child, fields.childPaints?.[at] ?? fields.paint, at ? undefined : id, role, at ? undefined : className, at ? undefined : box))
     return compoundMark(id, role, owner, pieces, geometry.children.map(child => Object.keys(child)), fields.paint)
   }
   type TextFields = Parameters<DrawingFactory<Token>['text']>[0]
-  const text = (fields: TextFields): Mark => {
-    const block = fields.block, owner = fields.owner
+  const text = (source: TextFields): Mark => {
+    const fields = writtenTextFields(source, colour), block = fields.block, owner = fields.owner
     if (!block) return refuse()
     // Only a side header's title is turned, about its own anchor as written.
     const turn = fields.transform && { kind: 'rotate' as const, angle: fields.transform.kind === 'rotate' ? fields.transform.angle : refuse(), cx: n(fields.x), cy: n(fields.y) }
@@ -280,7 +278,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     // text, which read the band back from the written textLength and anchors:
     // over the real diagrams and sequence steps the two bands were at most
     // 5e-9 px apart, but a text index's sort could count other ties.
-    const node = writtenMarks.text(writtenTextFields(fields, colour)), documentFont = header.colors?.font
+    const node = writtenMarks.text(fields), documentFont = header.colors?.font
     const { hidden, bounds, measured } = leafPaintBounds(node, undefined, 1, documentFont)
     const matrix = node.transform && directPaintOccurrenceMatrix(undefined, () => node.transform)
     const ownBounds = measured && matrix && (matrix[1] !== 0 || matrix[2] !== 0) && node.paint.vectorEffect !== 'non-scaling-stroke' ? nodePaintBounds({ ...node, transform: undefined }, undefined, documentFont) : undefined
@@ -305,7 +303,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const semanticPiece = (program: SemanticNodePathProgram<Point>, paint: LeafPaint, id: string | undefined): Piece =>
     pathPiece(write => visitSemanticPathRefs(program, writtenVertex, formatSvgNumber, write), paint, id, 'node')
   const semanticPath = (fields: GraphSemanticPathNodeRecipe): Mark => {
-    const { id, geometry, paint, childPaints } = fields
+    const { id, geometry } = fields, paint = writtenMarkPaint(fields.paint, colour), childPaints = fields.childPaints?.map(each => writtenMarkPaint(each, colour))
     if (geometry.kind !== 'document-stack-paths') return shapeMark(id, 'node', undefined, semanticPiece(geometry, paint, id))
     if (childPaints?.length !== 3) return refuse()
     return compoundMark(id, 'node', undefined, geometry.sheets.map((sheet, at) => semanticPiece(sheet, childPaints[at]!, at ? undefined : id)), geometry.sheets.map(() => PATH_FIELDS), paint)
@@ -318,7 +316,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const at = landscape.map(writtenVertex) as unknown as readonly [Point, Point, Point, Point, Point]
     const path = source.children[2]({ kind: 'path', d: '' })
     const children = [shape(source.children[0](frameGeometry as unknown as Extract<Geometry, { kind: 'rect' }>) as ShapeFields), shape(source.children[1]({ kind: 'circle', ...image.sun }) as ShapeFields),
-      shapeMark(path.id, path.role, path.owner, pathPiece(write => imageLandscapePathLiteral(write, formatSvgNumber, at[0].x, at[0].y, at[1].x, at[1].y, at[2].x, at[2].y, at[3].x, at[3].y, at[4].x, at[4].y), path.paint, path.id, path.role))]
+      shapeMark(path.id, path.role, path.owner, pathPiece(write => imageLandscapePathLiteral(write, formatSvgNumber, at[0].x, at[0].y, at[1].x, at[1].y, at[2].x, at[2].y, at[3].x, at[3].y, at[4].x, at[4].y), writtenMarkPaint(path.paint, colour), path.id, path.role))]
     return group(imageGroupTag(image.source, imageFrame),
       undefined, image.id, 'icon', children.map(node => ({ node, indent: 0 })), true)
   }
@@ -331,7 +329,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
       shape(fields) {
         if (fields.geometry.kind !== 'path') return refuse()
         const program = fields.geometry.d, d = formatSvgNumericAttribute('d', iconPathLiteral(program))
-        return shapeMark(fields.id, 'icon', fields.owner, piece('path', attribute('d', d), iconPathRead(d, program), fields.paint, fields.id, 'icon'), pose)
+        return shapeMark(fields.id, 'icon', fields.owner, piece('path', attribute('d', d), iconPathRead(d, program), writtenMarkPaint(fields.paint, colour), fields.id, 'icon'), pose)
       },
       group: fields => group(iconGroupTag(icon.icon, x, y, scale), undefined, icon.id, 'icon', fields.children, true),
     }, undefined, undefined)
@@ -344,13 +342,13 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const tokens: string[] = [], kinds: PieceKind[] = []
     visitGroupLanePathLiteral(program, (part, kind) => { raw += part; tokens.push(kind === 'number' ? formatSvgNumber(Number(part)) : part); kinds.push(kind) })
     const d = formatSvgNumericAttribute('d', raw)
-    return shapeMark(id, role, undefined, piece('path', attribute('d', d), pathRead(d, tokens, kinds), paint, id, role))
+    return shapeMark(id, role, undefined, piece('path', attribute('d', d), pathRead(d, tokens, kinds), writtenMarkPaint(paint, colour), id, role))
   }
   const band = (band: GraphHeaderBandRecipe): Mark => {
     if (band.side !== undefined) return lanePath(band.id, 'group-header', { kind: 'side-band', frame: rectangleFromSize(band.x, band.y, band.width, band.height), radius: band.radius, side: band.side }, band.paint)
     const p = topRoundedRectOperands(band.x, band.y, band.width, band.height, band.radius), x = n(p.x), y = n(p.y), right = n(p.right), bottom = n(p.bottom)
     return shapeMark(band.id, 'group-header', undefined, pathPiece(write => p.r === 0 ? squareHeaderPathLiteral(write, formatSvgNumber, x, y, right, bottom)
-      : roundedHeaderPathLiteral(write, formatSvgNumber, x, y, right, bottom, n(p.r), n(p.topStart), n(p.topEnd), n(p.shoulderY)), band.paint, band.id, 'group-header'))
+      : roundedHeaderPathLiteral(write, formatSvgNumber, x, y, right, bottom, n(p.r), n(p.topStart), n(p.topEnd), n(p.shoulderY)), writtenMarkPaint(band.paint, colour), band.id, 'group-header'))
   }
 
   /** The definition written for a connector's marker, given as its source or
@@ -363,9 +361,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   }
   /** The Scene's connector, spelled as this document writes it: its colours
    * through the palette and its markers as their definitions are written. */
-  const spelled: Pick<DrawingFactory<ConnectorMark>, 'connector'> = { connector: ({ paint, markers, ...fields }) => writtenMarks.connector({ ...fields,
-    paint: { ...paint, ...(paint.stroke !== undefined ? { stroke: colour(paint.stroke) } : {}), ...(paint.fill !== undefined ? { fill: colour(paint.fill) } : {}) },
-    ...(markers ? { markers: { ...(markers.start ? { start: defined(markers.start) } : {}), mid: (markers.mid ?? []).map(marker => defined(marker)!), ...(markers.end ? { end: defined(markers.end) } : {}) } } : {}) }) }
+  const spelled: Pick<DrawingFactory<ConnectorMark>, 'connector'> = { connector: ({ markers, ...fields }) => sceneConnector(writtenConnectorFields({ ...fields,
+    ...(markers ? { markers: { ...(markers.start ? { start: defined(markers.start) } : {}), mid: (markers.mid ?? []).map(marker => defined(marker)!), ...(markers.end ? { end: defined(markers.end) } : {}) } } : {}) }, colour)) }
   /** A connector's stroke as this document writes it, with the defaults the
    * Scene's connector takes for a paint that names none. */
   const writtenStroke = (color: string, width: string, dash: string | undefined): ConnectorStroke => ({ color: colour(color), width, ...(dash === undefined ? {} : { dash: { array: dash } }), lineCap: 'butt', lineJoin: 'miter', miterLimit: 4, nonScaling: false })
@@ -507,8 +504,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     graphConnector: refuse, connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse,
   }
   const reads = routeDrawingReads(native), frame = reads.frame
-  const rectangles: GraphRectangleNodeFactory<Token, number> = { frame, rectangle: (_marks, at, fields) => shapeMark(fields.id, fields.role, undefined, rectPiece(boxes.x[at]!, boxes.y[at]!, boxes.width[at]!, boxes.height[at]!, fields.rx, fields.ry, fields.paint, fields.id, fields.role)) }
-  const diamonds: GraphDiamondNodeFactory<Token, number> = { frame, diamond: (_marks, _at, fields) => { if (fields.vertices.length !== 4) refuse(); return shapeMark(fields.id, 'node', undefined, polygonPiece(fields.vertices, fields.paint, fields.id, 'node')) } }
+  const rectangles: GraphRectangleNodeFactory<Token, number> = { frame, rectangle: (_marks, at, fields) => shapeMark(fields.id, fields.role, undefined, rectPiece(boxes.x[at]!, boxes.y[at]!, boxes.width[at]!, boxes.height[at]!, fields.rx, fields.ry, writtenMarkPaint(fields.paint, colour), fields.id, fields.role)) }
+  const diamonds: GraphDiamondNodeFactory<Token, number> = { frame, diamond: (_marks, _at, fields) => { if (fields.vertices.length !== 4) refuse(); return shapeMark(fields.id, 'node', undefined, polygonPiece(fields.vertices, writtenMarkPaint(fields.paint, colour), fields.id, 'node')) } }
   const numerics: GraphNumericNodeFactory<Token, number> = { frame, outline: (_marks, at, fields, sourceBody) => shape(fields, sourceBody === 'full-frame' ? at : undefined) }
   const paths: GraphSemanticPathNodeFactory<Token, number> = { frame, path: (_marks, _at, fields) => semanticPath(fields) }
   const media = { frame, body: numerics.outline, path: paths.path }

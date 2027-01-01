@@ -345,6 +345,22 @@ a legacy value that consumers still read, a model only partly migrated. List it
 here when a change leaves one, and remove the entry only when the old form is
 gone from code and current docs. Dated documents may keep old words.
 
+- [ ] **TRANS-21 — Scene marks hold two paint conventions** (`todo`, #651).
+  Marks drawn by a built-in producer's direct writer and by Basalt's graph
+  writer hold their fills and strokes resolved through the document's colour
+  resolution (`writtenColours`, `writtenPaint`, `writtenShapeFields`,
+  `writtenConnectorFields`, `writtenTextFields` in `src/scene/marks.ts`), so
+  what is written, the drawn viewport and the certificate read one paint. The
+  Scene adapter's `writtenMarks` (strict layout safety, the assertions
+  switch, alternate looks, PNG) and borrowed producers still build marks
+  holding `var()` and `color-mix()`, because `colour` is optional in those
+  field functions; their viewport and certificate read a paint written
+  invisible as ink. Done when `writtenMarks` takes the document's colour
+  resolution and `colour` is no longer optional; then
+  `flowchart LR\nA-->|a|B\nstyle A stroke-width:120px` with
+  `{ border: '#0000', padding: 0, layoutSafety: 'strict' }`, refused today
+  (the invisible 120px stroke counts as filled artwork over the edge label),
+  renders.
 - [ ] **TRANS-20 — The decoded render view as a grammar input** (`todo`, owner decision 110).
   A character reference is content: admission refuses one in the header
   (`assertHeaderWithoutReference`, `mermaid-source.ts`), and the header's

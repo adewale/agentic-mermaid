@@ -149,23 +149,33 @@ function writtenEndpoints(endpoints: ConnectorEndpoints | undefined): ConnectorE
 
 // A drawn mark holds the colours its elements are written with, as it holds
 // their numbers, when its drawing resolves colours as it writes (the direct
-// writer of a built-in producer): given the document's colour resolution,
-// the field functions hand the constructors each fill and stroke resolved,
-// so the writer writes the mark as it is and the drawn viewport, coverage
-// and paint certification read the colour the SVG shows. A stroke written
-// #0000 paints nothing, whatever variable named it. Basalt's writer resolves
-// with the same resolution (createCommonPaletteCssResolver over the same
-// stylesheets), so the two producers read one paint. Resolution rewrites only
-// var() and color-mix() calls: any other value is final as given.
-/** A colour as the document writes it, decoded. */
+// writer of a built-in producer, and Basalt's graph writer): given the
+// document's colour resolution (writtenColours), the field functions hand
+// the constructors each fill and stroke resolved, so the writer writes the
+// mark as it is and the drawn viewport, coverage and paint certification
+// read the colour the SVG shows. A stroke written #0000 paints nothing,
+// whatever variable named it. Both writers resolve through these functions
+// and writtenColours over createCommonPaletteCssResolver of the same
+// stylesheets, so they read one paint by construction.
+/** A colour as the document writes it, decoded (writtenColours). */
 export type WrittenColour = (value: string) => string
-function writtenColour(value: string, colour: WrittenColour): string {
-  return value.includes('(') ? colour(value) : value
+/** A document's colour resolution as the colours it writes, remembered for
+ * the document. Resolution rewrites only var() and color-mix() calls: any
+ * other value is final as given. `attribute` is the resolver's decoded
+ * spelling (createCommonPaletteCssResolver over the document's stylesheets). */
+export function writtenColours(attribute: (value: string) => string): WrittenColour {
+  const spellings = new Map<string, string>()
+  return value => {
+    if (!value.includes('(')) return value
+    let found = spellings.get(value)
+    if (found === undefined) spellings.set(value, found = attribute(value))
+    return found
+  }
 }
-/** A mark paint with its fill and stroke as written. */
-export function writtenPaint(paint: MarkPaint, colour: WrittenColour): MarkPaint {
-  const fill = paint.fill === undefined ? undefined : writtenColour(paint.fill, colour)
-  const stroke = paint.stroke === undefined ? undefined : writtenColour(paint.stroke, colour)
+/** A paint with its fill and stroke as written. */
+export function writtenPaint<P extends Pick<MarkPaint, 'fill' | 'stroke'>>(paint: P, colour: WrittenColour): P {
+  const fill = paint.fill === undefined ? undefined : colour(paint.fill)
+  const stroke = paint.stroke === undefined ? undefined : colour(paint.stroke)
   return fill === paint.fill && stroke === paint.stroke ? paint : { ...paint, ...(fill === undefined ? {} : { fill }), ...(stroke === undefined ? {} : { stroke }) }
 }
 
@@ -184,25 +194,49 @@ export function writtenConnectorFields(fields: ConnectorFields, colour?: Written
     const start = writtenPoint(contour.start), end = writtenPoint(contour.end)
     return start === contour.start && end === contour.end ? contour : { ...contour, start, end }
   })
-  // The stroke's colour as the constructor takes it, and each inline label's
-  // paint and halo as the writer paints them.
-  const color = colour && connectorStrokeColor(fields), strokeColor = colour && writtenColour(color!, colour)
+  // The stroke's colour as the constructor takes it, each marker's paint as
+  // its definition is written, and each inline label's paint and halo as the
+  // writer paints them.
+  const color = colour && connectorStrokeColor(fields), strokeColor = colour && colour(color!)
+  const markers = colour && fields.markers && writtenMarkers(fields.markers, colour)
   const labels = colour && fields.labels?.map(label => {
     const paint = label.paint && writtenPaint(label.paint, colour)
-    const halo = label.halo && { ...label.halo, color: writtenColour(label.halo.color ?? CONNECTOR_LABEL_HALO, colour) }
+    const halo = label.halo && { ...label.halo, color: colour(label.halo.color ?? CONNECTOR_LABEL_HALO) }
     return paint === label.paint && halo?.color === label.halo?.color ? label : { ...label, ...(paint ? { paint } : {}), ...(halo ? { halo } : {}) }
   })
   const stroke = strokeColor !== color ? { ...fields.stroke, color: strokeColor! } : fields.stroke
   const relabelled = (labels ?? []).some((label, index) => label !== fields.labels![index])
-  if (geometry === fields.geometry && transform === fields.transform && endpoints === fields.endpoints && stroke === fields.stroke && !relabelled
+  const remarked = markers !== undefined && markers !== fields.markers
+  if (geometry === fields.geometry && transform === fields.transform && endpoints === fields.endpoints && stroke === fields.stroke && !relabelled && !remarked
     && (contours ?? []).every((contour, index) => contour === fields.route!.contours![index])) return fields
   return { ...fields, geometry, ...(endpoints ? { endpoints } : {}), ...(transform ? { transform } : {}),
-    ...(contours ? { route: { ...fields.route, contours } } : {}), ...(stroke ? { stroke } : {}), ...(relabelled ? { labels: labels! } : {}) }
+    ...(contours ? { route: { ...fields.route, contours } } : {}), ...(stroke ? { stroke } : {}), ...(relabelled ? { labels: labels! } : {}), ...(remarked ? { markers } : {}) }
+}
+/** Each document's resolved marker descriptors, by source descriptor: one
+ * descriptor gives one resolved descriptor in a document, so readers keyed on
+ * a descriptor's identity still share their work. */
+const resolvedMarkers = new WeakMap<WrittenColour, WeakMap<MarkerDescriptor, MarkerDescriptor>>()
+function writtenMarkers(markers: NonNullable<ConnectorFields['markers']>, colour: WrittenColour): NonNullable<ConnectorFields['markers']> {
+  let known = resolvedMarkers.get(colour)
+  if (!known) resolvedMarkers.set(colour, known = new WeakMap())
+  const table = known
+  const marker = (source: MarkerDescriptor | undefined): MarkerDescriptor | undefined => {
+    if (!source?.paint) return source
+    let found = table.get(source)
+    if (!found) {
+      const paint = writtenPaint(source.paint, colour)
+      table.set(source, found = paint === source.paint ? source : { ...source, paint })
+    }
+    return found
+  }
+  const start = marker(markers.start), end = marker(markers.end), mid = markers.mid?.map(each => marker(each)!)
+  return start === markers.start && end === markers.end && (mid ?? []).every((each, index) => each === markers.mid![index]) ? markers
+    : { ...markers, ...(start ? { start } : {}), ...(mid ? { mid } : {}), ...(end ? { end } : {}) }
 }
 /** A text mark's fields with its paint and spans as written. */
 export function writtenTextFields(fields: TextMarkFields, colour: WrittenColour): TextMarkFields {
   const paint = writtenPaint(fields.paint, colour)
-  const spans = fields.spans?.map(span => { const fill = writtenColour(span.fill, colour); return fill === span.fill ? span : { ...span, fill } })
+  const spans = fields.spans?.map(span => { const fill = colour(span.fill); return fill === span.fill ? span : { ...span, fill } })
   const respanned = (spans ?? []).some((span, index) => span !== fields.spans![index])
   return paint === fields.paint && !respanned ? fields : { ...fields, paint, ...(respanned ? { spans: spans! } : {}) }
 }
