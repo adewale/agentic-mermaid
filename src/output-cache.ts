@@ -26,7 +26,7 @@ import { resolvedRequestKey } from './positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from './render-contract.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { isBuiltInBackend } from './scene/backend.ts'
-import type { PaintLayoutCertification } from './scene/paint-certification.ts'
+import { certificationProofComplete, type PaintLayoutCertification } from './scene/paint-certification.ts'
 
 /** The layout evidence a finished output's receipt reports, as the request
  * that laid it out recorded it. */
@@ -179,11 +179,16 @@ export function retainGraphicalOutput(key: string, output: GraphicalOutput, ifAb
   observeCache('graphical-output', 'store', kept ? 'replace' : undefined)
 }
 
-/** A fresh copy of a cached layout JSON answer for one caller. */
-export function cachedLayoutOutput(key: string): LayoutOutput | undefined {
-  const output = outputs.get(key)
-  observeCache('layout-output', output ? 'hit' : 'miss')
-  return output && outputCopy(output as LayoutOutput)
+/** A fresh copy of a cached layout JSON answer for one caller. A request
+ * that `asked` for its certificate is answered only by an entry holding a
+ * certificate whose proof is complete (plan decision 113(6)): a check that ran
+ * out of its allowance, whose charge is therefore unknown, is not known to be
+ * the one the request's own check gives. */
+export function cachedLayoutOutput(key: string, asked: boolean): LayoutOutput | undefined {
+  const output = outputs.get(key) as LayoutOutput | undefined
+  const answers = output !== undefined && (!asked || (output.layoutCertification !== undefined && certificationProofComplete(output.layoutCertification)))
+  observeCache('layout-output', answers ? 'hit' : 'miss', output && !answers ? 'no-complete-certificate' : undefined)
+  return answers ? outputCopy(output) : undefined
 }
 
 /** Keep the cache's own copy of a finished layout JSON answer, unless one is

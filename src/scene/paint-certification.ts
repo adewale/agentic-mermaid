@@ -87,6 +87,9 @@ export function paintCertificationAtDeviceScale(certification: PaintLayoutCertif
 // 17), for a check that finished within the allowance. Keyed by the frozen
 // `checks`, which every certificate made from this one shares.
 const emissionCharges = new WeakMap<PaintLayoutCertification['checks'], number>()
+/** Whether a certificate's proof is complete: its check finished within the
+ * allowance, so its emission charge is known. */
+export function certificationProofComplete(certification: PaintLayoutCertification): boolean { return emissionCharges.has(certification.checks) }
 /** The certificate the same check gives a drawing whose emission charged
  * nothing, as a staged writer's does (decisions 15 and 56): the check's own
  * work in `checks.operations`, everything else the same. Undefined where the

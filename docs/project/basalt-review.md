@@ -7211,7 +7211,7 @@ new refusal a true fault). Where a pass's first attempt now fails certification 
 chosen, so a layout can be redrawn: 42 of 25,623 real answers differ, on 4 diagrams, all named in the
 CHANGELOG. Two generated layouts are redrawn and still uncertified; generated only, so no selection rule.
 
-## Round 101 (1 January 2027, about 08:10-08:35 UTC)
+## Round 101 (1 January 2027, about 07:45-08:05 UTC)
 
 Target: basalt-backend `341752510` against `2a84bac16`: the fix commits of rounds 98-100, merged on the
 integrator's check (`ba94a7160`, `2a4b8eed6`, `47ca006e0`, `a5326ee8f`, `ebaac552a`), and the interaction
@@ -7255,3 +7255,29 @@ differences), CLI output to `/dev/stdout` and preview cancellation, and found th
 - **Suggested change:** `shape()` resolves only its paint and child paints with `writtenPaint`; written
   markers pass straight through; `buildMarker` uses the shared colour function; drop `?? source`.
 - **Response:**
+
+## Round 103 (1 January 2027, about 08:55-09:10 UTC, pre-merge)
+
+Target: `basalt/codemode-reuse` `bff8eac33` against `db1fd96bb` (decision 113(6)). Reviewer A found nothing
+wrong: 528 asked layouts against cold calls across 33 families (byte-identical, 396 hits), 357 cases with
+options changed between verify and layout (0 differences), a real check that runs out of its allowance,
+strict, debug, hosted, refusal and mutation. Reviewer B's two design findings survived cross-examination;
+the integrator fixed them before merge.
+
+### R103-1. Minor (introduced). The layout cache carried the request's ask in its key
+- **Where:** `src/output-cache.ts` `layoutOutputKey`, `cachedLayoutOutput`, `retainLayoutOutput`;
+  `src/agent/family-layouts.ts` `finishedFamilyLayout`.
+- **Claim:** a frozen `{ entry, certified }` key was threaded through three signatures, one of which
+  discarded the flag, and the output cache read the ambient ask only to fill it; the graphical cache makes
+  the same decision with a string key at its call site. `certified` meant "asked".
+- **Response:** Fixed in `f3f9a0725`: the key is the entry string; `finishedFamilyLayout` reads the ask once
+  and passes it to `cachedLayoutOutput`, and an asked miss keeps nothing. Ignoring the ask fails 3 tests.
+
+### R103-2. Minor (introduced). A complete proof was tested by rebuilding the certificate
+- **Where:** `src/output-cache.ts` (`certificationWithoutEmissionCharge(...) !== undefined`);
+  `src/__tests__/output-cache.test.ts`, the "incomplete proof" row.
+- **Claim:** the check built a new certificate for every kept Flowchart and State certificate, and the
+  test stubbed that export process-wide instead of using a real exhausted proof.
+- **Response:** Fixed in `f3f9a0725`: `certificationProofComplete` in `paint-certification.ts`; the row uses a
+  mindmap of 1,000 children, whose check runs out of its allowance: the asked layout misses and lays out
+  once, and a plain call after it is still served. Dropping the completeness test fails the row.

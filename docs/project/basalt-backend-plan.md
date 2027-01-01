@@ -2910,6 +2910,13 @@ incomplete-proof requests are excluded; tests cover certify omitted, false and t
 Measured on 1,451 real edit steps: placements and paint checks halve, library calls about 10-15% faster,
 all five outputs identical.
 
+**Decision 114** (1 January 2027, owner: "Yes"). Fix beautiful-mermaid#25's E->H route at its cause:
+it leaves the diamond's right facet and runs 28 px behind it, which the own-end-node rule now leaves
+uncertified. The pass then tries two fallback layouts that fail the same way, so new renders of that
+diagram take about twice as long (13 to 27 ms) for the same uncertified drawing. No stop-early budget on
+fallbacks: the route is fixed instead, and the three real diagrams with the same fault under other option
+sets (mermaid-3739, mermaid-rs-renderer-29, frankenmermaid-16) are checked with it.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
