@@ -1,13 +1,22 @@
 import { writeLineBreaks } from '../multiline-utils.ts'
 import { encodeMermaidEntities, toEntityMarkers } from '../shared/mermaid-entities.ts'
 import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
+import { toCharacterReferenceMarkers } from '../shared/character-references.ts'
 
 export type TimelineTextRole = 'title' | 'section' | 'period' | 'event' | 'accessibility'
 
-/** Entity codes are opaque lexical text in Mermaid. Expand their display
- * value only after the statement and its fields have been identified. */
+/** Entity codes are opaque lexical text in Mermaid, and a character
+ * reference is content (owner decision 110): both are markers the grammar
+ * reads as text. Expand their display value only after the statement and
+ * its fields have been identified. */
 export function timelineLexicalLines(lines: readonly string[]): string[] {
-  return lines.map(line => toEntityMarkers(line.trimStart()))
+  return lines.map(line => toEntityMarkers(toCharacterReferenceMarkers(line.trimStart())))
+}
+
+/** The drawing's one reading: the authored lines, the same the typed parse
+ * reads. */
+export function timelineDrawingLines(source: { readonly familyLines: string[]; readonly authoredFamilyLines?: string[] }): string[] {
+  return source.authoredFamilyLines ?? source.familyLines
 }
 
 /** A break ends one line and starts the next: the spaces an author leaves

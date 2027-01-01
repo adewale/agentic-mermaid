@@ -476,6 +476,12 @@ read **Breaking changes** before upgrading.
   `id:` and `HIGHLIGHT`; a reference in a name, id, tag or message is read
   once with the string's escapes (`\&amp;` stays `&amp;`), and written back
   escaped where it would read as one.
+  Timeline: `2025 &#58; Alpha : Beta` is one period `2025 : Alpha` with the
+  event `Beta` on every surface, where the drawing read three texts; a
+  reference in a title, section, period or event shows its character in the
+  typed body and its written source too (`title R&amp;D` was written back as
+  `R#amp;amp;D` and drawn `R&amp;D`), and one spelling a control character
+  (`&#10;`) is refused as `#10;` is.
   A Sequence participant declared with an ID that cannot be written back
   (`participant B:start`, a colon pinned Mermaid rejects) is now refused by
   the drawing, the layout call and verify as the typed body refuses it, by

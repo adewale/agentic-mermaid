@@ -61,6 +61,7 @@ import { renderSankeyTerminal } from './ascii/sankey.ts'
 import { renderSequenceTerminal } from './ascii/sequence.ts'
 import { renderStateTerminal } from './ascii/state.ts'
 import { renderTimelineTerminal } from './ascii/timeline.ts'
+import { timelineDrawingLines } from './timeline/text.ts'
 import { renderXYChartTerminal } from './ascii/xychart.ts'
 import { resolveGanttFrontmatterConfig } from './gantt/parser.ts'
 import { gitGraphDrawingBody, parseGitGraph } from './gitgraph/parser.ts'
@@ -196,7 +197,7 @@ export const ER_RENDER_HOOKS = {
 
 export const TIMELINE_RENDER_HOOKS = {
   ...TIMELINE_SVG_HOOKS,
-  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderTimelineTerminal(ctx.source.familyLines, ctx.config, ctx.colorMode, ctx.theme, ctx.options.maxWidth)),
+  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => renderTimelineTerminal(timelineDrawingLines(ctx.source), ctx.config, ctx.colorMode, ctx.theme, ctx.options.maxWidth)),
 } satisfies BuiltinRenderHooks
 
 export const JOURNEY_RENDER_HOOKS = {

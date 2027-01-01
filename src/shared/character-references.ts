@@ -121,3 +121,23 @@ export function decodeCharacterReferences(text: string): string {
   }
   return decoded + text.slice(from)
 }
+
+/** `text` with each reference spelled as the Mermaid entity marker of the
+ * character it names (`&#44;` and `&#x2C;` as `ﬂ°°44¶ß`, `&amp;` as
+ * `ﬂ°amp¶ß`; ./mermaid-entities.ts), so a grammar that reads markers as
+ * plain text reads a reference as content and never as the syntax it spells,
+ * and the family's display projects it once, as it projects `#44;`. */
+export function toCharacterReferenceMarkers(text: string): string {
+  if (!text.includes('&')) return text
+  let marked = ''
+  let from = 0
+  for (const reference of characterReferences(text)) {
+    const spelled = text.slice(reference.start + 1, reference.end - 1)
+    const marker = spelled.startsWith('#')
+      ? `ﬂ°°${/^#[xX]/.test(spelled) ? Number.parseInt(spelled.slice(2), 16) : Number.parseInt(spelled.slice(1), 10)}¶ß`
+      : `ﬂ°${spelled}¶ß`
+    marked += text.slice(from, reference.start) + marker
+    from = reference.end
+  }
+  return marked + text.slice(from)
+}

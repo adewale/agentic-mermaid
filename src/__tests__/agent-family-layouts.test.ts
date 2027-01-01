@@ -687,6 +687,7 @@ describe('a layout call parses its source only to read it', () => {
     ['journey\ntitle Day&#32;one\nsection Work\nShip: 5: Me', 'Day one'],
     ['gitGraph\n  commit id:"R&amp;D" tag:"v&lt;1&gt; Caf&eacute;"\n  branch f&amp;g\n  commit msg:"a&#58;b"\n  checkout main\n  merge "f&amp;g"', 'v<1> Café'],
     ['gitGraph\n  commit id:"x\\&amp;y"', 'x&amp;y'],
+    ['timeline\n  title R&amp;D Caf&eacute; &lt;b&gt; &#38;\n  2025 : A&amp;B\n  section S&amp;T\n  2026 : x', 'R&D Café <b> &'],
   ])('%j draws its reference as content', (source, text) => {
     const svg = renderMermaidSVGWithReceipt(source).svg
     const texts = (drawn: string) => [...drawn.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
@@ -708,6 +709,9 @@ describe('a layout call parses its source only to read it', () => {
     'gitGraph\n  commit id:"base&#34;',
     'gitGraph\n  branch b\n  commit\n  checkout main\n  commit\n  merge b id&#58;"m"',
     'gitGraph\n  commit type:&#72;IGHLIGHT',
+    'timeline\n  2025 &#58; Alpha : Beta\n  2026 : GA',
+    'timeline\n  2025 : Alpha &#58; Beta\n  2026 &#58; GA',
+    'timeline\n  2025 : a&#10;b',
   ])('%j reads its body references with one reader on every surface', source => {
     const drawn = failure(() => renderMermaidSVGWithReceipt(source))
     expect(failure(() => renderMermaidASCIIWithReceipt(source))).toEqual(drawn)
@@ -719,8 +723,11 @@ describe('a layout call parses its source only to read it', () => {
       expect(renderMermaidSVGWithReceipt(parsed.value).svg).toBe(renderMermaidSVGWithReceipt(source).svg)
       expect(verified.ok).toBe(true)
     } else {
-      expect(parsed.ok ? [] : parsed.error.map(error => error.message)).toEqual([drawn.message])
-      expect(verified.warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: drawn.message })])
+      // The typed parse refuses with the drawing's message, or keeps the
+      // source as written (an opaque body) for verify to report.
+      expect(parsed.ok ? parsed.value.body.kind : parsed.error.map(error => error.message)).toEqual(parsed.ok ? 'opaque' : [drawn.message])
+      expect(verified.ok).toBe(false)
+      expect(verified.warnings).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: expect.stringContaining(drawn.message) }))
     }
   })
 })
