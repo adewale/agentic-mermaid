@@ -6,32 +6,38 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 00:30 UTC, by the integrator (owner's
+Updated 1 January 2027, about 05:50 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 Draft PR #654 (`basalt-backend` into main) is open; it leaves draft only after
 the remaining lanes merge and the gates are measured again on the final head.
 
-- **Merged 1 January 2027 (four branches, one candidate; complete suite 22,076
-  pass, 0 fail, so the two long-standing failures are fixed):**
-  - Link admission (decision 110, rounds 94 and 95): one drawing parse per family
-    for verify, the actions sidecar and the drawing; spellings Mermaid rejects are
-    drawn and reported `UNSUPPORTED_SYNTAX`.
-  - Lazy certificate state (decision 112(5)): a late certificate read that throws
-    leaves the certificate pending, so the next read retries; slab commit and
-    rollback throw unless their token is innermost.
-  - Hosted MCP cache key includes `certify: true` (P0-2).
-  - Character references (decisions 110, 111): a reference is content, never
-    header syntax; one header detector per family; the Flowchart identifier rule
-    is generated from the pinned grammar.
-  - Digest `ef13a3d4f6884726` over 1,312 renders unchanged.
-- **Open lanes (paused from 30 December about 19:00 UTC by an account usage
-  limit, to resume):** decision 113(4) CLI settle-once; P0-1 one resolved paint
-  (verify-first must not change SVG, viewBox or certificate); admitted values
-  (Gantt time bounds, extension getter read once, finding I: a certified route
-  behind its own end node). Queued: decision 113(6) local Code Mode reuse;
-  TRANS-20 reference follow-up.
+- **Merged 1 January 2027, after the four-branch candidate (`108142252`; suite
+  22,076 pass, 0 fail):**
+  - Swimlane links drawn again (CI finding L, a regression from link admission);
+    verify reads Swimlane and Agentflow links.
+  - Review round 97 (R97-1..5, fixed in `3f2ed1a6c`): LINK_NOT_DRAWN names the
+    authored line; the link spelling check is one rule in each family's reader of
+    what Mermaid rejects; Agentflow's links are read with its own statement reader;
+    a drawing row's link is a required key.
+  - CI finding N (a crash, introduced by `ef18c3f86`): an unquoted Flowchart or
+    Swimlane target holding `"` threw in parse, verify, ASCII and the serializer.
+    It now reads no link and the line is kept as written (`a46977e09`); the reader
+    and the keep-as-written rule share one link grammar.
+  - Complete suite on `a46977e09`: 22,114 pass, 0 fail after rerunning 13 files
+    that a load timeout in `png-fonts.test.ts` had broken by leaving `TMPDIR` on a
+    deleted directory. Digest `ef13a3d4f6884726` unchanged. CI machine 2: the
+    comparison over 31,963 sources, the Swimlane/Agentflow link check and the
+    security scan pass; link warnings now name the right line in 15,048 of 15,048
+    known positions (2,880 were wrong).
+- **Open lanes:**
+  - `basalt/settle-once` (decision 113(4)) and `basalt/paint-promotion` (P0-1):
+    done; fixing review rounds 98 and 99 before merge.
+  - Admitted values (Gantt time bounds, extension getter read once, finding I).
+  - `basalt/reference-reading` (TRANS-20, with CI findings J, K, M1, M1b and the
+    Flowchart `&#32;` node).
+  - Queued: decision 113(6) local Code Mode reuse.
 
 - **State at `basalt-backend` (decisions up to 97).**
   - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,

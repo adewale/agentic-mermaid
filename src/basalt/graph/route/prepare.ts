@@ -36,8 +36,7 @@ export function prepareRouteNodes(state: Pick<RouteStorage, 'graph' | 'placement
       if (setup.stateOutlines && inlineStyle) { delete inlineStyle.rx; delete inlineStyle.ry; delete inlineStyle['stroke-dasharray'] }
       const assigned = graph.classAssignments.get(declared.id), classNames = assigned ? assigned.split(/\s+/).filter(Boolean) : undefined
       const iconFallbackBlock = source.icon && !resolveMindmapIcon(source.icon) ? preparePixelText(iconFallbackToken(source.icon), { fontSize: 10, fontWeight: 400 }) : undefined
-      const link = drawableLinkTarget(source.href)
-      state.addNode({ placed: handle, owner: placed.owner, box: placed.box, source, ...(link !== undefined ? { link } : {}), labelBlock: source.labelBlock ?? graphTextBlock(resolveLabelContent(source.label, source.labelContent), setup.style, 'node'), inlineStyle, classNames, iconFallbackBlock })
+      state.addNode({ placed: handle, owner: placed.owner, box: placed.box, source, link: drawableLinkTarget(source.href), labelBlock: source.labelBlock ?? graphTextBlock(resolveLabelContent(source.label, source.labelContent), setup.style, 'node'), inlineStyle, classNames, iconFallbackBlock })
     }
     for (const child of placed.children ?? []) visit(child, parentGroup)
     return undefined

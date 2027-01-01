@@ -29,8 +29,9 @@ import { BasaltInvariantError } from '../../invariant-error.ts'
 
 export type RoutingSetup = GraphPlacementRouting
 /** `link`: the node's link (source.href) that drawableLinkTarget passes,
- * decided once for its positioned view and its paint. */
-export interface RouteNode { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidNode>; readonly link?: string; readonly labelBlock: PixelTextBlock; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle>; readonly classNames?: readonly string[]; readonly iconFallbackBlock?: PixelTextBlock }
+ * decided once for its positioned view and its paint; a key every producer
+ * writes, undefined when no link is drawn. */
+export interface RouteNode { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidNode>; readonly link: string | undefined; readonly labelBlock: PixelTextBlock; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle>; readonly classNames?: readonly string[]; readonly iconFallbackBlock?: PixelTextBlock }
 export interface RouteGroup { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidSubgraph>; readonly labelBlock: PixelTextBlock; readonly headerHeight: number; readonly children: readonly number[]; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle> }
 export interface RouteEdge {
   readonly sourceIndex: number
