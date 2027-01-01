@@ -23,7 +23,6 @@ import { fcParameters } from './helpers/fc-parameters.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { LATE_CERTIFICATE_BYTES, withLateCertificateBound } from '../shared/late-certificate.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
-import * as paintCertification from '../scene/paint-certification.ts'
 import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
 import type { RenderOptions } from '../types.ts'
 import { createTracingMermaid } from '../mcp/facade.ts'
@@ -218,20 +217,28 @@ test('a kept layout answers a layout request only with the certificate it asked 
 // Hosted, strict, debug and incomplete-proof requests are never answered from
 // a kept layout: each final layout call is laid out, as it is cold.
 test('hosted, strict, debug and incomplete-proof layout requests are never answered from a kept layout', () => {
-  const excluded: Record<string, (source: string) => ReturnType<typeof lastLayout>> = {
+  const excluded: Record<string, (source: string) => ReturnType<typeof lastLayout> & { plainHits?: number }> = {
     'hosted Code Mode': source => { hosted.verifyMermaid(source); return lastLayout(() => json(hosted.layoutMermaidWithReceipt(source))) },
     strict: source => { verifyMermaid(source, { renderOptions: { layoutSafety: 'strict' } }); return lastLayout(() => json(layoutMermaidWithReceipt(source, { layoutSafety: 'strict' }))) },
     debug: source => { verifyMermaid(source); return lastLayout(() => json(layoutMermaidWithReceipt(source, { debug: true }))) },
+    // A real check that runs out of its allowance: verify keeps its layout
+    // with an unverified certificate whose charge is not known.
     'incomplete proof': source => {
-      // A certificate whose check ran out of its allowance has no known charge.
-      const incomplete = spyOn(paintCertification, 'certificationWithoutEmissionCharge').mockImplementation(() => undefined)
-      try { verifyMermaid(source); return lastLayout(() => json(local.layoutMermaidWithReceipt(source))) } finally { incomplete.mockRestore() }
+      expect(verifyMermaid(source).ok).toBe(true)
+      const asked = lastLayout(() => json(local.layoutMermaidWithReceipt(source)))
+      // The kept answer still serves a request that does not ask.
+      return { ...asked, plainHits: lastLayout(() => json(layoutMermaidWithReceipt(source))).hits }
     },
   }
-  for (const [kind, step] of Object.entries(excluded)) for (const id of ['flowchart', 'state']) for (const name of Object.keys(pipelines)) asPackaged(() => {
-    const pipeline = pipelines[name]!, unique = `${example(id)}\n%% excluded ${kind} ${name}`, label = `${kind}: ${id} on ${name}`
+  // A mindmap of 1,000 children exhausts the paint checks' allowance
+  // (paint-certification.test.ts), so its proof is incomplete.
+  const exhausting = 'mindmap\n  root((r))\n' + Array.from({ length: 1000 }, (_, index) => `    n${index}\n`).join('')
+  for (const [kind, step] of Object.entries(excluded)) for (const id of kind === 'incomplete proof' ? ['mindmap'] : ['flowchart', 'state']) for (const name of Object.keys(pipelines)) asPackaged(() => {
+    const pipeline = pipelines[name]!, unique = `${id === 'mindmap' ? exhausting : example(id)}\n%% excluded ${kind} ${name}`, label = `${kind}: ${id} on ${name}`
     const cold = pipeline(() => withCache(false, () => step(unique))), cached = pipeline(() => withCache(true, () => step(unique)))
-    expect({ label, ...cached }).toEqual({ label, answer: cold.answer, layouts: 1, hits: 0 })
+    const { plainHits, ...asked } = cached
+    expect({ label, ...asked }).toEqual({ label, answer: cold.answer, layouts: 1, hits: 0 })
+    if (kind === 'incomplete proof') expect({ label, plainHits }).toEqual({ label, plainHits: 1 })
   })
 }, 120_000)
 
