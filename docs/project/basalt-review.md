@@ -7100,3 +7100,43 @@ R97-1 to R97-3 by probe at the head. The fixes merged on the integrator's check 
 ### R97-5. Minor (present). An optional `link` let a drawing-row producer leave it out
 - **Claim:** `RouteNode.link?` let Swimlane's hand-built rows compile without it (CI finding L).
 - **Response:** Fixed in `3f2ed1a6c`: `link: string | undefined` is a key every producer writes.
+
+## Round 100 (1 January 2027, about 05:20-06:05 UTC)
+
+Target: `basalt/admitted-values` `ad0dcff49` against `cb28bde26`: Gantt dates admitted within the Date
+range, the extension parse result read once, and a route behind its own end node (CI finding I). Three
+findings; each survived cross-examination. CI machine 2 found R100-1 independently (its finding O). The
+fixes merged on the integrator's check as fixes of reviewed work.
+
+### R100-1. Important (present, partly introduced). An extension's failure result was read but not checked
+- **Where:** `src/agent/parse.ts`, the extension parse boundary and the parse hook's own catch.
+- **Claim:** the failure branch's error list was taken as it came: `error: []` or `{}` gave EMPTY_DIAGRAM
+  for a non-empty diagram, `[null]` gave a ParseError with no code, `'oops'` gave four errors, and an
+  error whose text cannot be read (a throwing `message` getter, a thrown `Object.create(null)`) still made
+  parse and verify throw at all four read sites. CI: 6 of 30 hostile results threw.
+- **Response:** Fixed in `ba94a7160`: one reason reader that cannot throw, used in the boundary and the
+  hook's catch; the error list is checked inside the boundary (`FAMILY_DESCRIPTOR_CONTRACT`, verify
+  `RENDER_FAILED` with origin config) and each error is built from checked fields. 13 of 22 table rows fail
+  at `ad0dcff49`.
+
+### R100-2. Minor (introduced). Basalt's hard-record count kept a second copy of the through-node rule
+- **Where:** `src/basalt/graph/route/hard-metrics.ts` against `layout-rubric.ts` `edgeThroughNode`.
+- **Claim:** after finding I the rubric checks a route's own end nodes, but Basalt's count, which feeds the
+  stage-14 allowance, still skipped them, so the two counted a route behind its own source differently.
+  No drawing or certificate changed (final certification catches the route).
+- **Response:** Fixed in `2a4b8eed6`: both use the exported `routeSegmentThroughNode`; a second equality
+  row fails at `ad0dcff49`. 0 of 657 real diagrams change.
+
+### R100-3. Minor (introduced). The extension result's data was walked four times
+- **Claim:** admission ran getters on the live value, the snapshot then refused the same accessor,
+  re-admitted the copy and froze it; "read once" held only for the outer fields. Not a correctness hazard:
+  the re-admission kept changed answers out.
+- **Response:** Fixed in `ba94a7160`: `snapshotJsonConfigAdmission` copies during the one budgeted walk,
+  reading each property once through its descriptor and freezing as it leaves each container; the
+  re-admission is gone. A shared reference inside data is now copied per occurrence, as the budget already
+  charged it. The counting-Proxy test reads each property 3 times at `ad0dcff49`, once now.
+
+CI machine 2 on `ad0dcff49`: finding I fixed (43 certified routes behind their own end node, 0 now; every
+new refusal a true fault). Where a pass's first attempt now fails certification another attempt may be
+chosen, so a layout can be redrawn: 42 of 25,623 real answers differ, on 4 diagrams, all named in the
+CHANGELOG. Two generated layouts are redrawn and still uncertified; generated only, so no selection rule.
