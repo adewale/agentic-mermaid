@@ -36,17 +36,13 @@ export function containsFlowchartOpaqueSyntax(source: string): boolean {
   )
 }
 
-// Mermaid reads a target after `href` only as a string, which ends at the
-// next `"`: an unquoted one, which ours may read as a link, and one with
-// text against its closing quote (`"a\"b"`) are rejected.
-function flowchartLinkSpellingWarning(text: string, line: number): LayoutWarning[] {
+/** Mermaid reads a target after `href` only as a string, which ends at the
+ * next `"`: an unquoted one, which ours may read as a link, and one with
+ * text against its closing quote (`"a\"b"`) are rejected. Flowchart,
+ * Swimlane and Agentflow read the same `click` grammar, each over its own
+ * statements. */
+export function flowchartLinkSpellingWarning(text: string, line: number): LayoutWarning[] {
   return isFlowchartInteractionDirective(text) && (flowchartInteractionTarget(text)?.unlikeMermaid || /^click\s+\S+\s+href\s+(?:[^\s"]|"[^"]*"(?=\S))/i.test(text.trim())) ? [{ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_link_spelling', message: 'Pinned Mermaid reads a `click … href` target only between double quotes, as written and not empty, and rejects this line. Ours reads an unquoted URL as that link and an empty target as a link it does not draw, and keeps any other such line as authored. The writer writes a target between double quotes; Mermaid has no spelling for an empty target or one holding `"`.' }] : []
-}
-
-/** Swimlane and Agentflow read Flowchart's `click` grammar, and pinned Mermaid
- * reads their links as it reads Flowchart's: the same spelling report. */
-export function flowchartLinkSpellingWarnings(source: string): LayoutWarning[] {
-  return flowchartStatements(source, coalesceFlowchartLines).flatMap(({ text, line }) => flowchartLinkSpellingWarning(text, line))
 }
 
 export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarning[] {
@@ -70,7 +66,6 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
     if (isUnsupportedFlowchartInteraction(text)) {
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_interaction_directive', message: 'Flowchart callbacks, and links with a tooltip or target window, are preserved as source but never made executable. A plain link is modelled, and drawn as inert data-href metadata unless its target is refused (LINK_NOT_DRAWN).' })
     }
-    warnings.push(...flowchartLinkSpellingWarning(text, line))
     if (hasMarkdownString(text)) {
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_markdown_string', message: 'Flowchart markdown strings render with bold/italic styled runs, explicit breaks, and wrapping, but remain source-preserved rather than structurally mutable. The source is preserved verbatim.' })
     }
@@ -144,6 +139,7 @@ export function flowchartUpstreamRejectedSyntaxWarnings(source: string): LayoutW
   const graph = emptyFlowchartGraph()
   warnings.push(...flowchartAccessibilityNameWarnings(statements, 'flowchart_accessibility_name'))
   for (const { text, line } of statements) {
+    warnings.push(...flowchartLinkSpellingWarning(text, line))
     if (/^subgraph(?![\w-])/.test(text) && /direction\s+(?:TB|BT|RL|LR|TD)/.test(text)) warnings.push({
       code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_subgraph_direction_text',
       message: 'Direction-like text in a subgraph title is read as its label. Pinned Mermaid consumes the whole line as a direction token, even inside quotes; canonical export protects the label with an entity code.',
