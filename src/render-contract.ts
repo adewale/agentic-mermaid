@@ -1517,17 +1517,32 @@ const CAPTURED_OPTIONS = new WeakMap<object, AdmittedRenderOptions>()
 const NO_EXPLICIT_OPTION_FIELDS: readonly never[] = Object.freeze([])
 const CAPTURED_STYLE_REFERENCES = new WeakMap<object, readonly ResolvedStyleReference[]>()
 
+/** The render's first step, taken by a surface that reads the options before
+ * it renders (verify): the caller's object is read once, into the copy every
+ * later read and the render itself use. Validation stays with the request. */
+export function admitRenderOptions(options: RenderOptions): Readonly<RenderOptions> {
+  if (CAPTURED_OPTIONS.has(options)) return options
+  const admitted = admitRenderOptionsInput(options)
+  const copy = admittedOptionsObject(admitted)
+  CAPTURED_OPTIONS.set(copy, admitted)
+  return copy
+}
+
+function admittedOptionsObject(admitted: AdmittedRenderOptions): Readonly<RenderOptions> {
+  return Object.freeze({ ...admitted.serializable, ...(admitted.onConfigDiagnostic ? { onConfigDiagnostic: admitted.onConfigDiagnostic } : {}), ...(admitted.certify ? { certify: admitted.certify } : {}) })
+}
+
 /** Snapshot once before an async feature load. Only this private membership,
  * never a caller's freeze or object identity, authorizes admission reuse. */
 export function captureRenderOptions(options: RenderOptions): Readonly<RenderOptions> {
-  if (CAPTURED_OPTIONS.has(options)) return options
+  if (CAPTURED_OPTIONS.get(options)?.capturedStyle) return options
   const admitted = admitRenderOptionsInput(options)
   const asyncStyle = capturedOptionStyle(options)
   const capturedStyle = immutableSnapshot(asyncStyle?.resolved ?? resolveStyleStackWithFace(admitted.serializable.style))
   const problems = validateSerializableRenderOptions(admitted.serializable)
   if (problems.length) throw new RenderConfigError(`Invalid RenderOptions: ${problems.join('; ')}`)
   const references = asyncStyle?.references ?? resolveNamedStyleReferences(admitted.serializable.style)
-  const captured = Object.freeze({ ...admitted.serializable, ...(admitted.onConfigDiagnostic ? { onConfigDiagnostic: admitted.onConfigDiagnostic } : {}), ...(admitted.certify ? { certify: admitted.certify } : {}) })
+  const captured = admittedOptionsObject(admitted)
   CAPTURED_OPTIONS.set(captured, Object.freeze({ ...admitted, capturedStyle }))
   CAPTURED_STYLE_REFERENCES.set(admitted.serializable, references)
   return captured
