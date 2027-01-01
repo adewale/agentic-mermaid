@@ -13,7 +13,7 @@
 // verify's own result are not cached.
 
 import type { RenderedLayout } from './agent/types.ts'
-import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
+import { frozenUncertifiedLayout, type UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 import { performanceExperimentEnabled } from './experimental-performance.ts'
 import type { GraphLayoutDecision } from './layout/backend.ts'
@@ -213,10 +213,16 @@ function keepCertificate(owner: 'graphical-output' | 'layout-output', key: strin
 }
 
 /** An output's copy for the cache or one caller: its certificate, frozen
- * through where it is made, is shared; the rest is an evidence copy. */
+ * through where it is made, is shared, as is its uncertified layout, frozen
+ * through once when it is stored (every receipt hands out that frozen form);
+ * the rest is an evidence copy. */
 function outputCopy<Output extends GraphicalOutput | LayoutOutput>(output: Output): Output {
   const copy: Record<string, unknown> = {}
-  for (const key of Object.keys(output)) copy[key] = key === 'layoutCertification' ? output.layoutCertification : evidenceCopy((output as unknown as Record<string, unknown>)[key])
+  for (const key of Object.keys(output)) {
+    copy[key] = key === 'layoutCertification' ? output.layoutCertification
+      : key === 'uncertifiedLayout' && output.uncertifiedLayout ? frozenUncertifiedLayout(output.uncertifiedLayout)
+        : evidenceCopy((output as unknown as Record<string, unknown>)[key])
+  }
   return (Object.isFrozen(output) ? Object.freeze(copy) : copy) as Output
 }
 

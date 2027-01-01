@@ -35,8 +35,13 @@ export function mergeUncertifiedLayout(earlier: UncertifiedLayoutReceipt | undef
 }
 
 
+const FROZEN_UNCERTIFIED = new WeakSet<UncertifiedLayoutReceipt>()
 /** A frozen copy for a receipt: receipts served from the output cache share
- * it, so no caller can change what a later receipt reports. */
+ * it, so no caller can change what a later receipt reports. A copy this made
+ * is frozen through already, so it is its own copy. */
 export function frozenUncertifiedLayout(layout: UncertifiedLayoutReceipt): UncertifiedLayoutReceipt {
-  return Object.freeze({ ...layout, violations: Object.freeze(layout.violations.map(violation => Object.freeze({ ...violation, targets: Object.freeze([...violation.targets]) }))) })
+  if (FROZEN_UNCERTIFIED.has(layout)) return layout
+  const frozen = Object.freeze({ ...layout, violations: Object.freeze(layout.violations.map(violation => Object.freeze({ ...violation, targets: Object.freeze([...violation.targets]) }))) })
+  FROZEN_UNCERTIFIED.add(frozen)
+  return frozen
 }
