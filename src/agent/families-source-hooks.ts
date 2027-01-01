@@ -39,7 +39,6 @@ import { STABLE_FAMILY_SOURCE_HOOKS } from './stable-family-source-hooks.ts'
 // checks (verify.ts adds the geometric Tier 2 pass via the graph projection).
 // ============================================================================
 
-import { decodeXML } from 'entities'
 import { readArchitectureStatements } from '../architecture/parser.ts'
 import { type ClassStatementNode, readClassStatements } from '../class/parser.ts'
 import { type ErSourceStatement, type ParsedErRelationshipSyntax, readErStatements } from '../er/parser.ts'
@@ -287,7 +286,7 @@ function verifyOpaqueTimeline(body: FamilyParsedBody): LayoutWarning[] {
   if (body.kind !== 'opaque' || body.family !== 'timeline') return []
   // Match parsing/rendering: an inline body statement is split off the header
   // before its suffix is classified as a direction.
-  const header = parseTimelineHeader(decodeXML(normalizeMermaidSource(body.source).familyLines[0] ?? ''))
+  const header = parseTimelineHeader(normalizeMermaidSource(body.source).familyLines[0] ?? '')
   if (header?.kind !== 'unsupported') return []
   return [
     {

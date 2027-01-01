@@ -402,7 +402,6 @@ timeline
   title Wrapped
   2026 : Ship`, 'Ship'],
     ['header comment', 'packet %% Header comment\n0-7: "Header"', 'Header'],
-    ['encoded header and comment', 'sequence&#68;iagram %% Header comment\nAlice->>Bob: Decoded once', 'Decoded once'],
     ['ignored directive before header', '%%{config: {}}%%packet\n0-7: "Header"', 'Header'],
     ['ignored directive within header', 'pa%%{config: {}}%%cket\n0-7: "Header"', 'Header'],
   ])('normalizes %s before loading', async (_name, source, label) => {
@@ -410,6 +409,25 @@ timeline
     expect(svg).toContain(label)
     expect(svg)
       .toBe(renderMermaidSVG(source, { security: 'strict' }))
+  })
+
+  // A character reference in the header (owner decision 110), and words
+  // after a family's header that it does not take (decision 111), are
+  // refused as the synchronous entry refuses them, whether or not a family
+  // claims the line.
+  test.each([
+    ['kanban&#10;a', 'Character reference '],
+    ['&#106;ourney\nsection W', 'Character reference '],
+    ['sequence&#68;iagram %% Header comment\nAlice->>Bob: hi', 'Character reference '],
+    ['futureDiagram &NewLine;x', 'Character reference '],
+    ['classDiagram foo\n  class A', '"foo" after the classDiagram header '],
+    ['gitGraph LR foo\n  commit', '"foo" after the gitGraph LR header '],
+  ])('refuses the header of %j as the synchronous entry does', async (source, start) => {
+    let sync: unknown
+    try { renderMermaidSVG(source) } catch (error) { sync = error }
+    expect(sync).toBeInstanceOf(Error)
+    expect((sync as Error).message).toStartWith(start)
+    await expect(renderMermaidSVGAsync(source)).rejects.toThrow((sync as Error).message)
   })
 
   test('rejects an unknown family before downloading a runtime', async () => {

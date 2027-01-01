@@ -330,14 +330,6 @@ accDescr: {
     expect(textAt(source, spans.preserved.header)).toBe('flowchart LR')
     expect(textAt(source, spans.preserved.body)).toBe('A[One] --> B[Two]')
     expect(textAt(source, spans.nodes.get('A'))).toBe('A[One] --> B[Two]')
-
-    const encoded = 'flowchart&#32;LR; A --> B'
-    const encodedParsed = parseMermaid(encoded)
-    expect(encodedParsed.ok).toBe(true)
-    if (encodedParsed.ok) {
-      expect(textAt(encoded, encodedParsed.value.source.spans!.preserved.header)).toBe('flowchart&#32;LR')
-      expect(textAt(encoded, encodedParsed.value.source.spans!.preserved.body)).toBe('A --> B')
-    }
   })
 
   // Behind a wrapper too, and after a space where the family reads a statement

@@ -154,7 +154,7 @@ function nodeGroup<T>(marks: BasaltMarks<T>, node: NodePaintSource, frame: Frame
   const children: Array<{ node: T; indent: number }> = [{ indent: 2, node: shape }]
   if (media != null) children.push({ indent: 2, node: media })
   if (label != null) children.push({ indent: 2, node: label })
-  const semantic = node.semanticShape || undefined, href = includeInteraction && node.href ? node.href : undefined, floatingNoteId = node.floatingNoteId
+  const semantic = node.semanticShape || undefined, href = includeInteraction ? node.href : undefined, floatingNoteId = node.floatingNoteId
   const role = nodeRole(node)
   const recipe: GraphNodeGroupRecipe<T> = {
     id: `node:${node.id}`, publicId: node.id, role, className, label: node.label, shape: node.shape,

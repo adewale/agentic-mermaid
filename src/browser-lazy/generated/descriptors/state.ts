@@ -230,7 +230,6 @@ const descriptorData = Object.freeze({
   "example": "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review : submit\n  Review --> [*] : approve"
 } as const),
   detect: familyDetection.detectsStateFamily,
-  detectLoose: familyDetection.detectsStateFamilyLoose,
 })
 
 export default descriptorData

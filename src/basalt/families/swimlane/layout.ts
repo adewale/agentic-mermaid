@@ -2,7 +2,7 @@ import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
 import { applyFlowchartLabelWrapping } from '../../../flowchart-config.ts'
 import { frontmatterTitle } from '../../../mermaid-source.ts'
 import { checkAllGraphAuthoredStyles } from '../../../shared/style-props.ts'
-import { parseSwimlaneRenderSource } from '../../../swimlane/parser.ts'
+import { parseSwimlaneDrawing } from '../../../swimlane/parser.ts'
 import type { MermaidGraph, PositionedGraph } from '../../../types.ts'
 import { swimlanePositionedGraph } from '../../graph/final-fields.ts'
 import { retainRouteDrawing } from '../../graph/retained-drawing.ts'
@@ -11,7 +11,7 @@ import { createSwimlaneStorage } from '../../swimlane/storage.ts'
 
 /** The family's own preparation of its source graph. */
 export function swimlaneGraph({ source, renderOptions, styleFace }: FamilyLayoutContext): MermaidGraph {
-  const graph = parseSwimlaneRenderSource(source.authoredFamilyBody ?? source.familyBody, source.familyBody)
+  const graph = parseSwimlaneDrawing(source)
   checkAllGraphAuthoredStyles(graph)
   applyFlowchartLabelWrapping(graph, renderOptions, styleFace)
   return graph

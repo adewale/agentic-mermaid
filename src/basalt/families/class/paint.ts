@@ -137,10 +137,11 @@ function drawCard<T>(marks: DrawingFactory<T>, placement: ClassPlacement, card: 
   }
   const annotationAttr = cls.annotation !== undefined ? ` data-annotation="${escapeAttr(cls.annotation)}"` : ''
   const classAttr = cls.className ? ` ${escapeAttr(cls.className)}` : '', dataClass = cls.className ? ` data-class="${escapeAttr(cls.className)}"` : ''
-  const link = interaction && cls.href ? ` data-href="${escapeAttr(cls.href)}" role="link" tabindex="0"` : ''
+  const href = interaction ? model.classLinks[card.node] : undefined
+  const link = href ? ` data-href="${escapeAttr(href)}" role="link" tabindex="0"` : ''
   const open = `<g class="class-node${classAttr}" data-id="${escapeAttr(cls.id)}" data-label="${escapeDisplayAttr(cls.label)}"${annotationAttr}${dataClass}${link}>`
   const children: Child<T>[] = []
-  if (interaction && cls.href && cls.tooltip !== undefined) children.push({ indent: 2, node: marks.documentContent({ id: `class:${cls.id}:tooltip`, role: 'chrome', nonPaint: 'interaction-metadata' }, `<title>${escapeXml(cls.tooltip)}</title>`) })
+  if (href && cls.tooltip !== undefined) children.push({ indent: 2, node: marks.documentContent({ id: `class:${cls.id}:tooltip`, role: 'chrome', nonPaint: 'interaction-metadata' }, `<title>${escapeXml(cls.tooltip)}</title>`) })
   const paint = cardPaint(model, cls), local = paint ?? {}
   const styleText = style.nodeTextColor !== undefined
   const headerInk = inkOnNodeFill(paint, colors, styleText ? undefined : (style.groupHeaderFillColor ?? 'var(--_group-hdr)'))

@@ -1,6 +1,5 @@
 import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
 import { getFrontmatterMap } from '../mermaid-source.ts'
-import { isSafeActionHref } from '../output-security.ts'
 import type { KanbanVisualConfig } from './types.ts'
 import { boolean, configValue, positiveSpacing, spacing, stringValue, type ConfigValueRule } from '../shared/config-value-rules.ts'
 
@@ -16,8 +15,17 @@ export function resolveKanbanConfig(frontmatter: MermaidFrontmatterMap = {}): Ka
     ticketBaseUrl: configValue<string>(KANBAN_VALUE_RULES, raw, 'ticketBaseUrl') ?? '',
   }
 }
+/** A ticket's link target: the configured base with the ticket in place of
+ * `#TICKET#`. drawableLinkTarget decides whether it is drawn. */
 export function kanbanTicketUrl(base: string, ticket: string): string | undefined {
   if (!base || !ticket) return undefined
-  const result = base.replaceAll('#TICKET#', encodeURIComponent(ticket))
-  return /^(?:https?:|mailto:|\/|#)/i.test(result) && isSafeActionHref(result) && !/[\u0000-\u0020\u007f-\u009f]/.test(result) ? result : undefined
+  return base.replaceAll('#TICKET#', encodeURIComponent(ticket))
+}
+
+/** A card's link target: its ticket as the card shows it (String(ticket)) in
+ * the configured base. The one reading the drawing and the actions sidecar
+ * share. */
+export function kanbanTaskLink(base: string, task: { readonly metadata: Readonly<Record<string, unknown>> }): string | undefined {
+  const ticket = task.metadata.ticket
+  return ticket ? kanbanTicketUrl(base, String(ticket)) : undefined
 }

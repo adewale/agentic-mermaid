@@ -507,6 +507,29 @@ export function isSafeActionHref(value: string): boolean {
   return normalized.length > 0
 }
 
+/** The one link-target check. Parsers keep every link target as they
+ * read it; where each family's drawing reads its model (its positioned view
+ * or layout), this decides once whether a link is drawn, and the actions
+ * sidecar and verify ask it of the same reading. Its target must pass
+ * isSafeActionHref both as written (XML references decoded) and with
+ * Mermaid's entity codes read as the references Mermaid's prepass turns them
+ * into (`java#115;cript:` is `javascript:`). Verify reports a refused target
+ * (LINK_NOT_DRAWN). Paint applies only the security mode (linkInMode). */
+export function drawableLinkTarget(href: string | undefined): string | undefined {
+  return href !== undefined && isSafeActionHref(href) && isSafeActionHref(mermaidCodesAsReferences(href)) ? href : undefined
+}
+
+/** A drawable link as the security mode paints it: strict draws no link,
+ * which is the mode, not a refusal. */
+export function linkInMode(drawable: string | undefined, security: OutputSecurityMode | undefined): string | undefined {
+  return security === 'strict' ? undefined : drawable
+}
+
+/** Mermaid's prepass reads `#123;` as `&#123;` and `#name;` as `&name;`. */
+function mermaidCodesAsReferences(href: string): string {
+  return href.includes('#') ? href.replace(/#(\w+);/g, (_code, body: string) => /^\d+$/.test(body) ? `&#${body};` : `&${body};`) : href
+}
+
 function unsafeCssReferences(value: string): string[] {
   const scan = normalizeCssObfuscation(decodeXmlReferences(value))
   const refs: string[] = []

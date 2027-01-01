@@ -229,7 +229,6 @@ const descriptorData = Object.freeze({
   "example": "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER {\n    string id\n  }"
 } as const),
   detect: familyDetection.detectsErFamily,
-  detectLoose: familyDetection.detectsErFamilyLoose,
 })
 
 export default descriptorData

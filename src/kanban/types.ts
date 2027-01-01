@@ -59,6 +59,7 @@ export interface PositionedKanbanTask extends KanbanItem {
   width: number
   height: number
   texts: KanbanText[]
+  /** The card's link (kanbanTaskLink) when drawableLinkTarget passes it. */
   ticketUrl?: string
 }
 export interface PositionedKanbanColumn extends KanbanItem {

@@ -109,7 +109,6 @@ const descriptorData = Object.freeze({
   "example": "packet\n0-15: \"Source port\"\n16-31: \"Destination port\""
 } as const),
   detect: familyDetection.detectsPacketFamily,
-  detectLoose: familyDetection.detectsPacketFamily,
 })
 
 export default descriptorData

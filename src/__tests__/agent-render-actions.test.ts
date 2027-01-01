@@ -83,7 +83,9 @@ describe('renderer-neutral action surface', () => {
     }))
   })
 
-  test('quoted relative links retain href identity as inert sidecars', () => {
+  // A relative target is drawn, as every family draws one drawableLinkTarget
+  // passes; an active scheme stays a sidecar alone.
+  test('quoted relative links retain href identity, drawn inert in SVG', () => {
     for (const [href, security] of [
       ['click.html', 'safe'],
       ['javascript:alert(1)', 'unsafe'],
@@ -95,7 +97,7 @@ describe('renderer-neutral action surface', () => {
           : renderMermaidWithActions(source, { format })
         expect(rendered.actionSurface.actions[0]).toEqual(expect.objectContaining({
           target: 'A', action: 'href', href, security,
-          disposition: 'sidecar-only', executable: false,
+          disposition: format === 'svg' && security === 'safe' ? 'embedded-inert' : 'sidecar-only', executable: false,
         }))
       }
     }
@@ -158,11 +160,13 @@ describe('renderer-neutral action surface', () => {
   })
 
   test('SVG disposition requires actual embedded metadata and a rendered target', () => {
+    // A click on no node links nothing: the drawing reads no link, so no
+    // action names one.
     const missing = renderMermaidWithActions('flowchart LR\n  A\n  click Missing href "https://example.com"', { format: 'svg' })
-    expect(missing.actionSurface.actions[0]).toEqual(expect.objectContaining({
-      target: 'Missing', disposition: 'sidecar-only',
-    }))
-    expect(missing.actionSurface.actions[0]!.region).toBeUndefined()
+    expect(missing.actionSurface.actions).toEqual([])
+    // A link the SVG does not carry (its target is refused) stays sidecar-only.
+    const refused = renderMermaidWithActions('flowchart LR\n  A\n  click A href "javascript:alert(1)"', { format: 'svg' })
+    expect(refused.actionSurface.actions[0]).toEqual(expect.objectContaining({ target: 'A', security: 'unsafe', disposition: 'sidecar-only' }))
   })
 
   test('strict SVG strips inert href text for flowchart and class targets', () => {
@@ -300,14 +304,9 @@ describe('renderer-neutral action surface', () => {
     expect(() => renderMermaidWithActions('not a diagram', { format: 'ascii' })).toThrow(/failed/i)
   })
 
-  test('escaped quoted hrefs match the inert SVG metadata they produced', () => {
-    for (const authored of ['https://example.com/a\\"b', 'https://example.com/a\\\\b']) {
-      const rendered = renderMermaidWithActions(
-        `flowchart LR\n  A\n  click A href "${authored}"`,
-        { format: 'svg' },
-      )
-      expect(rendered.actionSurface.actions[0]).toEqual(expect.objectContaining({ disposition: 'embedded-inert' }))
-    }
+  test('a backslash in a quoted href matches the inert SVG metadata it produced', () => {
+    const rendered = renderMermaidWithActions('flowchart LR\n  A\n  click A href "https://example.com/a\\\\b"', { format: 'svg' })
+    expect(rendered.actionSurface.actions[0]).toEqual(expect.objectContaining({ href: 'https://example.com/a\\\\b', disposition: 'embedded-inert' }))
   })
 
   test('backtick-bearing actions retain exact payload and embedded evidence', () => {

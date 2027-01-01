@@ -8,6 +8,7 @@ import { iconFallbackToken } from '../../../shared/icon-fallback.ts'
 import { preparePixelText } from '../../../shared/prepared-text.ts'
 import type { RouteStorage } from './model.ts'
 import { BasaltInvariantError } from '../../invariant-error.ts'
+import { drawableLinkTarget } from '../../../output-security.ts'
 
 /** Source metadata and prepared text stay separate from slab coordinates. */
 export function prepareRouteNodes(state: Pick<RouteStorage, 'graph' | 'placement' | 'topology' | 'setup' | 'addNode' | 'addGroup'>): void {
@@ -35,7 +36,8 @@ export function prepareRouteNodes(state: Pick<RouteStorage, 'graph' | 'placement
       if (setup.stateOutlines && inlineStyle) { delete inlineStyle.rx; delete inlineStyle.ry; delete inlineStyle['stroke-dasharray'] }
       const assigned = graph.classAssignments.get(declared.id), classNames = assigned ? assigned.split(/\s+/).filter(Boolean) : undefined
       const iconFallbackBlock = source.icon && !resolveMindmapIcon(source.icon) ? preparePixelText(iconFallbackToken(source.icon), { fontSize: 10, fontWeight: 400 }) : undefined
-      state.addNode({ placed: handle, owner: placed.owner, box: placed.box, source, labelBlock: source.labelBlock ?? graphTextBlock(resolveLabelContent(source.label, source.labelContent), setup.style, 'node'), inlineStyle, classNames, iconFallbackBlock })
+      const link = drawableLinkTarget(source.href)
+      state.addNode({ placed: handle, owner: placed.owner, box: placed.box, source, ...(link !== undefined ? { link } : {}), labelBlock: source.labelBlock ?? graphTextBlock(resolveLabelContent(source.label, source.labelContent), setup.style, 'node'), inlineStyle, classNames, iconFallbackBlock })
     }
     for (const child of placed.children ?? []) visit(child, parentGroup)
     return undefined

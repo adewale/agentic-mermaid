@@ -8,6 +8,7 @@ import { LINE_HEIGHT_RATIO, type MultilineMetrics } from '../text-metrics.ts'
 import type { resolveRoleStyle } from '../scene/style-registry.ts'
 import type { Geometry, MarkerDescriptor } from '../scene/ir.ts'
 import { markerBoundsAt } from '../scene/bounds.ts'
+import { drawableLinkTarget } from '../output-security.ts'
 
 /** A terminal marker's painted envelope at unit carrier width around its
  * endpoint, on a straight carrier running in +x (as markerTerminalDepth). */
@@ -355,6 +356,9 @@ export function translateSequenceLabel<T extends PositionedSequenceLabel>(label:
 // ============================================================================
 
 export interface SequenceActorGeometrySpec {
+  /** The participant's menu links drawableLinkTarget passes, read once;
+   * with none, the participant draws no menu. */
+  links?: Record<string, string>
   menuBlock?: PixelTextBlock
   fontSize: number
   fontWeight: number
@@ -383,6 +387,7 @@ export function measureSequenceActorSpec(actor: Actor, style: ResolvedRenderStyl
   // An icon header is as wide as its label or its stroked glyph, whichever is wider.
   const glyphWidth = actor.type === 'participant' ? 0 : 2 * sequenceIconGlyphHalfWidth(actor.type, height) + (roleStyle?.lineWidth ?? style.nodeLineWidth)
   const width = Math.max(labelMetrics.width + paddingX * 2, minActorWidth, glyphWidth)
+  const links = drawnActorLinks(actor.links)
 
   return {
     fontSize,
@@ -392,14 +397,20 @@ export function measureSequenceActorSpec(actor: Actor, style: ResolvedRenderStyl
     paddingY,
     displayLabel,
     block,
-    ...(actor.links ? { menuBlock: preparePixelText(ACTOR_MENU_TEXT, { display: 'literal', fontSize: 10, fontWeight: 400 }) } : {}),
+    ...(links ? { links, menuBlock: preparePixelText(ACTOR_MENU_TEXT, { display: 'literal', fontSize: 10, fontWeight: 400 }) } : {}),
     labelMetrics,
     width,
     height,
   }
 }
 
+function drawnActorLinks(links: Readonly<Record<string, string>> | undefined): Record<string, string> | undefined {
+  const drawn = links ? Object.entries(links).filter(([, href]) => drawableLinkTarget(href) !== undefined) : []
+  return drawn.length > 0 ? Object.fromEntries(drawn) : undefined
+}
+
 export function positionSequenceActor(actor: Actor, spec: SequenceActorGeometrySpec, centerX: number, topY: number): PositionedActor {
+  const links = spec.links && { ...spec.links }
   if (actor.type === 'participant') {
     const labelPosition = createSequenceLabelGeometry(spec.displayLabel, centerX, topY + spec.height / 2, 'middle', spec.fontSize, spec.fontWeight, spec.letterSpacing, spec.block)
     const bounds: SequenceBounds = {
@@ -412,7 +423,7 @@ export function positionSequenceActor(actor: Actor, spec: SequenceActorGeometryS
       id: actor.id,
       label: actor.label,
       type: actor.type,
-      ...(actor.links ? { links: { ...actor.links } } : {}),
+      ...(links ? { links } : {}),
       ...(spec.menuBlock ? { menuBlock: spec.menuBlock } : {}),
       x: centerX,
       y: topY,
@@ -449,7 +460,7 @@ export function positionSequenceActor(actor: Actor, spec: SequenceActorGeometryS
     id: actor.id,
     label: actor.label,
     type: actor.type,
-    ...(actor.links ? { links: { ...actor.links } } : {}),
+    ...(links ? { links } : {}),
     ...(spec.menuBlock ? { menuBlock: spec.menuBlock } : {}),
     x: centerX,
     y: topY,

@@ -9,15 +9,15 @@ import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 
 const FIXTURES = [
   {
-    source: 'futureDiagram&#45;v99\n  opaque payload',
+    source: 'futureDiagram-v99\n  opaque payload',
     code: 'UNKNOWN_HEADER',
-    authoredHeader: 'futureDiagram&#45;v99',
+    authoredHeader: 'futureDiagram-v99',
     semanticHeader: 'futureDiagram-v99',
   },
   {
-    source: 'flowchart&#45;elk\n  opaque payload',
+    source: 'flowchart-elk\n  opaque payload',
     code: 'UNSUPPORTED_FAMILY',
-    authoredHeader: 'flowchart&#45;elk',
+    authoredHeader: 'flowchart-elk',
     semanticHeader: 'flowchart-elk',
   },
 ] as const

@@ -3,7 +3,6 @@ import type { FamilyStatement } from '../shared/statement-reader.ts'
 import { decodeXML } from 'entities'
 import { appendClassName } from '../shared/graph-classes.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
-import { isSafeActionHref } from '../output-security.ts'
 import { parseAccessibilityDirective, requireClosedAccessibility, scanAccessibilityDirectives, statementEndAt } from '../shared/accessibility-directives.ts'
 import { assertClassDiagramWork } from '../shared/family-work-limits.ts'
 import { parseDirectionStatement } from '../shared/direction-statement.ts'
@@ -445,6 +444,10 @@ export interface ClassStatementTree {
   diagnostics: Array<{ reason: string; source: ClassStatementNode['source'] }>
 }
 
+/** A Class link whose double-quoted target has text against its closing
+ * quote, which Mermaid rejects (class_link_form). */
+export const CLASS_LINK_TEXT_AFTER_QUOTE = /^(?:click|link)\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+(?:href\s+)?"[^"]*"\S/i
+
 /** Class-specific statement classification. Block ownership is handled only
  * by readClassStatements; consumers never decide whether a line is a member. */
 function classifyClassStatement(text: string, authored: string | undefined): ClassSyntaxValue {
@@ -458,6 +461,10 @@ function classifyClassStatement(text: string, authored: string | undefined): Cla
   if (/^callback\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+"[^"\r\n]+"(?:\s+"[^"\r\n]*")?\s*$/i.test(text) || /^click\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+call\s+.+$/i.test(text) || /^(?:click|link)\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+(?:href\s+)?"(?!(?:https?:\/\/|mailto:))[^"\r\n]*"(?:\s+"[^"\r\n]*")?\s*$/i.test(text)) {
     return { kind: 'source-only', reason: 'Class callback or unsafe/relative link is retained as inert source-only action metadata' }
   }
+  // A link whose quoted target has text against its closing quote
+  // (`"a\"b"`): Mermaid's string ends at that quote and it rejects the line.
+  // Ours reads no link from it, keeps it as authored, and reports it.
+  if (CLASS_LINK_TEXT_AFTER_QUOTE.test(text)) return { kind: 'source-only', reason: 'A Class link with text against its closing quote reads as no link and is kept as authored' }
   // Validate note delimiters against authored bytes, then decode content.
   // Entity quotes are text, not fresh syntax introduced by render normalization.
   // Mermaid's string has no escapes (`"C:\"` is the text `C:\`); ours reads
@@ -932,7 +939,7 @@ export function classCommentRejections(bodyLines: readonly string[]): Array<{ in
   return rejections
 }
 
-/** Shared safe-link grammar for renderer and agent class parsers. */
+/** Shared link grammar for renderer and agent class parsers. */
 const CLASS_COMMENT_START_RE = /(?:%|&#(?:0*37|x0*25);){2}/iy
 
 function startsClassComment(line: string, index = 0): boolean {
@@ -944,7 +951,9 @@ export function parseClassInteraction(line: string): { id: string; generic?: str
   // Parse the URL once, then scan the optional tooltip/comment tail once.
   // A bare URL may contain literal %% (a repo-supported extension), while a
   // Mermaid comment may follow a closing quote without intervening space.
-  const link = line.trimStart().match(/^(?:click|link)\s+(`[^`]+`(?:~[^~]+~)?|[\w$]+(?:~[^~]+~)?)\s+(?:href\s+)?(?:"((?:\\.|[^"\\])*)"|((?:https?:\/\/|mailto:)[^\s"\\]+))/i)
+  // A quoted target is read as Mermaid reads it: no escapes, so it ends at
+  // the next `"`.
+  const link = line.trimStart().match(/^(?:click|link)\s+(`[^`]+`(?:~[^~]+~)?|[\w$]+(?:~[^~]+~)?)\s+(?:href\s+)?(?:"([^"]*)"|((?:https?:\/\/|mailto:)[^\s"\\]+))/i)
   if (!link) return null
   const tail = line.trimStart().slice(link[0].length).trimStart()
   let tooltip: string | undefined
@@ -974,8 +983,10 @@ export function parseClassInteraction(line: string): { id: string; generic?: str
     if (suffix && !startsClassComment(suffix)) return null
   } else if (tail && !startsClassComment(tail)) return null
   const ref = parseClassReference(link[1]!)
-  const href = (link[2] ?? link[3] ?? '').replace(/\\(["\\])/g, '$1')
-  return ref && /^(?:https?:|mailto:)/i.test(href) && isSafeActionHref(href) && !/[\u0000-\u0020\u007f-\u009f]/.test(href) && (tooltip === undefined || !/[\u0000-\u001f\u007f-\u009f]/.test(tooltip)) ? { id: ref.id, ...(ref.generic ? { generic: ref.generic } : {}), href, ...(tooltip ? { tooltip } : {}) } : null
+  const href = link[2] ?? link[3]!
+  // The target is kept as written (drawableLinkTarget decides whether it is
+  // drawn); a control character is no text the writer can put back on a line.
+  return ref && !/[\u0000-\u001f\u007f-\u009f]/.test(href) && (tooltip === undefined || !/[\u0000-\u001f\u007f-\u009f]/.test(tooltip)) ? { id: ref.id, ...(ref.generic ? { generic: ref.generic } : {}), href, ...(tooltip ? { tooltip } : {}) } : null
 }
 
 /** Decode authored syntax once while shielding entity-encoded quotes from the
@@ -1002,7 +1013,7 @@ export function parseClassInteractionWithAuthored(authoredLine: string): ReturnT
     if (parsed.href.includes(quoteMarker)) return null
     const href = parsed.href
     const tooltip = parsed.tooltip?.replaceAll(quoteMarker, '"')
-    if (!isSafeActionHref(href) || /[\u0000-\u0020\u007f-\u009f]/.test(href) || (tooltip !== undefined && /[\u0000-\u001f\u007f-\u009f]/.test(tooltip))) return null
+    if (/[\u0000-\u001f\u007f-\u009f]/.test(href) || (tooltip !== undefined && /[\u0000-\u001f\u007f-\u009f]/.test(tooltip))) return null
     return { ...parsed, href, ...(tooltip !== undefined ? { tooltip } : {}) }
   }
   const direct = parseProtected(protectedLine)
@@ -1050,6 +1061,13 @@ export function parseAuthoredClassInteraction(line: string): ReturnType<typeof p
 //   namespace X["Label"] { }  (display label, upstream v11.15+)
 //   direction LR              (TB | BT | LR | RL)
 // ============================================================================
+
+/** The class diagram a render view draws: the one reading of its source
+ * that its layout and the actions sidecar (its links, verify's
+ * LINK_NOT_DRAWN) share. */
+export function parseClassDrawing(source: { readonly familyLines: string[]; readonly authoredFamilyLines?: string[] }): ClassDiagram {
+  return parseClassDiagram(source.familyLines, source.authoredFamilyLines ?? source.familyLines)
+}
 
 /**
  * Parse a Mermaid class diagram.

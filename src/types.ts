@@ -82,7 +82,8 @@ export interface MermaidNode {
   /** The area an image or icon node reserves for its media beside its label. */
   imageFrame?: FlowchartImageFrame
   iconForm?: 'square' | 'circle' | 'rounded'
-  /** Safe inert interaction metadata; callbacks and unsafe schemes never enter SVG. */
+  /** The authored link target, as read; drawableLinkTarget decides whether
+   * it is drawn (inert data-href) or reported by verify. Callbacks never enter. */
   href?: string
 }
 
@@ -278,6 +279,7 @@ export interface PositionedNode {
   image?: string
   imageFrame?: FlowchartImageFrame
   iconForm?: 'square' | 'circle' | 'rounded'
+  /** The node's link target when drawableLinkTarget passes it. */
   href?: string
 }
 

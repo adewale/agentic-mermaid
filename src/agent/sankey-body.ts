@@ -22,16 +22,13 @@
 import { csvQuotedFieldIsOpen, findSankeyCycle, isSankeyHeader, parseSankeyDiagram } from '../sankey/parser.ts'
 import { ACCESSIBILITY_LINE, parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
+import { mermaidNumber } from '../shared/mermaid-number.ts'
 import { labelOverflowCollector } from './body-utils.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import type { Accessibility, LayoutWarning, MutationError, Result, SankeyBody, SankeyMutationOp, VerifyOptions } from './types.ts'
 import { err, ok } from './types.ts'
 
 const HEADER_RE = /^sankey(?:-beta)?\s*:?\s*$/i
-
-function formatNumber(n: number): string {
-  return String(n)
-}
 
 // ---- Parser (structured-or-opaque) ------------------------------------------
 
@@ -99,7 +96,7 @@ function renderCsvField(label: string): string {
 export function renderSankey(body: SankeyBody): string {
   const lines: string[] = ['sankey-beta']
   for (const link of body.links) {
-    const row = `${renderCsvField(link.source)},${renderCsvField(link.target)},${formatNumber(link.value)}`
+    const row = `${renderCsvField(link.source)},${renderCsvField(link.target)},${mermaidNumber(link.value)}`
     // Pinned Mermaid rejects an indented row that opens with a quoted field.
     lines.push(row.startsWith('"') ? row : `  ${row}`)
   }

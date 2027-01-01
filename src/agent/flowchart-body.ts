@@ -16,6 +16,7 @@
 // ============================================================================
 
 import { parseMermaid as parseFlowchartLegacy } from '../parser.ts'
+import { flowchartIdsMermaidRejects } from './flowchart-unsupported.ts'
 import { MermaidSyntaxError } from '../shared/syntax-error.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { cleanupMermaidSource } from '../shared/mermaid-cleanup.ts'
@@ -34,6 +35,7 @@ import {
   scanFlowchart,
   checkedFlowchartStyleProps,
   flowchartStyleValueCanSerialize,
+  flowchartIdCharMermaidRejects,
 } from '../flowchart-lexer.ts'
 import { parseFlowchartLabel, writeFlowchartLabelText } from '../flowchart-labels.ts'
 import type { LabelContent } from '../shared/display-text.ts'
@@ -47,6 +49,7 @@ import { graphClassNames } from '../shared/graph-classes.ts'
 import { edgeSelectorIndices } from '../shared/edge-selectors.ts'
 import { normalizeMermaidSource, normalizeMermaidRenderSource, preservedMermaidFamilySource } from '../mermaid-source.ts'
 import { sourceLineStarts } from '../shared/source-spans.ts'
+import { mermaidLinkTargetSpelling, writeMermaidLinkTarget } from '../shared/mermaid-link-target.ts'
 import { appendSourceStatement, applySourceEdits, sameSourceMeaning, type SourceEdit } from './source-mutation.ts'
 
 export type FlowchartBody = Extract<DiagramBody, { kind: 'flowchart' }>
@@ -121,10 +124,9 @@ function subgraphIdError(id: string): MutationError | undefined {
 }
 
 function readsBackAs(id: string, source: string, same: (graph: MermaidGraph) => boolean): boolean {
-  // Our reader is generous; Mermaid 12.2.0's flowchart lexer reads a
-  // non-ASCII identifier character only when it is a letter (not `¹`, `٣`,
-  // a combining mark, an emoji or a joiner).
-  if (/[\r\n\u2028\u2029]|[^\x00-\x7F\p{L}]/u.test(id)) return false
+  // Our reader is generous; an id it reads that pinned Mermaid does not
+  // (flowchartIdCharMermaidRejects) is never written.
+  if (flowchartIdCharMermaidRejects(id) !== undefined) return false
   try {
     return same(parseFlowchartLegacy(source))
   } catch {
@@ -135,7 +137,9 @@ function readsBackAs(id: string, source: string, same: (graph: MermaidGraph) => 
 export function parseFlowchartBody(canonicalSource: string, opaqueSource = canonicalSource): Result<FlowchartBody | Extract<DiagramBody, { kind: 'opaque' }>, ParseError[]> {
   try {
     const graph = parseFlowchartLegacy(canonicalSource)
-    if (nonportableNodeId(graph) !== undefined || !portableGraphStyles(graph)) return ok({ kind: 'opaque', family: 'flowchart', source: opaqueSource })
+    // An id pinned Mermaid cannot read is drawn and kept as written
+    // (flowchartIdsMermaidRejects, the walk verify warns from).
+    if (nonportableNodeId(graph) !== undefined || !portableGraphStyles(graph) || flowchartIdsMermaidRejects(canonicalSource).length > 0) return ok({ kind: 'opaque', family: 'flowchart', source: opaqueSource })
     return ok({ kind: 'flowchart', graph })
   } catch (e) {
     if (e instanceof DiagramWorkLimitError && e.resource === 'sourceCharacters') throw e
@@ -617,7 +621,7 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
     if (idx === 'default' || idx < graph.edges.length) lines.push(`  linkStyle ${idx} interpolate ${curve}`)
   }
   for (const node of graph.nodes.values()) {
-    if (node.href) lines.push(`  click ${node.id} href ${quoteValue(node.href)}`)
+    if (node.href !== undefined) lines.push(`  click ${node.id} href ${quoteValue(node.href)}`)
   }
 
   return lines.join('\n') + '\n'
@@ -721,11 +725,9 @@ function quoteMetadataLabel(label: string, content?: LabelContent): string {
   return quoteMetadataString(writeFlowchartLabelText(label, content).replace(/%%(?=\{)/g, '%#37;'))
 }
 
-/** A `click` href: `"` and `\` backslash-escaped, the form its parser reads
- *  back. */
+/** A `click` href, as Mermaid and its parser read it back. */
 function quoteValue(value: string): string {
-  const normalized = value.replace(/\r?\n/g, '<br>')
-  return `"${normalized.replace(/["\\]/g, '\\$&')}"`
+  return writeMermaidLinkTarget(value.replace(/\r?\n/g, '<br>'))
 }
 
 function escapeLabel(label: string, content?: LabelContent): string {
@@ -940,6 +942,8 @@ function mutateFlowchartGraph(graph: MermaidGraph, op: FlowchartMutationOp): Res
       if (!graph.nodes.has(op.from)) return err({ code: 'NODE_NOT_FOUND', message: `Node "${op.from}" not found` })
       if (graph.nodes.has(op.to)) return err({ code: 'DUPLICATE_NODE', message: `Cannot rename to "${op.to}" — already exists` })
       if (findSubgraph(graph, op.to)) return err({ code: 'INVALID_OP', message: `Identifier "${op.to}" is already a subgraph — subgraph ids and node ids share one namespace` })
+      const href = graph.nodes.get(op.from)!.href
+      if (href !== undefined && mermaidLinkTargetSpelling(href) === undefined) return err({ code: 'INVALID_OP', message: `Node "${op.from}" links to ${JSON.stringify(href)}, which Mermaid cannot spell as a link target (empty, or holding a double quote); renaming it would write a \`click\` line Mermaid rejects. Give the link a target first.` })
       // The renamed node keeps its place: the layout reads nodes in order.
       const nodes = [...graph.nodes].map(([id, node]): [string, typeof node] => id === op.from ? [op.to, { ...node, id: op.to, label: node.label === op.from ? op.to : node.label }] : [id, node])
       graph.nodes.clear()

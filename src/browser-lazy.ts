@@ -1,9 +1,9 @@
-import { decodeXML } from 'entities'
 import { releaseAsyncRenderOptions, snapshotAsyncRenderOptions } from './render-options-snapshot.ts'
 import type { FamilyDescriptor } from './agent/families.ts'
 import type { RenderOptions } from './types.ts'
 import { detectBrowserBuiltinFamilyFromFirstLine, type BrowserBuiltinFamilyId } from './browser-lazy/generated/catalog.ts'
 import { mermaidFirstLine } from './mermaid-source-wrapper.ts'
+import type { HtmlEntityTableNotLoadedError } from './shared/html-entity-table.ts'
 import { captureGraphicalSelection, type FamilyStagedGraphicalResolver } from './render-options-snapshot.ts'
 import { ELK_WITH_FAMILY } from './browser-lazy/elk-with-family.ts'
 
@@ -63,13 +63,27 @@ export class BrowserFamilyDetectionError extends Error {
   }
 }
 
-function detectFamily(source: string): BrowserBuiltinFamilyId {
-  // Only the header line is needed here; the family's render normalizes the
-  // whole source (frontmatter, directives) once its chunk has loaded.
-  const firstLine = mermaidFirstLine(decodeXML(source))
-  const familyId = detectBrowserBuiltinFamilyFromFirstLine(firstLine)
-  if (!familyId) throw new BrowserFamilyDetectionError(firstLine)
-  return familyId
+/** The shared render core, from its one import site. */
+const loadRenderCore = () => import('./browser-lazy/render-core.ts')
+
+/** A header no family claims is admitted before it is reported, so a
+ * reference in it, or words after a family's header that the family does
+ * not take, are refused as every surface refuses them: the catalog's
+ * detectors are the families' own. A named reference may first need the
+ * HTML entity table, as the family's render does. */
+async function refuseUnclaimedHeader(source: string): Promise<never> {
+  const { assertHeaderPlaced, assertHeaderWithoutReference } = await loadRenderCore()
+  const claims = (line: string) => detectBrowserBuiltinFamilyFromFirstLine(line) !== null
+  try {
+    assertHeaderWithoutReference(source, claims)
+  } catch (error) {
+    const load = (error as Partial<HtmlEntityTableNotLoadedError> | undefined)?.loadHtmlEntityTable
+    if (typeof load !== 'function') throw error
+    await load()
+    assertHeaderWithoutReference(source, claims)
+  }
+  assertHeaderPlaced(source, claims)
+  throw new BrowserFamilyDetectionError(mermaidFirstLine(source))
 }
 
 /** Render SVG while downloading only the selected diagram family on demand.
@@ -81,11 +95,14 @@ export async function renderMermaidSVGAsync(source: string, options: RenderOptio
 
 /** Receipt-bearing lazy rendering retains the complete canonical contract. */
 export async function renderMermaidSVGWithReceiptAsync(source: string, options: RenderOptions = {}): Promise<import('./svg-api.ts').RenderedSvg> {
-  const familyId = detectFamily(source)
+  // Only the header line is needed here; the family's render normalizes the
+  // whole source (frontmatter, directives) once its chunk has loaded, and
+  // admits its header there.
+  const familyId = detectBrowserBuiltinFamilyFromFirstLine(mermaidFirstLine(source)) ?? await refuseUnclaimedHeader(source)
   const stagedSelection = captureGraphicalSelection()
   options = snapshotAsyncRenderOptions(options)
   try {
-    const [family, { renderLoadedFamilySvgWithReceipt }] = await Promise.all([loadFamily(familyId), import('./browser-lazy/render-core.ts')])
+    const [family, { renderLoadedFamilySvgWithReceipt }] = await Promise.all([loadFamily(familyId), loadRenderCore()])
     return renderLoadedFamilySvgWithReceipt(source, options, family.default, stagedSelection, family.resolveNativeGraphicalRenderer)
   } finally { releaseAsyncRenderOptions(options) }
 }
