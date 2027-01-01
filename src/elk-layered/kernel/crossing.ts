@@ -1352,8 +1352,10 @@ class HierarchicalLayerSweep {
   private sweepChildren(layer: Node[], forward: boolean, first: boolean): boolean {
     let improved = false
     for (const node of layer) if (node.nestedGraph !== undefined) {
+      // A child laid out on its own keeps no layers here; like a bottom-up
+      // child, it is placed whole and has no order to sweep into.
       const record = this.byGraph.get(node.nestedGraph)!
-      if (record.bottomUp) continue
+      if (record.bottomUp || record.order.length === 0) continue
       const start = forward ? 0 : record.order.length - 1, nodes = record.order[start]!
       if (nodes[0]!.type === 'EXTERNAL_PORT') {
         const ports = topDownPorts(node, forward ? 'WEST' : 'EAST').filter(port => port.insideConnections === true)
