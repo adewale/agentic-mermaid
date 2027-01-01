@@ -227,11 +227,12 @@ export function writeReferenceText(text: string): string {
 
 // The characters no writer may emit unless the source held them raw: every
 // C0 control but tab, line feed and carriage return, DEL, and C1.
-const WRITTEN_CONTROL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g
+const WRITTEN_CONTROL_RE = /[\x01-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g
 
 /** A writer's last step: each control a value holds, written as the numeric
- * reference its reader reads back. A C1 control that a reference cannot
- * spell (HTML reads `&#128;` as `€`) came from the source raw, and stays. */
+ * reference its reader reads back. A character no reference spells came
+ * from the source raw, and stays: NUL (`&#0;` reads as U+FFFD) and a C1
+ * control HTML reads otherwise (`&#128;` as `€`). */
 export function writeControlReferences(text: string): string {
   return text.replace(WRITTEN_CONTROL_RE, character => C1_REPLACEMENTS.has(character.charCodeAt(0)) ? character : `&#${character.charCodeAt(0)};`)
 }
