@@ -230,7 +230,7 @@ Envelopes carry no request id: pair them with requests by line order.
 Check ok on every envelope; a verify line with an error finding is ok:false
 with error.code VERIFY_FAILED, and one whose source does not parse or names no
 drawable family has the code am verify and am render report (PARSE_FAILED,
-UNKNOWN_HEADER, UNSUPPORTED_FAMILY). Limits: render refuses png, so render PNG
+UNKNOWN_HEADER, UNSUPPORTED_FAMILY, FAMILY_DESCRIPTOR_MISMATCH). Limits: render refuses png, so render PNG
 files one at a time with 'am render <file> --format png --output <file.png>';
 and batch takes no --timeout, so bound the process from outside, as in
 'timeout 600 am batch --jsonl < requests.jsonl'. Render SVG ids are

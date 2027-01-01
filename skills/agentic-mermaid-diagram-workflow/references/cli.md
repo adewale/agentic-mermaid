@@ -80,8 +80,8 @@ verify result in `verify`; its `error.code` is `VERIFY_FAILED`, with the error
 findings in `error.details`, when the diagram parses but fails verify. Source
 that does not parse, or whose header names no family this build draws, has the
 code per-file `am verify` and `am render` report for it: `PARSE_FAILED` with
-the parser's errors in `error.details`, or `UNKNOWN_HEADER` or
-`UNSUPPORTED_FAMILY`.
+the parser's errors in `error.details`, or the header's code: `UNKNOWN_HEADER`,
+`UNSUPPORTED_FAMILY` or `FAMILY_DESCRIPTOR_MISMATCH`.
 
 The batch path has two limits. Batch render refuses `png`: render PNG files
 with per-file `am render <file> --format png --output <file.png>`. Batch has no
