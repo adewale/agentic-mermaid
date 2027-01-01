@@ -181,6 +181,16 @@ export function verifyMermaid(input: ParsedDiagram | string, opts: VerifyOptions
   return withCertificationAsked('refuse', () => withRequestLocalCaches(() => verifyMermaidInternal(input, opts)))
 }
 
+/** Verify source the caller has already parsed with parseRegisteredMermaid:
+ * the verification verifyMermaid(source) gives, reading `parsed` instead of
+ * parsing the text again. Checks of the text itself (source-loss lints, the
+ * flowchart repair lints of a failed parse) still read `source`, so `parsed`
+ * must be that parse of exactly this text. */
+export function verifyParsedSource(source: string, parsed: ReturnType<typeof parseRegisteredMermaid>, opts: VerifyOptions = {}): VerifyResult {
+  admitVerifyOptions(opts)
+  return withCertificationAsked('refuse', () => withRequestLocalCaches(() => verifyMermaidInternal(source, opts, undefined, parsed)))
+}
+
 interface SharedVerificationRender {
   source: string
   artifact?: ProjectedFamilyArtifact
@@ -204,11 +214,11 @@ function renderAndVerify(source: string, options: RenderOptions): GraphicalSvgAr
   return { svg: artifact.svg, receipt: artifact.receipt, verification }
 }
 
-function verifyMermaidInternal(input: ParsedDiagram | string, opts: VerifyOptions, shared?: SharedVerificationRender): VerifyResult {
+function verifyMermaidInternal(input: ParsedDiagram | string, opts: VerifyOptions, shared?: SharedVerificationRender, parsedSource?: ReturnType<typeof parseRegisteredMermaid>): VerifyResult {
   logToolInvocation('verify')
   let parsed: ReturnType<typeof parseRegisteredMermaid>
   try {
-    parsed = typeof input === 'string' ? parseRegisteredMermaid(input) : { ok: true as const, value: input }
+    parsed = parsedSource ?? (typeof input === 'string' ? parseRegisteredMermaid(input) : { ok: true as const, value: input })
   } catch (error) {
     if (!(error instanceof DiagramWorkLimitError)) throw error
     const failed = finalize([renderFailureWarning(error, () => 'fails')], emptyRenderedLayout(typeof input === 'string' ? 'flowchart' : input.kind), opts, false)

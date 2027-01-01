@@ -7,7 +7,12 @@ import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 
-import { parseArgs, runBatchLine, renderMarkdownBlocks, FLAG_SPECS } from '../cli/index.ts'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { parseArgs, runBatchLine, runCli, renderMarkdownBlocks, FLAG_SPECS } from '../cli/index.ts'
+import { captureCli } from './helpers/cli-capture.ts'
 import { extractMermaidFences } from '../cli/markdown-fences.ts'
 import { BOOLEAN_FLAGS } from '../cli/args.ts'
 import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
@@ -219,16 +224,39 @@ describe('cli-surface fuzz: runBatchLine', () => {
     expect(runBatchLine(JSON.stringify({ op: 'mutate', source, mutations: [mutation] }))).toMatchObject({ ok: true })
   })
 
-  it('batch verify projects a rejected verdict at the top-level envelope', () => {
-    expect(runBatchLine(JSON.stringify({
-      op: 'verify',
-      source: 'flowchart TD',
-    }))).toMatchObject({
-      ok: false,
-      error: { code: 'VERIFY_FAILED', details: [{ code: 'EMPTY_DIAGRAM' }] },
-      verify: { ok: false, warnings: [{ code: 'EMPTY_DIAGRAM' }] },
+  // code: the batch envelope's error.code; exit: per-file am verify's status.
+  const verifyRows = [
+    { name: 'unrecognized header', source: 'notadiagram\n  A --> B\n', code: 'UNKNOWN_HEADER', exit: 3 },
+    { name: 'empty source', source: '', code: 'PARSE_FAILED', exit: 3 },
+    { name: 'header with a broken statement', source: 'flowchart LR\n  A -->\n', code: 'PARSE_FAILED', exit: 3 },
+    { name: 'valid diagram', source: 'flowchart LR\n  A --> B\n', code: undefined, exit: 0 },
+    { name: 'verify error finding', source: 'flowchart TD', code: 'VERIFY_FAILED', exit: 3 },
+  ]
+  for (const row of verifyRows) {
+    it(`batch verify reports the codes per-file am verify reports: ${row.name}`, () => {
+      const file = join(mkdtempSync(join(tmpdir(), 'am-batch-verify-')), 'diagram.mmd')
+      writeFileSync(file, row.source)
+      const perFile = captureCli(() => runCli(['verify', file]))
+      const printed = JSON.parse(perFile.out)
+      const batch = runBatchLine(JSON.stringify({ op: 'verify', source: row.source })) as { ok: boolean; error?: { code: string; details?: unknown }; verify?: { warnings: { code: string }[] }; data?: { warnings: { code: string }[] } }
+      const codes = (warnings: { code: string }[]) => warnings.map(warning => warning.code)
+      expect({
+        exit: perFile.code,
+        ok: batch.ok,
+        code: batch.error?.code,
+        // A refusal is the one per-file verify printed: its `error`, or its
+        // parser `errors` as the PARSE_FAILED details `am render` reports.
+        refusal: printed.error ?? (printed.errors ? { code: 'PARSE_FAILED', details: printed.errors } : undefined),
+        warnings: codes(printed.warnings),
+      }).toEqual({
+        exit: row.exit,
+        ok: row.exit === 0,
+        code: row.code,
+        refusal: row.code === 'UNKNOWN_HEADER' ? batch.error : row.code === 'PARSE_FAILED' ? { code: batch.error?.code, details: batch.error?.details } : undefined,
+        warnings: codes((batch.verify ?? batch.data)!.warnings),
+      })
     })
-  })
+  }
 })
 
 // ===========================================================================

@@ -626,7 +626,8 @@ The library does not set the variable: it applies to every module the process
 loads and writes to disk, so it is the application's choice. Under Node, `am`
 and `agentic-mermaid-mcp` turn the cache on for themselves, and
 `NODE_DISABLE_COMPILE_CACHE=1` turns it off. A long-lived server gains only when
-it starts.
+it starts. A CLI job over many diagrams avoids the repeated start-up altogether
+by streaming them through one `am batch --jsonl` process.
 
 ## Advanced use
 

@@ -103,7 +103,7 @@ input plus `--output`; `--security strict`, `--watch`), `render-markdown` (skip 
 `parse`, `verify`, `mutate` (`--op` or `--ops`), `preview` (strict standalone HTML + optional `--open`), `format`, `describe` (text/json/facts),
 `capabilities --json` (including `families[].editPolicy` and
 `families[].mutationOps`),
-`batch --jsonl` (including mutate),
+`batch --jsonl` (one process for many diagrams, the default for CI, hooks and scripts; including mutate),
 `serialize`, `styles`, `llms-txt`, `init-agent`, `--agent-instructions`. The complete
 verb list is <!-- BEGIN GENERATED: cli-verbs -->`render`, `verify`, `parse`, `serialize`, `mutate`, `preview`, `format`, `describe`, `capabilities`, `styles`, `llms-txt`, `init-agent`, `batch`, `render-markdown`<!-- END GENERATED: cli-verbs -->. `mutate` verifies before emitting source; `init-agent` writes a non-clobbering `AGENTS.md` section, root `skills/` bundle, and `.mcp.json` sample into a consumer repo.
 Exit codes 0/2/3/4; parse and verify-failure errors include structured `error.details` arrays.

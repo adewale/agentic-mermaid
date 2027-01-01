@@ -2917,6 +2917,18 @@ diagram take about twice as long (13 to 27 ms) for the same uncertified drawing.
 fallbacks: the route is fixed instead, and the three real diagrams with the same fault under other option
 sets (mermaid-3739, mermaid-rs-renderer-29, frankenmermaid-16) are checked with it.
 
+**Decision 115** (1 January 2027, owner: "Make persistent batch execution the documented default for
+automated workflows"; "can't you fix all of it first?"; "in the same PR as everything else"). (1) A
+workflow that handles many diagrams without a person in the loop (CI, hooks, scripts over a docs tree,
+agent loops) runs one long-lived `am batch --jsonl` process; per-file commands stay the path for one-shot
+work. The operating guide, the skill's CLI reference, `am batch --help`, the README and the docs say so,
+with a CI recipe run verbatim (40 diagrams: 22.6 s as per-file processes, 2.0 s in one batch process).
+Batch verify reports the codes per-file `am verify` reports, every verify parses its source once, and a
+caller's batch `idPrefix` is used as given. It ships in PR #654. (2) The route fix of decision 114 merges
+only after every real render it changes is no worse on crossings, bends and area than before (except where
+the earlier drawing was the wrong route certification rejected), each regression fixed at its cause and
+without changing candidate selection, which stays a separate decision.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

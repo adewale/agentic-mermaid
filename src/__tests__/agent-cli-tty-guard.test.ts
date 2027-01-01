@@ -48,7 +48,7 @@ describe('TTY-stdin guard', () => {
   test('streaming batch + TTY stdin → exit 2 with hint', async () => {
     const r = await withTty(true, () => captureCliAsync(async () => await runCli(['batch', '--jsonl'])))
     expect(r.code).toBe(2)
-    expect(r.err).toContain('needs a file argument or piped stdin')
+    expect(r.err).toContain('needs JSONL requests piped on stdin')
     expect(r.out).toBe('')
   })
 

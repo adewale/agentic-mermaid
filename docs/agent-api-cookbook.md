@@ -21,7 +21,7 @@ Agentic Mermaid is not just a renderer. It is a structured edit loop:
 | Library | You can run TypeScript/JavaScript | `import ... from 'agentic-mermaid/agent'` |
 | MCP Code Mode | An agent needs multi-step edits in one sandboxed call | local `agentic-mermaid-mcp`, global `mermaid.*` |
 | Hosted MCP | No local install is available, or a client wants bounded HTTP tools | `https://agentic-mermaid.dev/mcp` tools: `execute`, render/verify/describe, `mutate`, `build` |
-| CLI | Shell-only verification, rendering, preview, or one-shot mutation | `am ...` |
+| CLI | Shell-only verification, rendering, preview, or one-shot mutation; many diagrams in CI, hooks or scripts | `am ...`; one `am batch --jsonl` process for many diagrams |
 
 All channels expose the same core contract: parse, select the typed family when
 editing, mutate, verify, serialize/render. Selecting the family is called
