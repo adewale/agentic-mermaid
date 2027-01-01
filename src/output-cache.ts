@@ -26,7 +26,8 @@ import { resolvedRequestKey } from './positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from './render-contract.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { isBuiltInBackend } from './scene/backend.ts'
-import type { PaintLayoutCertification } from './scene/paint-certification.ts'
+import { certificationWithoutEmissionCharge, type PaintLayoutCertification } from './scene/paint-certification.ts'
+import { certificationAsked } from './shared/certification-ask.ts'
 
 /** The layout evidence a finished output's receipt reports, as the request
  * that laid it out recorded it. */
@@ -128,15 +129,22 @@ export function graphicalOutputKey(request: ResolvedRenderRequest, pipeline: rea
  * laid out on (its caller's staged layout; layout JSON never takes a staged
  * writer), for a request of any output: the layout reads the request's
  * inputs, which its resolved key holds, and never its output, paint backend
- * object or Scene checks. Undefined when the layout is not cached, as for a
- * graphical request. */
-export function layoutOutputKey(request: ResolvedRenderRequest, pipeline: readonly (object | undefined)[]): string | undefined {
+ * object or Scene checks. `certified` says whether the request asked for its
+ * certificate (`certify: true`, strict layout safety or an ask in force),
+ * which is outside the resolved key: an asked request is answered only by an
+ * entry that holds a complete proof (plan decision 113(6)). Undefined when the
+ * layout is not cached, as for a graphical request. */
+export function layoutOutputKey(request: ResolvedRenderRequest, pipeline: readonly (object | undefined)[]): LayoutOutputKey | undefined {
   const plan = cacheablePlan(request, 'layout-output')
   if (!plan) return undefined
   const resolved = resolvedRequestKey(request)
   if ('bypass' in resolved) return bypass('layout-output', resolved.bypass)
-  return `${[...pipeline.map(identityOf), identityOf(plan.family), 'layout'].join('|')}|${resolved.key}`
+  return Object.freeze({ entry: `${[...pipeline.map(identityOf), identityOf(plan.family), 'layout'].join('|')}|${resolved.key}`, certified: certificationAsked(request) })
 }
+
+/** A layout JSON request's cache key: the entry its inputs name, and whether
+ * it asked for its certificate. */
+export interface LayoutOutputKey { readonly entry: string; readonly certified: boolean }
 
 function cacheablePlan(request: ResolvedRenderRequest, owner: OutputOwner): ReturnType<typeof resolvedRenderExecutionPlanOf> | undefined {
   if (!performanceExperimentEnabled('output-cache')) return bypass(owner, 'disabled')
@@ -179,16 +187,21 @@ export function retainGraphicalOutput(key: string, output: GraphicalOutput, ifAb
   observeCache('graphical-output', 'store', kept ? 'replace' : undefined)
 }
 
-/** A fresh copy of a cached layout JSON answer for one caller. */
-export function cachedLayoutOutput(key: string): LayoutOutput | undefined {
-  const output = outputs.get(key)
-  observeCache('layout-output', output ? 'hit' : 'miss')
-  return output && outputCopy(output as LayoutOutput)
+/** A fresh copy of a cached layout JSON answer for one caller. A request
+ * that asked for its certificate is answered only by an entry holding a
+ * certificate whose proof is complete (plan decision 113(6)): a check that ran
+ * out of its allowance, whose charge is therefore unknown, is not known to be
+ * the one the request's own check gives. */
+export function cachedLayoutOutput(key: LayoutOutputKey): LayoutOutput | undefined {
+  const output = outputs.get(key.entry) as LayoutOutput | undefined
+  const answers = output !== undefined && (!key.certified || (output.layoutCertification !== undefined && certificationWithoutEmissionCharge(output.layoutCertification) !== undefined))
+  observeCache('layout-output', answers ? 'hit' : 'miss', output && !answers ? 'no-complete-certificate' : undefined)
+  return answers ? outputCopy(output) : undefined
 }
 
 /** Keep the cache's own copy of a finished layout JSON answer, unless one is
  * already kept; one kept without a certificate is given `output`'s. */
-export function retainLayoutOutput(key: string, output: LayoutOutput): void {
+export function retainLayoutOutput({ entry: key }: LayoutOutputKey, output: LayoutOutput): void {
   const kept = outputs.has(key)
   if (kept) {
     const held = outputs.get(key) as LayoutOutput

@@ -21,6 +21,7 @@ import { withSceneDrawing } from './helpers/scene-drawing.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { LATE_CERTIFICATE_BYTES, withLateCertificateBound } from '../shared/late-certificate.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
+import * as paintCertification from '../scene/paint-certification.ts'
 import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
 import type { RenderOptions } from '../types.ts'
 import { createTracingMermaid } from '../mcp/facade.ts'
@@ -135,10 +136,10 @@ const agentSteps: { shape: string, layouts: number | ((id: string, pipeline: str
     const verify = json(verifyMermaid(source, { renderOptions: { certify: true } })), svg = renderMermaidSVGWithReceipt(source), layout = layoutMermaidWithReceipt(source)
     return { verify, svg: svg.svg, layout: json(layout.layout) }
   } },
-  // Code Mode's receipt calls ask for a certificate, so they draw and lay
-  // out again: verify keeps only the SVG, which a plain render reads and an
-  // asked one replaces, unless it holds verify's certificate.
-  { shape: 'Code Mode', layouts: (_, pipeline) => verifiedSvgCertificate(pipeline) ? 2 : 3, entries: 1, step: codeModeStep(local) },
+  // Code Mode's receipt calls ask for a certificate: verify's layout holds
+  // its own, which answers the layout call (plan decision 113(6)); its SVG
+  // answers the SVG call where it holds the one that call's drawing computes.
+  { shape: 'Code Mode', layouts: (_, pipeline) => verifiedSvgCertificate(pipeline) ? 1 : 2, entries: 2, step: codeModeStep(local) },
   // Every hosted render takes the host policy and verify the caller's
   // options: nothing verify finished is read, so it keeps nothing.
   { shape: 'hosted Code Mode', layouts: 3, entries: 1, step: codeModeStep(hosted) },
@@ -172,6 +173,65 @@ test("an agent's step answers as uncached calls do, lays the source out as often
     expect({ label, layouts, entries, ...cached }).toEqual({ label, layouts: typeof expectedLayouts === 'number' ? expectedLayouts : expectedLayouts(id, name), entries: expectedEntries, ...cold })
   })
 }, 180_000)
+
+// Plan decision 113(6): a kept layout answers a layout request only with the
+// certificate that request asked for. Verify's kept layout holds a complete
+// proof, so it answers every ask; a plain layout JSON answer holds none, so
+// it answers a request that does not ask and never one that does (Code Mode's
+// receipt calls always ask, as `certify: true` does). Every answer, the SVG
+// and both receipts with their certificates read, is a cold call's. The final
+// layout call is counted on its own: whether an entry answered it, and how
+// often it laid the source out.
+type Surface = { verify: (source: string) => unknown; svg: (source: string, options: RenderOptions) => unknown; layout: (source: string, options: RenderOptions) => unknown }
+const surfaces: Record<string, Surface & { asks: (options: RenderOptions) => boolean }> = {
+  library: { verify: source => json(verifyMermaid(source)), svg: (source, options) => json(renderMermaidSVGWithReceipt(source, options)), layout: (source, options) => json(layoutMermaidWithReceipt(source, options)), asks: options => options.certify === true },
+  'Code Mode': { verify: source => { const verified = local.verifyMermaid(source); return json({ ok: verified.ok, warnings: verified.warnings }) }, svg: (source, options) => json(local.renderMermaidSVGWithReceipt(source, options)), layout: (source, options) => json(local.layoutMermaidWithReceipt(source, options)), asks: () => true },
+}
+const certifyAsks: Record<string, RenderOptions> = { 'certify omitted': {}, 'certify false': { certify: false }, 'certify true': { certify: true } }
+const lastLayout = (run: () => unknown) => {
+  const counts = { layouts: 0, hits: 0 }
+  const answer = withPerformanceObserver(event => {
+    if (event.kind === 'work' && event.owner === 'request-layout') counts.layouts += event.units
+    if (event.kind === 'cache' && event.owner === 'layout-output' && event.outcome === 'hit') counts.hits++
+  }, run)
+  return { answer, ...counts }
+}
+const fills: Record<string, (surface: Surface, source: string, options: RenderOptions) => Record<string, unknown>> = {
+  'verify, then layout': (surface, source, options) => ({ verify: surface.verify(source), svg: surface.svg(source, options), ...lastLayout(() => surface.layout(source, options)) }),
+  'layout, then verify': (surface, source, options) => ({ first: surface.layout(source, options), verify: surface.verify(source), svg: surface.svg(source, options), ...lastLayout(() => surface.layout(source, options)) }),
+  // A plain layout JSON answer, kept without a certificate, then the ask.
+  'plain layout, then layout': (surface, source, options) => ({ first: json(layoutMermaidWithReceipt(source)), ...lastLayout(() => surface.layout(source, options)) }),
+}
+test('a kept layout answers a layout request only with the certificate it asked for, as a cold call answers', () => {
+  for (const [surfaceName, surface] of Object.entries(surfaces)) for (const [ask, options] of Object.entries(certifyAsks)) for (const [fill, step] of Object.entries(fills)) for (const id of ['flowchart', 'state', 'class']) for (const name of Object.keys(pipelines)) asPackaged(() => {
+    const pipeline = pipelines[name]!, unique = `${example(id)}\n%% certify ${surfaceName} ${ask} ${fill} ${name}`, label = `${surfaceName}, ${ask}, ${fill}: ${id} on ${name}`
+    const { layouts: _, hits: __, ...cold } = pipeline(() => withCache(false, () => step(surface, unique, options)))
+    const { layouts, hits, ...cached } = pipeline(() => withCache(true, () => step(surface, unique, options)))
+    // A plain entry's certificate, read late, lays the source out again.
+    const plain = fill === 'plain layout, then layout', answered = !plain || !surface.asks(options)
+    expect({ label, layouts, hits, ...cached }).toEqual({ label, layouts: plain ? 1 : 0, hits: answered ? 1 : 0, ...cold })
+  })
+}, 180_000)
+
+// Hosted, strict, debug and incomplete-proof requests are never answered from
+// a kept layout: each final layout call is laid out, as it is cold.
+test('hosted, strict, debug and incomplete-proof layout requests are never answered from a kept layout', () => {
+  const excluded: Record<string, (source: string) => ReturnType<typeof lastLayout>> = {
+    'hosted Code Mode': source => { hosted.verifyMermaid(source); return lastLayout(() => json(hosted.layoutMermaidWithReceipt(source))) },
+    strict: source => { verifyMermaid(source, { renderOptions: { layoutSafety: 'strict' } }); return lastLayout(() => json(layoutMermaidWithReceipt(source, { layoutSafety: 'strict' }))) },
+    debug: source => { verifyMermaid(source); return lastLayout(() => json(layoutMermaidWithReceipt(source, { debug: true }))) },
+    'incomplete proof': source => {
+      // A certificate whose check ran out of its allowance has no known charge.
+      const incomplete = spyOn(paintCertification, 'certificationWithoutEmissionCharge').mockImplementation(() => undefined)
+      try { verifyMermaid(source); return lastLayout(() => json(local.layoutMermaidWithReceipt(source))) } finally { incomplete.mockRestore() }
+    },
+  }
+  for (const [kind, step] of Object.entries(excluded)) for (const id of ['flowchart', 'state']) for (const name of Object.keys(pipelines)) asPackaged(() => {
+    const pipeline = pipelines[name]!, unique = `${example(id)}\n%% excluded ${kind} ${name}`, label = `${kind}: ${id} on ${name}`
+    const cold = pipeline(() => withCache(false, () => step(unique))), cached = pipeline(() => withCache(true, () => step(unique)))
+    expect({ label, ...cached }).toEqual({ label, answer: cold.answer, layouts: 1, hits: 0 })
+  })
+}, 120_000)
 
 // Verify keeps what it finished under the key of its own request. A term
 // that changes the drawing or layout but is missing from that key lets a

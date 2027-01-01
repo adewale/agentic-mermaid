@@ -53,7 +53,7 @@ import type { ConfigDiagnostic } from '../types.ts'
 import { SceneValidationError } from '../scene/scene-validation-core.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { positionResolvedFamily, retainedFamilyProjection } from '../positioning.ts'
-import { cachedLayoutOutput, layoutOutputKey, outputEvidence, retainLayoutOutput, verifyKeeping, type LayoutOutput } from '../output-cache.ts'
+import { cachedLayoutOutput, layoutOutputKey, outputEvidence, retainLayoutOutput, verifyKeeping, type LayoutOutput, type LayoutOutputKey } from '../output-cache.ts'
 import { stagedGraphLayout } from '../basalt/scene/selection.ts'
 import type { RenderOutput, ResolvedRenderRequest } from '../render-contract.ts'
 import { RenderConfigError, resolvedRenderExecutionPlanOf, resolveRenderRequest } from '../render-contract.ts'
@@ -173,17 +173,20 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
 /** Layout JSON's answer for one resolved request: the answer the output
  * cache holds for the same inputs (an earlier layout JSON or verify of them),
  * or the request positioned and its answer kept there. A cached answer's
- * certificate is read late, as an uncached one's is; a debug projection or an
- * asked certificate is always positioned. */
+ * certificate is read late, as an uncached one's is. A request that asks for
+ * its certificate takes a cached answer only if it holds a certificate with a
+ * complete proof, which only verify keeps, and keeps nothing itself, so a
+ * strict request, which always asks and which verify keeps nothing for, is
+ * always positioned, as a debug projection is (plan decision 113(6)). */
 export function finishedFamilyLayout(d: Pick<ParsedDiagram, 'kind'>, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): LayoutOutput | null {
-  const key = !options.debug && !certificationAsked(request) ? finishedLayoutKey(d.kind, request) : undefined
+  const key = options.debug ? undefined : finishedLayoutKey(d.kind, request)
   const cached = key === undefined ? undefined : cachedLayoutOutput(key)
   if (cached) {
     if (!d.kind.startsWith('family:') && resolvedRenderExecutionPlanOf(request).family.lowerScene) retainRenderedPaintCertification(cached.layout, cached.layoutCertification ?? lateLayoutCertificate(d.kind, request, options))
     return cached
   }
   const artifact = positionResolvedFamilyArtifact(d, request, options)
-  return artifact && keepFinishedLayout(artifact, key)
+  return artifact && keepFinishedLayout(artifact, key?.certified ? undefined : key)
 }
 
 /** Keep verify's layout as the answer a layout JSON request with the same
@@ -199,13 +202,13 @@ export function retainVerifiedLayout(artifact: ProjectedFamilyArtifact, certific
 
 /** The cache key of a family's layout JSON on the positioned pipeline, when
  * the family has a public layout. */
-function finishedLayoutKey(kind: ParsedDiagram['kind'], request: ResolvedRenderRequest): string | undefined {
+function finishedLayoutKey(kind: ParsedDiagram['kind'], request: ResolvedRenderRequest): LayoutOutputKey | undefined {
   const descriptor = resolvedRenderExecutionPlanOf(request).family
   return descriptor.id === kind && descriptor.layout && descriptor.projectPositioned ? layoutOutputKey(request, [stagedGraphLayout()]) : undefined
 }
 
 /** The one layout JSON store: the answer and its evidence, kept under `key`. */
-function keepFinishedLayout(artifact: ProjectedFamilyArtifact, key: string | undefined, layoutCertification?: PaintLayoutCertification): LayoutOutput {
+function keepFinishedLayout(artifact: ProjectedFamilyArtifact, key: LayoutOutputKey | undefined, layoutCertification?: PaintLayoutCertification): LayoutOutput {
   const output: LayoutOutput = { layout: artifact.rendered, ...outputEvidence(artifact.request, artifact.layoutResult.uncertifiedLayout) }
   if (key !== undefined) retainLayoutOutput(key, layoutCertification ? { ...output, layoutCertification } : output)
   return output
