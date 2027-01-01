@@ -96,7 +96,7 @@ export class PreviewWorkerClient {
     this.exports = []
     this.exportBytes = 0
     const active = this.active
-    if (active && active.request.operation !== 'preview') {
+    if (active && active.request.operation !== 'preview' && !active.superseded) {
       active.superseded = true
       // A font/Canvas callback may still be awaiting I/O. Reject its worker
       // continuation now so the newest preview does not wait for that I/O.

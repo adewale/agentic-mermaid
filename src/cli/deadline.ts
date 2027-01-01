@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { constants } from 'node:os'
+import { createSettlement } from '../shared/settlement.ts'
 import { EXIT_INTERNAL, EXIT_TIMEOUT } from './exit-codes.ts'
 
 declare const __AM_STANDALONE__: boolean
@@ -21,6 +22,10 @@ const MAX_TIMEOUT_SECONDS = Math.floor(0x7fffffff / 1000)
  * command in-process. */
 export const CLI_DEADLINE_CHILD_ENV = 'AM_CLI_DEADLINE_CHILD'
 
+/** Set to 1 in that child when the supervisor's stdout is a terminal: the
+ * child's own stdout is a socket, and terminal colour follows the terminal. */
+export const CLI_STDOUT_TTY_ENV = 'AM_CLI_STDOUT_TTY'
+
 /** The deadline for a prepared command in milliseconds, undefined for none,
  * or the argument error to report. `--watch` keeps running by design and
  * takes no deadline. */
@@ -37,38 +42,82 @@ export function cliDeadlineMs(command: string, timeout: string | undefined, watc
   return Math.max(1, Math.round(seconds * 1000))
 }
 
-/** Rerun this invocation in a child process with inherited stdio and
- * terminate it at the deadline. Output the child already wrote stays written. */
-export function runCliWithDeadline(argv: readonly string[], command: string, timeoutMs: number, json: boolean): Promise<number> {
+/** The child process the deadline supervisor needs: its piped stdout, its
+ * end, and a way to stop it. */
+export interface DeadlineChild {
+  readonly stdout: { on(event: 'data', listener: (chunk: Uint8Array) => void): unknown } | null
+  once(event: 'error', listener: (error: Error) => void): unknown
+  once(event: 'close', listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown
+  kill(signal: NodeJS.Signals): unknown
+}
+
+/** What the supervisor touches outside itself, injectable for tests. */
+export interface DeadlineHost {
+  spawn(command: string, args: string[], options: { stdio: ['inherit', 'pipe', 'inherit']; env: NodeJS.ProcessEnv }): DeadlineChild
+  setTimeout(callback: () => void, ms: number): unknown
+  clearTimeout(timer: unknown): void
+  stdout: { readonly isTTY?: boolean; write(data: string | Uint8Array, callback?: () => void): unknown }
+  stderr: { write(data: string): unknown }
+}
+
+const processHost: DeadlineHost = {
+  spawn: (command, args, options) => spawn(command, args, options),
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: timer => clearTimeout(timer as ReturnType<typeof setTimeout>),
+  stdout: process.stdout,
+  stderr: process.stderr,
+}
+
+/** Rerun this invocation in a child process and terminate it at the deadline.
+ * The child inherits stdin and stderr; this process owns stdout. It holds the
+ * child's stdout until the child closes, so exactly one of two outcomes is
+ * written, whichever comes first: the child's own output and exit status, or
+ * the RENDER_TIMEOUT failure with exit 124. With --json a child that ends
+ * without output is reported as an INTERNAL failure envelope. */
+export function runCliWithDeadline(argv: readonly string[], command: string, timeoutMs: number, json: boolean, host: DeadlineHost = processHost): Promise<number> {
   const standalone = typeof __AM_STANDALONE__ !== 'undefined' && __AM_STANDALONE__
   // Compiled Bun programs reexecute themselves; script runs pass their entry.
   const entry = standalone || !process.argv[1] ? [] : [...process.execArgv, process.argv[1]]
   return new Promise(resolve => {
-    let timedOut = false
-    const child = spawn(process.execPath, [...entry, ...argv], {
-      stdio: 'inherit',
-      env: { ...process.env, [CLI_DEADLINE_CHILD_ENV]: '1' },
-    })
-    const timer = setTimeout(() => {
-      timedOut = true
-      child.kill('SIGKILL')
-    }, timeoutMs)
-    child.once('error', error => {
-      clearTimeout(timer)
-      process.stderr.write(`am ${command}: could not start the deadline-supervised process: ${error.message}\n`)
-      resolve(EXIT_INTERNAL)
-    })
-    child.once('exit', (code, signal) => {
-      clearTimeout(timer)
-      if (timedOut) {
-        const seconds = timeoutMs / 1000
-        const message = `am ${command} exceeded its ${seconds}s deadline and was stopped; raise --timeout, or pass --timeout 0 for no limit`
-        if (json) process.stdout.write(JSON.stringify({ ok: false, error: { code: 'RENDER_TIMEOUT', message } }) + '\n')
-        process.stderr.write(`Error: RENDER_TIMEOUT: ${message}\n`)
-        resolve(EXIT_TIMEOUT)
-        return
+    // The first of the child's close, its start failure and the deadline
+    // decides what this process writes; later events change nothing.
+    const outcome = createSettlement<{ stdout: Uint8Array[]; code: number; failure?: string }>(({ stdout, code, failure }) => {
+      if (failure !== undefined && json && !stdout.some(chunk => chunk.length)) {
+        stdout = [Buffer.from(JSON.stringify({ ok: false, error: { code: code === EXIT_TIMEOUT ? 'RENDER_TIMEOUT' : 'INTERNAL', message: failure } }) + '\n')]
       }
-      resolve(code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : EXIT_INTERNAL))
+      if (!stdout.length) resolve(code)
+      else host.stdout.write(Buffer.concat(stdout), () => resolve(code))
+    })
+    const startFailure = (error: unknown) => {
+      if (!outcome.pending) return
+      const message = `am ${command}: could not start the deadline-supervised process: ${error instanceof Error ? error.message : String(error)}`
+      host.stderr.write(`${message}\n`)
+      outcome.finish({ stdout: [], code: EXIT_INTERNAL, failure: message })
+    }
+    let child: DeadlineChild
+    try {
+      const env: NodeJS.ProcessEnv = { ...process.env, [CLI_DEADLINE_CHILD_ENV]: '1' }
+      if (host.stdout.isTTY) env[CLI_STDOUT_TTY_ENV] = '1'
+      else delete env[CLI_STDOUT_TTY_ENV]
+      child = host.spawn(process.execPath, [...entry, ...argv], { stdio: ['inherit', 'pipe', 'inherit'], env })
+    } catch (error) {
+      startFailure(error)
+      return
+    }
+    const stdout: Uint8Array[] = []
+    child.stdout?.on('data', chunk => { if (outcome.pending) stdout.push(chunk) })
+    const timer = host.setTimeout(() => {
+      if (!outcome.pending) return
+      child.kill('SIGKILL')
+      const message = `am ${command} exceeded its ${timeoutMs / 1000}s deadline and was stopped; raise --timeout, or pass --timeout 0 for no limit`
+      host.stderr.write(`Error: RENDER_TIMEOUT: ${message}\n`)
+      outcome.finish({ stdout: [], code: EXIT_TIMEOUT, failure: message })
+    }, timeoutMs)
+    outcome.onCleanup(() => host.clearTimeout(timer))
+    child.once('error', startFailure)
+    child.once('close', (code, signal) => {
+      const status = code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : EXIT_INTERNAL)
+      outcome.finish({ stdout, code: status, failure: status === 0 ? undefined : `am ${command} ended with status ${status} and wrote no result` })
     })
   })
 }
