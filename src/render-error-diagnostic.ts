@@ -190,7 +190,12 @@ export function parseFailedDiagnostic(errors: readonly ParseError[]): ParseFaile
  * this build draws is the family-detection diagnostic (UNKNOWN_HEADER or
  * UNSUPPORTED_FAMILY). Any other source comes back parsed, to draw or verify. */
 export function classifyDrawableSource(source: string): Result<ParsedDiagram, ParseFailedDiagnostic | FamilyDetectionDiagnostic> {
-  const parsed = parseRegisteredMermaid(source)
+  return classifyDrawableParse(parseRegisteredMermaid(source))
+}
+
+/** classifyDrawableSource for a parse already done, so a caller that also
+ * verifies the source hands verify this parse instead of parsing twice. */
+export function classifyDrawableParse(parsed: ReturnType<typeof parseRegisteredMermaid>): Result<ParsedDiagram, ParseFailedDiagnostic | FamilyDetectionDiagnostic> {
   if (!parsed.ok) return { ok: false, error: parseFailedDiagnostic(parsed.error) }
   if (parsed.value.body.kind === 'preserved') return { ok: false, error: familyDetectionDiagnosticFromPreservedBody(parsed.value.body) }
   return parsed

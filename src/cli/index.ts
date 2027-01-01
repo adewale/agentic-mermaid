@@ -34,7 +34,7 @@ import { synthesizeFromGraph } from '../agent/synthesize.ts'
 import { logToolInvocation } from '../agent/trace-log.ts'
 import type { AnyMutationOp, LayoutWarning, MutableValidDiagram, MutationError, ParsedDiagram, ParseError, Result, ValidDiagram, WarningCode, WarningOrigin, WarningSeverity } from '../agent/types.ts'
 import { WARNING_SEVERITY, WARNING_TIER } from '../agent/types.ts'
-import { renderConfigWarningsForMermaid, verifyMermaid } from '../agent/verify.ts'
+import { renderConfigWarningsForMermaid, verifyMermaid, verifyParsedSource } from '../agent/verify.ts'
 import { verifyOptionsProblem } from '../agent/verify-options.ts'
 import { WARNING_CATALOG } from '../agent/warning-catalog.ts'
 import { MermaidFamilyDetectionError } from '../family-detection.ts'
@@ -42,7 +42,7 @@ import type { CliRenderFormat, RenderRequestReceipt } from '../render-contract.t
 import { CLI_RENDER_FORMATS, DEFAULT_CLI_RENDER_FORMAT, isCliRenderFormat, renderOutputForCliFormat, validateSerializableRenderOptions } from '../render-contract.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
-import { classifyDrawableSource, parseFailedDiagnostic, projectRenderErrorDiagnostic, type ParseFailedDiagnostic, type RenderErrorDiagnostic } from '../render-error-diagnostic.ts'
+import { classifyDrawableParse, classifyDrawableSource, parseFailedDiagnostic, projectRenderErrorDiagnostic, type ParseFailedDiagnostic, type RenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import type { StyleInput, StyleSpec } from '../scene/style-registry.ts'
 import { inferBackend, knownStyleDescriptors, resolveStyleStack, validateStyleSpec } from '../scene/style-registry.ts'
 import { collectBatched } from '../shared/batched.ts'
@@ -1493,10 +1493,12 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
         if (problem) {
           return { ok: false, op, error: { code: 'INVALID_OPTIONS', message: problem.field === 'labelCharCap' ? 'batch verify option "labelCharCap" must be a positive safe integer' : 'batch verify option "suppress" must be an array of known warning-code strings' } }
         }
-        const r = verifyMermaid(parsed.source, options as { suppress?: WarningCode[]; labelCharCap?: number })
+        // One parse: the classification's, which verify reads too.
+        const sourceParse = parseRegisteredMermaid(parsed.source)
+        const r = verifyParsedSource(parsed.source, sourceParse, options as { suppress?: WarningCode[]; labelCharCap?: number })
         // Source no diagram can be drawn from fails with the code `am verify`
         // and batch render report for it; the findings stay in `verify`.
-        const drawable = classifyDrawableSource(parsed.source)
+        const drawable = classifyDrawableParse(sourceParse)
         if (!drawable.ok) return { ok: false, op, error: drawable.error, verify: JSON.parse(JSON.stringify(r, replacer)) }
         if (!r.ok) {
           const verify = JSON.parse(JSON.stringify(r, replacer))

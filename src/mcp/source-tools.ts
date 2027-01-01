@@ -1,4 +1,5 @@
-import { renderConfigWarningsForMermaid, verifyMermaid } from '../agent/verify.ts'
+import { parseRegisteredMermaid } from '../agent/parse.ts'
+import { renderConfigWarningsForMermaid, verifyParsedSource } from '../agent/verify.ts'
 import { renderMermaidSVGWithReceipt, renderMermaidASCIIWithReceipt } from '../agent/core.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/family-registry.ts'
 import { verifyNoExternalRefs } from '../output-security.ts'
@@ -9,7 +10,7 @@ import { mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
 import { drawnLayoutWarnings } from '../agent/uncertified-layout.ts'
 import { HOSTED_RENDER_OPTIONS } from '../render-host-policy.ts'
 import { withVerifyKeeping, type VerifyKeeping } from '../output-cache.ts'
-import { classifyDrawableSource } from '../render-error-diagnostic.ts'
+import { classifyDrawableParse } from '../render-error-diagnostic.ts'
 import { isPlainRecord } from '../shared/plain-data.ts'
 import type { RenderOptions } from '../types.ts'
 import type { ParsedDiagram, VerifyOptions, VerifyResult } from '../agent/types.ts'
@@ -109,11 +110,13 @@ function hostedVerifyPayload(source: string): { ok: boolean } & Record<string, u
  * layout counts), and a parse whose canonical source does not read back does
  * not fail a text that renders. `summary` describes the parse. */
 export function verifySummaryPayload(source: string, options: VerifyOptions = {}): { ok: boolean } & Record<string, unknown> {
-  const drawable = classifyDrawableSource(source)
-  if (drawable.ok) return compactVerification(drawable.value, verifyMermaid(source, options))
+  // One parse: the classification's, which verify reads too.
+  const parsed = parseRegisteredMermaid(source)
+  const drawable = classifyDrawableParse(parsed)
+  if (drawable.ok) return compactVerification(drawable.value, verifyParsedSource(source, parsed, options))
   // The refusal carries verify's own findings, so its warning codes match
   // the library and CLI verify.
-  const v = verifyMermaid(source, options)
+  const v = verifyParsedSource(source, parsed, options)
   if (drawable.error.code !== 'PARSE_FAILED') return { ok: false as const, error: drawable.error, warnings: v.warnings, checks: v.checks }
   // Self-describing tool: when the header names a known family, hand back
   // that family's canonical example so a failed authoring attempt gets the
