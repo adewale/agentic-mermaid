@@ -15,7 +15,8 @@ Commands:
   format <file|->        Idempotent reformat
   describe <file|->      Prose summary or AX-tree JSON
   capabilities           Emit JSON describing families + warning codes + mutation ops
-  batch                  Read JSONL ops from stdin; emit one JSON envelope per line
+  batch                  One process for many diagrams (CI, hooks, scripts, agent loops):
+                         JSONL ops on stdin, one JSON envelope per line
   render-markdown <file> Render fenced mermaid blocks in Markdown (SVG or --ascii)
   styles                 List registered styles (looks + themes); see also render --style
   llms-txt               Emit the agent discovery digest
@@ -219,7 +220,18 @@ am mutate does; preserveSource: false rewrites the whole diagram. Emits one JSON
 envelope per nonblank line, in order, without waiting for EOF:
 { ok, op, data?, error? }. Malformed JSON or unknown ops surface as ok:false;
 the batch continues and exits 0 even if lines errored. Input/output failures
-exit nonzero. Slow output consumers apply backpressure.`,
+exit nonzero. Slow output consumers apply backpressure.
+
+Use one batch process, not one per-file command per diagram, whenever a
+workflow handles more than one diagram without a person in the loop: CI
+checks, pre-commit hooks, scripts over a docs tree, agent loops. Start-up
+dominates per-file runs. Per-file commands remain the one-shot path.
+Envelopes carry no request id: pair them with requests by line order.
+Check ok on every envelope; a verify line with an error finding is ok:false
+with error.code VERIFY_FAILED. Limits: render refuses png, so render PNG
+files one at a time with 'am render <file> --format png --output <file.png>';
+and batch takes no --timeout, so bound the process from outside, as in
+'timeout 600 am batch --jsonl < requests.jsonl'.`,
   'render-markdown': `am render-markdown <file.md> [--ascii]
 Render fenced Mermaid blocks: CommonMark \`\`\` or ~~~ fences whose info string
 starts with mermaid (any case), including fences in list items and block quotes.

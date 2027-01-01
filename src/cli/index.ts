@@ -1232,7 +1232,7 @@ you haven't inspected.
 - format — normalize / canonicalize source
 - describe [--format text|json|facts] — natural-language, AX-tree, or semantic facts summary
 - capabilities --json — machine-readable capability envelope incl. editPolicy + mutationOps
-- batch --jsonl — bulk render/verify/parse/serialize/mutate ops, one JSON envelope per line
+- batch --jsonl — one process for many diagrams (CI, hooks, scripts, agent loops): render/verify/parse/serialize/mutate ops, one JSON envelope per line in input order; check ok on each line
 - render-markdown <file.md> [--ascii] — render fenced mermaid blocks, skip invalid ones
 - llms-txt — this document
 - init-agent [--dir .] [--force] — write AGENTS.md section, root skills/ bundle, and .mcp.json sample

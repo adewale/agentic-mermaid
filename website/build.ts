@@ -2229,6 +2229,7 @@ Safe loop:
 - For task-critical meaning, read back facts with am describe --format facts, hosted describe format="facts", or checkMermaid.
 - Do not fabricate ValidDiagram objects. Parse first.
 - Prefer the local library, CLI, or MCP. The hosted /mcp endpoint covers the same core tools with 64KB input caps.
+- In CI checks, hooks, or scripts over many diagrams, stream one JSON request per line through one am batch --jsonl process instead of starting am once per file; check ok on every envelope.
 - For straightforward edits, prefer mutate/build over execute. Reserve execute for logic the declarative ops do not express.
 
 Hosted successful deterministic pure-tool results may be reused by a private server-side compute cache for up to 24 hours. The HTTP response itself is always \`cache-control: no-store\`; \`x-agentic-mermaid-compute-cache\` reports private reuse.

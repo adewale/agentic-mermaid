@@ -398,6 +398,20 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **One `am batch --jsonl` process is the documented way to handle many
+  diagrams without a person in the loop.** The operating guide, `am batch
+  --help`, `am --help`, `am llms-txt`, the public `llms.txt`, the workflow
+  skill's CLI reference, the README and the getting-started, cookbook, features
+  and API guides now send CI checks, pre-commit hooks, scripts over a docs tree
+  and agent loops through one batch process instead of one `am` process per
+  file; per-file commands stay the path for one-shot and interactive work.
+  Verifying 40 diagrams took 22.6 s as 40 `am verify` processes and 2.0 s
+  through one batch process. The skill's CLI reference replaces its per-file
+  "validate a tree" loop with a complete CI recipe that pairs envelopes with
+  files by line order, fails on any `ok:false` line (`am batch` itself exits
+  0), and bounds the process with an outer `timeout`; batch render still
+  refuses PNG and batch takes no `--timeout`. CLI behaviour is unchanged.
+
 - **JSON admission reads only own data.** `validateSerializableRenderOptions`
   and the configuration checks now apply the rule a registered family's parse
   data already had: a value with a getter, a symbol key, a non-enumerable
