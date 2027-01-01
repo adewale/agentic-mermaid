@@ -37,6 +37,7 @@ import {
   parseErCardinality,
   hasErTrailingComment,
   readErStatements,
+  erNameHoldsReference,
 } from '../er/parser.ts'
 import { createErCreationFold, type ErCreationFold } from '../er/creation.ts'
 import { decodeErText, erCommentText, erTextLabel, writeErName, writeErRelationLabel, writeErTitle } from '../er/text.ts'
@@ -93,6 +94,7 @@ export function erUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarn
       const references = syntax.kind === 'entity' || syntax.kind === 'block-open' ? [syntax.reference]
         : syntax.kind === 'relation' ? [syntax.relation.entity1, syntax.relation.entity2] : []
       for (const reference of references) {
+        if (erNameHoldsReference(reference)) warn(header + entry.line + 1, 'er_name_reference', `ER name ${reference.id} holds a character reference, which is read as part of the name and drawn as the character it names`, 'write the character itself, or quote the name and write the character as its entity code (#65; for A)')
         if (!reference.quoted && isErKeywordName(reference.id)) warn(header + entry.line + 1, 'er_keyword_name', `ER name ${reference.id} is read as a name, where Mermaid reads a keyword`, `quote it ("${reference.id}")`)
         const nested = source.placement.nestedByName.get(reference.id)
         if (nested?.cycle && nested.parent === entry.groupId && !cycles.has(reference.id)) {

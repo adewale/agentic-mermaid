@@ -693,6 +693,8 @@ describe('a layout call parses its source only to read it', () => {
     ['gantt\n  title R&amp;D Caf&eacute;\n  dateFormat YYYY-MM-DD\n  section S&amp;T\n  Build &lt;x&gt; :a1, 2026-01-01, 3d', 'R&D Café'],
     ['gantt\n  dateFormat YYYY-MM-DD\n  section S&amp;T\n  x &amp;amp; y :a1, 2026-01-01, 3d', 'x &amp; y'],
     ['block-beta\n  A["x &amp;lt;y"] B["Caf&eacute; #35;"]', 'x &lt;y'],
+    ['erDiagram\n&#65; ||--o{ B : x\nB ||--o{ C : y', 'A'],
+    ['erDiagram\n"R&amp;D" ||--o{ B : "x&amp;y"\nB { string n "Caf&eacute; &lt;br&gt;" }', 'Café <br>'],
   ])('%j draws its reference as content', (source, text) => {
     const svg = renderMermaidSVGWithReceipt(source).svg
     const texts = (drawn: string) => [...drawn.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))

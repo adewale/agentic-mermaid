@@ -17,6 +17,7 @@ import type { RenderOptions } from '../../../types.ts'
 import { createIdentityTable } from '../../core/ids.ts'
 import type { IdentityTable } from '../../core/tables.ts'
 import { erBorderWidth } from './ink.ts'
+import { authoredFamilySource } from '../../../shared/family-parser-lines.ts'
 
 /** Entity table metrics: the family's one set. */
 export const ER_METRICS = {
@@ -81,7 +82,7 @@ export interface ErModel {
 /** Parse exactly as the er family's request does, then build the model. */
 export function admitErModel(ctx: FamilyLayoutContext): ErModel {
   const diagram = withFrontmatterTitle(applyErFrontmatterDirection(
-    withAccessibilityFields(withParserSource(ctx.source, () => ctx.source.familyLines, () => parseErDiagram(ctx.source.familyLines)), ctx.source.accessibility),
+    withAccessibilityFields(withParserSource(ctx.source, () => authoredFamilySource(ctx.source).familyLines, () => parseErDiagram(authoredFamilySource(ctx.source).familyLines)), ctx.source.accessibility),
     ctx.source.frontmatter,
   ), ctx.source.frontmatter)
   checkAllClassLikeAuthoredStyles(diagram.classDefs, diagram.entities, diagram.groups)

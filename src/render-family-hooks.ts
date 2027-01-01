@@ -192,7 +192,7 @@ export const CLASS_RENDER_HOOKS = {
 
 export const ER_RENDER_HOOKS = {
   ...ER_SVG_HOOKS,
-  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => withParserSource(ctx.source, () => ctx.source.familyLines, () => renderErTerminal(ctx.source.familyText, ctx.config, ctx.colorMode, ctx.theme, ctx.options.targetWidth))),
+  renderAscii: /* @__PURE__ */ directTerminalRenderer(ctx => withParserSource(ctx.source, () => authoredFamilySource(ctx.source).familyLines, () => renderErTerminal(authoredFamilySource(ctx.source).familyLines.join('\n'), ctx.config, ctx.colorMode, ctx.theme, ctx.options.targetWidth))),
 } satisfies BuiltinRenderHooks
 
 export const TIMELINE_RENDER_HOOKS = {

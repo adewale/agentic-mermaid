@@ -34,7 +34,8 @@ export interface CharacterReference {
   readonly value: string
 }
 
-const enum State { Amp, Hash, HexMark, Decimal, Hex, Name }
+// Plain constants, not a `const enum`: Node's type stripping runs this file.
+const State = { Amp: 0, Hash: 1, HexMark: 2, Decimal: 3, Hex: 4, Name: 5 } as const
 
 const isDigit = (code: number) => code >= 48 && code <= 57
 const isLetter = (code: number) => (code | 32) >= 97 && (code | 32) <= 122
@@ -63,7 +64,7 @@ function namedValue(name: string): string | undefined {
 /** The reference that starts at `start`, if one does. */
 export function characterReferenceAt(text: string, start: number): CharacterReference | undefined {
   if (text.charCodeAt(start) !== 38) return undefined
-  let state = State.Amp
+  let state: (typeof State)[keyof typeof State] = State.Amp
   for (let index = start + 1; index < text.length; index++) {
     const code = text.charCodeAt(index)
     switch (state) {

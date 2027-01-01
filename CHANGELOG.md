@@ -496,6 +496,13 @@ read **Breaking changes** before upgrading.
   reference once, as a task label does. Block: `A&#91;"API"]` is one block
   with that text on every surface, as the typed parse read it, where the
   drawing read a `[` shape.
+  ER: the drawing reads the authored lines its typed parse reads, with a
+  character reference as content. A bare name holding one (`&#65; ||--o{ B`)
+  is drawn and verify reports `er_name_reference` (Mermaid rejects it),
+  where verify said it was preserved but not drawn; a reference in quoted
+  text shows its character once (`&eacute;` draws é, `&lt;br&gt;` draws the
+  text `<br>`, not a line break), and one in an attribute type or name reads
+  as its character.
   A Sequence participant declared with an ID that cannot be written back
   (`participant B:start`, a colon pinned Mermaid rejects) is now refused by
   the drawing, the layout call and verify as the typed body refuses it, by
