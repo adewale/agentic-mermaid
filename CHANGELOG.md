@@ -844,6 +844,9 @@ read **Breaking changes** before upgrading.
   A Requirement relation to a name no card declares keeps its source, as
   the drawing refuses it; the typed body admitted it (`requirement&#32;R1`
   declares ` R1`, so `E - satisfies -> R1` names no card).
+  A family descriptor may state its own rule for the `;` that ends a
+  statement (`statementSemicolons`), which source-map spans read; Gantt and
+  Ishikawa state theirs there.
 
 - **Drawing is faster.** Building and writing the drawn marks costs less:
   mark fields are set directly, identity attributes are read with fixed

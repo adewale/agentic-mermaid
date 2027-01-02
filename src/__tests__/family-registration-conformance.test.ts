@@ -226,6 +226,23 @@ describe('external family executable registration conformance', () => {
     expect(() => registerFamily({ ...base, config, configDiagnostics: 1 as never })).toThrow(/configDiagnostics must be a function/)
   })
 
+  // A family states its own `;` rule for source-map spans on its
+  // descriptor, as Gantt and Ishikawa do; the registry keeps only a function.
+  test('a descriptor carries its statement semicolon rule', () => {
+    const base = directDescriptor('statement-semicolons')
+    const rule = (line: string) => [line.indexOf(';')]
+    const unregister = registerFamily({ ...base, statementSemicolons: rule })
+    try {
+      expect(getFamily(base.id)?.statementSemicolons).toBe(rule)
+    } finally {
+      unregister()
+    }
+    expect(getFamily('gantt')?.statementSemicolons?.('title a;b')).toEqual([])
+    expect(getFamily('ishikawa')?.statementSemicolons?.('Cause; other')).toEqual([])
+    expect(getFamily('flowchart')?.statementSemicolons).toBeUndefined()
+    expect(() => registerFamily({ ...base, statementSemicolons: 1 as never })).toThrow(/statementSemicolons must be a function/)
+  })
+
   test('keeps config diagnostics opt-in for extension source and retains explicit fallback messages', () => {
     const base = directDescriptor('config-without-hook')
     const unregister = registerFamily({ ...base, config: { section: 'custom', keys: ['legacy'], noopKeys: ['legacy'] } })

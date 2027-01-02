@@ -42,7 +42,7 @@ import { STABLE_FAMILY_SOURCE_HOOKS } from './stable-family-source-hooks.ts'
 import { readArchitectureStatements } from '../architecture/parser.ts'
 import { type ClassStatementNode, readClassStatements } from '../class/parser.ts'
 import { type ErSourceStatement, type ParsedErRelationshipSyntax, readErStatements } from '../er/parser.ts'
-import { readGanttStatements } from '../gantt/parser.ts'
+import { ganttStatementSemicolons, readGanttStatements } from '../gantt/parser.ts'
 import { type JourneyParseIssue, walkJourneyLines } from '../journey/parse-core.ts'
 import { getFrontmatterScalar, normalizeMermaidSource } from '../mermaid-source.ts'
 import { PIE_QUOTED_TEXT, splitAuthoredPieTitleLine } from '../pie/source-title.ts'
@@ -1256,6 +1256,7 @@ export const GANTT_SOURCE_HOOKS = {
   // after/until refs); see docs/design/families/gantt.md §Verification.
   verify: (body, opts) => (body.kind === 'gantt' ? verifyGantt(body, opts) : []),
   buildSourceMap: buildGanttSourceMap,
+  statementSemicolons: ganttStatementSemicolons,
   parse: ({ source, lines, opaqueSource }) => {
     const headerOk = /^gantt\s*$/i.test(stripTrailingComment(lines[0]?.trim() ?? ''))
     const body = headerOk ? parseGanttBody(lines.slice(1), ganttRawBodyLines(source.familyBody)) : null

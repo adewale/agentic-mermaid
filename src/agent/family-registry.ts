@@ -16,7 +16,7 @@ import { STABLE_FAMILY_DESCRIPTOR_SEEDS } from './stable-family-metadata.ts'
 // ============================================================================
 
 import type { DiagramKind, DiagramBody, FamilyParsedBody, ValidDiagramMeta, ParseError, SourceMap, FamilyId, ExternalFamilyId, AnyMutationOp, MutationError, LayoutWarning, VerifyOptions, Result, RenderedLayout } from './types.ts'
-import type { StatementGroups } from './source-map-spans.ts'
+import type { StatementGroups, StatementSemicolons } from './source-map-spans.ts'
 import type { ConfigDiagnostic, PositionedDiagram, RenderContext, RenderOptions, ResolvedFamilyRenderContext } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
 import type { InternalStyleFace, StyleSpec } from '../scene/style-registry.ts'
@@ -372,6 +372,11 @@ export interface FamilyOperations {
    * words accTitle and accDescr, to tell a directive from the family's text:
    * see FamilyStatement. Omission: a line without its colon is the directive. */
   statements?: (lines: readonly string[], ends?: readonly number[]) => readonly FamilyStatement[]
+  /** The offsets of the `;` that end a statement on a physical line, by the
+   * family's own rule, for source-map spans (Gantt ends one only after task
+   * data or a directive's value; Ishikawa reads every `;` as text).
+   * Omission: the shared statement reader's rule. */
+  statementSemicolons?: StatementSemicolons
   /**
    * Family-specific structured parser. The context carries one normalized
    * source envelope: `lines` is the family grammar view (header included,
@@ -1630,6 +1635,7 @@ const FAMILY_DESCRIPTOR_FIELDS = Object.freeze([
   'extractLabels',
   'statementEnds',
   'statements',
+  'statementSemicolons',
   'parse',
   'buildSourceMap',
   'statementGroups',
@@ -1901,7 +1907,7 @@ function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId
   if (descriptor.renderSource !== undefined && typeof descriptor.renderSource !== 'function') throw new TypeError(`Family ${descriptor.id} renderSource must be a function`)
   if (descriptor.canonicalSource !== undefined && descriptor.canonicalSource !== 'preserved') throw new TypeError(`Family ${descriptor.id} canonicalSource must name the preserved source policy`)
   if (descriptor.statementGroups !== undefined && typeof descriptor.statementGroups !== 'function') throw new TypeError(`Family ${descriptor.id} statementGroups must be a function`)
-  for (const field of ['statementEnds', 'statements'] as const) if (descriptor[field] !== undefined && typeof descriptor[field] !== 'function') throw new TypeError(`Family ${descriptor.id} ${field} must be a function`)
+  for (const field of ['statementEnds', 'statements', 'statementSemicolons'] as const) if (descriptor[field] !== undefined && typeof descriptor[field] !== 'function') throw new TypeError(`Family ${descriptor.id} ${field} must be a function`)
   if (typeof descriptor.detect !== 'function') throw new Error(`Family "${descriptor.id}" must declare a detector`)
   if (!Number.isSafeInteger(descriptor.collisionPriority)) throw new Error(`Family "${descriptor.id}" must declare an integer collisionPriority`)
 
