@@ -8,6 +8,8 @@ import { type PixelTextBlock, type PixelTextOptions, preparePixelText } from '..
 import { convexPolygonsOverlap as polygonsOverlap, rotateBoxBounds } from '../shared/transformed-bounds.ts'
 import { FLOWCHART_STYLE_DEFAULTS, resolveRenderStyle } from '../styles.ts'
 import { LINE_HEIGHT_RATIO } from '../text-metrics.ts'
+import { semanticNamespacedId } from '../scene/identity.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import type { Point, RenderOptions } from '../types.ts'
 import type { GitGraphDiagram, PositionedGitGraphBranch, PositionedGitGraphCommit, PositionedGitGraphDiagram, PositionedGitGraphEdge } from './types.ts'
 import { gitGraphCommitLabel } from './types.ts'
@@ -845,4 +847,12 @@ function finitePositive(value: number | undefined, fallback: number): number {
 
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000
+}
+
+/** Each branch's public id, by name, as the drawing and the layout JSON both
+ * name it. Authored commit ids win: a commit named `branch:main` keeps its
+ * name, and the branch beside it takes a distinct generated id. */
+export function gitBranchIds(diagram: Readonly<{ commits: readonly { id: string }[]; branches: readonly { name: string }[] }>): Map<string, string> {
+  const allocate = generatedIds(diagram.commits.map(commit => commit.id))
+  return new Map(diagram.branches.map(branch => [branch.name, allocate(semanticNamespacedId('branch', branch.name), ['branch', branch.name])]))
 }

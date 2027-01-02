@@ -16,7 +16,7 @@ import { DefaultBackend, getFamily } from '../agent/core.ts'
 import type { PositionedGitGraphCommit, PositionedGitGraphDiagram } from '../gitgraph/types.ts'
 import { contrastRatio } from '../shared/color-math.ts'
 import { DEFAULTS } from '../theme.ts'
-import { scanSvgStartTags } from '../svg-structure.ts'
+import { decodedSvgAttributeValue, scanSvgStartTags } from '../svg-structure.ts'
 import { BUILTIN_PALETTE_DEFINITIONS } from '../palette-catalog.ts'
 import { connectorUnitTangent } from '../scene/connector-geometry.ts'
 import { expectNearLinearGrowth } from './helpers/complexity.ts'
@@ -1183,6 +1183,17 @@ describe('GitGraph full-family citizenship', () => {
     const edge = result.regions.find(region => region.kind === 'edge')!
     expect(edge.ports?.map(port => port.nodeId)).toEqual(['branch:main', 'work'])
     expect(edge.ownedCellSpans!.length).toBeGreaterThan(0)
+  })
+
+  // The layout JSON names each branch as the drawing does, beside an authored
+  // commit id that is the branch's generated id.
+  test('GitGraph layout JSON names a branch beside a commit named as one as the SVG does', () => {
+    const source = 'gitGraph\n  commit id:"branch:main"\n  commit'
+    const parsed = parseMermaid(source)
+    if (!parsed.ok) throw new Error('GitGraph parse failed')
+    const groups = layoutMermaid(parsed.value).groups.map(group => group.id)
+    const drawn = scanSvgStartTags(renderMermaidSVG(source)).filter(tag => tag.name === 'g' && decodedSvgAttributeValue(tag, 'data-role') === 'group').map(tag => decodedSvgAttributeValue(tag, 'data-id'))
+    expect({ groups, drawn }).toEqual({ groups: ['branch:main#1'], drawn: ['branch:main#1'] })
   })
 
   // A connector travelling along a lane past another commit reads as passing

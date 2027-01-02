@@ -1,7 +1,6 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
 import { escapeAttr } from '../multiline-utils.ts'
-import { semanticChildId, semanticNamespacedId, semanticRelationIds } from '../scene/identity.ts'
-import { generatedIds } from '../shared/generated-identity.ts'
+import { semanticChildId, semanticRelationIds } from '../scene/identity.ts'
 import type { Geometry } from '../scene/ir.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
 import { compositeCssColor, ensureContrast, isHexColor, mixHex, toHex } from '../shared/color-math.ts'
@@ -10,7 +9,7 @@ import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
 import type { DiagramColors } from '../theme.ts'
 import { buildShadowDefs, buildStyleBlock, opaqueFillValue, resolvedColorValue, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
-import { gitBranchBadge, gitCommitLabelTab, gitCommitLabelPlacement, gitGraphText, gitTagBadge } from './layout.ts'
+import { gitBranchBadge, gitBranchIds, gitCommitLabelTab, gitCommitLabelPlacement, gitGraphText, gitTagBadge } from './layout.ts'
 import { resolveGitGraphCommitLabelFontSize } from './position.ts'
 import type { PositionedGitGraphCommit, PositionedGitGraphDiagram } from './types.ts'
 import { gitGraphCommitLabel } from './types.ts'
@@ -76,8 +75,7 @@ export function lowerGitGraphDrawing<T>(marks: DrawingFactory<T>, ctx: RenderCon
   // Authored commit IDs win: a commit named `branch:main` or `a->b` keeps its
   // name, and the generated branch and relation IDs beside it stay distinct.
   const commitIds = diagram.commits.map(commit => commit.id)
-  const allocateBranchId = generatedIds(commitIds)
-  const branchIds = new Map(diagram.branches.map(branch => [branch.name, allocateBranchId(semanticNamespacedId('branch', branch.name), ['branch', branch.name])]))
+  const branchIds = gitBranchIds(diagram)
   const relationId = semanticRelationIds([...commitIds, ...branchIds.values()])
   if (diagram.showBranches) {
     for (const branch of diagram.branches) {

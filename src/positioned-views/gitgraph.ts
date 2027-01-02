@@ -4,7 +4,7 @@ import type { PositionedGitGraphDiagram } from '../gitgraph/types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import type { Finite, RenderedLayoutEdge, RenderedLayoutGroup, RenderedLayoutNode } from '../agent/types.ts'
 import { f, fSpan, canvasOf, labelContainerBounds, retainedLabelBounds } from './geometry.ts'
-import { gitCommitLabelPlacement } from '../gitgraph/layout.ts'
+import { gitBranchIds, gitCommitLabelPlacement } from '../gitgraph/layout.ts'
 import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
 
 export function projectGitGraphPositioned({ positioned }: FamilyPositionedProjectionContext<PositionedGitGraphDiagram>): FamilyPositionedView {
@@ -38,6 +38,7 @@ export function projectGitGraphPositioned({ positioned }: FamilyPositionedProjec
     to: edge.to,
     path: edge.points.map(point => [f(point.x), f(point.y)] as [Finite, Finite]),
   }))
+  const branchIds = gitBranchIds(positioned)
   const groups: RenderedLayoutGroup[] = positioned.showBranches
     ? positioned.branches.map(branch => {
         const commits = positioned.commits.filter(commit => commit.branch === branch.name)
@@ -46,7 +47,7 @@ export function projectGitGraphPositioned({ positioned }: FamilyPositionedProjec
         const maxX = Math.max(branch.x1, branch.x2, ...commits.map(commit => commit.x + 10))
         const maxY = Math.max(branch.y1, branch.y2, ...commits.map(commit => commit.y + 10))
         return {
-          id: `branch:${branch.name}`,
+          id: branchIds.get(branch.name)!,
           x: f(minX),
           y: f(minY),
           w: fSpan(minX, Math.max(1, maxX - minX)),

@@ -1044,6 +1044,12 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **GitGraph layout JSON names a branch as the SVG does.** Beside an authored
+  commit named as a branch's id (`commit id:"branch:main"`), the SVG named
+  the branch `branch:main#1` while layout JSON named it `branch:main`, the
+  commit's id, so two layout elements shared one id. Layout JSON now takes
+  the drawing's id; a name the id grammar cannot spell is quoted the same way
+  in both.
 - **A batch verify line reports the code `am verify` reports for the same
   source.** Source that does not parse, or whose header names no family this
   build draws, was `VERIFY_FAILED` on an `am batch` verify line while per-file
