@@ -1,12 +1,12 @@
 import { accessibilityFields, requireClosedAccessibility, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
-import { readAuthoredGrammarAccessibility, readGrammarAuthoredText, readGrammarText } from '../shared/grammar-text.ts'
+import { readAuthoredGrammarAccessibility, readGrammarFieldText } from '../shared/grammar-text.ts'
 import { observeParserMutation, observeParserStatement } from '../shared/parser-observation.ts'
 import { TREEVIEW_BOX_CHARACTERS } from './box-characters.ts'
 import type { TreeviewBody, TreeviewNode } from './types.ts'
 
 export const isTreeviewHeader = (line: string): boolean => /^treeView-beta\s*(?:%%.*)?$/.test(line.trim())
-const read = (text: string) => readGrammarText(readGrammarAuthoredText(text), '\r\n' + TREEVIEW_BOX_CHARACTERS)
+const read = (text: string) => readGrammarFieldText(text, '\r\n' + TREEVIEW_BOX_CHARACTERS)
 export const readTreeviewAccessibility = (value: { title?: string; descr?: string }) => readAuthoredGrammarAccessibility(value, TREEVIEW_BOX_CHARACTERS)
 
 /** Box-prefix normalization follows Pele's MIT implementation at 3a2f075.

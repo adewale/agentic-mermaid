@@ -727,7 +727,19 @@ read **Breaking changes** before upgrading.
   accessibility value it does not change as read: an edge `&#x2003;` or a
   line break in a Journey, Treemap, Kanban or Timeline title was trimmed or
   refused by any edit, and a Journey edit threw where its written source
-  held a control reference. A line break a
+  held a control reference. A line break a reference spells in a line
+  `accTitle` or `accDescr` ends no directive: Kanban drew the rest as a
+  column, Sankey, Architecture and Packet refused to draw, and treeView
+  could not write the title back. Mindmap, Kanban, Treemap, Ishikawa,
+  treeView, usecase and Journey text read each reference once, with the
+  entity codes around it: `x&#35;59;y` was read twice (`x;y`), Mindmap drew
+  a `&#92;n` or a `&lt;br&gt;` as a line break and `&#42;` as emphasis, and
+  Kanban now shows a named reference such as `caf&eacute;` as its
+  character. A `&#13;` in these fields is a line break, as `&#10;` is; an
+  Ishikawa label, which holds none, shows either as a space. Kanban reads
+  its source as written, as its typed parse does, so a `&#10;` in a column
+  name is no new statement; its metadata YAML is still read decoded.
+  A line break a
   Sequence reference spells (`&#10;`, `&#13;`) is a line break in its
   field: `A->>B: q&#10;z` was read as a message `q` and a statement `z`, so
   its drawing failed and its written source, two lines, was one Mermaid

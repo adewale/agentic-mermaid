@@ -274,6 +274,17 @@ export function characterReferenceMarkerSpelling(text: string): string {
   return text.includes(MARKER_OPEN) ? text.replace(REFERENCE_MARKER_RE, (_marker, points: string) => points === '' ? 'ﬂ' : points.split('.').map(point => `&#${Number.parseInt(point, 16)};`).join('')) : text
 }
 
+/** `read(marked)`, with each reference `text` holds kept as a marker while
+ * `read` runs and then spelled as written: a field that shows a reference as
+ * written (a Pie or C4 label) reads what is around it, and nothing inside
+ * it, so the `#65;` of `&#65;` is no entity code. */
+export function readBesideReferences(text: string, read: (marked: string) => string): string {
+  if (!text.includes('&') && !text.includes(MARKER_OPEN)) return read(text)
+  const spellings = characterReferences(text).map(({ start, end }) => text.slice(start, end))
+  let next = 0
+  return read(toCharacterReferenceMarkers(text)).replace(REFERENCE_MARKER_RE, (marker, points: string) => points === '' ? 'ﬂ' : spellings[next++] ?? characterReferenceMarkerSpelling(marker))
+}
+
 /** `read()`, with an error it throws quoting the text as written: each
  * marker in its message spelled back as a numeric reference. */
 export function spellingMarkersInErrors<T>(read: () => T): T {
@@ -307,10 +318,10 @@ export function writeReferenceText(text: string, lineBreak: string = 'reference'
 
 /** writeReferenceText's syntax step: each `%` of a `%%`, the `<` of a `<br>`
  * tag and the `\` of a `\n`, which a field reads as a comment or a line
- * break, written as its reference. */
-export function writeTextSyntaxReferences(text: string): string {
-  return text
-    .replace(/%(?=%)|(?<=%)%/g, '&#37;')
+ * break, written as its reference; without `comments`, for a field that
+ * reads `%%` as text, only the line breaks. */
+export function writeTextSyntaxReferences(text: string, comments = true): string {
+  return (comments ? text.replace(/%(?=%)|(?<=%)%/g, '&#37;') : text)
     .replace(/<(?=br\s*\/?>)/gi, '&#60;')
     .replace(/\\(?=n)/g, '&#92;')
 }

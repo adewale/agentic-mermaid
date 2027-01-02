@@ -108,23 +108,26 @@ describe('stable-family authored declaration source maps', () => {
     expect(text(source, fields?.get('key<br/>name')?.key)).toBe('"key&#10;name"')
     expect(text(source, fields?.get('alias')?.value)).toBe('*person')
   })
-  test('Kanban XML-created grammar lines retain typed spans and authored comments through edits', () => {
+  // A line break a reference spells is content (owner decision 110): it
+  // starts no grammar line, as in Mermaid, which reads references as text.
+  test('Kanban reference line breaks are content and keep typed spans and authored comments through edits', () => {
     const source = 'kanban\r\n%%{init: {}}%%%%{init: {}}%%Todo&#10;  card["A&#10;B"]@{ assigned: Iris } %% Keep &amp; text'
     const diagram = parsed(source)
     if (diagram.body.kind !== 'kanban') throw new Error('Expected Kanban body')
-    expect(diagram.body.columns[0]!.tasks[0]).toMatchObject({ id: 'card', label: 'A\nB', metadata: { assigned: 'Iris' } })
-    expect(span(source, diagram, 'groups', 'Todo')).toBe('Todo')
-    expect(span(source, diagram, 'labels', 'node:card')).toBe('A&#10;B')
-    expect(text(source, diagram.source.spans?.metadata?.get('card')?.get('assigned')?.value)).toBe('Iris')
+    const id = 'Todo\n  card'
+    expect(diagram.body.columns).toMatchObject([{ id, label: 'A\nB', metadata: { assigned: 'Iris' }, tasks: [] }])
+    expect(span(source, diagram, 'groups', id)).toBe('Todo&#10;  card["A&#10;B"]@{ assigned: Iris } %% Keep &amp; text')
+    expect(span(source, diagram, 'labels', `group:${id}`)).toBe('A&#10;B')
+    expect(text(source, diagram.source.spans?.metadata?.get(id)?.get('assigned')?.value)).toBe('Iris')
     expect(diagram.meta.bodyComments).toContainEqual(expect.objectContaining({ raw: '%% Keep &amp; text' }))
     expect(diagram.meta.droppedComments).toBeUndefined()
-    const edited = mutate(diagram, { kind: 'set_task_label', id: 'card', label: 'Renamed' })
+    const edited = mutate(diagram, { kind: 'set_column_label', id, label: 'Renamed' })
     if (!edited.ok) throw new Error(JSON.stringify(edited.error))
     const saved = serializeMermaid(edited.value)
     expect(saved).toContain('%% Keep &amp; text')
     const reloaded = parsed(saved)
     if (reloaded.body.kind !== 'kanban') throw new Error('Expected saved Kanban body')
-    expect(reloaded.body.columns[0]!.tasks[0]).toMatchObject({ id: 'card', label: 'Renamed', metadata: { assigned: 'Iris' } })
+    expect(reloaded.body.columns).toMatchObject([{ id, label: 'Renamed', metadata: { assigned: 'Iris' }, tasks: [] }])
   })
   test.each([
     ['kanban\n%%{init: {}}%%Todo\n  card[Work]', 'Todo', 1],

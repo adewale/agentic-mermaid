@@ -677,8 +677,27 @@ export function normalizeMermaidSource(
   // the same for every surface, rather than read by a looser detector.
   if (family === null) assertHeaderPlaced(initialCleanup.lineText, claims)
   const grammarFields = grammarAccessibilityEdits(text, family)
-  const cleanup = discoveryFields.length > 0 || grammarFields.length > 0 ? cleanupMermaidSource(text, grammarFields) : initialCleanup
+  const directiveReferences = family !== null && text.includes('&') && /acc(?:Title|Descr)/i.test(text)
+  const cleanup = discoveryFields.length > 0 || grammarFields.length > 0 || directiveReferences
+    ? cleanupMermaidSource(text, grammarFields, directiveReferences ? fields => accessibilityDirectiveRanges(fields, family) : undefined)
+    : initialCleanup
   return normalizeSource(text, baseConfig, view, cleanup, family)
+}
+
+/** The lines of `text` the family's accessibility directives take, as
+ * offsets: every view reads their values as written (readAuthoredGrammarAccessibility). */
+function accessibilityDirectiveRanges(text: string, family: FamilyDescriptor): Array<{ start: number; end: number }> {
+  const start = matchMermaidFrontmatter(text)?.source.length ?? 0
+  const body = maskMermaidConfigForGrammar(text.slice(start))
+  const lines = body.split(/\r\n?|\n/)
+  const origins = new Set(scanAccessibilityDirectives(lines, familyDirectiveEnds(family, lines, family.statementEnds?.(lines))).familyOrigins)
+  const ranges: Array<{ start: number; end: number }> = []
+  let offset = start
+  lines.forEach((line, index) => {
+    if (!origins.has(index)) ranges.push({ start: offset, end: offset + line.length })
+    offset += line.length + (body.startsWith('\r\n', offset - start + line.length) ? 2 : 1)
+  })
+  return ranges
 }
 
 function grammarAccessibilityEdits(text: string, family: FamilyDescriptor | null): Array<{ start: number; end: number; text: string }> {
@@ -753,7 +772,7 @@ function normalizeSource(
   const authored = sharesAuthoredGrammar ? undefined : normalizeSource(text, baseConfig, 'authored', cleanup, family)
   // The drawing reads each accessibility value as written, once: its
   // references are content, never the end of its directive, and none is read
-  // again as an entity code (readGrammarAccessibilityText). TreeView's writer
+  // again as an entity code (readGrammarFieldText). TreeView's writer
   // spells box-drawing characters as entity codes.
   const accessibility = view === 'render'
     ? readAuthoredGrammarAccessibility(authored?.accessibility ?? envelope.accessibility, family?.id === 'treeview' ? TREEVIEW_BOX_CHARACTERS : '')

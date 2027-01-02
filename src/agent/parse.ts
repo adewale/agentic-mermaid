@@ -534,7 +534,7 @@ function markDroppedComments(diagram: ValidDiagram, authoredSource: string, stat
     }
     if (diagram.kind === 'kanban') {
       const envelope = normalizeMermaidSource(source)
-      const payload = preservedMermaidFamilySource(envelope), starts = sourceLineStarts(source)
+      const payload = preservedMermaidFamilySource(envelope, 'authored'), starts = sourceLineStarts(source)
       parseKanbanDiagram(payload.text, {}, envelope, (_text, _row, range) => {
         const start = payload.sourceOffset(range.start, 'end'), end = payload.sourceOffset(range.end, 'start')
         const line = sourcePointAt(starts, start).line

@@ -734,6 +734,14 @@ describe('a layout call parses its source only to read it', () => {
       .map(([label, shown]) => [`stateDiagram-v2\n  ${form.replace('T', label!)}`, shown!])),
     // A backslash a Sequence reference spells starts no `\n` line break.
     ...['A->>B: q&#92;nz', 'Note over A: q&#92;nz', 'participant A as q&#92;nz'].map(field => [`sequenceDiagram\n  ${field}`, 'q\\nz']),
+    // A field read as written reads a reference once, with the codes around
+    // it: none is read again as a code, and a backslash one spells starts no
+    // `\n`.
+    ...['mindmap\n  root["T"]', 'mindmap\n  T',
+      'kanban\n  Col\n    t[T]', 'kanban\n  T', 'treemap-beta\n  "T": 1', 'ishikawa-beta\n  T\n    c',
+    ].flatMap(form => [['x&#35;59;y', 'x#59;y'], ['R&#38;D', 'R&D'], ['a&#44;b', 'a,b'], ['x&#92;ny', 'x\\ny']].map(([label, shown]) => [form.replace(/T/g, label!), shown!])),
+    // An Ishikawa label holds no line break: one a reference spells is a space.
+    ['ishikawa-beta\n  a&#10;b\n    c', 'a b'],
   ])('%j draws its reference as content', (source, text) => {
     const svg = renderMermaidSVGWithReceipt(source).svg
     const texts = (drawn: string) => [...drawn.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
@@ -765,7 +773,10 @@ describe('a layout call parses its source only to read it', () => {
     ...['flowchart LR\n  A', 'sequenceDiagram\n  A->>B: m', 'classDiagram\n  class A', 'erDiagram\n  A ||--o{ B : x', 'architecture-beta\n  service a(server)[A]', 'xychart-beta\n  bar [1, 2]', 'journey\n  section s\n    t: 5: Me', 'timeline\n  2025 : e', 'kanban\n  Todo'].flatMap(family => [['a&#64976;b', 'a\uFFFDb'], ['a&#127;b', 'a?b']]
       .map(([value, shown]): [string, string] => [family.replace('\n', `\n  accTitle: ${value}\n  accDescr: ${value}\n`), shown!])),
     // A brace a reference spells ends no block.
-    ...['flowchart LR\n  A', 'sequenceDiagram\n  A->>B: m'].map((family): [string, string] => [family.replace('\n', '\n  accTitle: a &#123; b\n  accDescr {\n    a &#123; b\n  }\n').replace(/&#123;/g, '&#125;'), 'a } b']),
+    ...['flowchart LR\n  A', 'sequenceDiagram\n  A->>B: m', 'kanban\n  Todo'].map((family): [string, string] => [family.replace('\n', '\n  accTitle: a &#123; b\n  accDescr {\n    a &#123; b\n  }\n').replace(/&#123;/g, '&#125;'), 'a } b']),
+    // A line break a reference spells ends no directive.
+    ...['stateDiagram-v2\n  A --> B', 'kanban\n  Todo', 'sankey-beta\n  A,B,1', 'architecture-beta\n  service a(server)[A]', 'packet-beta\n  0-15: "S"', 'treeView-beta\n  root'].flatMap(family => [['a&#10;b', 'a\nb'], ['a&#13;b', 'a\nb']]
+      .map(([value, shown]): [string, string] => [family.replace('\n', `\n  accTitle: ${value}\n  accDescr: ${value}\n`), shown!])),
   ])('%j shows its accessibility text as content', (source, shown) => {
     const accessible = (svg: string) => [...svg.matchAll(/<(title|desc)\b[^>]*>([\s\S]*?)<\/\1>/g)].map(match => decodeXML(match[2]!))
     expect(accessible(renderMermaidSVGWithReceipt(source).svg)).toEqual([shown, shown])

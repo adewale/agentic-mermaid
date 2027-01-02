@@ -1,13 +1,13 @@
 import { accessibilityFields, requireClosedAccessibility, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
-import { readAuthoredGrammarAccessibility, readGrammarAuthoredText, readGrammarText } from '../shared/grammar-text.ts'
+import { readAuthoredGrammarAccessibility, readGrammarFieldText } from '../shared/grammar-text.ts'
 import { quotedTextEnds } from '../shared/trailing-comment.ts'
 import { parseUsecase } from './grammar/parser.ts'
 import type { GraphStatement, UsecaseModel } from './grammar/types.ts'
 import type { UsecaseBody, UsecaseNode } from './types.ts'
 export const isUsecaseHeader = (line: string): boolean => /^usecase-beta\s*$/.test(line.trim())
 export const usecaseStatementEnds = (lines: readonly string[]) => quotedTextEnds(lines, { escapes: false, spanning: '"', opensAfter: /[\s([=:,]/ })
-const read = (text: string) => readGrammarText(readGrammarAuthoredText(text), '\r\n')
+const read = (text: string) => readGrammarFieldText(text, '\r\n')
 
 /** Visit source occurrences in preorder without copying each group's children. */
 export function visitUsecaseStatements(statements: readonly GraphStatement[], visit: (statement: GraphStatement) => void): void {

@@ -377,14 +377,23 @@ gone from code and current docs. Dated documents may keep old words.
   A character reference is content: admission refuses one in the header
   (`assertHeaderWithoutReference`, `mermaid-source.ts`), and the header's
   write-out reader is gone. In the body, GitGraph, Timeline, XYChart, Gantt,
-  Block, ER, Radar, Quadrant, Requirement, Class and State read the authored lines
+  Block, ER, Radar, Quadrant, Requirement, Class, State and Kanban read the authored lines
   with each reference as content (`src/shared/character-references.ts`:
   markers from `toCharacterReferenceMarkers`, shown once by
   `projectCharacterReferenceMarkers`; or, with a family's entity codes, in
-  one pass by `readReferencesAndCodes`, which State text and every family's
-  accessibility text read). The drawings of 10 families still read
+  one pass by `readReferencesAndCodes`, which State, Kanban and
+  `readGrammarFieldText` fields and every family's accessibility text
+  read). An accessibility directive's lines are kept from the decoding
+  (`accessibilityDirectiveRanges`), so a reference there ends no directive.
+  The drawings of 9 families still read
   the `'xml-entity'` decoded view (`cleanupMermaidSource`'s `text`), so a
-  reference there acts as the syntax it spells: 115 of 354 structural
+  reference there acts as the syntax it spells (a `&#92;n` in an
+  Architecture or Packet label draws a line break), and so does Kanban's
+  metadata YAML (`metadataYaml`), whose writer spells an `&` as a YAML
+  escape. Pie and C4 text still reads an entity code inside a numeric
+  reference (`R&#38;D` shows `R&&D`), as Mermaid's pre-parser does; their
+  tests pin that reading, and changing it needs an owner decision. Measured
+  before Kanban moved: 115 of 354 structural
   positions in the family examples (Architecture 28, Flowchart 17, State 17,
   Sequence 9, Sankey 9, Packet 8, Pie 7, Kanban 6, ZenUML 6, Swimlane 6,
   TreeView 2); at none of them does the typed parse disagree with the

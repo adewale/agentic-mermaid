@@ -4,6 +4,8 @@ import { preservedMermaidFamilyText, type NormalizedMermaidSource } from '../mer
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
+import { decodeXML } from 'entities'
+import { readReferencesAndCodes } from '../shared/character-references.ts'
 import { encodeMermaidAuthoredEntities } from '../shared/mermaid-entities.ts'
 import { protectMetadataEntities, readMetadataBlock } from '../shared/metadata-yaml.ts'
 import { scanMetadataBlock } from '../shared/metadata-block-scan.ts'
@@ -21,9 +23,36 @@ export function kanbanMetadataLabel(value: unknown): string | undefined {
   return value ? decodeMermaidEntities(encodeMermaidAuthoredEntities(String(value))) : undefined
 }
 
+/** A metadata block's YAML, its references decoded first, as the decoded
+ * view read it (the writer spells an `&` there as a YAML escape), and the
+ * authored offset of each of its offsets. */
+function metadataYaml(block: string): { text: string; authored: (at: number) => number } {
+  const edits: Array<{ start: number; end: number; sourceStart: number; sourceEnd: number }> = []
+  let delta = 0
+  const text = block.includes('&') ? block.replace(/&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g, (reference: string, at: number) => {
+    const value = decodeXML(reference)
+    edits.push({ start: at + delta, end: at + delta + value.length, sourceStart: at, sourceEnd: at + reference.length })
+    delta += value.length - reference.length
+    return value
+  }) : block
+  return { text, authored: at => {
+    let low = 0, high = edits.length
+    while (low < high) { const middle = (low + high) >>> 1; if (edits[middle]!.start <= at) low = middle + 1; else high = middle }
+    const edit = edits[low - 1]
+    return edit ? at < edit.end ? edit.sourceStart : at - edit.end + edit.sourceEnd : at
+  } }
+}
+
+/** Kanban text as written, its references and entity codes read once, in
+ * one pass (readReferencesAndCodes): a reference is content, and a line
+ * break one spells is a line break in the text. */
+function readKanbanText(authored: string): string {
+  return readReferencesAndCodes(authored, code => decodeMermaidEntities(code), true)
+}
+
 /** Lexical ranges are observed only when a caller requests parser provenance.
  * YAML still has one semantic authority: readMetadataBlock above. */
-function metadataRanges(block: string, offset: number): Array<{ name: string; keyStart: number; keyEnd: number; valueStart: number; valueEnd: number }> {
+function metadataRanges(block: string, offset: number, source: (at: number) => number = at => at): Array<{ name: string; keyStart: number; keyEnd: number; valueStart: number; valueEnd: number }> {
   let edits: Array<{ start: number; end: number; sourceStart: number; sourceEnd: number }> | undefined, delta = 0
   const scanned = scanMetadataBlock(block, 1, 'flowchart', (start, end, length) => {
     const at = start - 2 + delta
@@ -44,7 +73,7 @@ function metadataRanges(block: string, offset: number): Array<{ name: string; ke
     let low = 0, high = edits?.length ?? 0
     while (low < high) { const middle = (low + high) >>> 1; if (edits![middle]!.start <= position) low = middle + 1; else high = middle }
     const edit = edits?.[low - 1]
-    return offset + 2 + (edit ? position < edit.end ? edit.sourceStart : position - edit.end + edit.sourceEnd : position)
+    return offset + source(2 + (edit ? position < edit.end ? edit.sourceStart : position - edit.end + edit.sourceEnd : position))
   }
   for (const range of readYamlMappingRanges(yaml)) {
     result.push({ name: protectedBody.restore(range.name), keyStart: authored(range.keyStart), keyEnd: authored(range.keyEnd), valueStart: authored(range.valueStart), valueEnd: authored(range.valueEnd) })
@@ -57,7 +86,7 @@ function metadataRanges(block: string, offset: number): Array<{ name: string; ke
 /** The kanban a render view draws: the one reading that its layout and the
  * actions sidecar (its ticket links, verify's LINK_NOT_DRAWN) share. */
 export function parseKanbanDrawing(source: NormalizedMermaidSource): KanbanBody {
-  return parseKanbanDiagram(preservedMermaidFamilyText(source), source.accessibility, source)
+  return parseKanbanDiagram(preservedMermaidFamilyText(source, 'authored'), source.accessibility, source)
 }
 
 export function parseKanbanDiagram(input: readonly string[] | string, accessibility: Accessibility = {}, origin?: Pick<NormalizedMermaidSource, 'originalText' | 'wrapperSource'>, onComment?: (text: string, line: number, range: { start: number; end: number }) => void): KanbanBody {
@@ -199,10 +228,12 @@ export function parseKanbanDiagram(input: readonly string[] | string, accessibil
       const before = lines.slice(startIndex, index + 1).join('\n'),
         metadataOffset = before.lastIndexOf(suffix)
       let block = suffix,
-        parsed = readMetadataBlock(block, 1, 'flowchart')
+        yaml = metadataYaml(block),
+        parsed = readMetadataBlock(yaml.text, 1, 'flowchart')
       while (!parsed.ok && parsed.unclosed && index + 1 < lines.length) {
         block += '\n' + lines[++index]!
-        parsed = readMetadataBlock(block, 1, 'flowchart')
+        yaml = metadataYaml(block)
+        parsed = readMetadataBlock(yaml.text, 1, 'flowchart')
       }
       if (!parsed.ok) {
         const prefix = before.slice(0, metadataOffset),
@@ -211,8 +242,8 @@ export function parseKanbanDiagram(input: readonly string[] | string, accessibil
         throw fail(`Invalid Kanban metadata (${parsed.message})`, metadataCol, 'a closed @{ key: value } metadata mapping', startIndex + metadataLine)
       }
       metadata = Object.fromEntries(parsed.entries)
-      if (parserObservationActive('kanban')) ranges = metadataRanges(block, metadataOffset)
-      suffix = block.slice(parsed.end + 1).trim()
+      if (parserObservationActive('kanban')) ranges = metadataRanges(yaml.text, metadataOffset, yaml.authored)
+      suffix = block.slice(yaml.authored(parsed.end + 1)).trim()
       if (metadata.shape && (typeof metadata.shape !== 'string' || metadata.shape !== metadata.shape.toLowerCase() || metadata.shape.includes('_'))) throw fail('Invalid Kanban metadata shape', indent, 'a lowercase shape without underscores')
       if (metadata.label) label = String(metadata.label)
     }
@@ -220,10 +251,10 @@ export function parseKanbanDiagram(input: readonly string[] | string, accessibil
     const trailingSpace = onComment ? lines[index]!.length - lines[index]!.trimEnd().length : 0
     reportComment(suffix, index + bodyLine, (offsets?.[index] ?? 0) + lines[index]!.length - trailingSpace - suffix.length)
     if (parserObservationActive('kanban')) observeParserStatement('kanban', 'node', lines.slice(startIndex, index + 1).join('\n'), { line: startIndex + bodyLine, offset: offsets![startIndex], endOffset: offsets![index]! + lines[index]!.length, unit: 'normalized' })
-    rawId = decodeMermaidEntities(rawId)
+    rawId = readKanbanText(rawId)
     // Metadata labels interpret authored codes, but literal marker-looking
     // text is still content; only declaration labels use upstream markers.
-    label = kanbanMetadataLabel(metadata.label) ?? decodeMermaidEntities(label)
+    label = kanbanMetadataLabel(metadata.label) ?? readKanbanText(label)
     const occurrence = counters.get(rawId) ?? 0
     counters.set(rawId, occurrence + 1)
     let id = occurrence ? `${rawId}#${occurrence + 1}` : rawId

@@ -5,7 +5,7 @@ import { ENTITY_MARKER_RE, toEntityMarkers } from '../shared/mermaid-entities.ts
 import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
 import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, type LabelContent, type PreparedDisplayText } from '../shared/display-text.ts'
 import { journeyGrammarText } from './family-source.ts'
-import { readGrammarAccessibilityText } from '../shared/grammar-text.ts'
+import { readGrammarFieldText } from '../shared/grammar-text.ts'
 // Journey parse core — the single grammar shared by the renderer parser
 // (src/journey/parser.ts), the structured agent parser
 // (src/agent/journey-body.ts), and the opaque-verify scan
@@ -158,7 +158,7 @@ export function walkJourneyLines(lines: string[], startIndex: number, events: Jo
         return // the unterminated block consumes the rest of the source
     }
     if (accessibility?.form === 'block') {
-      events.accDescr?.(readGrammarAccessibilityText(accessibility.value), i)
+      events.accDescr?.(readGrammarFieldText(accessibility.value), i)
       i = accessibility.endIndex
       const suffix = journeyEntityMarkers(journeyGrammarText(accessibility.suffixLine ?? ''))
       const inlineSuffix = parseAccessibilityDirective([suffix], 0)
@@ -178,9 +178,9 @@ export function walkJourneyLines(lines: string[], startIndex: number, events: Jo
     }
     if (accessibility?.form === 'inline') {
       // Accessibility text is read as every family's is, once, as the
-      // drawing reads it (readGrammarAccessibilityText): a reference is
+      // drawing reads it (readGrammarFieldText): a reference is
       // content there, a control or line break included.
-      const text = (): string => readGrammarAccessibilityText(accessibility.value)
+      const text = (): string => readGrammarFieldText(accessibility.value)
       if (accessibility.title) events.accTitle?.(text(), i)
       else events.accDescr?.(text(), i)
       continue

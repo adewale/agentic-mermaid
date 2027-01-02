@@ -11,10 +11,11 @@ import { appendGrammarAccessibilityLines, parseAccessibilityDirective } from '..
 import { labelOverflowCollector } from './body-utils.ts'
 import type { LayoutWarning, MutationError, Result, VerifyOptions } from './types.ts'
 import { err, ok } from './types.ts'
+import { writeControlReferences } from '../shared/character-references.ts'
 
 export function parseKanbanBody(lines: readonly string[] | string, source?: NormalizedMermaidSource): KanbanBody | null {
   try {
-    const input = source ? preservedMermaidFamilyText(source).replace(/^[^\r\n]*/, 'kanban') : lines
+    const input = source ? preservedMermaidFamilyText(source, 'authored').replace(/^[^\r\n]*/, 'kanban') : lines
     return parseKanbanDiagram(input, source?.accessibility, source)
   } catch (error) {
     if (error instanceof DiagramWorkLimitError && error.resource === 'sourceCharacters') throw error
@@ -36,7 +37,9 @@ export function renderKanban(body: KanbanBody): string {
     // lexer. Entity spelling also shields global directive openers; IDs keep
     // the original authored text after the shared entity decoder.
     const label = encodeMermaidEntities(implicitId ? item.sourceId : item.label, '"%&').replace(/\r\n/g, '\r\r\n')
-    const identifier = implicitId ? '' : encodeMermaidEntities(item.sourceId, '()[]{}@%&')
+    // A line break an identity holds is written as the reference it was
+    // read from: written raw, it would end the statement.
+    const identifier = implicitId ? '' : writeControlReferences(encodeMermaidEntities(item.sourceId, '()[]{}@%&')).replace(/\r|\n/g, character => `&#${character.charCodeAt(0)};`)
     // A markdown string keeps its backtick delimiters; a plain label must not
     // open one, so its leading backtick is written as an entity.
     const markdown = item.markdown === true && !implicitId

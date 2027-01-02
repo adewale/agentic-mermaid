@@ -106,7 +106,8 @@ test('output reuse keeps distinct authored CR and entity identities and their so
 test('explicit positioning source overrides retain their payload authority', () => {
   withPerformanceExperiments(['output-cache'], () => {
     const request = resolveRenderRequestForExecution('kanban\nOriginal', {}, 'svg')
-    const override = (payloadText: string) => ({ ...request.source, cleanup: { ...request.source.cleanup!, payloadText } })
+    // Kanban draws its source as written: both payload views are overridden.
+    const override = (payloadText: string) => ({ ...request.source, cleanup: { ...request.source.cleanup!, payloadText, authoredPayloadText: payloadText } })
     const first = override('kanban\nFirstOverride'), second = override('kanban\nSecondOverride')
     const ids = (source: typeof first) => (positionResolvedFamily('kanban', request, source).positioned as PositionedKanbanDiagram).columns.map(column => column.id)
     expect(ids(first)).toEqual(['FirstOverride'])

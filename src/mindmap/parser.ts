@@ -1,5 +1,6 @@
 import { LocatedParserError } from '../shared/syntax-error.ts'
-import { readAuthoredGrammarAccessibility, readGrammarAuthoredText, readGrammarText } from '../shared/grammar-text.ts'
+import { readAuthoredGrammarAccessibility, readMarkedGrammarText } from '../shared/grammar-text.ts'
+import { toCharacterReferenceMarkers, writeTextSyntaxReferences } from '../shared/character-references.ts'
 import { encodeMermaidEntities, mermaidEntityPrepass, protectMermaidEntityPrepass, toEntityMarkers } from '../shared/mermaid-entities.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
@@ -388,15 +389,17 @@ function paired(text: string): boolean {
 }
 
 function cleanLabel(value: string): { label: string; markdown: boolean } {
-  let label = value.trim()
+  // A reference is content: it is held as a marker while the label's
+  // markdown, emphasis and line breaks are read, then read once with the
+  // label's entity codes.
+  let label = toCharacterReferenceMarkers(value.trim())
   const markdown = label.startsWith('"`') && label.endsWith('`"')
-  if (markdown) label = markdownToInlineTags(readGrammarAuthoredText(label.slice(2, -2)))
+  if (markdown) label = markdownToInlineTags(label.slice(2, -2))
   else {
     if (label.startsWith('"') && label.endsWith('"')) label = label.slice(1, -1)
-    label = readGrammarAuthoredText(label)
     label = label.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\*([^*]+)\*/g, '$1')
   }
-  return { label: readGrammarText(normalizeBrTags(label), '*()[]').trim(), markdown }
+  return { label: readMarkedGrammarText(normalizeBrTags(label), '*()[]').trim(), markdown }
 }
 
 function markdownToInlineTags(value: string): string {
@@ -408,7 +411,10 @@ function markdownToInlineTags(value: string): string {
 function writeMindmapText(value: string, mode: 'bare' | 'quoted' | 'unquoted' | 'markdown', additionalReserved = ''): string {
   const text = (part: string) => {
     const reserved = (mode === 'bare' ? '*()[{}' : '#&*' + (mode === 'unquoted' ? '' : MINDMAP_QUOTE + '`')) + additionalReserved + (part.includes('%%{') || mode === 'bare' && /^%%/.test(value) ? '%' : '')
-    let written = encodeMermaidEntities(mode === 'markdown' ? part : part.replace(/\n/g, '<br/>'), reserved)
+    // A `<br>` tag and a `\n` in the text are line breaks to the reader:
+    // they are written as references (writeTextSyntaxReferences), and each
+    // line break as the reader's one spelling of it.
+    let written = part.split('\n').map(line => writeTextSyntaxReferences(encodeMermaidEntities(line, reserved), false)).join(mode === 'markdown' ? '\n' : '<br/>')
     if (mode === 'bare' && /^mindmap\b/i.test(written)) written = `#${written.codePointAt(0)!};${written.slice(1)}`
     return written
   }

@@ -2,7 +2,7 @@ import { ownExistingBodyTitle } from './body-title-meta.ts'
 import { ownBodyAccessibility } from './accessibility-envelope.ts'
 export { TREEVIEW_OP_KINDS, TREEVIEW_OP_SCHEMAS } from '../treeview/ops.ts'
 
-import { writeGrammarText } from '../shared/grammar-text.ts'
+import { writeGrammarAccessibilityText, writeGrammarText } from '../shared/grammar-text.ts'
 import { hierarchyChildren, hierarchyDescendants, validateHierarchy } from '../shared/hierarchy-model.ts'
 import { treeviewRows } from '../treeview/hierarchy.ts'
 import { TREEVIEW_BOX_CHARACTERS } from '../treeview/box-characters.ts'
@@ -23,8 +23,8 @@ export function renderTreeview(body: TreeviewBody): string {
   validateHierarchy(body.nodes)
   const lines = ['treeView-beta']
   appendAccessibilityLines(lines, {
-    ...(body.accessibilityTitle !== undefined ? { accessibilityTitle: writeGrammarText(body.accessibilityTitle, ':;,%{}' + TREEVIEW_BOX_CHARACTERS, undefined, TREEVIEW_BOX_CHARACTERS) } : {}),
-    ...(body.accessibilityDescription !== undefined ? { accessibilityDescription: writeGrammarText(body.accessibilityDescription, ':;,%{}' + TREEVIEW_BOX_CHARACTERS, undefined, TREEVIEW_BOX_CHARACTERS) } : {}),
+    ...(body.accessibilityTitle !== undefined ? { accessibilityTitle: writeGrammarAccessibilityText(body.accessibilityTitle, undefined, 'reference', TREEVIEW_BOX_CHARACTERS) } : {}),
+    ...(body.accessibilityDescription !== undefined ? { accessibilityDescription: writeGrammarAccessibilityText(body.accessibilityDescription, undefined, 'block', TREEVIEW_BOX_CHARACTERS) } : {}),
   })
   if (body.title !== undefined) lines.push(`title ${text(body.title)}`)
   const children = hierarchyChildren(body.nodes)

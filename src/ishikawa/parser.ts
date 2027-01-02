@@ -2,7 +2,7 @@ import type { IshikawaBody, IshikawaNode } from './types.ts'
 import { scanAccessibilityDirectives, requireClosedAccessibility, accessibilityFields } from '../shared/accessibility-directives.ts'
 import { observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
-import { readAuthoredGrammarAccessibility, readGrammarAuthoredText, readGrammarText } from '../shared/grammar-text.ts'
+import { readAuthoredGrammarAccessibility, readGrammarFieldText } from '../shared/grammar-text.ts'
 export const isIshikawaHeader = (line: string): boolean => /^ishikawa(?:-beta)?\s*(?:%%.*)?$/i.test(line.trim())
 
 /** The first cause establishes the indentation baseline, independently of the effect. */
@@ -19,7 +19,8 @@ export function parseIshikawaDiagram(input: string | readonly string[]): Ishikaw
     const raw = lines[i]!
     const authored = raw.trim()
     if (!authored || authored.startsWith('%%')) continue
-    const label = readGrammarText(readGrammarAuthoredText(authored))
+    // A label holds no line break: one a reference spells reads as a space.
+    const label = readGrammarFieldText(authored, '', false)
     observeParserStatement('ishikawa', 'node', raw, { line: i + 1, unit: 'normalized' })
     assertDiagramWorkLimit('nodes', body.nodes.length + 1)
     const indent = raw.match(/^[\t ]*/)?.[0].length ?? 0

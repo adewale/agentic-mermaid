@@ -263,8 +263,9 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
   }
 
   if (body.kind === 'kanban') {
-    const payload = origin ? preservedMermaidFamilySource(origin) : { text: source, sourceOffset: (offset: number) => offset, familyOffset: (offset: number) => offset }
-    const authoredPayload = origin ? preservedMermaidFamilySource(origin, 'authored') : payload
+    // Kanban reads its text as written (readKanbanText), as its parse does.
+    const payload = origin ? preservedMermaidFamilySource(origin, 'authored') : { text: source, sourceOffset: (offset: number) => offset, familyOffset: (offset: number) => offset }
+    const authoredPayload = payload
     const payloadStarts = origin ? [0] : [...sourceLineStarts(authoredPayload.text)], indents = new Map<number, number>()
     if (origin) for (let index = 0; index < authoredPayload.text.length; index++) if (authoredPayload.text[index] === '\r' || authoredPayload.text[index] === '\n') payloadStarts.push(index + 1)
     const authoredStarts = sourceLineStarts(origin?.originalText ?? source)

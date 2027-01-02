@@ -235,7 +235,13 @@ function changeRecords(value: MappedText, view: MermaidCleanupView, lineStarts: 
 
 /** One shared receipt retains both authored provenance and Mermaid's cleanup
  * quirks. It does not eagerly decode #entity; codes into grammar delimiters. */
-export function cleanupMermaidSource(originalText: string, grammarFields: readonly Replacement[] = []): MermaidCleanup {
+/**
+ * `originalText` in each of its views. `keptReferences` names the ranges of
+ * the text after `grammarFields` whose references no view decodes: an
+ * accessibility directive's, whose value every view reads as written, so a
+ * line break or a brace a reference spells there ends no directive.
+ */
+export function cleanupMermaidSource(originalText: string, grammarFields: readonly Replacement[] = [], keptReferences?: (text: string) => ReadonlyArray<{ readonly start: number; readonly end: number }>): MermaidCleanup {
   const hasCarriageReturn = originalText.includes('\r')
   const hasXmlEntity = originalText.includes('&')
   const hasQuotedTag = originalText.includes('<') && originalText.includes('="') && originalText.includes('>')
@@ -245,8 +251,10 @@ export function cleanupMermaidSource(originalText: string, grammarFields: readon
   const fields = transform(original, grammarFields, 'grammar-accessibility')
 
   const normalized = normalizeLineEndings(fields)
+  const kept = hasXmlEntity ? keptReferences?.(fields.text) ?? [] : []
   const xmlDecoded = hasXmlEntity
-    ? transform(fields, matchedReplacements(fields.text, /&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g, decodeXML), 'xml-entity')
+    ? transform(fields, matchedReplacements(fields.text, /&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g, decodeXML)
+      .filter(({ start }) => !kept.some(range => range.start <= start && start < range.end)), 'xml-entity')
     : fields
   const semantic = xmlDecoded === fields ? normalized : normalizeLineEndings(xmlDecoded)
   const prepassed = hasStyleSemicolon ? semicolonCleanup(normalized) : normalized
