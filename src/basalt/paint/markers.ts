@@ -13,6 +13,7 @@ import type { DiagramColors } from '../../theme.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import type { BasaltMarks } from './marks.ts'
 import { BasaltInvariantError } from '../invariant-error.ts'
+import { graphEdgeStrokeColor, markersFixed } from '../../shared/edge-ink.ts'
 
 export type SymbolBackoff = Readonly<{ start: number; end: number }>
 /** The drawing's marker resources, in definition order, and each symbol end's
@@ -26,8 +27,8 @@ export interface ConnectorMarkers {
 /** The shared resource an edge end draws, before any symbol backoff: its kind,
  * then its custom stroke colour and fixed width. */
 export function edgeMarkerId(edge: Pick<GraphEdgeDrawingMetadata, 'startMarker' | 'endMarker' | 'inlineStyle'>, position: 'start' | 'end', style: Pick<ResolvedRenderStyle, 'edgeStrokeColor'>): string {
-  const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
-  const suffix = `${color ? `-${markerSuffix(color)}` : ''}${edge.inlineStyle?.['stroke-width'] ? '-fixed' : ''}`
+  const color = graphEdgeStrokeColor(edge, style)
+  const suffix = `${color ? `-${markerSuffix(color)}` : ''}${markersFixed(edge) ? '-fixed' : ''}`
   const prefix = markerIdPrefix((position === 'start' ? edge.startMarker : edge.endMarker) ?? 'arrow')
   return `${prefix}${position === 'start' ? '-start' : ''}${suffix}`
 }
@@ -42,8 +43,9 @@ export function connectorMarkers(references: readonly number[], edges: Pick<Grap
   let needsCircle = false, needsCross = false
   for (const reference of references) {
     const edge = edges.metadata(reference)
-    if (edge.inlineStyle?.stroke) colors.add(edge.inlineStyle.stroke)
-    if (edge.inlineStyle?.['stroke-width']) fixedColors.add(edge.inlineStyle.stroke ?? style.edgeStrokeColor)
+    const color = graphEdgeStrokeColor(edge, style)
+    if (color) colors.add(color)
+    if (markersFixed(edge)) fixedColors.add(color)
     if (edge.startMarker === 'circle' || edge.endMarker === 'circle') needsCircle = true
     if (edge.startMarker === 'cross' || edge.endMarker === 'cross') needsCross = true
   }

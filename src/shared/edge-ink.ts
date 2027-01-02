@@ -7,6 +7,7 @@
 
 import type { PositionedEdge } from '../types.ts'
 import { tryParseCssColor } from './color-math.ts'
+import { STROKE_WIDTHS } from '../styles.ts'
 
 /** The style fields a link's stroke falls back to. */
 export interface GraphEdgeStrokeStyle {
@@ -14,14 +15,32 @@ export interface GraphEdgeStrokeStyle {
   readonly lineWidth?: number
 }
 
+/** The colour a link's stroke and end markers are drawn in: the authored one
+ * (linkStyle or a class), else the style's; undefined leaves the theme's line
+ * colour, whose markers are the shared default ones. */
+export function graphEdgeStrokeColor(edge: Pick<PositionedEdge, 'inlineStyle'>, style: Pick<GraphEdgeStrokeStyle, 'edgeStrokeColor'>): string | undefined {
+  return edge.inlineStyle?.stroke ?? style.edgeStrokeColor
+}
+
+/** A link's stroke width: the authored one, else the style's line width
+ * (doubled for a thick link). Routing measures it for invisible links too. */
+export function graphEdgeStrokeWidth(edge: Pick<PositionedEdge, 'style' | 'inlineStyle'>, style: Pick<GraphEdgeStrokeStyle, 'lineWidth'>): string {
+  const lineWidth = style.lineWidth ?? STROKE_WIDTHS.connector
+  return edge.inlineStyle?.['stroke-width'] ?? String(edge.style === 'thick' ? lineWidth * 2 : lineWidth)
+}
+
+/** Whether a link's end markers are drawn at a fixed size in user space: an
+ * authored stroke width selects the fixed marker resources, so the marker does
+ * not scale with (or vanish at) that width. Otherwise markers scale with the
+ * stroke width. */
+export function markersFixed(edge: Pick<PositionedEdge, 'inlineStyle'>): boolean {
+  return !!edge.inlineStyle?.['stroke-width']
+}
+
 /** The stroke the SVG painter writes for a link; an invisible link (`~~~`) has none. */
 export function graphEdgeStroke(edge: Pick<PositionedEdge, 'style' | 'inlineStyle'>, style: GraphEdgeStrokeStyle): { color: string; width: string } | undefined {
   if (edge.style === 'invisible') return undefined
-  const lineWidth = style.lineWidth ?? 1
-  return {
-    color: edge.inlineStyle?.stroke ?? style.edgeStrokeColor ?? 'var(--_line)',
-    width: edge.inlineStyle?.['stroke-width'] ?? String(edge.style === 'thick' ? lineWidth * 2 : lineWidth),
-  }
+  return { color: graphEdgeStrokeColor(edge, style) ?? 'var(--_line)', width: graphEdgeStrokeWidth(edge, style) }
 }
 
 /** Whether a link's line, its end markers and its caption are drawn. */
@@ -45,10 +64,9 @@ export function graphEdgeInk(edge: Pick<PositionedEdge, 'style' | 'inlineStyle' 
   const zeroWidth = stroke !== undefined && Number.parseFloat(stroke.width) === 0
   return {
     line: coloured && !zeroWidth,
-    // Markers take the stroke's colour. An authored width draws them at a
-    // fixed size (graphEdgeMarkerPaintRegions' `fixed`); otherwise they scale
-    // with the width, so a zero width leaves none.
-    markers: coloured && (!!edge.inlineStyle?.['stroke-width'] || !zeroWidth),
+    // Markers take the stroke's colour; unless fixed, they scale with its
+    // width, so a zero width leaves none.
+    markers: coloured && (markersFixed(edge) || !zeroWidth),
     caption: !!edge.label,
   }
 }
