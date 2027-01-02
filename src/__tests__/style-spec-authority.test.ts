@@ -159,10 +159,10 @@ describe('StyleSpec has one projected field authority', () => {
 
     const cyclic: Record<string, unknown> = {}
     cyclic.self = cyclic
-    expect(() => resolveStyleStack(cyclic as any)).toThrow('Style input must be acyclic')
+    expect(() => resolveStyleStack(cyclic as any)).toThrow('Invalid style spec: $.self must be acyclic')
     const sparse = Array(2)
     sparse[1] = { channel: 'category', value: 'Beta', slot: 'selected' }
-    expect(() => resolveStyleStack({ bindings: sparse } as any)).toThrow('Style arrays must not be sparse')
+    expect(() => resolveStyleStack({ bindings: sparse } as any)).toThrow('Invalid style spec: $.bindings[0] must not be a sparse array')
   })
 
   test('normalization owns formatVersion even when an input explicitly supplies undefined', () => {

@@ -41,32 +41,13 @@ import type {
   SourceMap, SourceComment,
 } from './types.ts'
 import { ok, err } from './types.ts'
-import { JsonConfigAdmissionError } from '../shared/json-config-admission.ts'
-import { snapshotJsonConfigAdmission } from '../shared/json-config-snapshot.ts'
+import { JsonConfigAdmissionError, snapshotJsonConfigAdmission, thrownReason } from '../shared/json-config-admission.ts'
 import { isBuiltinFamilyId, type FamilyDescriptor } from './family-registry.ts'
 import { attachSourceMapSpans, recordSourceCleanup, type StatementGroups } from './source-map-spans.ts'
 
 // Re-exports for callers/tests that used the previous in-tree parser homes.
 export { parseSequenceBody } from './sequence-body.ts'
 export { parseTimelineBody } from './timeline-body.ts'
-
-/** The text of something a descriptor threw. Reading it cannot throw: an
- * Error whose message getter throws, or an object with no way to become a
- * string, is described rather than read. */
-function descriptorReason(thrown: unknown): string {
-  try {
-    if (thrown instanceof Error) {
-      const message: unknown = thrown.message
-      if (typeof message === 'string') return message
-    }
-    if (typeof thrown === 'string') return thrown
-    const text: unknown = String(thrown)
-    if (typeof text === 'string') return text
-  } catch {
-    // Described below.
-  }
-  return 'a value whose text cannot be read'
-}
 
 /** One error a descriptor's parse hook returned, rebuilt from checked fields.
  * Null when the entry is not a ParseError. */
@@ -94,7 +75,7 @@ function ownedDescriptorError(entry: unknown, kind: string): ParseError | null {
  * boundary, into values core owns, and check them there: a throwing accessor
  * or a malformed error list is a FAMILY_DESCRIPTOR_CONTRACT fault, and the
  * data core snapshots is the data it read (snapshotJsonConfigAdmission reads
- * each property of it once, through its descriptor).
+ * each field of it once and copies what it read).
  */
 function admitExtensionParseResult(result: unknown, kind: string): Result<{ readonly data: unknown }, ParseError[]> {
   const contract = (message: string): Result<never, ParseError[]> => err([{ code: 'FAMILY_DESCRIPTOR_CONTRACT', message, line: 1 }])
@@ -121,7 +102,7 @@ function admitExtensionParseResult(result: unknown, kind: string): Result<{ read
       read = { ok: false, errors }
     }
   } catch (error) {
-    return contract(`Family "${kind}" parse hook returned an unreadable result: ${descriptorReason(error)}`)
+    return contract(`Family "${kind}" parse hook returned an unreadable result: ${thrownReason(error)}`)
   }
   if (!read.ok) return read.errors ? err(read.errors) : contract(`Family "${kind}" parse hook returned an invalid error list: it must be a non-empty array of errors, each with a string code and message`)
   if (read.kind === 'preserved') return contract(`Registered family "${kind}" cannot return a core preserved-family envelope`)
@@ -130,7 +111,7 @@ function admitExtensionParseResult(result: unknown, kind: string): Result<{ read
   try {
     return ok({ data: snapshotJsonConfigAdmission(read.data, `Family "${kind}" parse body.data`) })
   } catch (error) {
-    return contract(`Family "${kind}" parse hook returned invalid body.data: ${descriptorReason(error)}`)
+    return contract(`Family "${kind}" parse hook returned invalid body.data: ${thrownReason(error)}`)
   }
 }
 
@@ -371,12 +352,12 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
       // text, even its prototype chain, may itself throw.
       let syntax: string | undefined
       try {
-        if (error instanceof MermaidSyntaxError) syntax = descriptorReason(error)
+        if (error instanceof MermaidSyntaxError) syntax = thrownReason(error)
       } catch {
         // Not a syntax error core can recognise.
       }
       if (syntax !== undefined) return err([{ code: 'PARSE_FAILED', message: syntax, line: 1 }])
-      return err([{ code: 'FAMILY_DESCRIPTOR_CONTRACT', message: `Family "${kind}" parse hook threw: ${descriptorReason(error)}`, line: 1 }])
+      return err([{ code: 'FAMILY_DESCRIPTOR_CONTRACT', message: `Family "${kind}" parse hook threw: ${thrownReason(error)}`, line: 1 }])
     }
     if (!isBuiltinFamilyId(kind)) {
       const admitted = admitExtensionParseResult(parsed, kind)

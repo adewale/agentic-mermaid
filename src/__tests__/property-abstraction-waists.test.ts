@@ -2,9 +2,10 @@ import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import { layoutCertificateProof } from '../agent/certificates.ts'
+import { renderErrorOrigin } from '../agent/error-origin.ts'
 import type { FamilyDescriptor, FamilyLayoutResult } from '../agent/families.ts'
 import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
-import { layoutMermaid, parseRegisteredMermaid as parseMermaid } from '../agent/index.ts'
+import { layoutMermaid, parseRegisteredMermaid as parseMermaid, verifyMermaid } from '../agent/index.ts'
 import type { DiagramKind } from '../agent/types.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
 import { renderMermaidASCIIWithReceipt, renderMermaidSVG } from '../index.ts'
@@ -262,9 +263,9 @@ describe('property: FamilyDescriptor render waist', () => {
       }
     }
 
-    reject(() => ({ appearance: { family: { callback: () => true } as never } }), 'invalid appearance data')
+    reject(() => ({ appearance: { family: { callback: () => true } as never } }), '$.appearance.family.callback must be a JSON value, not function')
     for (const value of [NaN, Infinity, -Infinity, 1n, Symbol('invalid'), () => true]) {
-      reject(() => ({ familyConfig: { value } }), 'invalid config data')
+      reject(() => ({ familyConfig: { value } }), 'request normalizer returned invalid data: $.familyConfig.value')
     }
     reject(() => ({ familyConfig: JSON.parse('{"nested":{"constructor":true}}') }), 'uses a forbidden prototype key')
     reject(ctx => ({ appearance: { colors: { ...ctx.colors, font: 'A Different Font' } } }), 'may not rewrite appearance field "font"')
@@ -272,13 +273,42 @@ describe('property: FamilyDescriptor render waist', () => {
 
     const cyclic: Record<string, unknown> = {}
     cyclic.self = cyclic
-    reject(() => ({ familyConfig: cyclic }), 'data must be acyclic')
+    reject(() => ({ familyConfig: cyclic }), '$.familyConfig.self must be acyclic')
 
     let deep: Record<string, unknown> = { leaf: true }
     for (let depth = 0; depth < 66; depth++) deep = { child: deep }
-    reject(() => ({ appearance: { family: deep } }), 'data exceeds maximum depth 64')
-    reject(() => ({ familyConfig: { values: new Array(100_001).fill(null) } }), 'data array exceeds the 100000-entry limit')
-    reject(() => ({ familyConfig: { value: 'x'.repeat(2_000_001) } }), 'data exceeds the 2000000-character aggregate limit')
+    reject(() => ({ appearance: { family: deep } }), 'exceeds maximum nesting depth 64')
+    reject(() => ({ familyConfig: { values: new Array(4_097).fill(null) } }), '$.familyConfig.values must contain at most 4096 items')
+    reject(() => ({ familyConfig: { value: 'x'.repeat(2_000_001) } }), 'exceeds the aggregate 2000000-character text limit')
+
+    // What a family's normalizer returns, or throws, is the family's, not
+    // the caller's configuration or source: it is the engine's defect. Only
+    // a problem the caller's own options already had stays the caller's.
+    const FAMILY_DEFECTS: Array<[name: string, normalizeRequest: NonNullable<FamilyDescriptor['normalizeRequest']>]> = [
+      ['a non-JSON familyConfig', () => ({ familyConfig: { value: NaN } })],
+      ['an unknown render option', ctx => ({ renderOptions: { ...ctx.renderOptions, madeUp: 1 } as RenderOptions })],
+      ['an out-of-range render option', ctx => ({ renderOptions: { ...ctx.renderOptions, padding: -5 } })],
+      ['string renderOptions', () => ({ renderOptions: 'wide' as never })],
+      ['array renderOptions', () => ({ renderOptions: [] as never })],
+      ['a thrown Error', () => { throw new Error('normalizer broke') }],
+      ['a thrown string', () => { throw 'normalizer broke' }],
+    ]
+    for (const [name, normalizeRequest] of FAMILY_DEFECTS) {
+      const restoreDefect = replaceFamilyForTest('flowchart', { ...original, normalizeRequest })
+      try {
+        let thrown: unknown
+        try { renderMermaidSVG('flowchart LR\n  A --> B') } catch (error) { thrown = error }
+        const codes = verifyMermaid('flowchart LR\n  A --> B').warnings.map(warning => warning.code).filter(code => code === 'INTERNAL_ERROR' || code === 'RENDER_FAILED')
+        expect([name, renderErrorOrigin(thrown), codes]).toEqual([name, 'engine', ['INTERNAL_ERROR']])
+      } finally {
+        restoreDefect()
+      }
+    }
+    // The author's unsafe font, which the built-in normalizer passes on,
+    // stays the author's configuration.
+    let authored: unknown
+    try { renderMermaidSVG('---\nconfig:\n  themeVariables:\n    fontFamily: "url(https://x.example)"\n---\nflowchart LR\n  A --> B') } catch (error) { authored = error }
+    expect(renderErrorOrigin(authored)).toBe('config')
 
     let resultReads = 0
     let nestedOptionReads = 0

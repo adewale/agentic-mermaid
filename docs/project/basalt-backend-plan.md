@@ -2929,6 +2929,30 @@ only after every real render it changes is no worse on crossings, bends and area
 the earlier drawing was the wrong route certification rejected), each regression fixed at its cause and
 without changing candidate selection, which stays a separate decision.
 
+**Decision 116** (1 January 2027, owner: "use one rule, copying each field's value once, for both
+callers' settings and extension results"). One admission walk (`src/shared/json-config-walk.ts`) reads each
+own enumerable string-keyed field once with ordinary property access into a fresh frozen copy. Render
+options (sync and async), `validateSerializableRenderOptions`, registered and inline styles, ZenUML style,
+a family normalizer's result, extension parse `body.data`, the digest input and receipt parts all use it;
+validate runs the render's own admission, so the two cannot disagree. At the root, any object's own fields
+are the options; below it the value refusals stay (non-plain prototypes, functions, symbols, bigints,
+non-finite numbers, cycles, sparse arrays, prototype keys, budgets). Cost: the walk loads at startup so the
+async render copies options before its first await (+1.8 KB gzip initial, under the 10,000 B budget).
+
+**Decision 117** (2 January 2027, owner: yes to "Should rendering and verify check that every node, edge,
+arrowhead and label is drawn exactly once with its text?"). The paint certificate and `verifyMermaid`
+passed a drawing with every mark removed, a dropped edge, a dropped arrowhead and swapped labels (a
+deliberate-breakage audit after Siren's porting lessons). Rendering and verify check that the painted
+output holds each content item of the layout exactly once with its identity, endpoints, marker and text;
+marks hidden by design are content not inked. A mismatch fails the certificate and is a verify error. The
+quality score stops rewarding a drawing that lost content.
+
+**Decision 118** (2 January 2027, owner: yes to "Should the library's `applyOps` and `serializeMermaid`
+keep untouched statements as written by default, as MCP and the CLI do?"). The library edit path keeps
+the authored text of statements an edit does not touch, as MCP `mutate` and `am mutate` already do (628 of
+640 unrelated edits on real diagrams keep every untouched line); untouched statements are judged against
+how they read before the edit. Strict canonical output stays available (`am format`).
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

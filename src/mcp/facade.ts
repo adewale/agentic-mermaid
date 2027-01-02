@@ -15,6 +15,9 @@ import { ParsedDiagramFamilyMismatchError, RenderCapabilityError } from '../rend
 import { projectKnownRenderErrorDiagnostic, projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { withVerifyKeeping } from '../output-cache.ts'
+import { admitEntryRenderOptions, refusedRenderOptions, RenderConfigError } from '../render-options-snapshot.ts'
+import { captureJsonConfig, formatJsonConfigAdmissionPath } from '../shared/json-config-admission.ts'
+import { VerifyOptionsError } from '../agent/verify-options.ts'
 import type { CodeModeHostPolicy } from '../render-host-policy.ts'
 
 export type ExecutionTraceCall =
@@ -522,7 +525,37 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
         // that call's drawing computes. Under a host policy every render takes
         // the policy's options and verify the caller's, so nothing reads what
         // verify finished: it keeps nothing.
-        const r = hostCall(() => withVerifyKeeping({ svg: !hostPolicy, layout: !hostPolicy }, () => target.verifyMermaid(rawOf(input), jsonClone(opts))))
+        // Verify options cross by the admission walk, as render options do:
+        // their render options by the render's own rule, the rest as JSON
+        // data, so a Map or function is not dropped. Render options the rule
+        // refuses reach verify as that refusal, which it reports as it
+        // reports the caller's own (RENDER_FAILED, config). A config
+        // callback is wrapped as a render's is.
+        const configDiagnostics: unknown[] = []
+        let configCallback: unknown
+        const verifyOptions = opts === undefined ? undefined : hostCall(() => {
+          let renderOptions: unknown
+          const { problems, copy } = captureJsonConfig(opts, {
+            take: (field, value) => field === 'renderOptions' && ((renderOptions = value), true),
+          })
+          if (problems.length > 0) {
+            throw new VerifyOptionsError('options', `verify options ${problems.map(problem => `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`).join('; ')}`)
+          }
+          if (renderOptions === undefined) return copy as Record<string, unknown>
+          let admitted: Record<string, unknown>
+          try {
+            admitted = admitEntryRenderOptions(renderOptions as object) as Record<string, unknown>
+          } catch (error) {
+            if (!(error instanceof RenderConfigError)) throw error
+            return { ...(copy as Record<string, unknown>), renderOptions: refusedRenderOptions(error) }
+          }
+          const { onConfigDiagnostic, ...data } = admitted
+          configCallback = onConfigDiagnostic
+          const admittedRenderOptions = configCallback === undefined ? data : { ...data, onConfigDiagnostic: (diagnostic: unknown) => configDiagnostics.push(diagnostic) }
+          return { ...(copy as Record<string, unknown>), renderOptions: admittedRenderOptions }
+        })
+        const r = hostCall(() => withVerifyKeeping({ svg: !hostPolicy, layout: !hostPolicy }, () => target.verifyMermaid(rawOf(input), verifyOptions)))
+        for (const diagnostic of configDiagnostics) (configCallback as (diagnostic: unknown) => void)(harden(jsonClone(diagnostic)))
         const diagram = idOf(input)
         push({ verb: 'verify', diagram, ok: r.ok, inspected: false, fingerprint: fingerprint(input) })
         return harden(
@@ -600,16 +633,20 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
         assertOpen()
         if (input == null || typeof input === 'object') requireTrustedDiagram(input, String(prop))
         const isAscii = prop === 'renderMermaidASCII' || prop === 'renderMermaidASCIIWithReceipt'
-        const configCallback = opts?.onConfigDiagnostic
-        const projectionCallback = isAscii ? opts?.onProjectionDiagnostic : undefined
-        if (configCallback !== undefined && typeof configCallback !== 'function') {
-          throw sandboxError(`Code Mode ${String(prop)} onConfigDiagnostic must be a function`)
-        }
+        const rawInput = rawOf(input)
+        const renderFailure = typeof rawInput === 'string' ? { source: rawInput } : {}
+        // The caller's options cross by the render's own admission before
+        // anything reads them, each field read once into a host copy: what
+        // it refuses (a Map, a function in the data, a throwing getter) is
+        // refused here as the render refuses it, not lost to a JSON clone.
+        // The callbacks are taken out as given and wrapped below.
+        const admitted = opts === undefined ? undefined : hostCall(() => admitEntryRenderOptions(opts as object, isAscii ? ['onProjectionDiagnostic'] : []), renderFailure) as Record<string, unknown>
+        const { onConfigDiagnostic: configCallback, onProjectionDiagnostic: projectionCallback, ...data } = admitted ?? {}
         if (projectionCallback !== undefined && typeof projectionCallback !== 'function') {
           throw sandboxError(`Code Mode ${String(prop)} onProjectionDiagnostic must be a function`)
         }
-        let cloned = jsonClone(opts) as Record<string, unknown> | undefined
-        // The host policy is applied after cloning caller data, so even an
+        let cloned = admitted === undefined ? undefined : data
+        // The host policy is applied after admitting caller data, so even an
         // explicit weaker value cannot cross any hosted render/layout boundary.
         // Local Code Mode supplies no policy and retains caller-selectable
         // behavior. The policy governs SVG content only; terminal text has its
@@ -624,15 +661,14 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
         if (projectionCallback) {
           cloned!.onProjectionDiagnostic = (diagnostic: unknown) => projectionDiagnostics.push(diagnostic)
         }
-        const rawInput = rawOf(input)
         const render = () => ((target as any)[prop] as (diagram: any, options?: any) => unknown)(rawInput, cloned)
         // A receipt crosses the boundary below as data, its certificate
         // included, so a call that returns one asks for it in the same render
         // instead of drawing again when the clone reads it (plan decision 45).
         // A call that returns no receipt is not charged a certificate.
-        const rendered = hostCall(String(prop).endsWith('WithReceipt') ? () => withCertificationAsked('report', render) : render, typeof rawInput === 'string' ? { source: rawInput } : {})
-        for (const diagnostic of configDiagnostics) configCallback(harden(jsonClone(diagnostic)))
-        for (const diagnostic of projectionDiagnostics) projectionCallback(harden(jsonClone(diagnostic)))
+        const rendered = hostCall(String(prop).endsWith('WithReceipt') ? () => withCertificationAsked('report', render) : render, renderFailure)
+        for (const diagnostic of configDiagnostics) (configCallback as (diagnostic: unknown) => void)(harden(jsonClone(diagnostic)))
+        for (const diagnostic of projectionDiagnostics) (projectionCallback as (diagnostic: unknown) => void)(harden(jsonClone(diagnostic)))
         // Render artifacts/receipts are immutable host records. Clone to an
         // extensible data envelope before hardening so Proxy descriptor
         // invariants remain valid when Code Mode returns the artifact as JSON.

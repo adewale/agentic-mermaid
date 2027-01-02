@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { detectRegisteredFamilyFromFirstLine, type ExternalFamilyId, type FamilyDescriptor, getFamily, layoutMermaid, layoutMermaidWithReceipt, parseRegisteredMermaid, registerFamily, renderMermaidSVG, SCENE_VALIDATION_LIMITS, serializeMermaid, verifyMermaid } from '../agent/index.ts'
-import { ok, toFinite } from '../agent/types.ts'
+import { ok } from '../agent/types.ts'
 import { buildCapabilities, runBatchLine, runCli } from '../cli/index.ts'
 import { createTracingMermaid } from '../mcp/facade.ts'
 import { executeInSandbox } from '../mcp/sandbox.ts'
@@ -11,68 +11,10 @@ import { SDK_DECLARATION } from '../mcp/sdk-decl.ts'
 import { createExtensionIdentity } from '../shared/extension-identity.ts'
 import { detectDiagramType, type NormalizedMermaidSource } from '../mermaid-source.ts'
 import { captureCli } from './helpers/cli-capture.ts'
+import { extensionDescriptor } from './helpers/extension-descriptor.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
 
 const temp = useTempDirs()
-
-const EVIDENCE = 'src/__tests__/extension-family-public-api.test.ts'
-
-function extensionDescriptor(localId: string, header: string): FamilyDescriptor {
-  const id = `family:test/${localId}` as ExternalFamilyId
-  return {
-    contractVersion: 2,
-    identity: createExtensionIdentity({
-      id,
-      kind: 'family',
-      version: '1.0.0',
-      compatibility: { core: '^0.6.0' },
-      provenance: { owner: 'extension-public-api-test', source: 'test' },
-    }),
-    id,
-    label: `Extension ${localId}`,
-    example: `${header}\n  example payload`,
-    headers: [header],
-    aliases: [],
-    maturity: 'experimental',
-    collisionPriority: 0,
-    detect: line => line === header.toLowerCase(),
-    semanticRoles: [],
-    semanticChannels: [],
-    scenePrimitiveEvidence: [],
-    capabilityEvidence: [
-      { capability: 'detection', state: 'native', evidence: [EVIDENCE] },
-      { capability: 'source-preservation', state: 'source-preserved', evidence: [EVIDENCE] },
-      { capability: 'parse', state: 'source-preserved', evidence: [EVIDENCE] },
-      { capability: 'serialize', state: 'source-preserved', evidence: [EVIDENCE] },
-      { capability: 'mutation', state: 'diagnosed', evidence: [EVIDENCE] },
-      { capability: 'verify', state: 'native', evidence: [EVIDENCE] },
-      { capability: 'layout', state: 'native', evidence: [EVIDENCE] },
-      { capability: 'scene', state: 'absent', evidence: [EVIDENCE] },
-      { capability: 'svg', state: 'native', evidence: [EVIDENCE] },
-      { capability: 'terminal', state: 'absent', evidence: [EVIDENCE] },
-    ],
-    verify: () => [],
-    layout: () => ({ width: 120, height: 40 }),
-    projectPositioned: () => ({
-      version: 1,
-      nodes: [
-        {
-          id: 'extension-node',
-          x: toFinite(8),
-          y: toFinite(8),
-          w: toFinite(104),
-          h: toFinite(24),
-          shape: 'rectangle',
-          label: 'Extension',
-        },
-      ],
-      edges: [],
-      groups: [],
-      bounds: { w: toFinite(120), h: toFinite(40) },
-    }),
-    renderSvg: () => '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40" viewBox="0 0 120 40"><text x="8" y="24">Extension</text></svg>',
-  }
-}
 
 describe('registered family public layout and verify APIs', () => {
   test('keeps canonical, preserved, and upstream family identities under one authority', () => {
@@ -509,7 +451,7 @@ family payload
       ['getter-kind', /unreadable result: it exploded/],
       ['getter-family', /unreadable result: it exploded/],
       ['getter-data', /unreadable result: it exploded/],
-      ['inner-data', /invalid body.data: it exploded/],
+      ['inner-data', /invalid body.data: .*\$\.nested could not be read: it exploded/],
       // Each place a reason is read, given a throw whose text cannot be read.
       ...['message-getter', 'null-prototype'].flatMap(how => ['hook', 'getter-ok', 'getter-data', 'inner-data'].map(site => [`${site}:${how}`, UNREADABLE] as const)),
       ...Object.keys(ERROR_LISTS).map(list => [`errors:${list}`, /returned an invalid error list/] as const),
@@ -539,15 +481,16 @@ family payload
     }
   })
 
-  test('reads each field of a returned body, and each property inside its data, once and snapshots what it read', () => {
+  test('reads each field of a returned body, and each field inside its data, once and snapshots what it read', () => {
     const base = extensionDescriptor('parse-read-once', 'parseReadOnceDiagram')
     const reads = new Map<string, number>()
-    // Inside data, every look at a property counts (its value or its
-    // descriptor), as does every listing of an object's keys.
+    // Inside data, every trap counts: each listing of an object's keys, and
+    // each look at a property's value or at its descriptor.
+    const count = (name: string): void => { reads.set(name, (reads.get(name) ?? 0) + 1) }
     const counted = <T extends object>(name: string, target: T): T => new Proxy(target, {
-      ownKeys: inner => { reads.set(`${name} keys`, (reads.get(`${name} keys`) ?? 0) + 1); return Reflect.ownKeys(inner) },
-      get: (inner, key, receiver) => { if (typeof key === 'string') reads.set(`${name}.${key}`, (reads.get(`${name}.${key}`) ?? 0) + 1); return Reflect.get(inner, key, receiver) },
-      getOwnPropertyDescriptor: (inner, key) => { if (typeof key === 'string') reads.set(`${name}.${key}`, (reads.get(`${name}.${key}`) ?? 0) + 1); return Reflect.getOwnPropertyDescriptor(inner, key) },
+      ownKeys: inner => { count(`${name} keys`); return Reflect.ownKeys(inner) },
+      get: (inner, key, receiver) => { if (typeof key === 'string') count(`${name}.${key} value`); return Reflect.get(inner, key, receiver) },
+      getOwnPropertyDescriptor: (inner, key) => { if (typeof key === 'string') count(`${name}.${key} descriptor`); return Reflect.getOwnPropertyDescriptor(inner, key) },
     })
     const descriptor: FamilyDescriptor = {
       ...base,
@@ -568,7 +511,13 @@ family payload
     try {
       const parsed = parseRegisteredMermaid('parseReadOnceDiagram\n  payload')
       expect<unknown>(parsed.ok && parsed.value.body).toEqual({ kind: 'extension', family: base.id, source: 'parseReadOnceDiagram\n  payload', data: { version: 1, nested: { entries: ['first'] } } })
-      expect(Object.fromEntries(reads)).toEqual({ kind: 1, family: 1, data: 1, 'data keys': 1, 'data.version': 1, 'data.nested': 1, 'nested keys': 1, 'nested.entries': 1 })
+      // Each trap at most once per field read: listing the enumerable keys
+      // looks at each descriptor once, then each value is read once.
+      expect(Object.fromEntries(reads)).toEqual({
+        kind: 1, family: 1, data: 1,
+        'data keys': 1, 'data.version descriptor': 1, 'data.version value': 1, 'data.nested descriptor': 1, 'data.nested value': 1,
+        'nested keys': 1, 'nested.entries descriptor': 1, 'nested.entries value': 1,
+      })
     } finally {
       unregister()
     }

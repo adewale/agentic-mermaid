@@ -68,6 +68,7 @@ import { withLazyReceiptCertification } from '../shared/receipt-certification.ts
 import { directTerminalArtifact } from './terminal-artifact.ts'
 import { terminalInputModel, type TerminalInputModel } from './terminal-model.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
+import { admitEntryRenderOptions } from '../render-options-snapshot.ts'
 
 // Re-export types for external use
 export type { AsciiTheme, ColorMode }
@@ -202,8 +203,11 @@ export function renderMermaidASCIIWithReceipt(
  * here before it reaches the caller (`verifiedWidthError`). */
 export function executeTerminalRender(
   preparedInput: PreparedRenderInput,
-  options: AsciiRenderOptions,
+  callerOptions: AsciiRenderOptions,
 ): { rendered: RenderedAscii; model: TerminalInputModel } {
+  // The terminal reads its own options before the render contract does, so
+  // the caller's are admitted here, once, by the render's rule.
+  const options = admitEntryRenderOptions(callerOptions, TERMINAL_EXECUTABLE_OPTIONS)
   return withRequestLocalCaches(() => withTerminalCellBudget(() => {
     try {
       return renderWithinWidth(preparedInput, options, true)
@@ -213,6 +217,8 @@ export function executeTerminalRender(
     }
   }))
 }
+
+const TERMINAL_EXECUTABLE_OPTIONS: readonly string[] = ['onProjectionDiagnostic']
 
 /** Re-renders a width error may spend finding a width that fits. On the real
  * diagrams at 40, 60 and 80 cells the most any needs is 34 (mermaid#6519). */
