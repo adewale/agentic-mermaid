@@ -1058,10 +1058,12 @@ read **Breaking changes** before upgrading.
 - **Every Markdown file in the npm package resolves its local links.** 74
   links pointed at files that do not ship: 5 in `CHANGELOG.md` now point at a
   pinned GitHub commit, and 69 in the Mermaid syntax references of the skill
-  bundle now point at the pinned upstream commit (images at its raw files) or
-  the Mermaid docs site; their text is otherwise upstream's. The installed
-  package check now covers every shipped Markdown file, not only the
-  maintained guides.
+  bundle now point at the pinned upstream commit (images at its raw files);
+  their text is otherwise upstream's. A docs-site route there names the docs
+  page it is built from at that commit, and a generated schema page names the
+  configuration schema: `/config/tidy-tree` and two schema pages were 404s on
+  the site. The installed package check now covers every shipped Markdown
+  file, not only the maintained guides.
 - **Pinned documentation links name commits on `main`.** The GitHub links
   pinned in the guides and `CHANGELOG.md` named two commits that only a merged
   branch holds; they now name a commit on `main`. The agent guide's links to

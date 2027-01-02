@@ -441,4 +441,4 @@ root((mindmap is a long thing))
   D
 ```
 
-Instructions to add and register tidy-tree layout are present in [Tidy Tree Configuration](https://mermaid.js.org/config/tidy-tree)
+Instructions to add and register tidy-tree layout are present in [Tidy Tree Configuration](https://github.com/mermaid-js/mermaid/blob/1fb7869866dd619168d840291c9c54b4f129758b/docs/config/tidy-tree.md)

@@ -157,7 +157,7 @@ radar-beta
 
 ## Configuration
 
-Please refer to the [configuration](https://mermaid.js.org/config/schema-docs/config-defs-radar-diagram-config.html) guide for details.
+Please refer to the [configuration](https://github.com/mermaid-js/mermaid/blob/1fb7869866dd619168d840291c9c54b4f129758b/packages/mermaid/src/schemas/config.schema.yaml) guide for details.
 
 | Parameter       | Description                              | Default Value |
 | --------------- | ---------------------------------------- | ------------- |
