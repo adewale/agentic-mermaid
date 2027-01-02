@@ -9,6 +9,7 @@ import { DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
 import { createMermaidRenderer, DefaultBackend, registerBackend, registerStyle, renderContractDigest, renderMermaidSVG } from '../index.ts'
 import { renderedSvgDigest } from '../graphical-render.ts'
 import { SCENE_VALIDATION_LIMITS } from '../scene/scene-validation.ts'
+import type { RenderOptions } from '../types.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { layoutMermaidWithReceipt } from '../agent/core.ts'
 import {
@@ -82,10 +83,16 @@ describe('shared RenderOptions authority', () => {
       .toContain('render option "gantt.dependencyArrows" must be a boolean')
     expect(validateSerializableRenderOptions({ architecture: { visual: { boundaryRadius: 9 } } }))
       .toEqual(['render option "architecture.visual.boundaryRadius" is not allowed'])
-    expect(validateSerializableRenderOptions({ style: { madeUp: true } }))
-      .toContain('render option "style.madeUp" is not allowed')
-    expect(validateSerializableRenderOptions({ style: { colors: { accent: 'url(https://invalid.example)' } } }))
-      .toContain('render option "style.colors.accent" must be a safe, non-fetching CSS color')
+    // The style registry refuses a style for validation as for the render,
+    // in its own words.
+    for (const [style, refusal] of [
+      [{ madeUp: true }, 'Invalid style spec: unknown field "madeUp"'],
+      [['hand-drawn', { madeUp: true }], 'Invalid style spec: unknown field "madeUp"'],
+      [{ colors: { accent: 'url(https://invalid.example)' } }, 'Invalid style spec: color token "accent" must be a safe non-fetching CSS color'],
+    ] as const) {
+      expect(validateSerializableRenderOptions({ style: style as RenderOptions['style'] })).toEqual([`render option "style" is invalid: ${refusal}`])
+      expect(() => renderMermaidSVG('flowchart LR\n  A --> B', { style: style as RenderOptions['style'] })).toThrow(refusal)
+    }
     expect(validateSerializableRenderOptions({ bg: 'url(https://invalid.example)' }))
       .toContain('render option "bg" must be a safe, non-fetching CSS paint')
     expect(validateSerializableRenderOptions({ font: 'Inter" onload="alert(1)' }))

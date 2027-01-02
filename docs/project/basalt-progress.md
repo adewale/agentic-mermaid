@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 2 January 2027, about 03:00 UTC, by the integrator (owner's
+Updated 2 January 2027, about 07:05 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -110,6 +110,18 @@ the remaining lanes merge and the gates are measured again on the final head.
   diagrams identical in SVG, ASCII, typed body, written source and verify; link
   safety, call orders, layouts and Code Mode unchanged. Small generated-input
   gaps left for a follow-up are listed at the end of round 105.
+- **Merged 2 January 2027, about 07:05 UTC (`basalt/one-admission-2`; fix of
+  decision 116's merge after CI machine 2's check; suite 22,575 tests, 0 fail;
+  digest unchanged; initial lazy gzip 8,044 B):** options and init directives
+  nested to the last permitted level draw on every entry (a family normalizer no
+  longer charges the caller for levels it adds, C4 included); every admitted copy
+  keeps the caller's field order; ASCII, PNG and Code Mode admit options through
+  the render's walk (Code Mode no longer JSON-clones them, and its verify returns
+  the library's result); a family's bad normalizer result is INTERNAL_ERROR/engine;
+  validate words a style refusal as the render does; verify refuses a null
+  mermaidConfig as the render does. CI machine 2: 540 values x 10 surfaces, depth
+  ladder 29 families x 13 entries, call orders, late reads (77,748) and caller
+  mutation (16,590) all clean; 657 real diagrams identical.
 - **Merged 2 January 2027, about 03:00 UTC (`basalt/one-admission`; decision
   116; review round 112; suite 22,570 tests, 0 fail on rerun (a first run
   under memory pressure reported 96 failures that did not reproduce); digest

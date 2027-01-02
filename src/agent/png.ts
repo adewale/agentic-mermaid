@@ -70,6 +70,7 @@ import { NodeResourceResolver } from '../node-resource-resolver.ts'
 import { verifyRegisteredEmbeddedFontResources } from './embedded-font-resources.ts'
 import { snapshotHostBackendPolicy, type HostBackendPolicy } from '../scene/backend.ts'
 import { snapshotTextMeasurementProfile, type TextMeasurementProfile } from '../text-measurement-profile.ts'
+import { admitEntryRenderOptions } from '../render-options-snapshot.ts'
 export type { PngFontWarning, PngRasterWarning } from '../shared/png-font-warnings.ts'
 export type { PngLegibilityWarning } from '../shared/png-legibility-warnings.ts'
 
@@ -655,6 +656,8 @@ function fallbackEntry({ file, earlier, earlierCallerFiles, source }: FallbackFi
   return entry
 }
 
+const PNG_EXECUTABLE_OPTIONS: readonly string[] = ['onWarning']
+
 /** Renders drawn while an entry was swept are retried this many times in all. */
 const MAX_RENDER_ATTEMPTS = 3
 
@@ -739,6 +742,9 @@ export function renderMermaidPNGWithReceiptForHost(
   // the SVG still declares its font-family preference via --font.
   const preparedInput = projection?.input ?? prepareRenderInput(input)
   const source = preparedInput.source
+  // The PNG entry reads its output options before the render contract reads
+  // the rest, so the caller's are admitted here, once, by the render's rule.
+  opts = admitEntryRenderOptions(opts, PNG_EXECUTABLE_OPTIONS)
   const onWarning = opts.onWarning
   if (onWarning !== undefined && typeof onWarning !== 'function') {
     throw new TypeError('PNG onWarning must be a function')
