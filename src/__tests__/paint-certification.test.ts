@@ -502,6 +502,23 @@ test.each(['ellipse', 'circle'] as const)('a supporting line proves a diagonal m
   expect(entering.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'edge', by: 'node' }))
 })
 
+// A horizontal dashboard arrow meets the circle on its upper-left arc.
+// The radius at (40,20) is (-40,-30). The marker viewport clips the round
+// join at x=40, whereas its bounding box would extend inside the circle.
+test('a clipped round arrow at an oblique circle port keeps the distinction between contact and entry', () => {
+  const marker = tipAnchoredArrow('arrow', { width: 8, height: 5 }, 'end', { fill: '#111', stroke: '#111', strokeWidth: '0.75', strokeLinejoin: 'round' })
+  const circle = marks.shape({ id: 'node', role: 'node', geometry: { kind: 'circle', cx: 80, cy: 50, r: 50 }, paint: { fill: '#fff', stroke: '#111', strokeWidth: '1.4' } })
+  const check = (inset: number, end: MarkerDescriptor = marker) => {
+    const arrow = marks.connector({ id: 'arrow-edge', role: 'edge', lineStyle: 'solid', endpoints: { from: 'outside', to: 'node' },
+      geometry: { kind: 'line', x1: 10, y1: 20, x2: 40 + inset, y2: 20 }, paint: { stroke: '#111', strokeWidth: '2' }, markers: { end } })
+    return certifyScenePaint(scene([arrow, circle]))
+  }
+  expect(check(0).status).toBe('passed')
+  for (const unsafe of [check(1), check(0, { ...marker, overflow: 'visible' })]) {
+    expect(unsafe.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'arrow-edge', by: 'node' }))
+  }
+})
+
 // UseCase's circle and cross ends against a later ellipse, met aslant: with
 // its near side at the endpoint the end is wholly outside and proved; centred
 // on the endpoint (as before a09184b44), the ellipse hides half of it.
