@@ -681,8 +681,8 @@ for (const useAscii of [false, true]) for (const direction of ['LR', 'TD'] as co
   })
 }
 
-// Every family's arrowheads take the theme's arrow colour (Use Case and
-// Event Modeling heads take the line colour until one is set), else a
+// Every family's arrowheads take the theme's arrow colour (Use Case, Event
+// Modeling and Ishikawa heads take the line colour until one is set), else a
 // relationship's own colour, and the terminal draws a head only where the
 // SVG's head puts colour down. Read from the SVG: the ink of every marker a
 // link names (its stroke, or a fill other than the page); from the terminal:
@@ -708,6 +708,9 @@ const familyHeadSources: Array<[string, string, boolean]> = [
   ['block', 'block-beta\na b\na --> b', false],
   ['architecture', 'architecture-beta\nservice a(server)[A]\nservice b(server)[B]\na:R --> L:b', false],
   ['C4', 'C4Context\nPerson(a, "A")\nSystem(b, "B")\nRel(a, b, "uses")', false],
+  // Ishikawa's terminal is a tree with no head; its SVG spine head follows
+  // the same rule as Use Case and Event Modeling.
+  ['Ishikawa', 'ishikawa\n  Slow release\n  Process\n    Manual checks', true],
 ]
 const familyHeadCases: Array<[string, string, boolean]> = [
   ...familyHeadSources.flatMap(([family, body, lineHeads]): Array<[string, string, boolean]> => [

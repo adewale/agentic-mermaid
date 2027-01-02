@@ -1055,9 +1055,9 @@ read **Breaking changes** before upgrading.
   SVG, ASCII and Unicode output is unchanged.
 
 - **`arrowheadColor` is the arrowhead colour in every family, and the
-  terminal draws a head only where the SVG does.** Use Case and Event
-  Modeling drew their heads in the line colour whatever `arrowheadColor`
-  said, so a transparent `arrowheadColor` left their SVG heads painted (and
+  terminal draws a head only where the SVG does.** Use Case, Event
+  Modeling and Ishikawa drew their SVG heads in the line colour whatever
+  `arrowheadColor` said (Ishikawa's terminal tree draws no head), so a transparent `arrowheadColor` left their SVG heads painted (and
   the terminal dropped them), and a transparent `lineColor` hid the SVG heads
   while the terminal drew them. Their heads now take the theme's arrow colour
   once one is set (`arrowheadColor`, or a theme's accent), else the line
@@ -1069,8 +1069,8 @@ read **Breaking changes** before upgrading.
   unchanged; three Use Case diagrams whose relationships are stroked by
   `style` or `classDef` now draw their heads in that colour, not the line
   grey (the geometry is unchanged). Under a built-in colour theme, which sets
-  an arrow colour, Use Case and Event Modeling heads take it, as Flowchart
-  heads do.
+  an arrow colour, Use Case, Event Modeling and Ishikawa heads take it, as
+  Flowchart heads do.
 
 - **`am render` and `am preview` replace an `--output` file whole or not at
   all, and report a refused write as the caller's.** The file was truncated and
