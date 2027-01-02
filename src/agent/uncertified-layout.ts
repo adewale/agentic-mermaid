@@ -45,12 +45,12 @@ function classMarkerCoverMarks(detail: string): { readonly id: string; readonly 
  * the receipts. */
 export function uncertifiedLayoutWarnings(geometry: UncertifiedLayoutReceipt | undefined, paintFailure: PaintLayoutCertification | undefined): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
-  const classes = new Map<string, { targets: Set<string>; details: string[] }>()
+  const classes = new Map<string, { targets: Set<string>; details: Set<string> }>()
   const add = (violation: string, targets: readonly string[], detail: string): void => {
-    const entry = classes.get(violation) ?? { targets: new Set<string>(), details: [] }
+    const entry = classes.get(violation) ?? { targets: new Set<string>(), details: new Set<string>() }
     classes.set(violation, entry)
     for (const target of targets) entry.targets.add(target)
-    if (!entry.details.includes(detail)) entry.details.push(detail)
+    entry.details.add(detail)
   }
   for (const violation of geometry?.violations ?? []) {
     if (violation.kind === 'groupBreaches' && violation.targets.length === 2) {
@@ -64,8 +64,8 @@ export function uncertifiedLayoutWarnings(geometry: UncertifiedLayoutReceipt | u
     if (DRAWABLE_PAINT_FAILURES.has(issue.code)) add(issue.code, [issue.id, issue.by].filter((id): id is string => id !== undefined), `${issue.id ?? 'scene'}: ${issue.message}`)
   }
   for (const [violation, { targets, details }] of classes) {
-    const shown = details.slice(0, MAX_MESSAGE_DETAILS).join('; ')
-    const more = details.length > MAX_MESSAGE_DETAILS ? `; and ${details.length - MAX_MESSAGE_DETAILS} more` : ''
+    const shown = [...details].slice(0, MAX_MESSAGE_DETAILS).join('; ')
+    const more = details.size > MAX_MESSAGE_DETAILS ? `; and ${details.size - MAX_MESSAGE_DETAILS} more` : ''
     warnings.push({ code: 'LAYOUT_UNCERTIFIED', violation, targets: [...targets].sort(), message: `Drawn without passing layout certification: ${shown}${more}` })
   }
   return warnings
