@@ -35,7 +35,7 @@ import type {
 } from '../shared/extension-identity.ts'
 import { BUILTIN_PALETTE_DEFINITIONS, type BuiltinPaletteDefinition } from '../palette-catalog.ts'
 import { assertStyleRegistryMutationAllowed, withStyleAdmission } from '../shared/declarative-style.ts'
-import { captureJsonConfig, formatJsonConfigAdmissionPath } from '../shared/json-config-admission.ts'
+import { captureJsonConfig, formatJsonConfigPath } from '../shared/json-config-admission.ts'
 import { BINDABLE_ROLE_STYLE_PROPERTIES } from './role-style-contract.ts'
 
 export {
@@ -167,7 +167,7 @@ export class StyleSpecError extends Error {
  * copy the registry and the render read; its problems name the field. */
 function admittedStyleData(value: unknown): { readonly copy: unknown; readonly problems: string[] } {
   const { problems, copy } = captureJsonConfig(value, { keep: true })
-  return { copy, problems: problems.map(problem => `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`) }
+  return { copy, problems: problems.map(problem => `${formatJsonConfigPath(problem.path)} ${problem.message}`) }
 }
 
 function validatedStyleSpecSnapshot(spec: StyleSpec): StyleSpec {

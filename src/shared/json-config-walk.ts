@@ -84,6 +84,34 @@ export interface JsonConfigAdmissionOptions {
    * recorded depth is the true one either way, so a caller who embeds
    * composed data is charged it. */
   readonly composed?: boolean
+  /** Where the value sits in what its caller wrote, when that is more than
+   * the value: an init directive's configuration is `init` in the directive
+   * `%%{init: ...}%%`, as frontmatter's is `config` and the render options'
+   * is `mermaidConfig`. Problems are named from there, and depth is counted
+   * from there (jsonConfigDepthProblem). */
+  readonly at?: readonly (string | number)[]
+}
+
+/** A JSON config path, written one way on every surface: `.key` for a key
+ * an identifier spells, `["key"]` for any other, `[index]` for an item,
+ * after `root` (`$`, or nothing for a render option's name). */
+export function formatJsonConfigPath(path: readonly (string | number)[], root: '$' | '' = '$'): string {
+  let result = root
+  for (const part of path) {
+    if (typeof part === 'number') result += `[${part}]`
+    else if (/^[A-Za-z_$][\w$]*$/.test(part)) result += result === '' ? part : `.${part}`
+    else result += `[${JSON.stringify(part)}]`
+  }
+  return result
+}
+
+/** The one definition of depth, for a value admitted and for source text
+ * scanned before it is parsed: a value's depth is the number of containers
+ * holding it in what its caller wrote (the root is 0), and a value deeper
+ * than the limit is refused, named by its own path. */
+export function jsonConfigDepthProblem(depth: number, path: readonly (string | number)[]): JsonConfigAdmissionProblem | undefined {
+  const { maxDepth } = JSON_CONFIG_ADMISSION_LIMITS
+  return depth > maxDepth ? { code: 'JSON_DEPTH_LIMIT', path, message: `exceeds maximum nesting depth ${maxDepth}` } : undefined
 }
 
 export function isForbiddenJsonConfigKey(key: string): boolean {
@@ -171,6 +199,8 @@ export function thrownReason(thrown: unknown): string {
   return 'a value whose text cannot be read'
 }
 
+const emptyPath: readonly (string | number)[] = []
+
 /**
  * The one admission walk, under the shared budget. Without `copying` it
  * only reports; with it, it also builds the copy, each value in the slot
@@ -181,10 +211,11 @@ export function thrownReason(thrown: unknown): string {
  */
 function walkJsonConfig(
   value: unknown,
-  initialPath: readonly (string | number)[],
   options: JsonConfigAdmissionOptions,
   copying: boolean,
 ): JsonConfigCapture {
+  const initialPath = options.at ?? []
+  const rootDepth = initialPath.length
   const limits = JSON_CONFIG_ADMISSION_LIMITS
   const maxTextCharacters = Math.min(options.maxAggregateTextCharacters ?? limits.maxAggregateTextCharacters, limits.maxAggregateTextCharacters)
   const problems: JsonConfigAdmissionProblem[] = []
@@ -283,13 +314,14 @@ function walkJsonConfig(
     depth: number,
     parent: object | undefined,
   ): void => {
-    if ((typeof child === 'object' && child !== null) || (depth === 0 && anyRoot && typeof child === 'function')) {
+    if ((typeof child === 'object' && child !== null) || (depth === rootDepth && anyRoot && typeof child === 'function')) {
       if (typeof key === 'string') place(parent, key, undefined)
       stack.push({ kind: 'visit', value: child, within, key, depth, parent })
       return
     }
-    if (depth > limits.maxDepth) {
-      addProblem('JSON_DEPTH_LIMIT', pathOf(within, key), `exceeds maximum nesting depth ${limits.maxDepth}`, true)
+    const tooDeep = jsonConfigDepthProblem(depth, emptyPath)
+    if (tooDeep) {
+      addProblem(tooDeep.code, pathOf(within, key), tooDeep.message, true)
       return
     }
     if (depth > deepest) deepest = depth
@@ -363,7 +395,7 @@ function walkJsonConfig(
   const visitRecord = (frame: VisitFrame, current: object, path: Path, exit: ExitFrame): boolean => {
     let keys: string[]
     try {
-      if (!(frame.depth === 0 && anyRoot) && !isJsonRecord(current)) {
+      if (!(frame.depth === rootDepth && anyRoot) && !isJsonRecord(current)) {
         addProblem('JSON_NON_PLAIN_OBJECT', path, 'must be a plain JSON object')
         return false
       }
@@ -377,7 +409,7 @@ function walkJsonConfig(
       return false
     }
     const copy = frame.parent ? {} : undefined
-    const take = frame.depth === 0 ? options.take : undefined
+    const take = frame.depth === rootDepth ? options.take : undefined
     const first = open(frame, exit, copy)
     for (const key of keys) {
       if (stopped) break
@@ -397,7 +429,7 @@ function walkJsonConfig(
     return close(first)
   }
 
-  admitValue(value, undefined, 'root', 0, copying ? holder : undefined)
+  admitValue(value, undefined, 'root', rootDepth, copying ? holder : undefined)
   while (stack.length > 0 && !stopped) {
     const frame = stack.pop()!
     if (frame.kind === 'exit') {
@@ -435,8 +467,9 @@ function walkJsonConfig(
     }
 
     const path = pathOf(frame.within, frame.key)
-    if (frame.depth > limits.maxDepth) {
-      addProblem('JSON_DEPTH_LIMIT', path, `exceeds maximum nesting depth ${limits.maxDepth}`, true)
+    const tooDeep = jsonConfigDepthProblem(frame.depth, emptyPath)
+    if (tooDeep) {
+      addProblem(tooDeep.code, path, tooDeep.message, true)
       continue
     }
     if (frame.depth > deepest) deepest = frame.depth
@@ -475,10 +508,9 @@ function walkJsonConfig(
  */
 export function validateJsonConfigAdmission(
   value: unknown,
-  initialPath: readonly (string | number)[] = [],
   options: JsonConfigAdmissionOptions = {},
 ): JsonConfigAdmissionProblem[] {
-  return walkJsonConfig(value, initialPath, options, false).problems as JsonConfigAdmissionProblem[]
+  return walkJsonConfig(value, options, false).problems as JsonConfigAdmissionProblem[]
 }
 
 /** Admit `value`: its problems, and its deep-frozen copy, which is whole
@@ -486,7 +518,6 @@ export function validateJsonConfigAdmission(
 export function captureJsonConfig(
   value: unknown,
   options: JsonConfigAdmissionOptions = {},
-  initialPath: readonly (string | number)[] = [],
 ): JsonConfigCapture {
-  return walkJsonConfig(value, initialPath, options, true)
+  return walkJsonConfig(value, options, true)
 }

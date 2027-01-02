@@ -53,7 +53,7 @@ import {
   admittedJsonConfigTotals,
   captureJsonConfig,
   JSON_CONFIG_ADMISSION_LIMITS,
-  formatJsonConfigAdmissionPath,
+  formatJsonConfigPath,
   JsonConfigAdmissionError,
   thrownReason,
   limitJsonConfigDiagnostics,
@@ -1100,7 +1100,7 @@ function applyFamilyRequestNormalization(
     // The family's code returned it, so the failure is the engine's, not the
     // caller's configuration: a TypeError, as the normalizer's other refusals.
     throw new TypeError(`Family "${family.id}" request normalizer returned invalid data: ${problems.map(problem =>
-      `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`).join('; ')}`)
+      `${formatJsonConfigPath(problem.path)} ${problem.message}`).join('; ')}`)
   }
   if (!isPlainRecord(admitted)) {
     throw new TypeError(`Family "${family.id}" request normalizer must return a plain object`)

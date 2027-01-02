@@ -1060,8 +1060,14 @@ read **Breaking changes** before upgrading.
   `%%{init}%%` directive nested to the last permitted level (64) draw on every
   entry and in every family. One level deeper, options are refused with a
   `RenderConfigError` and a directive with a `JsonConfigAdmissionError`, each
-  naming the deepest value's path (a directive's is its own, such as
-  `$.themeVariables.x…`, where it was `$`); `validateSerializableRenderOptions`
+  naming the first value too deep (a directive's path is its own, such as
+  `$.init.themeVariables.x…`, where it was `$`). Depth is counted one way, from
+  the field that holds the configuration (`mermaidConfig` in the options,
+  `init` or `initialize` in the directive, `config` in frontmatter), so the
+  same configuration is refused at the same level from each; before, a
+  directive took one level more than the options. Paths are written one way:
+  `.key` for a key an identifier spells and `["key"]` for any other (an option
+  was written `.a:b`). `validateSerializableRenderOptions`
   gives the options' problem and `verifyMermaid` reports either as
   `RENDER_FAILED` with origin `config`. Before, a Flowchart, Class, State or
   C4 render refused them one level early and blamed the engine
