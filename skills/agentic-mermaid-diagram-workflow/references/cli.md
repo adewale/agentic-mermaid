@@ -65,7 +65,8 @@ the system's `details.reason` (for example `ENOSPC`). SIGINT, SIGTERM or SIGHUP
 arriving while FILE is being written takes effect once FILE is replaced or left
 as it was. SIGKILL cannot wait: one sent at that moment can leave a hidden
 `.am-<pid>-<hex>.tmp` beside FILE (the old FILE is intact), which is safe to
-delete.
+delete. Input and output paths a shell gives for `<(…)` and `>(…)`
+(`/dev/fd/N`) work as any other path.
 
 Commands that lay out a diagram (`render`, `verify`, `mutate`, `describe`,
 `preview`, `render-markdown`) stop after 120 s by default; pass `--timeout

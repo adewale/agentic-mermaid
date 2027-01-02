@@ -369,6 +369,15 @@ describe('--output publication', () => {
     await writer.exited
     expect({ destination: readFileSync(output, 'utf8') === svg, entries: readdirSync(dir) }).toEqual({ destination: true, entries: ['out.svg'] })
   }, 60_000)
+
+  test.skipIf(process.platform === 'win32')('an input and an output named by descriptor (/dev/fd/N) mean the same under the deadline supervisor', () => {
+    const file = temp.file('by-descriptor.mmd', 'flowchart TD\nA --> B\n')
+    const output = join(temp.dir('am-descriptor-'), 'out.txt')
+    const result = spawnSync('bash', ['-c', 'exec "$@" 7>"$OUT" 8<"$IN"', '--', process.execPath, AM_ENTRY, 'render', '/dev/fd/8', '--format', 'ascii', '--output', '/dev/fd/7'],
+      { encoding: 'utf8', timeout: 30_000, env: { ...process.env, OUT: output, IN: file } })
+    expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' })
+    expect(readFileSync(output, 'utf8')).toBe(am(['render', file, '--format', 'ascii', '--timeout', '0']).stdout)
+  })
 })
 
 describe('command positional arity', () => {

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { fstatSync } from 'node:fs'
 import { constants } from 'node:os'
 import { createSettlement } from '../shared/settlement.ts'
 import { EXIT_INTERNAL, EXIT_TIMEOUT } from './exit-codes.ts'
@@ -47,6 +48,28 @@ export function cliDeadlineMs(command: string, timeout: string | undefined, watc
  * signal until the file is whole or left as it was (output-file.ts). */
 const DEADLINE_KILL_GRACE_MS = 2000
 
+/** The highest descriptor a path argument may name and the child inherit. */
+const MAX_NAMED_DESCRIPTOR = 255
+
+/** Descriptors the arguments name by path (`/dev/fd/N`, `/proc/self/fd/N`,
+ * as a shell's `<(…)` and `>(…)` give). The child inherits each at the same
+ * number, so the path names the same file there; Bun's spawn closes every
+ * descriptor past stderr it is not given. One this process does not have
+ * open is left out, and the child reports the path as it finds it. */
+export function namedDescriptors(argv: readonly string[]): number[] {
+  const found = new Set<number>()
+  for (const arg of argv) {
+    const match = /(?:^|=)\/(?:dev|proc\/self)\/fd\/(\d+)$/.exec(arg)
+    const fd = match ? Number(match[1]) : Number.NaN
+    if (!(fd > 2 && fd <= MAX_NAMED_DESCRIPTOR)) continue
+    try {
+      fstatSync(fd)
+      found.add(fd)
+    } catch { /* not open here */ }
+  }
+  return [...found].sort((a, b) => a - b)
+}
+
 /** The child process the deadline supervisor needs: its piped stdout, its
  * end, and a way to stop it. */
 export interface DeadlineChild {
@@ -58,7 +81,7 @@ export interface DeadlineChild {
 
 /** What the supervisor touches outside itself, injectable for tests. */
 export interface DeadlineHost {
-  spawn(command: string, args: string[], options: { stdio: ['inherit', 'pipe', 'inherit']; env: NodeJS.ProcessEnv }): DeadlineChild
+  spawn(command: string, args: string[], options: { stdio: ['inherit', 'pipe', 'inherit', ...Array<'ignore' | number>]; env: NodeJS.ProcessEnv }): DeadlineChild
   setTimeout(callback: () => void, ms: number): unknown
   clearTimeout(timer: unknown): void
   stdout: { readonly isTTY?: boolean; write(data: string | Uint8Array, callback?: () => void): unknown }
@@ -104,7 +127,9 @@ export function runCliWithDeadline(argv: readonly string[], command: string, tim
       const env: NodeJS.ProcessEnv = { ...process.env, [CLI_DEADLINE_CHILD_ENV]: '1' }
       if (host.stdout.isTTY) env[CLI_STDOUT_TTY_ENV] = '1'
       else delete env[CLI_STDOUT_TTY_ENV]
-      child = host.spawn(process.execPath, [...entry, ...argv], { stdio: ['inherit', 'pipe', 'inherit'], env })
+      const named = namedDescriptors(argv)
+      const inherited = Array.from({ length: named.length ? named.at(-1)! - 2 : 0 }, (_, index) => named.includes(index + 3) ? index + 3 : 'ignore' as const)
+      child = host.spawn(process.execPath, [...entry, ...argv], { stdio: ['inherit', 'pipe', 'inherit', ...inherited], env })
     } catch (error) {
       startFailure(error)
       return
