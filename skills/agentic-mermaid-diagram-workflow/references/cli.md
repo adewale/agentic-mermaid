@@ -63,9 +63,10 @@ write the environment refuses (missing directory, permissions, a full disk)
 fails with `OUTPUT_WRITE_FAILED`, exit 2; `--json` carries `details.path` and
 the system's `details.reason` (for example `ENOSPC`). SIGINT, SIGTERM or SIGHUP
 sent to the command (to `am`, or to its process group) while it lays out stops
-it with FILE untouched; once FILE is being written, the write finishes and the
-command reports it, so the exit status says what became of FILE (`--watch`
-stops after the write). The command does not exit while any part of it can
+it with FILE untouched; once FILE is being written, the write finishes, the
+command reports it (`--json` says `ok: true` for the settled FILE) and then
+ends by that signal, so a shell loop around it stops as it would for a command
+stopped in layout (`--watch` stops after the write). The command does not exit while any part of it can
 still write FILE. SIGKILL cannot wait: one sent during the write can leave a
 hidden `.am-<pid>-<hex>.tmp` beside FILE (the old FILE is intact), which is
 safe to delete; a SIGKILL to `am` itself leaves the layout running to its end.
@@ -75,7 +76,7 @@ as any other path.
 Commands that lay out a diagram (`render`, `verify`, `mutate`, `describe`,
 `preview`, `render-markdown`) stop after 120 s by default; pass `--timeout
 <seconds>` to change it or `--timeout 0` for no limit. At the deadline the
-layout is sent SIGTERM, then SIGKILL if it has not ended 2 s later: exit 124
+layout is stopped, then killed if it has not ended 2 s later: exit 124
 `RENDER_TIMEOUT` means FILE was left as it was, and a write that finished
 inside those 2 s is reported as the success it is. `--watch` and `batch` take
 no deadline.

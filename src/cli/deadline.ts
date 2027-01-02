@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { fstatSync } from 'node:fs'
-import { removeAbandonedSiblings } from './output-file.ts'
+import { DEADLINE_STOP_SIGNAL, removeAbandonedSiblings } from './output-file.ts'
 import { constants } from 'node:os'
 import { createSettlement } from '../shared/settlement.ts'
 import { EXIT_INTERNAL, EXIT_TIMEOUT } from './exit-codes.ts'
@@ -157,6 +157,7 @@ export function runCliWithDeadline(argv: readonly string[], command: string, tim
       host.stderr.write(`${message}\n`)
       outcome.finish({ stdout: [], code: EXIT_INTERNAL, failure: message })
     }
+    const stoppedBy = (signal: NodeJS.Signals) => `am ${command} was stopped by the caller's ${signal} and wrote no result`
     const timeoutMessage = `am ${command} exceeded its ${timeoutMs / 1000}s deadline and was stopped; raise --timeout, or pass --timeout 0 for no limit`
     const finishTimeout = () => {
       if (!outcome.pending) return
@@ -181,9 +182,9 @@ export function runCliWithDeadline(argv: readonly string[], command: string, tim
     const spawned = child
     const stdout: Uint8Array[] = []
     spawned.stdout?.on('data', chunk => { if (outcome.pending) stdout.push(chunk) })
-    // Stop the child once, with SIGTERM at the deadline or the signal this
-    // process received; kill it if it has not ended by the grace, and stop
-    // waiting for it a grace later.
+    // Stop the child once, with DEADLINE_STOP_SIGNAL at the deadline or the
+    // signal this process received; kill it if it has not ended by the grace,
+    // and stop waiting for it a grace later.
     const graces: unknown[] = []
     function stop(reason: 'deadline' | NodeJS.Signals): void {
       if (!outcome.pending || stopped) return
@@ -191,13 +192,13 @@ export function runCliWithDeadline(argv: readonly string[], command: string, tim
       if (child) kill()
     }
     function kill(): void {
-      child!.kill(stopped === 'deadline' ? 'SIGTERM' : stopped!)
+      child!.kill(stopped === 'deadline' ? DEADLINE_STOP_SIGNAL : stopped!)
       graces.push(host.setTimeout(() => {
         child!.kill('SIGKILL')
         graces.push(host.setTimeout(() => {
           if (stopped === 'deadline') return finishTimeout()
           raise = stopped as NodeJS.Signals
-          outcome.finish({ stdout: [], code: 128 + (constants.signals[raise] ?? 0), failure: `am ${command} was stopped by ${raise}` })
+          outcome.finish({ stdout: [], code: 128 + (constants.signals[raise] ?? 0), failure: stoppedBy(raise) })
         }, STOP_GRACE_MS))
       }, STOP_GRACE_MS))
     }
@@ -209,7 +210,12 @@ export function runCliWithDeadline(argv: readonly string[], command: string, tim
       // A child that ended by a signal may have left a sibling of its output.
       if (signal && output && spawned.pid !== undefined) removeAbandonedSiblings(output, spawned.pid)
       if (code === null && stopped === 'deadline') return finishTimeout()
-      if (code === null && signal && stopped && stopped !== 'deadline') raise = stopped
+      if (code === null && signal && stopped && stopped !== 'deadline') {
+        // Ended after the caller's signal (by it, or killed at the grace):
+        // this process ends by that signal too.
+        raise = stopped
+        return outcome.finish({ stdout, code: 128 + (constants.signals[raise] ?? 0), failure: stoppedBy(raise) })
+      }
       const status = code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : EXIT_INTERNAL)
       outcome.finish({ stdout, code: status, failure: status === 0 ? undefined : `am ${command} ended with status ${status} and wrote no result` })
     })

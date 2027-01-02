@@ -89,22 +89,44 @@ function publish(path: string, data: string | Uint8Array, hold: OutputSignalHold
  * beside the destination. Once a sibling is made one is held: the
  * publication finishes (the new file renamed into place, or the sibling
  * removed and the old file kept). A single-shot command then runs to its end
- * (a few writes to stdout), so its status and report say what became of the
- * file; a deadline supervisor waits for it. `--watch` releases the signal as
- * soon as the publication has finished, and it takes effect. SIGKILL cannot
- * be held; it can leave a hidden `.am-<pid>-<hex>.tmp` (abandonedSiblings). */
+ * (a few writes to stdout), so its report says what became of the file, and
+ * is then ended by the signal, so a shell loop around it stops. `--watch`
+ * releases the signal as soon as the publication has finished. SIGKILL
+ * cannot be held; it can leave a hidden `.am-<pid>-<hex>.tmp`
+ * (removeAbandonedSiblings). */
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+
+/** The signal the deadline supervisor stops its child with. It is not a
+ * caller's stop: a child in layout ends by it at once, and a child that
+ * holds it through its write finishes and exits as it would have, so the
+ * supervisor reports the write. */
+export const DEADLINE_STOP_SIGNAL = 'SIGUSR2'
 
 /** How long a held stop signal waits: the publication, or the process. */
 export type OutputSignalHold = 'publication' | 'process'
 
-let heldForProcess = false
-const holdForProcess = () => {}
+let heldUntilExit = false
+
+/** Hold stop signals until the command has finished and its output has
+ * drained, then end by the first one held. `beforeExit` comes once the event
+ * loop is empty, which can be before a signal that arrived during the
+ * synchronous command is dispatched; a turn later it has been. */
+function holdUntilExit(): void {
+  if (heldUntilExit) return
+  heldUntilExit = true
+  let received: NodeJS.Signals | undefined
+  const held = (signal: NodeJS.Signals) => { received ??= signal }
+  const signals = [...STOP_SIGNALS, DEADLINE_STOP_SIGNAL] as const
+  for (const signal of signals) process.on(signal, held)
+  process.once('beforeExit', () => setImmediate(() => {
+    for (const signal of signals) process.off(signal, held)
+    if (received && received !== DEADLINE_STOP_SIGNAL && process.listenerCount(received) === 0) process.kill(process.pid, received)
+  }))
+}
 
 function holdStopSignals(hold: OutputSignalHold): () => void {
   if (hold === 'process') {
-    if (!heldForProcess) for (const signal of STOP_SIGNALS) process.on(signal, holdForProcess)
-    heldForProcess = true
+    holdUntilExit()
     return () => {}
   }
   let received: NodeJS.Signals | undefined

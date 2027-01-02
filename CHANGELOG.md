@@ -1069,10 +1069,12 @@ read **Breaking changes** before upgrading.
   `--output` with more than one input, which wrote nothing and exited 0, is
   now refused (exit 2). SIGINT, SIGTERM or SIGHUP to `am` or its process
   group during layout stops the command with the file untouched; during the
-  write, the write finishes and the command reports it, instead of leaving a
-  hidden sibling beside the file or replacing it after the command exited
-  (SIGKILL still can leave the sibling). The `--timeout` deadline sends
-  SIGTERM, then SIGKILL 2 s later; `RENDER_TIMEOUT` now always means the file
+  write, the write finishes, the command reports it and then ends by that
+  signal (so a shell loop stops), instead of leaving a hidden sibling beside
+  the file or replacing it after the command exited (SIGKILL still can leave
+  the sibling). A command the caller's signal stopped before it wrote a
+  result says so with `--json` (it said "ended with status 137"). The
+  `--timeout` deadline stops the layout, then kills it 2 s later; `RENDER_TIMEOUT` now always means the file
   was left as it was. `/dev/fd/N` input and output paths (a shell's `<(…)`
   and `>(…)`) failed with ENOENT on Bun and the standalone binary, whose
   deadline child did not have the descriptor; it now inherits any descriptor

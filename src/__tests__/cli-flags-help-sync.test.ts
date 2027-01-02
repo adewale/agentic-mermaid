@@ -16,6 +16,7 @@ import { parseFlagsBlock } from './helpers/cli-flag-parsing.ts'
 import { captureCli, captureCliAsync } from './helpers/cli-capture.ts'
 import { runAmCli } from '../cli/run-entrypoint.ts'
 import { CLI_STDOUT_TTY_ENV, runCliWithDeadline, type DeadlineHost } from '../cli/deadline.ts'
+import { DEADLINE_STOP_SIGNAL } from '../cli/output-file.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
 
 const temp = useTempDirs('am-flags-')
@@ -180,9 +181,9 @@ describe('--timeout deadline', () => {
   // The outcome follows the child: one that ends by itself at the deadline
   // (it was finishing its --output) reports its own result; one the
   // deadline's signal ends reports RENDER_TIMEOUT.
-  test.each([[{ code: 0, signal: null }, 0, '{"ok":true}\n'], [{ code: null, signal: 'SIGTERM' }, 124, 'RENDER_TIMEOUT']] as const)('a child stopped at the deadline that ends with %j reports exit %d', async (end, status, written) => {
+  test.each([[{ code: 0, signal: null }, 0, '{"ok":true}\n'], [{ code: null, signal: DEADLINE_STOP_SIGNAL }, 124, 'RENDER_TIMEOUT']] as const)('a child stopped at the deadline that ends with %j reports exit %d', async (end, status, written) => {
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), kill: (signal: NodeJS.Signals) => {
-      if (signal !== 'SIGTERM') return true
+      if (signal !== DEADLINE_STOP_SIGNAL) return true
       if (end.code === 0) child.stdout.emit('data', Buffer.from('{"ok":true}\n'))
       queueMicrotask(() => child.emit('close', end.code, end.signal))
       return true
@@ -197,6 +198,31 @@ describe('--timeout deadline', () => {
     timers[0]!() // the deadline
     expect(await result).toBe(status)
     expect(out.join('')).toContain(written)
+  })
+
+  // A child the caller's signal stopped that wrote nothing (here killed at
+  // the grace, status 137) is reported as stopped by that signal, and this
+  // process ends by it; before, the report said "ended with status 137".
+  test('a child the caller stopped and the grace killed is reported as stopped by the caller', async () => {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), kill: (signal: NodeJS.Signals) => {
+      if (signal === 'SIGKILL') queueMicrotask(() => child.emit('close', null, 'SIGKILL'))
+      return true
+    } })
+    const timers: Array<() => void> = [], out: string[] = [], raised: NodeJS.Signals[] = []
+    let forward: ((signal: NodeJS.Signals) => void) | undefined
+    const host: DeadlineHost = {
+      spawn: () => child,
+      setTimeout: callback => { timers.push(callback); return timers.length - 1 }, clearTimeout: () => {},
+      stdout: { write: (data, callback) => { out.push(String(data)); callback?.() } }, stderr: { write: data => out.push(data) },
+      signals: { on: (signal, listener) => { if (signal === 'SIGTERM') forward = listener }, off: () => {}, raise: signal => raised.push(signal) },
+    }
+    const result = runCliWithDeadline(['render', 'x.mmd', '--json'], 'render', 60_000, true, host)
+    forward!('SIGTERM')
+    timers.at(-1)!() // the grace: SIGKILL
+    expect({ status: await result, raised, report: JSON.parse(out.join('')) }).toEqual({
+      status: 143, raised: ['SIGTERM'],
+      report: { ok: false, error: { code: 'INTERNAL', message: "am render was stopped by the caller's SIGTERM and wrote no result" } },
+    })
   })
 
   test.each([true, false])('the supervised child learns whether the terminal is its stdout (%p)', async isTTY => {
@@ -390,7 +416,8 @@ describe('--output publication', () => {
 
   // A SIGTERM sent to the writer while it is held at its rename (its sibling
   // names its pid) is held until the file is published, then ends the
-  // process; without the hold the process ended there and left the sibling.
+  // process by that signal; without the hold the process ended there and
+  // left the sibling, and with a hold that swallowed it the process exited 0.
   test.skipIf(!traced)('a SIGTERM while the output is being published leaves a complete file and no sibling', async () => {
     const file = temp.file('signalled.mmd', 'flowchart TD\nA --> B\n')
     const svg = am(['render', file, '--timeout', '0']).stdout
@@ -406,13 +433,15 @@ describe('--output publication', () => {
     expect(Number.isInteger(pid)).toBe(true)
     process.kill(pid, 'SIGTERM')
     await writer.exited
-    expect({ destination: readFileSync(output, 'utf8') === svg, entries: readdirSync(dir) }).toEqual({ destination: true, entries: ['out.svg'] })
+    expect({ signal: writer.signalCode, destination: readFileSync(output, 'utf8') === svg, entries: readdirSync(dir) }).toEqual({ signal: 'SIGTERM', destination: true, entries: ['out.svg'] })
   }, 60_000)
 
   // The supervisor (the process the caller started) is signalled while its
   // child is held at its rename: it passes the signal on and waits, so when
   // it has ended the file is settled. Before, it ended at once and the child
-  // renamed the file after the command had exited.
+  // renamed the file after the command had exited. The child then ends by
+  // the signal, and so does the command, so a shell stops (bash stops a loop
+  // only for a command that died by SIGINT, not for one that exits 130).
   test.skipIf(!traced)('a stop signal to the supervisor mid-write ends the command only once the file is settled', async () => {
     const file = temp.file('parent-signalled.mmd', 'flowchart TD\nA --> B\n')
     const svg = am(['render', file, '--timeout', '0']).stdout
@@ -431,7 +460,26 @@ describe('--output publication', () => {
     while (alive(supervisor) && Date.now() < deadline) await Bun.sleep(5)
     expect({ supervisor: alive(supervisor), child: alive(child), destination: readFileSync(output, 'utf8') === svg, entries: readdirSync(dir) }).toEqual({ supervisor: false, child: false, destination: true, entries: ['out.svg'] })
     // The child finished the command, so the command reports the write.
-    expect({ status: await command.exited, ok: JSON.parse(await new Response(command.stdout).text()).ok }).toEqual({ status: 0, ok: true })
+    await command.exited
+    expect({ signal: command.signalCode, ok: JSON.parse(await new Response(command.stdout).text()).ok }).toEqual({ signal: 'SIGTERM', ok: true })
+  }, 60_000)
+
+  // One Ctrl-C (SIGINT to the foreground process group) while the first of a
+  // loop's renders is held in its write: that file is settled and the loop
+  // stops there. Before, the held signal was swallowed, every later render
+  // ran and the shell exited 0.
+  test.skipIf(!traced || !Bun.which('setsid'))('a Ctrl-C during a held write stops a shell loop of renders', async () => {
+    const file = temp.file('loop.mmd', 'flowchart TD\nA --> B\n')
+    const svg = am(['render', file, '--timeout', '0']).stdout
+    const dir = temp.dir('am-loop-')
+    const loop = 'for i in 0 1 2 3; do if [ $i = 0 ]; then strace -f -qq -o /dev/null -e trace=rename,renameat,renameat2 -e inject=rename,renameat,renameat2:delay_enter=2000000 "$@" "$DIR/l$i.svg"; else "$@" "$DIR/l$i.svg"; fi; done'
+    const shell = Bun.spawn(['setsid', 'bash', '-c', loop, '--', process.execPath, AM_ENTRY, 'render', file, '--output'],
+      { stdout: 'ignore', stderr: 'ignore', env: { ...process.env, DIR: dir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' } })
+    const deadline = Date.now() + 20_000
+    while (!readdirSync(dir).some(name => name.endsWith('.tmp')) && shell.exitCode === null && Date.now() < deadline) await Bun.sleep(10)
+    process.kill(-shell.pid, 'SIGINT')
+    await shell.exited
+    expect({ signal: shell.signalCode, first: readFileSync(join(dir, 'l0.svg'), 'utf8') === svg, entries: readdirSync(dir) }).toEqual({ signal: 'SIGINT', first: true, entries: ['l0.svg'] })
   }, 60_000)
 
   test.skipIf(process.platform !== 'linux')('a stop signal to the supervisor during layout stops the child and leaves the output untouched', async () => {
@@ -454,7 +502,7 @@ describe('--output publication', () => {
   }, 60_000)
 
   // A deadline that falls while the child is held in its write: the child
-  // holds the deadline's SIGTERM and is killed after the grace, so the
+  // holds the deadline's signal and is killed after the grace, so the
   // command times out; the file is the old one and the killed child's sibling
   // is removed. (Had the write finished inside the grace, the command would
   // report it: the supervisor rows under --timeout deadline.)
