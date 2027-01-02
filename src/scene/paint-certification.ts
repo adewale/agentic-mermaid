@@ -540,7 +540,7 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
     }
     visitText(textInk)
   }
-  type MarkerTarget = { primitive: ScenePaintPrimitive; position: 'start' | 'mid' | 'end'; clipped?: Rectangle; pieces?: () => readonly MarkerPaintPiece[] | undefined; anchor: ScenePoint; repaint: string; bounds: Rectangle; hull?: readonly ScenePoint[]; padding?: number; symbolBand?: number; witnesses?: readonly ScenePoint[]; actualInk: boolean; strokeProof: () => MarkerPolygonProof | undefined; paintIdentity?: string; semantic: boolean; mayFill: boolean }
+  type MarkerTarget = { primitive: ScenePaintPrimitive; position: 'start' | 'mid' | 'end'; clipped?: Rectangle; pieces?: (surface: Surface) => readonly MarkerPaintPiece[] | undefined; anchor: ScenePoint; repaint: string; bounds: Rectangle; hull?: readonly ScenePoint[]; padding?: number; symbolBand?: number; witnesses?: readonly ScenePoint[]; actualInk: boolean; strokeProof: () => MarkerPolygonProof | undefined; paintIdentity?: string; semantic: boolean; mayFill: boolean }
   const lastMarkers = new Map<string, MarkerTarget>()
   let markerColor: ReturnType<typeof createInlineColorAttributeResolver> | undefined
   const resolveMarkerColor = (value: string): string | undefined => (markerColor ??= createInlineColorAttributeResolver())(value, scene.colors)
@@ -596,9 +596,9 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       const attached = connector?.kind === 'connector' && endpointRelation(connector, surface.primitive.owner) === 'attached'
       if (outsideFilledBody(surface, target.bounds, attached, target.hull, target.padding, work, target.witnesses, target.anchor, false, target.symbolBand)) continue
       if (target.clipped && outsideFilledBody(surface, target.clipped, attached, undefined, 0, work, target.witnesses, target.anchor, true, target.symbolBand)) continue
-      // The clipped marker's exact paint pieces, each a convex polygon with
-      // no further padding: a miter spike its viewport cuts off is no ink.
-      const pieces = target.pieces?.()
+      // The clipped marker's paint pieces or a convex cover, each already
+      // including its stroke. A spike its viewport cuts off is no ink.
+      const pieces = target.pieces?.(surface)
       if (pieces?.length && pieces.every(piece => piece.kind === 'polygon' && outsideFilledBody(surface, pointBounds(piece.points), attached, piece.points, 0, work, target.witnesses, target.anchor, true, target.symbolBand))) continue
       potentialOcclusion(target.primitive.id, surface.primitive.id, 'Later filled artwork overlaps an endpoint marker; its exact ink intersection is unverified')
     }
