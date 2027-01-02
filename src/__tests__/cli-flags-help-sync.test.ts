@@ -304,6 +304,23 @@ describe('--output publication', () => {
     expect({ uid: after.uid, gid: after.gid, mode: after.mode & 0o7777, svg: readFileSync(output, 'utf8').startsWith('<svg') }).toEqual({ uid: process.getuid!(), gid, mode: 0o640, svg: true })
   })
 
+  // A user namespace (a rootless container) maps only some owners; a file
+  // whose owner it does not map is writable but cannot be given to a new
+  // file (EINVAL). Needs root to hand the file to that owner, and unshare.
+  const namespaced = process.platform === 'linux' && process.getuid?.() === 0 && spawnSync('unshare', ['-U', '-r', 'true']).status === 0
+  test.skipIf(!namespaced)('a file whose owner the user namespace does not map is written in place', () => {
+    const file = temp.file('unmapped.mmd', 'flowchart TD\nA --> B\n')
+    const dir = temp.dir('am-unmapped-')
+    const output = join(dir, 'out.svg')
+    writeFileSync(output, 'previous output\n')
+    chownSync(output, 1234, 1234)
+    chmodSync(output, 0o666)
+    const result = spawnSync('unshare', ['-U', '-r', process.execPath, AM_ENTRY, 'render', file, '--output', output, '--timeout', '0'], { encoding: 'utf8', timeout: 30_000 })
+    expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' })
+    const after = statSync(output)
+    expect({ uid: after.uid, gid: after.gid, svg: readFileSync(output, 'utf8').startsWith('<svg'), entries: readdirSync(dir) }).toEqual({ uid: 1234, gid: 1234, svg: true, entries: ['out.svg'] })
+  })
+
   test('an output name the directory accepts is published whatever its length', () => {
     const file = temp.file('long-name.mmd', 'flowchart TD\nA --> B\n')
     const dir = temp.dir('am-long-')

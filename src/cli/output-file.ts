@@ -120,14 +120,15 @@ function publishBySibling(path: string, destination: string, existing: Stats | u
   try {
     try {
       // The replacement carries the file's owner, group and mode (chown
-      // first: it may clear set-id bits). A caller that may not give it that
-      // owner or group writes the file in place instead. Extended attributes
-      // and ACLs are not carried; the CLI reference says so.
+      // first: it may clear set-id bits). A caller that cannot give it that
+      // owner or group (EPERM; EINVAL for an owner a user namespace does not
+      // map; a file system without owners) writes the file in place instead.
+      // Extended attributes and ACLs are not carried; the CLI reference says
+      // so.
       if (existing && process.platform !== 'win32') {
         try {
           fchownSync(fd, existing.uid, existing.gid)
-        } catch (error) {
-          if (errorCode(error) !== 'EPERM') throw error
+        } catch {
           closeSync(fd)
           fd = -1
           rmSync(temporary, { force: true })
