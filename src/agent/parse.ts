@@ -431,7 +431,7 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
         diagram = { ...diagram, body: { kind: 'opaque', family: kind, source: opaqueSource } }
       }
     }
-    markDroppedComments(diagram, source, plugin.statementEnds, plugin.statementGroups)
+    markDroppedComments(diagram, source, plugin.statementEnds, plugin.statementGroups, capturedFamily)
     retainBodyComments(diagram, source)
     publishParsedRenderModel(diagram, plugin, normalized.familyBody, opaqueSource, source)
     return ok(diagram)
@@ -458,7 +458,7 @@ function attachUniversalAccessibility(body: import('./types.ts').DiagramBody, me
 
 /** Identify comments that canonical serialization does not already own. Counts
  * distinguish repeated comments and quoted text never counts as a comment. */
-function markDroppedComments(diagram: ValidDiagram, authoredSource: string, statementEnds?: (lines: readonly string[]) => readonly number[], statementGroups?: StatementGroups): void {
+function markDroppedComments(diagram: ValidDiagram, authoredSource: string, statementEnds?: (lines: readonly string[]) => readonly number[], statementGroups?: StatementGroups, family?: FamilyDescriptor | null): void {
   if (!authoredSource.includes('%%') || diagram.kind === 'sequence' || diagram.kind === 'c4' || diagram.body.kind === 'opaque') return
 
   const commentsIn = (source: string, normalized: Pick<ValidDiagramMeta, 'comments' | 'wrapperSource'>): SourceComment[] => {
@@ -545,9 +545,12 @@ function markDroppedComments(diagram: ValidDiagram, authoredSource: string, stat
     }
     const wrapperLines = (normalized.wrapperSource?.match(/\r\n?|\n/g) ?? []).length
     const ends = statementEnds && source.includes('%%') ? statementEnds(lines.map((line, index) => index < wrapperLines ? '' : line)) : undefined
+    // An accessibility directive's value is its reader's text, a `%%` in it
+    // included (the meta holds `A %% note`); it holds no body comment.
+    const bodyLines = /acc(?:Title|Descr)/i.test(withoutDirectives) ? maskAccessibilityDirectivesForSourceMap(withoutDirectives, family).split(/\r\n?|\n/).map(line => line.trim()) : lines
     for (let index = 0; index < lines.length; index++) {
       const end = statementEndAt(ends, index, lines.length)
-      const statement = statementText(lines, index, end)
+      const statement = statementText(bodyLines, index, end)
       // A Quadrant title owns the rest of its line, a `%%` included, as
       // pinned Mermaid's title lexer state reads it.
       if (diagram.kind === 'quadrant' && /^title\s/i.test(statement)) { index = end; continue }

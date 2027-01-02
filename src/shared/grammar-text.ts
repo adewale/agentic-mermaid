@@ -61,11 +61,12 @@ export function writeGrammarAccessibilityText(value: string, reserved = ':;,%{}'
 /** Accessibility text as held (the text read) written on a directive line
  * for readGrammarFieldText to read back, changed only where that reader
  * would read it otherwise: the `&` of a reference and the `#` of an entity
- * code it holds, the first `%` of a `%%`, a control, a line break in a
- * title and the white space the directive trims, each written as its
- * reference. Text holding none of these is written as it is. */
+ * code it holds, the first `%` of a `%%{` (a directive opener) or of a
+ * `%%` that starts a line (a comment), a control, a line break in a title
+ * and the white space the directive trims, each written as its reference.
+ * Text holding none of these is written as it is. */
 export function writeAccessibilityText(value: string, lineBreaks: 'reference' | 'block' = 'reference'): string {
-  const written = writeControlReferences(value.replace(/&(?=(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);)|#(?=\w+;)|%(?=%)/g, character => `&#${character.codePointAt(0)!};`))
+  const written = writeControlReferences(value.replace(/&(?=(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);)|#(?=\w+;)|%(?=%\{)|(?<=^[^\S\r\n]*)%(?=%)/gm, character => `&#${character.codePointAt(0)!};`))
   return lineBreaks === 'block' ? written.split(/\r\n?|\n/).map(line => writeEdgeWhiteSpace(line)).join('\n')
     : writeEdgeWhiteSpace(written.replace(/\r\n|[\r\n]/g, breaks => [...breaks].map(character => `&#${character.codePointAt(0)!};`).join('')))
 }

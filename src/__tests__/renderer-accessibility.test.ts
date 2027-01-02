@@ -171,6 +171,9 @@ describe('#7254/#7255 SVG accessibility', () => {
     expect(parsed.value.meta.accessibility).toEqual({ descr: 'Review %%{prose' })
     const written = serializeMermaid(parsed.value)
     expect(written).not.toContain('%%{')
+    // The opener is the description's text, not a body comment to keep.
+    expect(parsed.value.meta.bodyComments).toBeUndefined()
+    expect(written).not.toMatch(/^\s*%%/m)
     const reread = parseMermaid(written)
     expect(reread.ok && reread.value.meta.accessibility).toEqual({ descr: 'Review %%{prose' })
     expect(verifyMermaid(source).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'accessibility_directive_text' }))

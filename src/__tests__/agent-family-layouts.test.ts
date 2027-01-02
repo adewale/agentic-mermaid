@@ -1328,6 +1328,7 @@ describe('written source reads back to the same body', () => {
     ['flowchart LR\n  accTitle: a#35;b &amp; c&#92;n\n  accDescr: d&#10;e\n  A', 'a#b & c\\n', 'd\ne'],
     ['stateDiagram-v2\n  accTitle: q x#59;y caf&eacute;\n  A', 'q x;y café', undefined],
     ['pie\n  accTitle: x&#35;59;y\n  "a": 1', 'x#59;y', undefined],
+    ['pie\n  accTitle: A %% note\n  accDescr {\n    B %%{c\n  }\n  "a": 1', 'A %% note', 'B %%{c'],
     // Families whose reader holds the text read, and Radar, which read its
     // entity codes in neither: facts read no reference twice.
     ...[
@@ -1344,6 +1345,7 @@ describe('written source reads back to the same body', () => {
     expect(parsed.value.meta.accessibility).toEqual({ title, ...(descr === undefined ? {} : { descr }) })
     const reread = parseMermaid(serializeMermaid(parsed.value))
     expect(reread.ok && reread.value.meta.accessibility).toEqual(parsed.value.meta.accessibility)
+    expect(reread.ok && reread.value.meta.bodyComments).toBeUndefined()
     const fact = (text: string) => text.replace(/\\/g, '\\\\').replace(/\n/g, '\\n')
     const facts = describeMermaidFacts(parsed.value)
     expect(facts).toContain(`accessibility title ${fact(title)}`)
