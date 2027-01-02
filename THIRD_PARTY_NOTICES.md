@@ -79,7 +79,10 @@ reproduce.
 
 The Mermaid syntax references under
 `skills/agentic-mermaid-diagram-workflow/references/upstream/` are copied from
-Mermaid 12.2.0, source commit `1fb7869866dd619168d840291c9c54b4f129758b`.
+Mermaid 12.2.0, source commit `1fb7869866dd619168d840291c9c54b4f129758b`. Links
+to files that do not ship beside them are pinned to that commit on GitHub, or
+to the Mermaid docs site for site routes
+(`scripts/docs/pin-upstream-syntax-links.ts`); the text is otherwise unchanged.
 
 - Source: <https://github.com/mermaid-js/mermaid/tree/1fb7869866dd619168d840291c9c54b4f129758b/docs/syntax>
 - Copyright: © 2014–2022 Knut Sveidqvist
