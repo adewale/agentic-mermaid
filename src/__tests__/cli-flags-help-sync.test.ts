@@ -509,13 +509,16 @@ describe('--output publication', () => {
   // renamed the file after the command had exited. The child then ends by
   // the signal, and so does the command, so a shell stops (bash stops a loop
   // only for a command that died by SIGINT, not for one that exits 130).
+  // The rename is held for 1 s, well inside the 2 s grace after which the
+  // supervisor kills a child that has not ended: a hold as long as the grace
+  // let a loaded machine kill the child before it reported its write.
   test.skipIf(!traced)('a stop signal to the supervisor mid-write ends the command only once the file is settled', async () => {
     const file = temp.file('parent-signalled.mmd', 'flowchart TD\nA --> B\n')
     const svg = am(['render', file, '--timeout', '0']).stdout
     const dir = temp.dir('am-parent-signalled-')
     const output = join(dir, 'out.svg')
     writeFileSync(output, 'previous output\n')
-    const command = Bun.spawn(['strace', '-f', '-qq', '-o', '/dev/null', '-e', 'trace=rename,renameat,renameat2', '-e', 'inject=rename,renameat,renameat2:delay_enter=2000000',
+    const command = Bun.spawn(['strace', '-f', '-qq', '-o', '/dev/null', '-e', 'trace=rename,renameat,renameat2', '-e', 'inject=rename,renameat,renameat2:delay_enter=1000000',
       process.execPath, AM_ENTRY, 'render', file, '--output', output, '--json'], { stdout: 'pipe', stderr: 'ignore', env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' } })
     const deadline = Date.now() + 20_000
     let sibling: string | undefined
@@ -539,7 +542,7 @@ describe('--output publication', () => {
     const file = temp.file('loop.mmd', 'flowchart TD\nA --> B\n')
     const svg = am(['render', file, '--timeout', '0']).stdout
     const dir = temp.dir('am-loop-')
-    const loop = 'for i in 0 1 2 3; do if [ $i = 0 ]; then strace -f -qq -o /dev/null -e trace=rename,renameat,renameat2 -e inject=rename,renameat,renameat2:delay_enter=2000000 "$@" "$DIR/l$i.svg"; else "$@" "$DIR/l$i.svg"; fi; done'
+    const loop = 'for i in 0 1 2 3; do if [ $i = 0 ]; then strace -f -qq -o /dev/null -e trace=rename,renameat,renameat2 -e inject=rename,renameat,renameat2:delay_enter=1000000 "$@" "$DIR/l$i.svg"; else "$@" "$DIR/l$i.svg"; fi; done'
     const shell = Bun.spawn(['setsid', 'bash', '-c', loop, '--', process.execPath, AM_ENTRY, 'render', file, '--output'],
       { stdout: 'ignore', stderr: 'ignore', env: { ...process.env, DIR: dir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' } })
     const deadline = Date.now() + 20_000
