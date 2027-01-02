@@ -683,6 +683,8 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
     chargeWork?.(edges.length)
     return trial(rest)
   }
+  const routeLength = (route: Point[]) => route.reduce((sum, point, index) => index ? sum + Math.abs(point.x - route[index - 1]!.x) + Math.abs(point.y - route[index - 1]!.y) : 0, 0)
+  const returns: Array<{ edge: Edge; source: Node; target: Node; crossings: number }> = []
   let repairs = 0
   for (const edge of edges) {
     if (read.edge(edge).source === read.edge(edge).target || read.edge(edge).style === 'invisible' || read.points(edge).length < 2 || read.skip(edge)) continue
@@ -756,7 +758,6 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
       // fewest crossings wins, a cardinal port before a spread seat.
       let best: { route: Point[]; crossings: number; length: number } | undefined
       const cardinal = candidates.length - spread.length
-      const routeLength = (route: Point[]) => route.reduce((sum, point, index) => index ? sum + Math.abs(point.x - route[index - 1]!.x) + Math.abs(point.y - route[index - 1]!.y) : 0, 0)
       for (const [index, { port, side }] of candidates.entries()) {
         if (best && (index === 1 || !steepOnly)) break
         // No route has fewer than 0 crossings, and none from this seat ranks
@@ -824,6 +825,12 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
       // than on the old: parted from them, it would leave its route.
       if (repaired && wrapOnly && read.edge(edge).label && captionClashes(edge, repaired) > captionClashes(edge, points)) repaired = undefined
       if (!repaired) continue
+      // A wrapped arrival may still cross other routes after it takes a
+      // free seat. Keep the same seat, and try a shorter, two-bend return
+      // from the matching port on an unmarked source (mermaid-rs-renderer#29).
+      if (!start && wrapOnly && best && best.crossings > 0 && repaired.length > 4 && source !== undefined && !read.edge(edge).hasArrowStart) {
+        returns.push({ edge, source, target: node, crossings: best.crossings })
+      }
       read.moved(wrapOnly ? 'wrapped' : steepOnly ? 'tooSteep' : 'broken')
       points = repaired
       invalid = read.invalid(edge, points, source, target)
@@ -832,6 +839,31 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
     if (read.pointsReference(points) === read.pointsReference(read.points(edge))) continue
     read.publish(edge, points, source, target)
     repairs++
+  }
+  // Changing a departure while seating arrivals can force a later peer
+  // into a longer detour. Only revisit a wrapped return once all seats
+  // have settled, and only when its crossing count still holds (#29).
+  for (const { edge, source, target, crossings } of returns) {
+    const points = read.points(edge), end = points.at(-1)!, side = nearestSide(target, end)
+    const from = shapeRoutingProfile(read.shape(source)).sides[side].preferred
+    const along = normals[side].x === 0 ? 'y' : 'x', sign = normals[side][along]
+    const lane = sign * Math.max(sign * end[along] + read.hook(edge, 'end'), sign * from[along] + read.hook(edge, 'start'))
+    const route = [from, { ...from, [along]: lane }, { ...end, [along]: lane }, end]
+    const peers = incident.get(read.id(source)) ?? []
+    const apart = (point: Point) => Math.hypot(point.x - from.x, point.y - from.y) >= MIN_ARRIVAL_SLOT_PITCH
+    chargeWork?.(points.length + route.length + peers.length)
+    if (routeLength(route) >= routeLength(points) || !simpleOrthogonal(route, chargeWork)) continue
+    if (peers.some(other => other !== edge && read.edge(other).style !== 'invisible' && read.points(other).length >= 2
+      && (read.edge(other).source === read.id(source) && !apart(read.points(other)[0]!) || read.edge(other).target === read.id(source) && !apart(read.points(other).at(-1)!)))) continue
+    if (read.farFaults(edge, route[1]!, from, source) || routeBehindOwnEnd(route, read.shape(source), read.shape(target))
+      || read.ownBorder(route, source, target) || read.invalid(edge, route, source, target) || seatFaults(edge, route, source, target)
+      || !read.clearNodes(route, local.nodesNear(route), new Set([read.id(source), read.id(target)])) || !routeClearsTitleBandsGeometry(route, read)) continue
+    const current = local.baseline(edge, points)
+    if (current.crossings !== crossings) continue
+    const found = local.findings(current, route, crossings - 1)
+    if (!found || found.titles > current.titles || found.captions > current.captions) continue
+    if (read.edge(edge).label && captionClashes(edge, route) > captionClashes(edge, points)) continue
+    read.publish(edge, route, source, target)
   }
   return repairs
 }
