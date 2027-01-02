@@ -147,12 +147,14 @@ const pair = (from: string, to: string): string => `${from}\u0000${to}`
  * markup removed, nothing else), without white space (where wrapping breaks
  * it), control and format characters, or a character XML cannot carry
  * (which the writer replaces), under a case fold that upper and lower case
- * transforms leave alike (İ, ẞ, ϴ). Punctuation and symbols are compared. */
+ * transforms leave alike (İ, ẞ, ϴ), in one canonical form (NFD) before and
+ * after it, so a capital spelled with combining accents (ΐ uppercased) is
+ * its composed form. Punctuation and symbols are compared. */
 export function comparedText(text: DrawnText, display: LabelDisplay = 'formatted'): string {
   const prepared = typeof text === 'string' ? prepareDisplayText(text, display) : text
   let shown = ''
   for (let at = 0; at < prepared.lines.length; at++) for (const run of prepared.lines[at]!) shown += run.text
-  return shown.toWellFormed().replace(/[\s\p{Cc}\p{Cf}\p{Z}\uFFFD\uFFFE\uFFFF]/gu, '').normalize('NFC').toLowerCase().toUpperCase().toLowerCase()
+  return shown.toWellFormed().replace(/[\s\p{Cc}\p{Cf}\p{Z}\uFFFD\uFFFE\uFFFF]/gu, '').normalize('NFD').toLowerCase().toUpperCase().toLowerCase().normalize('NFD')
 }
 
 /** A painted text, with the identity its ownership starts at. */

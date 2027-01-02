@@ -278,7 +278,9 @@ test.each([
 })
 
 // A text transform changes case by a fold the listed and the drawn text share.
-const FOLDED = 'İstanbul ẞtraße ϴeta'
+// Uppercasing ΐ and its seven kin (U+0390 03B0 1FD2 1FD3 1FD7 1FE2 1FE3
+// 1FE7) spells a capital and combining accents that compose differently.
+const FOLDED = 'İstanbul ẞtraße ϴeta Προΐσταμαι \u03b0\u1fd2\u1fd3\u1fd7\u1fe2\u1fe3\u1fe7'
 test.each(['lowercase', 'uppercase'] as const)('text in %s is not refused', transform => {
   const style = { roles: Object.fromEntries(['node', 'edge', 'group', 'label'].map(role => [role, { textTransform: transform }])) }
   for (const source of [
@@ -290,6 +292,9 @@ test.each(['lowercase', 'uppercase'] as const)('text in %s is not refused', tran
     `C4Context\n  Person(A, "${FOLDED}")`,
     `usecase-beta\nactor A("${FOLDED}")\nA --> B`,
   ]) expect(() => renderMermaidSVG(source, { embedFontImport: false, style } as never), source).not.toThrow()
+  if (transform === 'uppercase') for (const look of ['status-dashboard', 'ops-schematic', 'architectural-plan', 'publication-figure']) {
+    for (const source of [`flowchart LR\n  A["${FOLDED}"] --> B`, `stateDiagram-v2\n  A: ${FOLDED}`]) expect(() => renderMermaidSVG(source, { embedFontImport: false, style: look }), `${look} ${source}`).not.toThrow()
+  }
 })
 
 describe('where the check reports', () => {
