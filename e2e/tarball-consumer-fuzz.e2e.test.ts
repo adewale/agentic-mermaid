@@ -316,6 +316,15 @@ import { TUFTE_STYLE_ALIAS as coreAlias } from 'agentic-mermaid/agent/core';
     }
   })
 
+  // The upstream ZenUML renderer needs a URL for the frame script the package
+  // ships; a consumer can only serve it if the exports map reaches it.
+  test('the installed package resolves the shipped ZenUML frame script', () => {
+    expect(haveConsumer).toBe(true)
+    const resolved = spawnSync(NODE!, ['--input-type=module', '-e', `import { fileURLToPath } from 'node:url'; console.log(fileURLToPath(import.meta.resolve('agentic-mermaid/zenuml/frame')))`], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+    expect({ status: resolved.status, stderr: resolved.stderr }).toEqual({ status: 0, stderr: '' })
+    expect(sha(readFileSync(resolved.stdout.trim()))).toBe(sha(readFileSync(join(REPO, 'dist/zenuml-frame.global.js'))))
+  })
+
   // Every Markdown file the package ships is read by someone (the skill bundle
   // installs its references; CHANGELOG ships for upgraders), so each must
   // resolve its local links, not only the maintained guides.

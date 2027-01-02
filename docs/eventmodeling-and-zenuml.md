@@ -145,7 +145,11 @@ be resolved there and passed inline.
 
 The previous isolated browser renderer remains explicitly available as
 `createUpstreamZenUMLRenderer` and `renderUpstreamZenUMLSVG`, with
-`backendURL` pointing to the shipped `dist/zenuml-frame.global.js`. It retains
+`backendURL` pointing to where your site serves the shipped frame script. The
+package exports that script as `agentic-mermaid/zenuml/frame`
+(`dist/zenuml-frame.global.js`): resolve the file to serve with
+`import.meta.resolve('agentic-mermaid/zenuml/frame')`, or let your bundler
+emit it as an asset URL (Vite: `import frameURL from 'agentic-mermaid/zenuml/frame?url'`). It retains
 the upstream geometry and paint-only palette adapter; full Looks and
 checked editing belong to the built-in path. Passing `backendURL` to the built-in
 entry reports the migration rather than silently selecting the old renderer.

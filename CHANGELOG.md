@@ -148,6 +148,12 @@ read **Breaking changes** before upgrading.
 
 ### Added
 
+- `agentic-mermaid/zenuml/frame` exports the shipped ZenUML frame script
+  (`dist/zenuml-frame.global.js`) that `createUpstreamZenUMLRenderer` loads
+  from `backendURL`. It shipped before but the exports map did not reach it,
+  so `import.meta.resolve` and bundler asset imports failed with
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`. See
+  [Event Modeling and ZenUML](docs/eventmodeling-and-zenuml.md).
 - The `certify: true` render option computes the paint certificate during the
   render, so reading `receipt.layoutCertification` draws nothing again. It is
   accepted by SVG, PNG, layout and terminal renders, the async browser entries
