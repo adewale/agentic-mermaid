@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { passRollbacks } from './helpers/pass-rollbacks.ts'
-import { bendCount, steepArrivals, setRoutePoints } from '../layout/route-geometry.ts'
+import { bendCount, portAt, steepArrivals, setRoutePoints } from '../layout/route-geometry.ts'
 import { hasDirectLaneBlocker, routeThroughNodeGeometry } from '../layout/route-lanes.ts'
 import { forwardLinkFlags } from '../layout/forward-links.ts'
 import { routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
@@ -1075,7 +1075,8 @@ describe('route contracts — MFA/login regression (issue #25 acceptance criteri
   // At other spacings the two returns compete. Moving the one from
   // User must not leave Ke2's arrow crossing the path to ServerDB.
   it.each([
-    { look: 'default', facing: false, options: { layerSpacing: 20 } },
+    { look: 'default', facing: false, options: {} },
+    { look: 'compact default', facing: false, options: { layerSpacing: 20 } },
     { look: 'compact Status Dashboard', facing: false, options: { style: 'status-dashboard', layerSpacing: 20 } },
     { look: 'Status Dashboard', facing: true, options: { style: 'status-dashboard' } },
     { look: 'Accessible High Contrast', facing: true, options: { style: 'accessible-high-contrast', nodeSpacing: 24, layerSpacing: 40 } },
@@ -1084,18 +1085,33 @@ describe('route contracts — MFA/login regression (issue #25 acceptance criteri
     const source = fixtureSource('mermaid-rs-renderer-29.mmd')
     const graph = parseMermaid(source)
     const layout = layoutGraphSync(graph, options)
-    const back = layout.edges.findIndex(edge => edge.source === 'User' && edge.target === 'Forseti')
-    const response = layout.edges.findIndex(edge => edge.source === 'Ke2' && edge.target === 'Baldr')
-    expect(back).toBeGreaterThanOrEqual(0)
-    expect(response).toBeGreaterThanOrEqual(0)
-    const reply = layout.edges[response]!
+    const reply = findEdge(layout.edges, 'Ke2', 'Baldr')
     if (facing) expect(seatOnRoute(reply.labelPosition!, reply.points)).toBe(true)
-    expect(countEdgeCrossings(layout.edges, new Set([back, response]))).toBe(0)
-    expect(countEdgeCrossings(layout.edges)).toBeLessThanOrEqual(1)
+    // The last two crossed returns enter Forseti. Ke1 and Baldr can trade
+    // arrival seats only if the captions still belong to the right arrows.
+    const client = layout.nodes.find(node => node.id === 'Forseti')!
+    for (const edge of [findEdge(layout.edges, 'Ke1', 'Forseti', '7. Ke1'), findEdge(layout.edges, 'Baldr', 'Forseti', '11. Ke2')]) {
+      expect(seatOnRoute(edge.labelPosition!, edge.points)).toBe(true)
+      const port = portAt(client, edge.points.at(-1)!)
+      expect(edge.routeCertificate!.targetPort).toBe(port)
+      expect(edge.routeCertificate!.targetPortAssignment!.port).toBe(port)
+      if (port) expect(edge.routeCertificate!.targetPortAssignment!.side).toBe(port)
+    }
+    const assessment = assessLayout(graph, layout)
+    expect(assessment.metrics).toMatchObject({ edgeCrossings: 0, labelConflicts: 0 })
+    expect(hardViolations(assessment)).toEqual([])
     expect(measureRouteReadability(layout)).toMatchObject({ borderRuns: 0, routeContacts: 0, terminalShafts: 0 })
     expect(layout.certification?.status).toBe('passed')
-    expect(hardViolations(assessLayout(graph, layout))).toEqual([])
-    expect(renderMermaidSVG(source, { ...options, layoutSafety: 'strict' })).toContain('5. Enter master password and confirm sync')
+    const svg = renderMermaidSVG(source, { ...options, layoutSafety: 'strict' })
+    const captions = scanSvgStartTags(svg).filter(tag => decodedSvgAttributeValue(tag, 'class') === 'edge-label')
+    expect(captions.map(tag => ['data-from', 'data-to', 'data-label'].map(key => decodedSvgAttributeValue(tag, key))))
+      .toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]))
+  })
+
+  it('keeps a wide Ke1 caption clear of the other returns to Forseti', () => {
+    const source = fixtureSource('mermaid-rs-renderer-29.mmd').replace('7. Ke1', 'W'.repeat(12))
+    const { layout } = layoutMermaidWithReceipt(source, { style: 'status-dashboard', layoutSafety: 'strict' })
+    expect(measureQuality(layout).labelConflicts?.total).toBe(0)
   })
 
   it('mermaid-rs-renderer#29 keeps the return marker visible when a wider Baldr label shifts the database', () => {

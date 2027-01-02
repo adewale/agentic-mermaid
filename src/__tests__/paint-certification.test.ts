@@ -528,6 +528,7 @@ test.each([
   { style: 'patent-drawing', layerSpacing: 20 },
   { style: 'risograph', layerSpacing: 20 },
   { style: 'chalkboard', nodeSpacing: 24, layerSpacing: 40 },
+  { style: 'status-dashboard', layerSpacing: 20 },
 ])('strict paint preserves all sixteen arrows beside the database and KE1 in $style at layer spacing $layerSpacing', options => {
   const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-rs-renderer-29.mmd'), 'utf8')
   const strict = { ...options, layoutSafety: 'strict' as const }
@@ -537,7 +538,7 @@ test.each([
   const { layout } = layoutMermaidWithReceipt(source, strict)
   const metrics = measureQuality(layout)
   expect(metrics.paintCertification?.status).toBe('passed')
-  expect(metrics.edgeCrossings).toBeLessThanOrEqual(options.layerSpacing === 20 ? 5 : 1)
+  expect(metrics.edgeCrossings).toBe(0)
   expect(metrics.minimumNodeSpacing).toBeGreaterThanOrEqual(options.nodeSpacing ?? 28)
   expect(metrics.labelConflicts?.total).toBe(0)
   expect(metrics.routeClearance?.borderRuns).toBe(0)
