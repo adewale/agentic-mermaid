@@ -8,7 +8,7 @@ import { finalErCaption } from '../../../er/caption.ts'
 import { erCommentText } from '../../../er/text.ts'
 import type { Cardinality, ErAttribute, PositionedErDiagram, PositionedErEntity, PositionedErGroup, PositionedErRelationship } from '../../../er/types.ts'
 import { inkOnNodeFill } from '../../../color-resolver.ts'
-import { breakLineTags, escapeAttr, escapeDisplayAttr, escapeXml as escapeXmlUtil } from '../../../multiline-utils.ts'
+import { breakLineTags, escapeAttr, escapeDisplayAttr, escapeAccessibleText, escapeXml as escapeXmlUtil } from '../../../multiline-utils.ts'
 import type { DrawingDocument, DrawingFactory } from '../../../scene/drawing.ts'
 import type { MarkAttributes, MarkPaint, SceneOwner } from '../../../scene/ir.ts'
 import { projectRoundedConnectorPath } from '../../../scene/rounded-connector-path.ts'
@@ -78,11 +78,11 @@ export function drawBasaltEr<T>(
 
   if (diagram.accessibilityTitle) {
     parts.push(marks.documentContent({ id: 'acc-title', role: 'chrome', nonPaint: 'accessibility' },
-      `<title id="${titleId}">${escapeXml(diagram.accessibilityTitle)}</title>`))
+      `<title id="${titleId}">${escapeAccessibleText(diagram.accessibilityTitle)}</title>`))
   }
   if (diagram.accessibilityDescription) {
     parts.push(marks.documentContent({ id: 'acc-desc', role: 'chrome', nonPaint: 'accessibility' },
-      `<desc id="${descId}">${escapeXml(diagram.accessibilityDescription)}</desc>`))
+      `<desc id="${descId}">${escapeAccessibleText(diagram.accessibilityDescription)}</desc>`))
   }
 
   // The diagram's frontmatter title, in the band layout reserved above.

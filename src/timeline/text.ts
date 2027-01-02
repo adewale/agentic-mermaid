@@ -1,23 +1,16 @@
 import { writeLineBreaks } from '../multiline-utils.ts'
 import { encodeMermaidEntities, toEntityMarkers } from '../shared/mermaid-entities.ts'
 import { projectTextMarkers } from '../shared/mermaid-entity-display.ts'
-import { toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
+import { toCharacterReferenceMarkers, writeControlReferences, writeEdgeWhiteSpace } from '../shared/character-references.ts'
 
-export type TimelineTextRole = 'title' | 'section' | 'period' | 'event' | 'accessibility'
+export type TimelineTextRole = 'title' | 'section' | 'period' | 'event'
 
 /** Entity codes are opaque lexical text in Mermaid, and a character
  * reference is content (owner decision 110): both are markers the grammar
  * reads as text. Expand their display value only after the statement and
  * its fields have been identified. */
 export function timelineLexicalLines(lines: readonly string[]): string[] {
-  return lines.map(line => timelineLexicalText(line.trimStart()))
-}
-
-/** Text as written, with its references and entity codes held as markers,
- * as timelineLexicalLines holds a line's: an accessibility value given
- * apart from the lines is read as the lines' own are. */
-export function timelineLexicalText(text: string): string {
-  return toEntityMarkers(toCharacterReferenceMarkers(text))
+  return lines.map(line => toEntityMarkers(toCharacterReferenceMarkers(line.trimStart())))
 }
 
 /** A break ends one line and starts the next: the spaces an author leaves
@@ -31,7 +24,7 @@ export function normalizeTimelineBreaks(value: string): string {
 }
 
 export function readTimelineText(value: string, role: TimelineTextRole): string {
-  const lineBreaks = role !== 'title' && role !== 'accessibility'
+  const lineBreaks = role !== 'title'
   const text = lineBreaks ? normalizeTimelineBreaks(value) : value
   return projectTextMarkers(text, { subject: 'Timeline text entity', example: '2025 : #35;' }, lineBreaks)
 }
@@ -45,7 +38,7 @@ export function writeTimelineText(value: string, role: TimelineTextRole): string
   if (value === '' && role === 'section') return ' '
   if (!value.length) throw new Error(`Timeline ${role} text must be non-empty`)
   const nodeLabel = role === 'section' || role === 'period' || role === 'event'
-  const reserved = '#&' + (nodeLabel ? ':<>' : '') + (role === 'accessibility' ? '{}' : '')
+  const reserved = '#&' + (nodeLabel ? ':<>' : '')
     + (value.includes('%%') || role === 'period' && value.startsWith('%') ? '%' : '')
   let text = nodeLabel
     ? writeLineBreaks(value.split('\n').map(line => encodeMermaidEntities(line, reserved)).join('\n'), '<br>')
@@ -57,5 +50,5 @@ export function writeTimelineText(value: string, role: TimelineTextRole): string
   }
   // The reader trims each field: white space at its edges is written as the
   // entity codes it reads as content.
-  return writeControlReferences(text.replace(/^\s+|\s+$/g, run => [...run].map(character => `#${character.codePointAt(0)!};`).join('')))
+  return writeControlReferences(writeEdgeWhiteSpace(text, point => `#${point};`))
 }

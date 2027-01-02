@@ -66,7 +66,7 @@ import { resolveGanttFrontmatterConfig } from './gantt/parser.ts'
 import { parseGitGraph } from './gitgraph/parser.ts'
 import { resolveGitGraphPositionConfig } from './gitgraph/position.ts'
 import { parseMindmap } from './mindmap/parser.ts'
-import { parseMermaid } from './parser.ts'
+import { parseMermaid, parseStateDrawing } from './parser.ts'
 import { resolvePieVisualConfig } from './pie/config.ts'
 import { pieFamilyLines } from './pie/source-title.ts'
 import { resolveSankeyVisualConfig } from './sankey/config.ts'
@@ -144,7 +144,7 @@ function renderFlowchartTerminal(ctx: AsciiContext, model = terminalInputModel(c
 }
 
 function renderStateTerminalWithContext(ctx: AsciiContext): TerminalArtifact {
-  const parsed = parseMermaid(ctx.source.familyText)
+  const parsed = parseStateDrawing(ctx.source)
   checkAllGraphAuthoredStyles(parsed)
   const config = { ...ctx.config }
   config.graphDirection = parsed.direction === 'LR' || parsed.direction === 'RL' ? 'LR' : 'TD'

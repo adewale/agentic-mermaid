@@ -169,7 +169,7 @@ export function parseStateBody(lines: string[]): StateBody | null {
   const labelPieces = new Map<StateNode, readonly string[]>()
   const labelState = (node: StateNode, pieces: readonly string[]): void => {
     labelPieces.set(node, pieces)
-    const { text, content } = readStateLabel(pieces, true)
+    const { text, content } = readStateLabel(pieces)
     node.label = text
     if (content) node.labelContent = content
     else delete node.labelContent
@@ -193,7 +193,7 @@ export function parseStateBody(lines: string[]): StateBody | null {
     labelState(node, [...(labelPieces.get(node) ?? []), piece])
   }
   const pushNote = (scope: ParseScope, target: string, side: 'left' | 'right', authored: string): void => {
-    const { text, content } = readStateText(authored, true)
+    const { text, content } = readStateText(authored)
     notes.push({ target, side, text, ...(content ? { textContent: content } : {}) })
     // A note on an undeclared state declares it (mirrors the render parser).
     if (!compositeIds.has(target) && !scope.byId.has(target)) {
@@ -225,7 +225,7 @@ export function parseStateBody(lines: string[]): StateBody | null {
     if (floating) {
       if (floatingIds.has(floating.id)) return null
       floatingIds.add(floating.id)
-      const { text, content } = readStateText(floating.text, true)
+      const { text, content } = readStateText(floating.text)
       if (!validFloatingNoteText(text).ok) return null
       const scope = identities.scopeOf(statement)
       floatingNotes.push({ id: floating.id, text, ...(content ? { textContent: content } : {}), ...(scope ? { scope } : {}) })
@@ -385,7 +385,11 @@ export function parseStateBody(lines: string[]): StateBody | null {
     const tr = matchTransitionLine(line)
     if (tr) {
       const { from, to } = tr
-      const label = tr.label ? readStateText(tr.label, true) : undefined
+      // A `;` ends a transition label in Mermaid, so a named reference there
+      // has no spelling of its own: its label keeps the one it is written
+      // with (the entity codes of what it spells), and reads back the same.
+      const read = tr.label ? readStateText(tr.label) : undefined
+      const label = read?.content ? readStateText(writeStateDescription(read.text, read.content, transitionPrefix(tr).labelled)) : read
       if (!isEndpointId(from) || !isEndpointId(to)) return null
       // A `[*]` or history endpoint is no state, so its class stays on the
       // transition: `[*]:::c --> A` is its only Mermaid spelling. Mermaid's
@@ -584,6 +588,20 @@ function describedApart(s: StateNode): boolean {
   return (s.label?.includes('"') ?? false) && hasBareSpelling(s.id)
 }
 
+/**
+ * A transition's arrow as written, alone and before a label. `state`,
+ * `note` and the like that a blank follows start a statement of their own
+ * in Mermaid's lexer, so no blank follows them here: `note--> A`,
+ * `A --> note: label`, or a comment, `A --> note%%`.
+ */
+function transitionPrefix(t: Pick<StateTransition, 'from' | 'to' | 'fromClass' | 'toClass'>, indent = ''): { arrow: string; labelled: string; glued: boolean } {
+  const keyword = (id: string, className: string | undefined): boolean => className === undefined && namesStateGlued(id)
+  const endpoint = (id: string, className: string | undefined): string => className === undefined ? id : `${id}:::${className}`
+  const arrow = `${indent}${endpoint(t.from, t.fromClass)}${keyword(t.from, t.fromClass) ? '' : ' '}--> ${endpoint(t.to, t.toClass)}`
+  const glued = keyword(t.to, t.toClass)
+  return { arrow, labelled: `${arrow}${glued ? ':' : ' :'} `, glued }
+}
+
 /** `line` and the description or transition label after it. */
 function describe(line: string, label: string, content?: LabelContent): string {
   return line + writeStateDescription(label, content, line)
@@ -717,14 +735,8 @@ function renderScope(states: StateNode[], transitions: StateTransition[], direct
   for (const step of scopeWriteOrder(states, transitions).steps) {
     if ('transition' in step) {
       const t = step.transition
-      // `state`, `note` and the like that a blank follows start a statement
-      // of their own in Mermaid's lexer, so no blank follows them here:
-      // `note--> A`, `A --> note: label`, or a comment, `A --> note%%`.
-      const keyword = (id: string, className: string | undefined): boolean => className === undefined && namesStateGlued(id)
-      const endpoint = (id: string, className: string | undefined): string => className === undefined ? id : `${id}:::${className}`
-      const glued = keyword(t.to, t.toClass)
-      const arrow = `${indent}${endpoint(t.from, t.fromClass)}${keyword(t.from, t.fromClass) ? '' : ' '}--> ${endpoint(t.to, t.toClass)}`
-      out.push(t.label !== undefined ? describe(`${arrow}${glued ? ':' : ' :'} `, t.label, t.labelContent) : glued ? `${arrow}%%` : arrow)
+      const { arrow, labelled, glued } = transitionPrefix(t, indent)
+      out.push(t.label !== undefined ? describe(labelled, t.label, t.labelContent) : glued ? `${arrow}%%` : arrow)
       continue
     }
     const s = step.state

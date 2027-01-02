@@ -141,6 +141,12 @@ export function escapeDisplayText(text: string, observe: XmlScalarObserver | und
   return escapeXml(sanitizeDisplayLines(text), observe, 'text')
 }
 
+/** An accessible title or description as a family's SVG writer writes it:
+ * the characters drawn text shows (sanitizeDisplayLines), XML-escaped. */
+export function escapeAccessibleText(text: string): string {
+  return escapeXml(sanitizeDisplayLines(text))
+}
+
 // ============================================================================
 // Inline formatting: <b>, <i>, <u>, <s> → SVG tspan attributes
 // ============================================================================

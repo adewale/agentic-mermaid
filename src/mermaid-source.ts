@@ -480,9 +480,6 @@ export interface NormalizedMermaidSource {
   initDirectives: MermaidSourceInitDirective[]
   comments: MermaidSourceComment[]
   accessibility: MermaidSourceAccessibility
-  /** The accessibility values as written, where `accessibility` holds them
-   * read (the render view), for a family that reads its own. */
-  authoredAccessibility?: MermaidSourceAccessibility
 }
 
 const COMMENT_LINE_REGEX = /^\s*%%(?!\{)\s*(.*)\r?$/
@@ -758,9 +755,8 @@ function normalizeSource(
   // references are content, never the end of its directive, and none is read
   // again as an entity code (readGrammarAccessibilityText). TreeView's writer
   // spells box-drawing characters as entity codes.
-  const authoredAccessibility = authored?.accessibility ?? envelope.accessibility
   const accessibility = view === 'render'
-    ? readAuthoredGrammarAccessibility(authoredAccessibility, family?.id === 'treeview' ? TREEVIEW_BOX_CHARACTERS : '')
+    ? readAuthoredGrammarAccessibility(authored?.accessibility ?? envelope.accessibility, family?.id === 'treeview' ? TREEVIEW_BOX_CHARACTERS : '')
     : envelope.accessibility
 
   return {
@@ -787,7 +783,6 @@ function normalizeSource(
     initDirectives: envelope.initDirectives,
     comments: envelope.comments,
     accessibility,
-    ...(view === 'render' ? { authoredAccessibility } : {}),
   }
 }
 

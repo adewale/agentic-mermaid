@@ -24,6 +24,7 @@ import { indexedIdAllocator, resolveInsertIndex, setOptionalField } from './body
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { sourceLineStarts } from '../shared/source-spans.ts'
 import { applySourceEdits, sameSourceMeaning, type SourceEdit } from './source-mutation.ts'
+import { readAuthoredGrammarAccessibility, writeGrammarAccessibilityText } from '../shared/grammar-text.ts'
 
 // ---- Parser -----------------------------------------------------------------
 
@@ -47,7 +48,7 @@ function normalizeTimelineText(value: string): string {
  * and keyword contexts without removing the author's typed structure. */
 export function parseTimelineBody(lines: string[], accessibility: Accessibility = {}, source?: string): TimelineBody | null {
   try {
-    const diagram = parseTimelineDiagram(['timeline', ...lines], accessibility)
+    const diagram = parseTimelineDiagram(['timeline', ...lines], readAuthoredGrammarAccessibility(accessibility))
     return { kind: 'timeline', ...diagram, ...(source !== undefined ? { source } : {}) }
   } catch {
     return null
@@ -99,16 +100,16 @@ export function timelineUnsupportedSyntaxWarnings(canonicalSource: string): Layo
 function renderTimelineUnchecked(body: TimelineBody): string {
   const lines: string[] = [body.direction ? `timeline ${body.direction}` : 'timeline']
   if (body.title) lines.push(`  title ${writeTimelineText(body.title, 'title')}`)
-  if (body.accessibilityTitle) lines.push(`  accTitle: ${writeTimelineText(body.accessibilityTitle, 'accessibility')}`)
+  if (body.accessibilityTitle) lines.push(`  accTitle: ${writeGrammarAccessibilityText(body.accessibilityTitle)}`)
   if (body.accessibilityDescription) {
     if (body.accessibilityDescription.includes('\n')) {
       lines.push('  accDescr {')
       for (const line of body.accessibilityDescription.split(/\r?\n/)) {
-        lines.push(line ? `    ${writeTimelineText(line, 'accessibility')}` : '')
+        lines.push(line ? `    ${writeGrammarAccessibilityText(line, undefined, 'block')}` : '')
       }
       lines.push('  }')
     } else {
-      lines.push(`  accDescr: ${writeTimelineText(body.accessibilityDescription, 'accessibility')}`)
+      lines.push(`  accDescr: ${writeGrammarAccessibilityText(body.accessibilityDescription)}`)
     }
   }
   for (const section of body.sections) {
@@ -218,7 +219,7 @@ export function mutateTimeline(input: TimelineBody, op: TimelineMutationOp): Res
   try {
     const edits = timelineSourceEdits(input, result.value, op)
     const source = applySourceEdits(input.source, edits)
-    const actual = parseTimelineDiagram(source.split(/\r?\n/), writtenAccessibility(result.value))
+    const actual = parseTimelineDiagram(source.split(/\r?\n/), shownAccessibility(result.value))
     if (!sameSourceMeaning(timelineMeaning(actual), timelineMeaning(result.value))) {
       return err({ code: 'INVALID_OP', message: 'Timeline edit would change statement ownership or meaning beyond the requested operation' })
     }
@@ -231,10 +232,10 @@ export function mutateTimeline(input: TimelineBody, op: TimelineMutationOp): Res
 
 /** A body's accessibility values as the writer writes them, which the
  * reader reads back as the values. */
-function writtenAccessibility(body: Pick<TimelineBody, 'accessibilityTitle' | 'accessibilityDescription'>): { title?: string; descr?: string } {
+function shownAccessibility(body: Pick<TimelineBody, 'accessibilityTitle' | 'accessibilityDescription'>): { title?: string; descr?: string } {
   return {
-    ...(body.accessibilityTitle ? { title: writeTimelineText(body.accessibilityTitle, 'accessibility') } : {}),
-    ...(body.accessibilityDescription ? { descr: writeTimelineText(body.accessibilityDescription, 'accessibility') } : {}),
+    ...(body.accessibilityTitle ? { title: body.accessibilityTitle } : {}),
+    ...(body.accessibilityDescription ? { descr: body.accessibilityDescription } : {}),
   }
 }
 
@@ -255,7 +256,7 @@ function timelineMeaning(body: Omit<TimelineBody, 'kind'>): unknown {
 function timelineSourceEdits(input: TimelineBody, next: TimelineBody, op: TimelineMutationOp): SourceEdit[] {
   const source = input.source!, lines = source.split(/\r?\n/), starts = [...sourceLineStarts(source)]
   const newline = source.includes('\r\n') ? '\r\n' : '\n'
-  const read = readTimelineStatements(lines, writtenAccessibility(input))
+  const read = readTimelineStatements(lines, shownAccessibility(input))
   if (!sameSourceMeaning(timelineMeaning(read.diagram), timelineMeaning(input))) throw new Error('Timeline source does not match its typed body')
   // Rebase parse-local source IDs to the live body's stable occurrence IDs.
   const sections = new Map<string, string>(), periods = new Map<string, string>()
@@ -357,8 +358,8 @@ function timelineSourceEdits(input: TimelineBody, next: TimelineBody, op: Timeli
       }
       const value = isTitle ? next.accessibilityTitle : next.accessibilityDescription
       if (value !== undefined) {
-        const text = isTitle ? `  accTitle: ${writeTimelineText(value, 'accessibility')}`
-          : value.includes('\n') ? `  accDescr {\n${value.split('\n').map(line => `    ${writeTimelineText(line, 'accessibility')}`).join('\n')}\n  }` : `  accDescr: ${writeTimelineText(value, 'accessibility')}`
+        const text = isTitle ? `  accTitle: ${writeGrammarAccessibilityText(value)}`
+          : value.includes('\n') ? `  accDescr {\n${value.split('\n').map(line => line ? `    ${writeGrammarAccessibilityText(line, undefined, 'block')}` : '').join('\n')}\n  }` : `  accDescr: ${writeGrammarAccessibilityText(value)}`
         if (last !== undefined) replace(last, text)
         else appendAt(1, text)
       }

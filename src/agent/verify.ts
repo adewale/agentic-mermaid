@@ -75,6 +75,7 @@ import type { PositionedC4Diagram } from '../basalt/families/c4/layout.ts'
 import { c4DiagnosticMessage } from '../c4/parser.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { linkNotDrawnWarnings } from './analyze.ts'
+import { LocatedParserError } from '../shared/syntax-error.ts'
 
 function familyConfigShapeWarnings(d: ValidDiagram): LayoutWarning[] {
   const roots: unknown[] = [d.meta.frontmatter, ...d.meta.initDirectives.map(directive => directive.parsed)]
@@ -307,7 +308,9 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
   } catch (error) {
     // Family layouts, color admission and a work limit only a render-path
     // parser enforces (state nesting) are findings, not verify failures.
-    if (!(error instanceof PaintLayoutCertificationError || error instanceof FamilyLayoutError || error instanceof RenderOptionColorError || error instanceof ThemeVariableColorError || error instanceof DiagramWorkLimitError)) throw error
+    // A render-path parser's refusal of source the typed parse admitted is a
+    // finding too.
+    if (!(error instanceof PaintLayoutCertificationError || error instanceof FamilyLayoutError || error instanceof RenderOptionColorError || error instanceof ThemeVariableColorError || error instanceof DiagramWorkLimitError || error instanceof LocatedParserError)) throw error
     const certification = error instanceof PaintLayoutCertificationError ? { layoutCertification: error.certification } : {}
     return { ...finalize(dedupedConcat(refused, [positioned.failure(error)]), emptyRenderedLayout(parsed.value.kind), opts, false), ...certification }
   }

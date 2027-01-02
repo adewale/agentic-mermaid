@@ -1,12 +1,12 @@
 import type { FamilyLayoutContext } from '../agent/family-registry.ts'
 import type { ResolvedStateVisualConfig } from './config.ts'
-import { parseMermaid } from '../parser.ts'
+import { parseStateDrawing } from '../parser.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
 import { checkAllGraphAuthoredStyles } from '../shared/style-props.ts'
 
 /** The State layout hook's and Basalt's single parser/style-validation authority. */
 export function prepareStateLayoutGraph(ctx: FamilyLayoutContext) {
-  const graph = parseMermaid(ctx.source.familyText)
+  const graph = parseStateDrawing(ctx.source)
   checkAllGraphAuthoredStyles(graph)
   return graph
 }

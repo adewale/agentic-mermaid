@@ -21,7 +21,7 @@ function mutation<K extends StableBody['kind']>(kind: K, adapter: { readSource: 
     const changed = mutate(body as Extract<StableBody, { kind: K }>, op as never)
     if (!changed.ok) return changed
     try {
-      changed.value = normalizeBodyAccessibility(changed.value, op.kind !== 'set_accessibility_title')
+      changed.value = normalizeBodyAccessibility(changed.value, op.kind !== 'set_accessibility_title', body)
       // Generated occurrence IDs belong to the resulting source artifact.
       // Publish the same identities/order that its renderer and source map see.
       const source = serialize(changed.value)

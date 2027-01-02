@@ -11,7 +11,7 @@ import type { RenderStyleDefaults, ResolvedRenderStyle } from '../styles.ts'
 import { SEQUENCE_STYLE_DEFAULTS } from './layout.ts'
 import { ACTOR_MENU_TEXT, SEQUENCE_CENTRAL_CIRCLE, SEQUENCE_DESTROY_CROSS_RADIUS, sequenceActorIconScale, sequenceDestroyCrossStrokeWidth, sequenceIconGlyph, sequenceMarkerFor, sequenceMarkerResources } from './geometry.ts'
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
-import { escapeAttr, escapeDisplayAttr, escapeXml } from '../multiline-utils.ts'
+import { escapeAttr, escapeDisplayAttr, escapeAccessibleText } from '../multiline-utils.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint } from '../scene/ir.ts'
 import { hashId } from '../scene/seed.ts'
 import { DefaultBackend } from '../scene/backend.ts'
@@ -100,11 +100,11 @@ export function lowerSequenceDrawing<T>(
 
   if (diagram.accessibilityTitle) {
     parts.push(marks.documentContent({ id: 'a11y-title', role: 'chrome', nonPaint: 'accessibility' },
-      `<title id="${titleId}">${escapeXml(diagram.accessibilityTitle)}</title>`))
+      `<title id="${titleId}">${escapeAccessibleText(diagram.accessibilityTitle)}</title>`))
   }
   if (diagram.accessibilityDescription) {
     parts.push(marks.documentContent({ id: 'a11y-desc', role: 'chrome', nonPaint: 'accessibility' },
-      `<desc id="${descId}">${escapeXml(diagram.accessibilityDescription)}</desc>`))
+      `<desc id="${descId}">${escapeAccessibleText(diagram.accessibilityDescription)}</desc>`))
   }
 
   // Completed nested blocks arrive inner-first; with a rect among them, paint

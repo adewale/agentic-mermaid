@@ -6,7 +6,7 @@ import { svgOpenTag, buildStyleBlock, buildShadowDefs, opaqueFillValue } from '.
 import { toneOnFill } from '../color-resolver.ts'
 import { TIMELINE_STYLE_DEFAULTS } from './layout.ts'
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
-import { escapeAttr, escapeDisplayAttr, escapeXml } from '../multiline-utils.ts'
+import { escapeAttr, escapeDisplayAttr, escapeAccessibleText } from '../multiline-utils.ts'
 import { STROKE_WIDTHS, resolveRenderStyle } from '../styles.ts'
 import type { RenderStyleDefaults, ResolvedRenderStyle } from '../styles.ts'
 import type { MermaidThemeVariables, TimelineRuntimeConfig } from '../mermaid-source.ts'
@@ -123,13 +123,13 @@ export function lowerTimelineDrawing<T>(
   if (accessibleTitle) {
     parts.push(marks.documentContent(
       { id: 'a11y-title', role: 'chrome', nonPaint: 'accessibility' },
-      `<title id="${titleId}">${escapeXml(accessibleTitle)}</title>`,
+      `<title id="${titleId}">${escapeAccessibleText(accessibleTitle)}</title>`,
     ))
   }
   if (accessibleDescription) {
     parts.push(marks.documentContent(
       { id: 'a11y-desc', role: 'chrome', nonPaint: 'accessibility' },
-      `<desc id="${descId}">${escapeXml(accessibleDescription)}</desc>`,
+      `<desc id="${descId}">${escapeAccessibleText(accessibleDescription)}</desc>`,
     ))
   }
 

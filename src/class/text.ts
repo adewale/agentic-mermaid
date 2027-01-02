@@ -2,7 +2,7 @@ import type { ClassMember } from './types.ts'
 import { normalizeBrTags, writeLineBreaks } from '../multiline-utils.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { encodeMermaidAuthoredEntities, encodeMermaidEntities } from '../shared/mermaid-entities.ts'
-import { CHARACTER_REFERENCE_MARKER_RE, characterReferenceMarkerSpelling, projectCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
+import { CHARACTER_REFERENCE_MARKER_RE, characterReferenceMarkerSpelling, projectCharacterReferenceMarkers, writeControlReferences, writeEdgeWhiteSpace, writeTextSyntaxReferences } from '../shared/character-references.ts'
 import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, type LabelContent } from '../shared/display-text.ts'
 
 const CLASS_TEXT_TOKENS = /&#(?:\d+|[xX][0-9a-fA-F]+);|#\w+;/g
@@ -64,12 +64,9 @@ const sameReading = (a: Plan, b: Plan): boolean => a.lines.length === b.lines.le
  * reads back as itself, a control as its reference (the writers' one rule),
  * and the white space the reader trims from either edge as references. */
 function writeShownClassText(text: string, reserved: string): string {
-  // A `<br>` tag and a `\n` are line breaks to the reader: the `<` and the
-  // `\` of text ones are written as references (writeReferenceText's rule).
-  return writeControlReferences(encodeMermaidEntities(text, reserved, true)
-    .replace(/^[^\S\r\n]+|[^\S\r\n]+$/g, run => [...run].map(character => `&#${character.codePointAt(0)!};`).join(''))
-    .replace(/<(?=br\s*\/?>)/gi, '&#60;')
-    .replace(/\\(?=n)/g, '&#92;'))
+  // A `%%`, a `<br>` tag and a `\n` are syntax to the reader: text ones are
+  // written as writeReferenceText writes them.
+  return writeControlReferences(writeTextSyntaxReferences(writeEdgeWhiteSpace(encodeMermaidEntities(text, reserved, true))))
 }
 
 /** Encode only the grammar layer, retaining the family's existing authored

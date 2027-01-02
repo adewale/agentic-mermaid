@@ -848,9 +848,11 @@ export function documentText(fields: {
 }): DocumentMark {
   const tag = fields.element === 'title' ? 'title' : 'desc'
   const idAttr = fields.domId ? ` id="${escapeAttr(fields.domId)}"` : ''
+  // An accessible name reads as every drawn text does (sanitizeDisplayLines).
+  const shown = { ...fields, text: sanitizeDisplayLines(fields.text) }
   return attachSceneNodeSerialization(
-    collectMarkFields<DocumentMark>(write => visitDocumentTextFields(fields, write)),
-    `<${tag}${idAttr}>${escapeXml(fields.text)}</${tag}>`,
+    collectMarkFields<DocumentMark>(write => visitDocumentTextFields(shown, write)),
+    `<${tag}${idAttr}>${escapeXml(shown.text)}</${tag}>`,
   )
 }
 

@@ -16,6 +16,7 @@ import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import type { RenderedLayout } from '../agent/index.ts'
+import { describeMermaidFacts } from '../agent/facts.ts'
 import { applyOps, layoutCertificateProof, layoutMermaid, layoutMermaidWithReceipt, measureQuality, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithReceipt, renderMermaidSVGWithReceipt, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
@@ -728,6 +729,9 @@ describe('a layout call parses its source only to read it', () => {
     ['classDiagram\n  class A {\n    +f(a&#35;60;b) int\n  }', 'f(a#60;b)'],
     // However far the code's `;` is from the `#`.
     [`classDiagram\n  class A {\n    +x&#35;${'a'.repeat(48)};z\n  }`, `x#${'a'.repeat(48)};z`],
+    // A State reference is read once with the codes around it.
+    ...['A --> B : T', 'A : T', 'note "T" as N1'].flatMap(form => [['x&#35;65;y', 'x#65;y'], ['x&#35;59;y', 'x#59;y'], ['a&#92;nb', 'a\\nb']]
+      .map(([label, shown]) => [`stateDiagram-v2\n  ${form.replace('T', label!)}`, shown!])),
     // A backslash a Sequence reference spells starts no `\n` line break.
     ...['A->>B: q&#92;nz', 'Note over A: q&#92;nz', 'participant A as q&#92;nz'].map(field => [`sequenceDiagram\n  ${field}`, 'q\\nz']),
   ])('%j draws its reference as content', (source, text) => {
@@ -755,8 +759,13 @@ describe('a layout call parses its source only to read it', () => {
     ...['flowchart LR\n  A', 'sequenceDiagram\n  A->>B: m', 'pie\n  "a" : 1', 'gitGraph\n  commit', 'mindmap\n  root', 'kanban\n  Todo'].flatMap(family => [
       ['a&#10;b', 'a\nb'], ['x&#35;59;y', 'x#59;y'], ['x&amp;#59;y', 'x&;y'], ['&#x2003;x&#x2003;', '\u2003x\u2003'], ['R&amp;D', 'R&D'],
     ].map(([value, shown]): [string, string] => [family.replace('\n', `\n  accTitle: ${value}\n  accDescr: ${value}\n`), shown!])),
-    ...['journey\n  section s\n    t: 5: Me', 'treemap-beta\n  "a": 1'].flatMap(family => [['a&#10;b', 'a\nb'], ['&#x2003;x&#x2003;', '\u2003x\u2003'], ['R&amp;D', 'R&D']]
+    ...['journey\n  section s\n    t: 5: Me', 'treemap-beta\n  "a": 1', 'timeline\n  2025 : e'].flatMap(family => [['a&#10;b', 'a\nb'], ['&#x2003;x&#x2003;', '\u2003x\u2003'], ['R&amp;D', 'R&D']]
       .map(([value, shown]): [string, string] => [family.replace('\n', `\n  accTitle: ${value}\n  accDescr: ${value}\n`), shown!])),
+    // A noncharacter and a control are shown as every drawn text shows them.
+    ...['flowchart LR\n  A', 'sequenceDiagram\n  A->>B: m', 'classDiagram\n  class A', 'erDiagram\n  A ||--o{ B : x', 'architecture-beta\n  service a(server)[A]', 'xychart-beta\n  bar [1, 2]', 'journey\n  section s\n    t: 5: Me', 'timeline\n  2025 : e', 'kanban\n  Todo'].flatMap(family => [['a&#64976;b', 'a\uFFFDb'], ['a&#127;b', 'a?b']]
+      .map(([value, shown]): [string, string] => [family.replace('\n', `\n  accTitle: ${value}\n  accDescr: ${value}\n`), shown!])),
+    // A brace a reference spells ends no block.
+    ...['flowchart LR\n  A', 'sequenceDiagram\n  A->>B: m'].map((family): [string, string] => [family.replace('\n', '\n  accTitle: a &#123; b\n  accDescr {\n    a &#123; b\n  }\n').replace(/&#123;/g, '&#125;'), 'a } b']),
   ])('%j shows its accessibility text as content', (source, shown) => {
     const accessible = (svg: string) => [...svg.matchAll(/<(title|desc)\b[^>]*>([\s\S]*?)<\/\1>/g)].map(match => decodeXML(match[2]!))
     expect(accessible(renderMermaidSVGWithReceipt(source).svg)).toEqual([shown, shown])
@@ -765,6 +774,7 @@ describe('a layout call parses its source only to read it', () => {
     expect(accessible(renderMermaidSVGWithReceipt(parsed.value).svg)).toEqual([shown, shown])
     const written = serializeMermaid(parsed.value)
     expect(accessible(renderMermaidSVGWithReceipt(written).svg)).toEqual([shown, shown])
+    expect(written).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/)
     const reread = parseMermaid(written)
     if (!reread.ok) throw new Error(JSON.stringify(reread.error))
     expect(reread.value.body).toEqual(parsed.value.body)
@@ -983,6 +993,13 @@ describe('written source reads back to the same body', () => {
     // Timeline reads and writes an accessibility value by its text's rule.
     ...['R&amp;D', 'x&#35;y', 'x#35;65;y', 'caf&eacute;', '&#x2003;x&#x2003;', 'x\uFB02\u00A441\u00B6\u00DFy'].map((value): [string, string, (body: any) => unknown] => [`timeline accessibility ${value}`, `timeline\n  accTitle: ${value}\n  accDescr {\n    ${value}\n    two\n  }\n  2025 : e`, body => [body.accessibilityTitle, body.accessibilityDescription]]),
     ['timeline title and event edge spaces', 'timeline\n  title &#x2003;T&#32;\n  2025 : &#32;e&#x2003;', body => [body.title, body.sections[0].periods[0].events[0].text]],
+    // A quote a reference spells in a State description is written so the
+    // quoted name reads it.
+    ['state description quote references', 'stateDiagram-v2\n  A : say &#34;hi&#34;\n  B : say &quot;hi&quot;', body => body.states.map((state: any) => state.label)],
+    // A transition label's references are read once; one the label cannot
+    // hold is written as the entity codes of what it spells, which read back
+    // to the same label.
+    ['state transition references', 'stateDiagram-v2\n  A --> B : x&#60;br/&#62;y\n  B --> C : x&#92;ny\n  C --> D : &#32;x\n  D --> E : q&#58;z\n  E --> F : R&amp;D\n  F --> G : x&amp;:\n  G --> H : caf&eacute;', body => body],
     // A line break or a backslash a Sequence reference spells is text in
     // its field, never the end of its statement or the start of a `\n`.
     ['sequence line-break references', 'sequenceDiagram\n  participant A as a&#10;b\n  participant B as c&#13;&#10;d\n  loop e&#x0A;f\n    A->>B: q&#10;z\n  end\n  Note over A: g&#13;h', body => body],
@@ -1057,6 +1074,51 @@ describe('written source reads back to the same body', () => {
       expect({ label, read: reread.value.body.relations[0]!.label }).toEqual({ label, read: label })
       const drawn = [...renderMermaidSVGWithReceipt(result.source).svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!))
       expect(drawn).toContain(label)
+    }
+  })
+
+  // State text has one meaning: its references and entity codes are read
+  // once, into the text shown, by the drawing, the typed body and its facts
+  // alike. A label edited to its own text draws as before, and a reference
+  // State has no text for is refused on every surface, never thrown.
+  it('State text reads once, the same on every surface', () => {
+    const drawn = (source: string) => [...renderMermaidSVGWithReceipt(source).svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
+    for (const [label, shown] of [['p#38;amp;q', 'p&amp;q'], ['x&#35;65;y', 'x#65;y'], ['x&#35;59;y', 'x#59;y'], ['R&amp;D', 'R&D'], ['caf&eacute;', 'caf\u00E9']]) {
+      const source = `stateDiagram-v2\n  A --> B : ${label}\n  A : ${label}\n  note "${label}" as N1`
+      const parsed = parseMermaid(source)
+      if (!parsed.ok || parsed.value.body.kind !== 'state') throw new Error(source)
+      expect({ label, drawn: drawn(source).filter(text => text === shown).length }).toEqual({ label, drawn: 3 })
+      expect({ label, facts: describeMermaidFacts(parsed.value).filter(fact => fact.endsWith(` : ${shown}`)).length }).toEqual({ label, facts: 3 })
+      const body = parsed.value.body
+      const edited = applyOps({ source, ops: [
+        { kind: 'set_transition_label', index: 0, label: body.transitions[0]!.label! },
+        { kind: 'set_state_label', id: 'A', label: body.states.find(state => state.id === 'A')!.label! },
+      ] })
+      if (!edited.ok) throw new Error(JSON.stringify(edited))
+      expect({ label, drawn: drawn(edited.source) }).toEqual({ label, drawn: drawn(source) })
+    }
+    for (const reference of ['&#7;', '&#9;', '&#10;', '&#13;', '&#13;&#10;', '&#27;', '&#127;']) {
+      for (const form of ['A --> B : aRb', 'A : aRb', 'state "aRb" as S', 'note "aRb" as N1', 'A\n  note right of A : aRb']) {
+        const source = `stateDiagram-v2\n  ${form.replace('R', reference)}`
+        expect({ source, parsed: parseMermaid(source).ok, verified: verifyMermaid(source).ok, edited: applyOps({ source, ops: [{ kind: 'add_state', id: 'Z' }] }).ok }).toEqual({ source, parsed: false, verified: false, edited: false })
+      }
+    }
+  })
+
+  // A Journey edit is refused, never thrown, where its written source would
+  // not read back; an accessibility value it leaves is kept as read.
+  it('an edit keeps accessibility values as read, and refuses without throwing', () => {
+    for (const source of ['journey\n  section s\n    t: 5: Me', 'journey\n  accTitle: a&#10;b\n  section s\n    t: 5: Me', 'journey\n  accDescr: &#9;x\n  section s\n    t: 5: Me']) {
+      for (const op of [{ kind: 'set_accessibility_title', title: 'a\nb' }, { kind: 'set_accessibility_title', title: 'q<br>z' }, { kind: 'set_title', title: 'T' }] as const) {
+        expect(() => applyOps({ source, ops: [op] })).not.toThrow()
+      }
+    }
+    const accessible = (source: string) => [...renderMermaidSVGWithReceipt(source).svg.matchAll(/<(title|desc)\b[^>]*>([\s\S]*?)<\/\1>/g)].map(match => decodeXML(match[2]!))
+    for (const family of ['journey\n  section s\n    t: 5: Me', 'treemap-beta\n  "a": 1', 'timeline\n  2025 : e']) {
+      const source = family.replace('\n', '\n  accTitle: &#x2003;a&#x2003;\n  accDescr: a&#10;b\n')
+      const edited = applyOps({ source, ops: [{ kind: 'set_title', title: 'T' }] })
+      if (!edited.ok) throw new Error(JSON.stringify(edited))
+      expect({ family, accessible: accessible(edited.source) }).toEqual({ family, accessible: ['\u2003a\u2003', 'a\nb'] })
     }
   })
 

@@ -18,8 +18,9 @@ export function isCharacterReference(body: string): boolean {
  * decodes every XML reference before any grammar runs, so entity-encoded
  * source keeps its structure (`A-&gt;&gt;B`). Two characters it can produce
  * would end or comment out Sequence text that Mermaid reads as text, `;` and
- * `#`, and a `\` would read with a following `n` as a line break; they read
- * as Mermaid's own entities (`#59;`, `#35;`, `#92;`) instead. An HTML
+ * `#`, a `\` would read with a following `n` as a line break, and a `{` or
+ * `}` would open or end an `accDescr` block; they read as Mermaid's own
+ * entities (`#59;`, `#35;`, `#92;`, `#123;`, `#125;`) instead. An HTML
  * named reference the waist leaves as written (`&nbsp;`) would end its
  * statement at its `;`; it reads as `#nbsp;`, which displays its character.
  * A name that is no reference (`R&D;`) stays as written, so its `;` still
@@ -36,7 +37,7 @@ function sequenceGrammarReference(reference: string, doubled: string | undefined
   }
   if (!body!.startsWith('#') && !XML_NAMED_ENTITIES.has(body!)) return isHtmlEntityName(body!) ? `#${body};` : reference
   const decoded = decodeXML(reference)
-  return decoded === '#' ? '#35;' : decoded === ';' ? '#59;' : decoded === '\\' ? '#92;' : decoded === '\n' ? '<br>' : decoded === '\r' ? (LINE_FEED_REFERENCE.test(rest) ? '' : '<br>') : decoded
+  return decoded === '#' || decoded === ';' || decoded === '\\' || decoded === '{' || decoded === '}' ? `#${decoded.codePointAt(0)!};` : decoded === '\n' ? '<br>' : decoded === '\r' ? (LINE_FEED_REFERENCE.test(rest) ? '' : '<br>') : decoded
 }
 
 /** A reference spelling a line feed, at the start of the text. */

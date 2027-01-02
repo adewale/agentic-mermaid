@@ -1,5 +1,5 @@
 import { encodeMermaidEntities } from './mermaid-entities.ts'
-import { writeControlReferences } from './character-references.ts'
+import { readReferencesAndCodes, writeControlReferences, writeEdgeWhiteSpace } from './character-references.ts'
 import { decodeXML } from 'entities'
 
 /** Read XML transport references inside a classified field, before its
@@ -25,15 +25,13 @@ function readGrammarCode(authored: string, token: string, code: string, offset: 
   return value && (NEUTRAL.has(value) || additionalEscapes.includes(value) || offset === 0 && /^[A-Za-z]$/.test(value)) ? value : token
 }
 
-/** An accessibility value as written, read once: its XML references
- * (readGrammarAuthoredText) and its formatting-neutral entity codes
- * (readGrammarText) in one left-to-right pass, so a character one reading
- * produces (`&amp;` before `#35;`, `&#35;` before `59;`) is never read by
- * the other, and a reference that spells a line break is a line break in
- * the value, never the end of its directive. */
+/** An accessibility value as written, read once: its references and its
+ * formatting-neutral entity codes (readGrammarText) in one pass
+ * (readReferencesAndCodes), so a reference that spells a line break
+ * (`&#10;`, `&#13;`) is a line break in the value, never the end of its
+ * directive. */
 export function readGrammarAccessibilityText(authored: string, additionalEscapes = ''): string {
-  return authored.replace(/&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);|#(\w+);/g, (token, code: string | undefined, offset: number) =>
-    code === undefined ? decodeXML(token) : readGrammarCode(authored, token, code, offset, additionalEscapes))
+  return readReferencesAndCodes(authored, (token, offset) => readGrammarCode(authored, token, token.slice(1, -1), offset, additionalEscapes), true)
 }
 
 /** Field punctuation is escaped independently of statement construction.
@@ -45,7 +43,6 @@ export function writeGrammarText(value: string, reserved = '', keyword?: RegExp,
   return written
 }
 
-const referenceOf = (character: string): string => `&#${character.codePointAt(0)!};`
 
 /** An accessibility value written for readGrammarAccessibilityText to read
  * back: its formatting-neutral characters as entity codes (writeGrammarText),
@@ -54,9 +51,9 @@ const referenceOf = (character: string): string => `&#${character.codePointAt(0)
  * (`lineBreaks: 'block'`), as references. A line break in a title is
  * written as its reference. */
 export function writeGrammarAccessibilityText(value: string, reserved = ':;,%{}', lineBreaks: 'reference' | 'block' = 'reference'): string {
-  const edges = (line: string) => line.replace(/^\s+|\s+$/g, run => [...run].map(referenceOf).join(''))
   const written = writeControlReferences(writeGrammarText(value, reserved))
-  return lineBreaks === 'block' ? written.split(/\r\n?|\n/).map(edges).join('\n') : edges(written.replace(/\r\n|[\r\n]/g, breaks => [...breaks].map(referenceOf).join('')))
+  return lineBreaks === 'block' ? written.split(/\r\n?|\n/).map(line => writeEdgeWhiteSpace(line)).join('\n')
+    : writeEdgeWhiteSpace(written.replace(/\r\n|[\r\n]/g, breaks => [...breaks].map(character => `&#${character.codePointAt(0)!};`).join('')))
 }
 
 /** Accessibility values as written, each read once (readGrammarAccessibilityText). */

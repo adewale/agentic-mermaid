@@ -686,8 +686,8 @@ read **Breaking changes** before upgrading.
   reported `INTERNAL_ERROR`); each is drawn as written. 0 of the 656 real
   diagrams change on any surface.
   Accessibility text is read once, as written, by its family's reader.
-  Timeline `accTitle` and `accDescr` (line and block) are read by the
-  reader of its title and events: `accTitle: xﬂ¤41¶ßy` was shown `xAy`,
+  Timeline `accTitle` and `accDescr` (line and block) are read as every
+  family's are: `accTitle: xﬂ¤41¶ßy` was shown `xAy`,
   `x#64258;¤3c.73.76.67¶ßy` `x<svgy`, `accTitle: x#35;65;y` `xAy`, and
   `caf&eacute;` as written while a title showed `café`; the writer wrote
   `x&#35;y` as `x#amp;#35;y` (read back `x&#y`) and `R&amp;D` as
@@ -702,12 +702,32 @@ read **Breaking changes** before upgrading.
   `R#amp;amp;D`). Journey, Treemap and Timeline write a line break in a
   title and white space at the edges of a value as references (Journey
   wrote `a&#10;b` as `a<br>b`, and the others dropped an edge `&#x2003;`).
-  A State label holds its references as written, as the drawing reads
-  them; an edit wrote `A --> B : R&amp;D` as `R&amp#59;D`, which draws
-  `R&amp;D` (pinned Mermaid ends the label at the raw `;`), and
-  `q&amp;#64258;z` as `q&amp#59;#64258;z`. Where a `;` would end the
-  label, a reference is written as the entity codes of what it spells
-  (`R#amp;D`, `a #lt; b`), which both draw as parsed. A line break a
+  State text is read once, its references and entity codes in one pass,
+  by the drawing (which reads the lines as written), the typed body and its
+  facts alike: `x&#35;65;y` drew `xAy` and `x&#35;59;y` `x;y` (each is now
+  `x#65;y`, `x#59;y`), `a&#92;nb` drew two lines, and `caf&eacute;` is
+  `café` as in Class. A reference to a control (`&#9;`, `&#10;`, `&#13;`,
+  `&#127;`) is refused, as its entity code is, by the parse, the drawing,
+  verify and every edit. An edit wrote `A --> B : R&amp;D` as `R&amp#59;D`,
+  which draws `R&amp;D` (pinned Mermaid ends the label at the raw `;`):
+  where a `;` would end the label, or a quoted name holds the quote a
+  reference spells, a reference is written as the entity codes of what it
+  spells (`R#amp;D`, `say #quot;hi#quot;`), which both draw as parsed.
+  `x&amp;#35;y` shows `x&#y` in State: the
+  reference and the code beside it are each read once. A transition label
+  written with entity codes reads back to the same typed label (`q&#58;z`
+  and `R&amp;D` changed it), and draws as before (`x&#60;br/&#62;y` and
+  `x&#92;ny` drew a line break once written).
+  A `{` or `}` a Sequence reference spells ends no `accDescr` block (`&#125;`
+  ended one, so the drawing refused the rest). An accessible title or
+  description shows a noncharacter as U+FFFD and a control as `?` in every
+  family, as drawn text does (Timeline, Class, ER, Architecture, Mindmap
+  and gitGraph wrote `&#64976;` as U+FDD0), and Kanban's
+  accessibility comments write DEL and C1 controls as escapes, never raw. An edit keeps an
+  accessibility value it does not change as read: an edge `&#x2003;` or a
+  line break in a Journey, Treemap, Kanban or Timeline title was trimmed or
+  refused by any edit, and a Journey edit threw where its written source
+  held a control reference. A line break a
   Sequence reference spells (`&#10;`, `&#13;`) is a line break in its
   field: `A->>B: q&#10;z` was read as a message `q` and a statement `z`, so
   its drawing failed and its written source, two lines, was one Mermaid

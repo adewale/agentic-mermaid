@@ -263,7 +263,9 @@ export function appendGrammarAccessibilityLines(lines: string[], value: Accessib
 }
 
 function grammarAccessibilityJSON(text: string): string {
-  return JSON.stringify(text).replace(/[&<>#%\u2028\u2029]/g, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  // JSON escapes C0 controls itself; DEL and C1 controls are written as
+  // escapes too, so no control is written raw.
+  return JSON.stringify(text).replace(/[&<>#%\u007f-\u009f\u2028\u2029]/g, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`)
 }
 
 /** Classify grammar fields before any source-global cleanup or directives.

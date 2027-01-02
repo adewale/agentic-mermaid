@@ -384,9 +384,8 @@ describe('built-in direct writers keep hostile authored text inert', () => {
     for (const row of rows.filter(item => item.family === family)) {
       const at = `${family}/${row.payload}/${row.security}`
       if (row.svg === undefined) {
-        // Refused before drawing (the family grammar), or by the one Scene
-        // check real hostile input still reaches: a control character in
-        // accessibility metadata. Never by the output gate.
+        // Refused before drawing (the family grammar), or by a Scene check
+        // for a control character. Never by the output gate.
         expect(row.error, at).not.toContain('OutputSecurityPolicy')
         if (row.error!.includes('Scene validation')) expect(row.error, at).toContain('contains a control character')
         continue
@@ -438,11 +437,14 @@ describe('built-in direct writers keep hostile authored text inert', () => {
     expect(finish('default')).toEqual([{ code: 'EXTERNAL_REFERENCE', reference: 'fill=url(http://zq.example/f#a)' }])
   })
 
-  // A trusted drawing keeps this check: an entity can put a control character
-  // into accTitle or accDescr, which XML cannot carry.
-  test.each(['gitgraph', 'mindmap'])('%s accessibility text with a control character is still refused', family => {
+  // An entity can put a control character into accTitle or accDescr, which
+  // XML cannot carry: the accessible title shows it as drawn text shows one
+  // (`&#0;` as U+FFFD, `&#x1F;` as `?`), as every family's does.
+  test.each(['gitgraph', 'mindmap'])('%s accessibility text shows a control character as drawn text does', family => {
     for (const security of ['default', 'strict']) {
-      expect(rows.find(row => row.family === family && row.payload === 'entities' && row.security === security)?.error).toMatch(/Scene validation failed: scene\.parts\[\d+\]\.text: contains a control character/)
+      const row = rows.find(item => item.family === family && item.payload === 'entities' && item.security === security)
+      expect(row?.error).toBeUndefined()
+      expect(row?.svg?.match(/<title\b[^>]*>([^<]*)<\/title>/)?.[1]).toContain('\uFFFD?')
     }
   })
 })

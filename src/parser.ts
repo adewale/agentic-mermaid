@@ -1,7 +1,7 @@
 import { parseClassLikeStyleProps } from './shared/class-like-style.ts'
 import { spelledCharacters } from './shared/character-references.ts'
 import { scanStateComments } from './state/comment.ts'
-import { readStateLabel, readStateText } from './state/text.ts'
+import { isStateTextRefusal, readStateLabel, readStateText } from './state/text.ts'
 import { resolveStateIdentities, type StateIdentities } from './state/identity.ts'
 import type { LabelContent } from './shared/display-text.ts'
 import { parseFlowchartLabel, unquoteFlowchartLabel } from './flowchart-labels.ts'
@@ -70,6 +70,24 @@ export function parseFlowchartRenderSource(authoredFamilyText: string, decodedFa
   } catch (error) {
     if (error instanceof DeferredDependencyError) throw error
     return parseMermaid(decodedFamilyText)
+  }
+}
+
+/**
+ * The State graph a render view draws: its authored lines, each reference
+ * read once with the text that holds it (readStateText), as the typed body
+ * reads them; where ours cannot read the authored lines, the decoded ones,
+ * as a page hands HTML-escaped Mermaid (`A --&gt; B`) to Mermaid's browser
+ * runner. A reference State refuses is refused from either.
+ */
+export function parseStateDrawing(source: { readonly familyText: string; readonly authoredFamilyLines?: string[] }): MermaidGraph {
+  const authored = source.authoredFamilyLines?.join('\n')
+  if (authored === undefined || authored === source.familyText) return parseMermaid(source.familyText)
+  try {
+    return parseMermaid(authored)
+  } catch (error) {
+    if (error instanceof DeferredDependencyError || isStateTextRefusal(error)) throw error
+    return parseMermaid(source.familyText)
   }
 }
 

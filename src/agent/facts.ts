@@ -20,7 +20,6 @@ import { parseRegisteredMermaid } from './parse.ts'
 import { sequenceActivationEvents, sequenceActivationSpans, sequenceFragmentName, sequenceMessageActivation, sequenceMessageArrow, sequenceMessageContexts, sequenceMessageStyle, sequenceTimeline, type SequenceActivationEvent, type SequenceBranchPlace, type SequenceFragmentPlace } from './sequence-body.ts'
 import { readSequenceStatements } from '../sequence/parser.ts'
 import { sequenceDisplayText, sequencePayloadDisplayText } from '../sequence/text.ts'
-import { shownStateText } from '../state/text.ts'
 import { journeyActorKey } from '../journey/parse-core.ts'
 import { displayText } from '../multiline-utils.ts'
 import { resolveLabelContent, type LabelContent } from '../shared/display-text.ts'
@@ -341,7 +340,7 @@ function factsState(out: string[], body: StateBody): void {
   const visit = (states: StateBody['states'], transitions: StateBody['transitions'], path?: string) => {
     for (const s of states) {
       add(out, `state ${clean(s.id)}`)
-      if (s.label) add(out, `state ${clean(s.id)} : ${clean(shownStateText(s.label))}`)
+      if (s.label) add(out, `state ${clean(s.id)} : ${clean(s.label)}`)
       if (s.stereotype) add(out, `state ${clean(s.id)} stereotype ${clean(s.stereotype)}`)
       if (path) add(out, `state ${clean(s.id)} parent ${clean(path)}`)
       if (s.states !== undefined || s.regions !== undefined) {
@@ -357,15 +356,14 @@ function factsState(out: string[], body: StateBody): void {
       if (s.className) add(out, `state ${clean(s.id)} class ${clean(s.className)}`)
       if (s.style) add(out, `state ${clean(s.id)} styled`)
     }
-    // Text reads as drawn: a reference the writer may spell another way.
-    for (const t of transitions) add(out, edgeFact(t.from, t.to, t.label === undefined ? undefined : shownStateText(t.label, t.labelContent)))
+    for (const t of transitions) add(out, edgeFact(t.from, t.to, t.label))
   }
   visit(body.states, body.transitions)
   for (const [index, note] of (body.notes ?? []).entries()) {
-    add(out, `note#${index} ${note.side} of ${clean(note.target)} : ${clean(shownStateText(note.text, note.textContent))}`)
+    add(out, `note#${index} ${note.side} of ${clean(note.target)} : ${clean(note.text)}`)
   }
   for (const note of body.floatingNotes ?? []) {
-    add(out, `floating note ${clean(note.id)}${note.scope ? ` in ${clean(note.scope.parent)}${note.scope.region !== undefined ? ` region ${note.scope.region}` : ''}` : ''} : ${clean(shownStateText(note.text))}`)
+    add(out, `floating note ${clean(note.id)}${note.scope ? ` in ${clean(note.scope.parent)}${note.scope.region !== undefined ? ` region ${note.scope.region}` : ''}` : ''} : ${clean(note.text)}`)
   }
 }
 

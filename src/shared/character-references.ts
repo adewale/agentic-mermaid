@@ -298,14 +298,49 @@ export function spellingMarkersInErrors<T>(read: () => T): T {
  * holds it (`'raw'`); and otherwise as its reference. */
 export function writeReferenceText(text: string, lineBreak: string = 'reference'): string {
   const escaped = text.includes('&') ? text.replace(/&/g, (amp, offset: number) => characterReferenceAt(text, offset) ? '&amp;' : amp) : text
-  const written = writeControlReferences(escaped)
-    .replace(/[\u2028\u2029]/g, separator => `&#${separator.charCodeAt(0)};`)
-    .replace(/%(?=%)|(?<=%)%/g, '&#37;')
-    .replace(/<(?=br\s*\/?>)/gi, '&#60;')
-    .replace(/\\(?=n)/g, '&#92;')
+  const written = writeTextSyntaxReferences(writeControlReferences(escaped)
+    .replace(/[\u2028\u2029]/g, separator => `&#${separator.charCodeAt(0)};`))
   if (lineBreak === 'raw') return written
   if (lineBreak === 'reference') return written.replace(/\r\n|[\r\n]/g, lineBreakText => [...lineBreakText].map(character => `&#${character.charCodeAt(0)};`).join(''))
   return written.replace(/( *)(?:\r\n|[\r\n])( *)/g, (_, before: string, after: string) => '&#32;'.repeat(before.length) + lineBreak + '&#32;'.repeat(after.length))
+}
+
+/** writeReferenceText's syntax step: each `%` of a `%%`, the `<` of a `<br>`
+ * tag and the `\` of a `\n`, which a field reads as a comment or a line
+ * break, written as its reference. */
+export function writeTextSyntaxReferences(text: string): string {
+  return text
+    .replace(/%(?=%)|(?<=%)%/g, '&#37;')
+    .replace(/<(?=br\s*\/?>)/gi, '&#60;')
+    .replace(/\\(?=n)/g, '&#92;')
+}
+
+/** `text` with the white space at its edges, which a field's reader trims,
+ * spelled by `spell` (a reference, or an entity code), so it reads back. A
+ * line break is the caller's to write. */
+export function writeEdgeWhiteSpace(text: string, spell: (point: number) => string = point => `&#${point};`): string {
+  return text.replace(/^[^\S\r\n]+|[^\S\r\n]+$/g, run => [...run].map(character => spell(character.codePointAt(0)!)).join(''))
+}
+
+/** A reference (`&amp;`, `&#38;`) or an entity code (`#38;`, `#amp;`). */
+export const REFERENCE_OR_CODE_RE = /&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);|#\w+;/g
+
+/** One token of REFERENCE_OR_CODE_RE as shown: a reference as referenceText
+ * reads it, a code as `readCode` does, and anything else as written. */
+export function readReferenceOrCode(token: string, readCode: (code: string) => string, lineBreaks = false): string {
+  if (!token.startsWith('&')) return readCode(token)
+  const reference = characterReferenceAt(token, 0)
+  return reference?.end === token.length ? referenceText(reference, lineBreaks) : token
+}
+
+/** Text holding references and entity codes as shown: both read in one
+ * left-to-right pass (the one rule every reader of both uses), so a
+ * character one produces (`&amp;` before `#35;`, `&#35;` before `59;`) is
+ * never read by the other. `readCode` reads a family's codes; it is given
+ * the code's offset in `text`. */
+export function readReferencesAndCodes(text: string, readCode: (code: string, offset: number) => string, lineBreaks = false): string {
+  if (!text.includes('&') && !text.includes('#')) return text
+  return text.replace(REFERENCE_OR_CODE_RE, (token, offset: number) => readReferenceOrCode(token, code => readCode(code, offset), lineBreaks))
 }
 
 // The characters no writer may emit unless the source held them raw: every

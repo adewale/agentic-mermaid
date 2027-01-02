@@ -56,6 +56,7 @@ import { applySourceEdits, sameSourceMeaning } from './source-mutation.ts'
 import { serializationDrift } from './serialization-closure.ts'
 import { authoredSourceOf } from './source-map-spans.ts'
 import { projectStructuredEdit, sameProjectedDiagram, type SourceEditPreservation } from './source-projection.ts'
+import { LocatedParserError } from '../shared/syntax-error.ts'
 
 export function mutate(d: FlowchartValidDiagram, op: FlowchartMutationOp): Result<FlowchartValidDiagram, MutationError>
 export function mutate(d: StateValidDiagram, op: StateMutationOp): Result<StateValidDiagram, MutationError>
@@ -133,10 +134,18 @@ function applyOneMutation(d: ParsedDiagram, op: AnyMutationOp, deferSerializatio
       draft.apply = beginMutationDraft(plugin.mutate, d.body)
     }
     const before = draft?.apply ? snapshotBodyCommentAnchors(d) : d
-    const r = draft?.apply ? draft.apply(op) : plugin.mutate(d.body, op)
+    let r: ReturnType<typeof plugin.mutate>
+    try {
+      r = draft?.apply ? draft.apply(op) : plugin.mutate(d.body, op)
+    } catch (error) {
+      // A family's postcondition parse refusing its own written source is a
+      // refused edit, not a fault.
+      if (!(error instanceof LocatedParserError)) throw error
+      return err({ code: 'INVALID_OP', message: error.message })
+    }
     if (!r.ok) return r
     try {
-      r.value = normalizeBodyAccessibility(r.value, op.kind !== 'set_accessibility_title')
+      r.value = normalizeBodyAccessibility(r.value, op.kind !== 'set_accessibility_title', d.body)
     } catch (error) {
       if (!(error instanceof AccessibilityTextError)) throw error
       return err({ code: 'INVALID_OP', message: error.message })

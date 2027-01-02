@@ -41,15 +41,19 @@ export function accessibilityDescriptionText(value: string): string {
 
 /** Canonicalize the same physical lines the envelope parser consumes before
  * publishing a mutated body or deriving comments and source locations. */
-export function normalizeBodyAccessibility<T extends DiagramBody>(body: T, retainEmptyTitle = false): T {
+export function normalizeBodyAccessibility<T extends DiagramBody>(body: T, retainEmptyTitle = false, previous?: DiagramBody): T {
   if (bodyAccessibility(body)?.syntax === 'grammar') return body
   const fields = accessibilityFromBody(body)
   if (!fields) return body
+  // A value the edit left as `previous` read it is kept as read (edge white
+  // space and line breaks its writer spells included); only new text is
+  // trimmed and checked.
+  const before = previous ? accessibilityFromBody(previous) : undefined
   // An unrelated edit can retain a parsed empty title; a title setter still
   // validates new text through the same non-empty field authority.
-  const title = fields.title === undefined || retainEmptyTitle && fields.title === '' ? fields.title : accessibilityTitleText(fields.title)
+  const title = fields.title === undefined || retainEmptyTitle && fields.title === '' || fields.title === before?.title ? fields.title : accessibilityTitleText(fields.title)
   // Empty parsed blocks are valid retained values; setters validate new text.
-  const descr = fields.descr === undefined || fields.descr === '' ? fields.descr : accessibilityDescriptionText(fields.descr)
+  const descr = fields.descr === undefined || fields.descr === '' || fields.descr === before?.descr ? fields.descr : accessibilityDescriptionText(fields.descr)
   return title === fields.title && descr === fields.descr
     ? body
     : {

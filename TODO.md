@@ -377,18 +377,21 @@ gone from code and current docs. Dated documents may keep old words.
   A character reference is content: admission refuses one in the header
   (`assertHeaderWithoutReference`, `mermaid-source.ts`), and the header's
   write-out reader is gone. In the body, GitGraph, Timeline, XYChart, Gantt,
-  Block, ER, Radar, Quadrant, Requirement and Class read the authored lines
+  Block, ER, Radar, Quadrant, Requirement, Class and State read the authored lines
   with each reference as content (`src/shared/character-references.ts`:
   markers from `toCharacterReferenceMarkers`, shown once by
-  `projectCharacterReferenceMarkers`). The drawings of 11 families still read
+  `projectCharacterReferenceMarkers`; or, with a family's entity codes, in
+  one pass by `readReferencesAndCodes`, which State text and every family's
+  accessibility text read). The drawings of 10 families still read
   the `'xml-entity'` decoded view (`cleanupMermaidSource`'s `text`), so a
   reference there acts as the syntax it spells: 115 of 354 structural
   positions in the family examples (Architecture 28, Flowchart 17, State 17,
   Sequence 9, Sankey 9, Packet 8, Pie 7, Kanban 6, ZenUML 6, Swimlane 6,
   TreeView 2); at none of them does the typed parse disagree with the
   drawing. Each family moves to the same one reading. Sequence's
-  `sequenceGrammarText`, Journey's family source and Flowchart's
-  `parseFlowchartRenderSource(authored, decoded)` fallback go with it. Done
+  `sequenceGrammarText`, Journey's family source and the decoded-text
+  fallbacks of Flowchart's `parseFlowchartRenderSource(authored, decoded)`
+  and `parseStateDrawing` go with it. Done
   when no family reads `text` as grammar input and the view is deleted.
   0 of the 657 real diagrams use a reference as syntax.
   The decoder is `src/shared/character-references.ts` (its state machine is
