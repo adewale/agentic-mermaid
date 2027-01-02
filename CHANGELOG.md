@@ -836,7 +836,11 @@ read **Breaking changes** before upgrading.
   qa#92;nbz` ended at `qa#92`). A Journey section's layout group contains
   its tasks exactly: each edge is rounded once, where a title above a
   two-line section name put a task's bottom a pixel below its section's and
-  verify reported `GROUP_BREACH`.
+  verify reported `GROUP_BREACH`. What a reference spells in a Requirement
+  field is text (`text: &lt;b&gt; y` shows `<b> y`, `&#42;&#42;x&#42;&#42;`
+  shows `**x**`), where it was drawn as markup and emphasis (` y` in bold);
+  the body keeps the field's spelling (`spellings`) and the writer writes it
+  back, so markup written as itself (`"<b>x</b>"`) still formats.
 
 - **Drawing is faster.** Building and writing the drawn marks costs less:
   mark fields are set directly, identity attributes are read with fixed

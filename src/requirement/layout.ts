@@ -15,7 +15,7 @@ import { authoredFontSize, authoredFontWeight, checkedAuthoredStyle } from '../s
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
 import type { RenderOptions } from '../types.ts'
 import type { PositionedRequirementDiagram, RequirementBody, RequirementCard } from './types.ts'
-import { requirementDisplayText } from './display.ts'
+import { requirementDisplayText, requirementFieldDisplay } from './display.ts'
 import type { RequirementStyles } from './parser.ts'
 
 /** A card metric: a finite number from `minimum`, drawn at most 2000. */
@@ -73,20 +73,20 @@ export function layoutRequirementDiagram({ body: model, styles }: { body: Requir
     const header = preparePixelText(`<<${requirement?.type ?? 'Element'}>>\n${requirementDisplayText(record.name)}`, { fontSize, fontWeight: fontWeight ?? style.nodeLabelFontWeight, maxWidth, transform: style.nodeTextTransform, letterSpacing: style.nodeLetterSpacing, fontFamily: options.font })
     const fields = requirement
       ? [
-          ['ID', requirement.requirementId],
-          ['Text', requirement.text],
+          ['ID', requirement.requirementId, requirement.spellings?.requirementId],
+          ['Text', requirement.text, requirement.spellings?.text],
           ['Risk', requirement.risk],
           ['Verification', requirement.verifyMethod],
         ]
       : [
-          ['Type', element!.type],
-          ['Doc Ref', element!.docRef],
+          ['Type', element!.type, element!.spellings?.type],
+          ['Doc Ref', element!.docRef, element!.spellings?.docRef],
         ]
     const headerHeight = header.height + Math.max(12, insetY * 1.5)
     const measured = layoutTextRows(fields
       .filter(([, value]) => value)
-      .map(([key, value]) => {
-        const block = preparePixelText(`${key}: ${requirementDisplayText(value!)}`, { fontSize, fontWeight: fontWeight ?? 400, maxWidth, transform: style.nodeTextTransform, letterSpacing: style.nodeLetterSpacing, fontFamily: options.font })
+      .map(([key, value, spelling]) => {
+        const block = preparePixelText(requirementFieldDisplay(`${key}: `, value!, spelling), { fontSize, fontWeight: fontWeight ?? 400, maxWidth, transform: style.nodeTextTransform, letterSpacing: style.nodeLetterSpacing, fontFamily: options.font })
         return { label: key!, block }
       }), { top: headerHeight + 8, gap: 9, minRowHeight: rowStride, align: 'start', trailingGap: true })
     const rows = measured.rows.map(({ item, textY }) => ({ ...item, y: textY }))

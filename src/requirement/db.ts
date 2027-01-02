@@ -4,7 +4,7 @@ import { reportUnappliedStyle } from '../shared/authored-style-paint.ts'
 // Adapted from Pele (458322a5b8abb1ae57ddf127c32017ab9fb14a92), copyright (c) 2026 kepano.
 // MIT license; see pele-license.txt in this directory.
 import { PeleError } from './errors.ts'
-import type { Relation, Requirement, RequirementClass, RequirementElement, RequirementModel } from './types.ts'
+import type { Relation, Requirement, RequirementClass, RequirementElement, RequirementModel, RequirementSpellings } from './types.ts'
 export const RequirementType = {
   REQUIREMENT: 'Requirement',
   FUNCTIONAL_REQUIREMENT: 'Functional Requirement',
@@ -53,7 +53,21 @@ export class RequirementDb implements RequirementModel {
   private newVerifyMethod = ''
   private newElementType = ''
   private newDocRef = ''
+  private newSpellings: RequirementSpellings = {}
+  /** Each card's field spellings (RequirementSpellings), set on the card
+   * once the diagram is read. */
+  readonly spellings = new Map<Requirement | RequirementElement, RequirementSpellings>()
   private styleCopies = 0
+  /** The spelling of the next card's field, or none (a later field of the
+   * same name is applied first, as its value is). */
+  setNewSpelling(field: keyof RequirementSpellings, spelling: string | undefined): void {
+    if (spelling === undefined) delete this.newSpellings[field]
+    else this.newSpellings[field] = spelling
+  }
+  private takeSpellings(card: Requirement | RequirementElement): void {
+    if (Object.keys(this.newSpellings).length && !this.spellings.has(card)) this.spellings.set(card, this.newSpellings)
+    this.newSpellings = {}
+  }
   private copy(target: string[], styles: string[]): void {
     this.styleCopies += styles.length
     if (this.styleCopies > MAX_STYLE_COPIES) {
@@ -88,6 +102,7 @@ export class RequirementDb implements RequirementModel {
       if (parserObservationActive('requirement')) observeParserMutation('requirement', 'addRequirement', requirement)
     }
     this.newId = this.newText = this.newRisk = this.newVerifyMethod = ''
+    this.takeSpellings(requirement)
     return requirement
   }
   setNewReqId(id: string): void {
@@ -115,6 +130,7 @@ export class RequirementDb implements RequirementModel {
       if (parserObservationActive('requirement')) observeParserMutation('requirement', 'addElement', element)
     }
     this.newElementType = this.newDocRef = ''
+    this.takeSpellings(element)
     return element
   }
   setNewElementType(type: string): void {

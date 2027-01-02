@@ -4,7 +4,7 @@ import { RequirementDb as Database, Relationships, type RequirementDb, Requireme
 // MIT license; see pele-license.txt in this directory.
 import { syntaxError } from './errors.ts'
 import { tokenize, type Tokens } from './lexer.ts'
-import { markCharacterReferences, projectCharacterReferenceMarkers } from '../shared/character-references.ts'
+import { CHARACTER_REFERENCE_MARKER_RE, characterReferenceMarkerSpelling, markCharacterReferences, projectCharacterReferenceMarkers } from '../shared/character-references.ts'
 import { T, TOKEN_NAMES } from './tokens.ts'
 import type { Requirement, RequirementBody, RequirementElement } from './types.ts'
 import { checkedAuthoredTextStyle, mergeStyleProps, parseStyleProps } from '../shared/style-props.ts'
@@ -52,6 +52,7 @@ export function readRequirementDiagram(input: string | string[], onStyle?: (dire
   const headerDelta = source.length - authored.length
   const db = new Database()
   parseRequirement(source.endsWith('\n') ? source : source + '\n', db, onStyle, onRequiredLineBreak ? offset => onRequiredLineBreak(offset - headerDelta) : undefined)
+  for (const [card, spellings] of db.spellings) card.spellings = spellings
   const cards = [...db.requirements.values(), ...db.elements.values()]
   for (const definition of db.classes.values()) checkedAuthoredTextStyle(parseStyleProps(definition.styles.join(',')), `classDef ${definition.id}`, () => cards.some(card => card.classes.includes(definition.id)))
   for (const node of cards) checkedAuthoredTextStyle(parseStyleProps((node.directStyles ?? []).join(',')), `style ${node.name}`)
@@ -82,27 +83,38 @@ export function readRequirementDiagram(input: string | string[], onStyle?: (dire
  * decision 110): the lexer reads each reference as a marker, so none ends a
  * string or spells a keyword, arrow or quote. Each token keeps its authored
  * offsets and carries the value it shows, a line-break reference as a line
- * break; an accessibility value is read as written. */
-export function contentTokens(src: string): Tokens & { ends: number[] } {
+ * break; an accessibility value is read as written. A string whose
+ * references spell display syntax also carries its authored spelling. */
+export function contentTokens(src: string): Tokens & { ends: number[]; spellings: Array<string | undefined> } {
   const { marked, unmarked: authored } = markCharacterReferences(src)
   const { types, texts, starts } = tokenize(marked)
-  if (marked === src) return { types, texts, starts, ends: starts.map((start, k) => start + texts[k]!.length) }
+  const spellings: Array<string | undefined> = []
+  if (marked === src) return { types, texts, starts, ends: starts.map((start, k) => start + texts[k]!.length), spellings }
   const ends = starts.map((start, k) => authored(start + texts[k]!.length))
   for (let k = 0; k < types.length; k++) {
     starts[k] = authored(starts[k]!)
     const t = types[k]!
+    if ((t === T.qString || t === T.unqString) && spellsDisplaySyntax(texts[k]!)) spellings[k] = characterReferenceMarkerSpelling(texts[k]!)
     texts[k] = t === T.acc_title_value || t === T.acc_descr_value || t === T.acc_descr_multiline_value
       ? src.slice(starts[k], ends[k])
       : projectCharacterReferenceMarkers(texts[k]!, true)
   }
-  return { types, texts, starts, ends }
+  return { types, texts, starts, ends, spellings }
+}
+
+/** Whether a reference in marked text spells a character the display reads
+ * as syntax: a tag, an entity or markdown emphasis. */
+function spellsDisplaySyntax(marked: string): boolean {
+  for (const [marker] of marked.matchAll(CHARACTER_REFERENCE_MARKER_RE)) if (/[<>&*_~]/.test(projectCharacterReferenceMarkers(marker, true))) return true
+  return false
 }
 
 export function parseRequirement(src: string, db: RequirementDb, onStyle?: (directive: RequirementStyleDirective) => void, onRequiredLineBreak?: (offset: number) => void): void {
-  const { types, texts, starts, ends } = contentTokens(src)
+  const { types, texts, starts, ends, spellings } = contentTokens(src)
   let i = 0
   const fields: number[] = []
   const values: string[] = []
+  const valueSpellings: Array<string | undefined> = []
   // Fails with Jison's wording, naming the token types `from` to `to` and any others as expected.
   const fail = (from: number, to: number = from, ...others: number[]): never => {
     const t = types[i]!
@@ -195,6 +207,7 @@ export function parseRequirement(src: string, db: RequirementDb, onStyle?: (dire
   const body = (requirement: boolean): void => {
     fields.length = 0
     values.length = 0
+    valueSpellings.length = 0
     while (true) {
       const t = types[i]!
       if (t === T.STRUCT_STOP) {
@@ -212,6 +225,7 @@ export function parseRequirement(src: string, db: RequirementDb, onStyle?: (dire
       const begin = i
       i++
       expect(T.COLONSEP)
+      valueSpellings.push(t === T.RISK || t === T.VERIFYMTHD ? undefined : spellings[i])
       values.push(t === T.RISK ? keyword(T.LOW_RISK, T.HIGH_RISK) : t === T.VERIFYMTHD ? keyword(T.VERIFY_ANALYSIS, T.VERIFY_TEST) : string())
       fields.push(t)
       expect(T.NEWLINE)
@@ -219,7 +233,9 @@ export function parseRequirement(src: string, db: RequirementDb, onStyle?: (dire
     }
     for (let k = fields.length - 1; k >= 0; k--) {
       const value = values[k]!
-      switch (fields[k]!) {
+      const field = fields[k]!
+      if (field === T.ID || field === T.TEXT || field === T.TYPE || field === T.DOCREF) db.setNewSpelling(field === T.ID ? 'requirementId' : field === T.TEXT ? 'text' : field === T.TYPE ? 'type' : 'docRef', valueSpellings[k])
+      switch (field) {
         case T.ID:
           db.setNewReqId(value)
           break

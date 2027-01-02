@@ -9,7 +9,15 @@ export interface Requirement {
   cssStyles: string[]
   classes: string[]
   directStyles?: string[]
+  spellings?: RequirementSpellings
 }
+
+/** A body field whose character references spell display syntax
+ * (`&lt;b&gt;`, `&#42;&#42;`), spelled with each reference as its numeric
+ * reference: the drawing shows what they spell as text, and the writer
+ * writes the spelling. A spelling that no longer reads as its field's value
+ * (the field was edited) is not used. */
+export type RequirementSpellings = Partial<Record<'requirementId' | 'text' | 'type' | 'docRef', string>>
 
 export interface RequirementElement {
   name: string
@@ -18,6 +26,7 @@ export interface RequirementElement {
   cssStyles: string[]
   classes: string[]
   directStyles?: string[]
+  spellings?: RequirementSpellings
 }
 
 export interface Relation {

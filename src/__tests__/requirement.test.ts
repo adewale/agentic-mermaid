@@ -554,6 +554,29 @@ test('requirement unquoted text may start with a character reference', async () 
   }
 })
 
+// A reference is content: what it spells in a field is text, never markup
+// or emphasis, on every surface, and the written form keeps it so; markup
+// written as itself still formats.
+test.each([
+  ['text: &lt;b&gt; y', 'Text: <b> y', false],
+  ['text: "a&#42;&#42;x&#42;&#42;"', 'Text: a**x**', false],
+  ['id: "&#95;k&#95;"', 'ID: _k_', false],
+  ['text: "<b>x</b> y"', 'Text: x y', true],
+] as const)('requirement field %s shows what its references spell as text', (field, shown, bold) => {
+  const source = `requirementDiagram\n  requirement r {\n    ${field}\n  }`
+  const parsed = parse(source)
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+  for (const drawn of [source, serializeMermaid(parsed.value)]) {
+    const card = layoutRequirementDiagram(readRequirementDiagram(drawn)).nodes[0]!
+    const runs = card.rows.flatMap(row => row.block.lineBlocks.flatMap(line => line.runs))
+    expect(runs.map(run => run.text).join('')).toBe(shown)
+    expect(runs.some(run => run.bold)).toBe(bold)
+    expect(renderMermaidASCII(drawn)).toContain(shown)
+  }
+  const reread = parse(serializeMermaid(parsed.value))
+  expect(reread.ok && reread.value.body).toEqual(parsed.value.body)
+})
+
 test('requirement names and fields display their markdown emphasis', () => {
   const source = 'requirementDiagram\n\nrequirement "__test_req__" {\n    id: 1\n    text: "*italicized text* **bold text**"\n    risk: high\n    verifymethod: test\n}\nelement test_entity {\n    type: simulation\n}\ntest_entity - satisfies -> "__test_req__"'
   const layout = layoutRequirementDiagram(readRequirementDiagram(source))

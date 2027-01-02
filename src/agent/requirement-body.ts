@@ -1,5 +1,5 @@
 export { REQUIREMENT_OP_SCHEMAS, REQUIREMENT_OP_KINDS } from '../requirement/ops.ts'
-import { characterReferenceAt, writeReferenceText } from '../shared/character-references.ts'
+import { characterReferenceAt, projectCharacterReferenceMarkers, toCharacterReferenceMarkers, writeReferenceText } from '../shared/character-references.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import { contentTokens, parseRequirementDiagram, type RequirementStyleDirective } from '../requirement/parser.ts'
 import { RequirementType, Relationships, RiskLevel, VerifyType } from '../requirement/db.ts'
@@ -48,6 +48,13 @@ function quoted(value: string): string {
   if (written === value && bare.types[0] === T.unqString && bare.texts[0] === value && bare.types.slice(1).every(type => type === T.EOF || type === T.END)) return value
   return `"${written.replaceAll('"', '&#34;').replace(/\r\n/g, '\r\r\n')}"`
 }
+/** A body field: its authored spelling where that still reads as the
+ * value (what its references spell is text to the drawing), else the value
+ * written as quoted() writes it. */
+function field(value: string, spelling: string | undefined): string {
+  return typeof spelling === 'string' && !/["\r\n]/.test(spelling) && projectCharacterReferenceMarkers(toCharacterReferenceMarkers(spelling), true) === value
+    ? `"${spelling}"` : quoted(value)
+}
 export function renderRequirement(body: RequirementBody): string {
   const problem = requirementStyleProblem(body)
   if (problem) throw new Error(problem)
@@ -63,8 +70,8 @@ export function renderRequirement(body: RequirementBody): string {
     const keyword = TYPE_NAMES[node.type]
     if (!keyword) throw new Error(`Unknown requirement type ${node.type}`)
     lines.push(`  ${keyword} ${quoted(node.name)} {`)
-    if (node.requirementId) lines.push(`    id: ${quoted(node.requirementId)}`)
-    if (node.text) lines.push(`    text: ${quoted(node.text)}`)
+    if (node.requirementId) lines.push(`    id: ${field(node.requirementId, node.spellings?.requirementId)}`)
+    if (node.text) lines.push(`    text: ${field(node.text, node.spellings?.text)}`)
     if (node.risk) lines.push(`    risk: ${node.risk.toLowerCase()}`)
     if (node.verifyMethod) lines.push(`    verifymethod: ${node.verifyMethod.toLowerCase()}`)
     lines.push('  }')
@@ -72,8 +79,8 @@ export function renderRequirement(body: RequirementBody): string {
   }
   for (const node of body.elements) {
     lines.push(`  element ${quoted(node.name)} {`)
-    if (node.type) lines.push(`    type: ${quoted(node.type)}`)
-    if (node.docRef) lines.push(`    docref: ${quoted(node.docRef)}`)
+    if (node.type) lines.push(`    type: ${field(node.type, node.spellings?.type)}`)
+    if (node.docRef) lines.push(`    docref: ${field(node.docRef, node.spellings?.docRef)}`)
     lines.push('  }')
     decorate(node)
   }

@@ -6,7 +6,8 @@ import { drawMultiBox, joinUnmarkedEnds } from './draw.ts'
 import { visualWidth } from './width.ts'
 import { terminalKeyword, wrapText } from './wrap.ts'
 import { displayText } from '../multiline-utils.ts'
-import { requirementDisplayText } from '../requirement/display.ts'
+import { requirementDisplayText, requirementFieldDisplay } from '../requirement/display.ts'
+import type { DisplayTextInput } from '../shared/display-text.ts'
 import { allocateChannelledBoxRoutes, bipartiteBuses, boxCaptionSpan, boxFaceSizes, type BusChoice, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, reverseBoxes, type TerminalBox, type BoxRelation } from './class-like-layout.ts'
 import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
@@ -22,7 +23,7 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
     direction = model.direction,
     horizontal = direction === 'LR' || direction === 'RL',
     width = targetWidth ?? config.targetWidth ?? config.maxWidth
-  const wrap = (value: string) => wrapText(displayText(value), width ? Math.max(1, width - 8) : undefined)
+  const wrap = (value: DisplayTextInput) => wrapText(displayText(value), width ? Math.max(1, width - 8) : undefined)
   // A containment is marked at its container (start), every other relation
   // at its target: the other end joins its card's border.
   const markedEnd = (type: string): 'start' | 'end' => (type === 'contains' ? 'start' : 'end')
@@ -35,13 +36,13 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
       sections: [
         [terminalKeyword(r.type), ...wrap(requirementDisplayText(r.name))],
         ...[
-          ['ID', r.requirementId],
-          ['Text', r.text],
+          ['ID', r.requirementId, r.spellings?.requirementId],
+          ['Text', r.text, r.spellings?.text],
           ['Risk', r.risk],
           ['Verification', r.verifyMethod],
         ]
           .filter(([, v]) => v)
-          .map(([k, v]) => wrap(`${k}: ${requirementDisplayText(v!)}`)),
+          .map(([k, v, spelling]) => wrap(requirementFieldDisplay(`${k}: `, v!, spelling))),
       ],
     })),
     ...model.elements.map(e => ({
@@ -49,11 +50,11 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
       sections: [
         ['<<Element>>', ...wrap(requirementDisplayText(e.name))],
         ...[
-          ['Type', e.type],
-          ['Doc Ref', e.docRef],
+          ['Type', e.type, e.spellings?.type],
+          ['Doc Ref', e.docRef, e.spellings?.docRef],
         ]
           .filter(([, v]) => v)
-          .map(([k, v]) => wrap(`${k}: ${requirementDisplayText(v!)}`)),
+          .map(([k, v, spelling]) => wrap(requirementFieldDisplay(`${k}: `, v!, spelling))),
       ],
     })),
   ]
