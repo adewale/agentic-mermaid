@@ -878,9 +878,9 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
       || read.ownBorder(route, source, target) || read.invalid(edge, route, source, target) || seatFaults(edge, route, source, target)
       || !read.clearNodes(route, local.nodesNear(route), new Set([read.id(source), read.id(target)])) || !routeClearsTitleBandsGeometry(route, read)) continue
     if (alternate) {
-      // The first caption seat is the route's midpoint. A shortcut that
-      // cannot carry the pill between its bends can push a wide caption
-      // beyond the drawing, increasing the canvas despite a shorter path.
+      // The first caption seat is the route's midpoint. A shortcut
+      // must carry the halo between the bends and inside the drawing.
+      // The old route's farthest point is already on the canvas.
       if (read.edge(edge).label) {
         const pill = read.pill(edge)
         if (!pill) continue
@@ -888,7 +888,11 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
         const centre = calculatePathMidpoint(route)[cross]
         const room = Math.min(Math.abs(centre - from[cross]), Math.abs(centre - end[cross]))
         const half = (cross === 'x' ? pill.width : pill.height) / 2
-        if (half + labelHaloPadding(read.edge(edge), read.style) + (read.style.edgeBendRadius ?? 0) > room) continue
+        const halo = labelHaloPadding(read.edge(edge), read.style)
+        if (half + halo + (read.style.edgeBendRadius ?? 0) > room) continue
+        const depth = (along === 'x' ? pill.width : pill.height) / 2 + halo
+        const limit = along === 'x' ? pointBounds(points).maxX : pointBounds(points).maxY
+        if (lane - depth < 0 || lane + depth > limit) continue
       }
       const others = new Set([read.id(source), read.id(target)])
       const obstacles = { nodes, id: read.id, box: read.shape }
