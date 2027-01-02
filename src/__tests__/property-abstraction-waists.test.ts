@@ -281,19 +281,34 @@ describe('property: FamilyDescriptor render waist', () => {
     reject(() => ({ familyConfig: { values: new Array(4_097).fill(null) } }), '$.familyConfig.values must contain at most 4096 items')
     reject(() => ({ familyConfig: { value: 'x'.repeat(2_000_001) } }), 'exceeds the aggregate 2000000-character text limit')
 
-    // What a family's normalizer returns is the family's, not the caller's
-    // configuration: a refused result is the engine's defect.
-    const restoreInvalidResult = replaceFamilyForTest('flowchart', { ...original, normalizeRequest: () => ({ familyConfig: { value: NaN } }) })
-    try {
-      let thrown: unknown
-      try { resolveRenderRequest('flowchart LR\n  A --> B', {}, 'svg') } catch (error) { thrown = error }
-      expect(renderErrorOrigin(thrown)).toBe('engine')
-      const codes = verifyMermaid('flowchart LR\n  A --> B').warnings.map(warning => warning.code)
-      expect(codes).toContain('INTERNAL_ERROR')
-      expect(codes).not.toContain('RENDER_FAILED')
-    } finally {
-      restoreInvalidResult()
+    // What a family's normalizer returns, or throws, is the family's, not
+    // the caller's configuration or source: it is the engine's defect. Only
+    // a problem the caller's own options already had stays the caller's.
+    const FAMILY_DEFECTS: Array<[name: string, normalizeRequest: NonNullable<FamilyDescriptor['normalizeRequest']>]> = [
+      ['a non-JSON familyConfig', () => ({ familyConfig: { value: NaN } })],
+      ['an unknown render option', ctx => ({ renderOptions: { ...ctx.renderOptions, madeUp: 1 } as RenderOptions })],
+      ['an out-of-range render option', ctx => ({ renderOptions: { ...ctx.renderOptions, padding: -5 } })],
+      ['string renderOptions', () => ({ renderOptions: 'wide' as never })],
+      ['array renderOptions', () => ({ renderOptions: [] as never })],
+      ['a thrown Error', () => { throw new Error('normalizer broke') }],
+      ['a thrown string', () => { throw 'normalizer broke' }],
+    ]
+    for (const [name, normalizeRequest] of FAMILY_DEFECTS) {
+      const restoreDefect = replaceFamilyForTest('flowchart', { ...original, normalizeRequest })
+      try {
+        let thrown: unknown
+        try { renderMermaidSVG('flowchart LR\n  A --> B') } catch (error) { thrown = error }
+        const codes = verifyMermaid('flowchart LR\n  A --> B').warnings.map(warning => warning.code).filter(code => code === 'INTERNAL_ERROR' || code === 'RENDER_FAILED')
+        expect([name, renderErrorOrigin(thrown), codes]).toEqual([name, 'engine', ['INTERNAL_ERROR']])
+      } finally {
+        restoreDefect()
+      }
     }
+    // The author's unsafe font, which the built-in normalizer passes on,
+    // stays the author's configuration.
+    let authored: unknown
+    try { renderMermaidSVG('---\nconfig:\n  themeVariables:\n    fontFamily: "url(https://x.example)"\n---\nflowchart LR\n  A --> B') } catch (error) { authored = error }
+    expect(renderErrorOrigin(authored)).toBe('config')
 
     let resultReads = 0
     let nestedOptionReads = 0

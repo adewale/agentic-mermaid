@@ -6,6 +6,7 @@ import {
   installRequestFamilyReader,
   RenderConfigError,
   REQUEST_DATA_MAX_CHARS,
+  throwRenderOptionsRefusal,
 } from './render-options-snapshot.ts'
 export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
@@ -52,8 +53,9 @@ import {
   admittedJsonConfigTotals,
   captureJsonConfig,
   JSON_CONFIG_ADMISSION_LIMITS,
-  formatJsonConfigAdmissionPath,
+  formatJsonConfigPath,
   JsonConfigAdmissionError,
+  thrownReason,
   limitJsonConfigDiagnostics,
   type JsonConfigAdmissionOptions,
   type JsonConfigAdmitted,
@@ -445,11 +447,8 @@ export function renderSchemaProblems(value: unknown, schema: JsonSchema, path: r
     return [{ path, message: `must be a safe, non-fetching CSS font family or stack${because}`, generic: false }]
   }
   if (runtimeValidator === 'styleInput') {
-    try {
-      resolveStyleStack(value as RenderOptions['style'])
-    } catch (error) {
-      return [{ path, message: `is invalid: ${error instanceof Error ? error.message : String(error)}`, generic: false }]
-    }
+    const refusal = styleInputProblem(value, path)
+    if (refusal) return [refusal]
   }
   if (runtimeValidator === 'architectureVisual' && isPlainRecord(value)) {
     const outer = value.junctionOuterRadius
@@ -501,6 +500,16 @@ export function validateSerializableRenderOptions(value: unknown): string[] {
   return admittedRenderOptionsProblems(admitted.data)
 }
 
+/** What the style registry says of a style option, as a schema problem. */
+function styleInputProblem(value: unknown, path: readonly (string | number)[]): { path: readonly (string | number)[]; message: string; generic: false } | undefined {
+  try {
+    resolveStyleStack(value as RenderOptions['style'])
+    return undefined
+  } catch (error) {
+    return { path, message: `is invalid: ${error instanceof Error ? error.message : String(error)}`, generic: false }
+  }
+}
+
 /** The option schema's problems with options admission already read. */
 function admittedRenderOptionsProblems(value: AdmittedRenderOptionsData): string[] {
   const problems: string[] = []
@@ -515,6 +524,16 @@ function admittedRenderOptionsProblems(value: AdmittedRenderOptionsData): string
     if (fieldValue === null) {
       problems.push(`render option "${field}" must be omitted instead of null`)
       continue
+    }
+    // The style registry is the one authority on a style: the render asks it
+    // before the option schema, so a style it refuses is refused here in its
+    // words, not the schema's.
+    if (field === 'style') {
+      const refusal = styleInputProblem(fieldValue, [field])
+      if (refusal) {
+        problems.push(`${renderOptionPath(refusal.path)} ${refusal.message}`)
+        continue
+      }
     }
     const descriptor = SHARED_RENDER_OPTION_FIELD_DESCRIPTORS[field as SharedRenderOptionField]
     const schemaProblems = validateJsonSchema(fieldValue, descriptor.schema, rootSchema, [field], { diagnostics: 'field', validateRuntime: renderSchemaProblems })
@@ -926,20 +945,35 @@ function capturedRequestFamily(
 function assertFamilyGeometryOptions(
   family: FamilyDescriptor,
   before: RenderOptions,
-  after: RenderOptions,
+  after: unknown,
 ): AdmittedRenderOptionsData {
-  if (after.onConfigDiagnostic !== undefined) {
+  if (!isPlainRecord(after)) {
+    throw new TypeError(`Family "${family.id}" request normalizer returned renderOptions that are not a plain object`)
+  }
+  // The options are admitted at their own root, as a caller's are: the
+  // result record holding them is not part of their depth.
+  let executable = false
+  // A family composes its options from the admitted ones (the source's
+  // configuration among them, a kept copy admitted at its own root).
+  const admitted = admitRenderOptionsData(after, {
+    take: field => field === 'onConfigDiagnostic' && (executable = true),
+    composed: true,
+  })
+  if (executable) {
     throw new TypeError(`Family "${family.id}" request normalizer may not return executable option "onConfigDiagnostic"`)
   }
-  const admitted = admitRenderOptionsData(serializableOptionCandidate(after), {})
   const problems = admitted.problems.length > 0 ? admitted.problems : admittedRenderOptionsProblems(admitted.data)
   if (problems.length > 0) {
-    // A built-in normalizer passes the author's config through; its values are
-    // what fail here (an unsafe theme font, an out-of-range size).
+    // A built-in normalizer passes the author's config through; a problem
+    // the options already had (an unsafe theme font, an out-of-range size)
+    // is the author's. One the family's result added is the family's.
+    const authored = new Set(validateSerializableRenderOptions(serializableOptionCandidate(before)))
+    const added = problems.filter(problem => !authored.has(problem))
+    if (added.length > 0) throw new TypeError(`Family "${family.id}" request normalizer returned invalid renderOptions: ${added.join('; ')}`)
     throw new RenderConfigError(`Family "${family.id}" returned invalid normalized RenderOptions: ${problems.join('; ')}`)
   }
   const beforeSerializable = serializableOptions(before)
-  const afterSerializable = serializableOptions(after)
+  const afterSerializable = serializableOptions(admitted.data)
   for (const field of SHARED_RENDER_OPTION_FIELDS) {
     if (FAMILY_NORMALIZABLE_OPTION_FIELDS.has(field)) continue
     if (canonicalJson(beforeSerializable[field]) !== canonicalJson(afterSerializable[field])) {
@@ -1037,14 +1071,36 @@ function applyFamilyRequestNormalization(
     ...(style ? { style: immutableSnapshot(style) } : {}),
     ...(face ? { styleFace: immutableSnapshot(face) } : {}),
   })
-  const raw = family.normalizeRequest(context)
+  let raw: ReturnType<NonNullable<FamilyDescriptor['normalizeRequest']>>
+  try {
+    raw = family.normalizeRequest(context)
+  } catch (error) {
+    // A registered family's untyped throw is its own defect, not the
+    // author's source. A typed refusal (a config colour, a work limit) keeps
+    // its owner, and a first-party normalizer that reads the diagram reports
+    // the author's mistakes as its parsers do.
+    if (isOwnedFamily(family) || (error instanceof Error && Object.getPrototypeOf(error) !== Error.prototype)) throw error
+    throw new TypeError(`Family "${family.id}" request normalizer failed: ${thrownReason(error)}`)
+  }
   if (raw === undefined) return { renderOptions, colors }
-  const { problems, copy: admitted } = captureRequestData(raw)
+  // Each field of the result is read once; the options are taken out and
+  // admitted at their own root below.
+  let rawOptions: unknown
+  let hasOptions = false
+  const { problems, copy: admitted } = captureRequestData(raw, {
+    composed: true,
+    take: (key, value) => {
+      if (key !== 'renderOptions') return false
+      rawOptions = value
+      hasOptions = true
+      return true
+    },
+  })
   if (problems.length > 0) {
     // The family's code returned it, so the failure is the engine's, not the
     // caller's configuration: a TypeError, as the normalizer's other refusals.
     throw new TypeError(`Family "${family.id}" request normalizer returned invalid data: ${problems.map(problem =>
-      `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`).join('; ')}`)
+      `${formatJsonConfigPath(problem.path)} ${problem.message}`).join('; ')}`)
   }
   if (!isPlainRecord(admitted)) {
     throw new TypeError(`Family "${family.id}" request normalizer must return a plain object`)
@@ -1067,7 +1123,7 @@ function applyFamilyRequestNormalization(
       throw new TypeError(`Family "${family.id}" request normalizer returned unknown appearance field "${unknownAppearanceKey}"`)
     }
   }
-  const normalizedOptions = assertFamilyGeometryOptions(family, renderOptions, result.renderOptions ?? renderOptions)
+  const normalizedOptions = assertFamilyGeometryOptions(family, renderOptions, hasOptions ? rawOptions : renderOptions)
   const normalizedColors = appearance?.colors
     ? normalizedFamilyColors(family, appearance.colors, colors)
     : colors
@@ -1376,7 +1432,7 @@ export function capturedRenderBackend(options: RenderOptions): string {
  * keeps the copy as a snapshot; validation reads its copy once and drops it. */
 function admitRenderOptionsData(
   value: unknown,
-  request?: { readonly take?: (key: string, value: unknown) => boolean },
+  request?: { readonly take?: (key: string, value: unknown) => boolean; readonly composed?: boolean },
 ): { readonly data: AdmittedRenderOptionsData; readonly problems: string[] } {
   const { copy, problems } = admitRenderOptionsCopy(value, { ...request, keep: request !== undefined })
   return { data: copy as AdmittedRenderOptionsData, problems }
@@ -1389,6 +1445,7 @@ function admitRenderOptionsData(
 function admitRenderOptionsInput(untrusted: RenderOptions): AdmittedRenderOptions {
   const prior = CAPTURED_OPTIONS.get(untrusted)
   if (prior) return prior
+  throwRenderOptionsRefusal(untrusted)
   let onConfigDiagnostic: unknown
   let certify: unknown
   const admitted = admitRenderOptionsData(untrusted, {
@@ -1944,16 +2001,22 @@ export function resolveAppearance(input: ResolveAppearanceInput): ResolvedAppear
   // hook runs so a family can never branch on string-vs-record syntax. Keep the
   // canonical record in the resolved request for receipts and downstream code.
   const { style: _unresolvedStyle, ...canonicalEffective } = effective
+  // The source's configuration is admitted at its own root and kept, so the
+  // options that carry it, a family's request (its options, and config it
+  // copies from its context's source) and the receipts reuse it rather than
+  // count it deeper than its author wrote it.
+  const mermaidConfig = admitRequestData(source.config, 'Mermaid configuration')
+  const admittedSource: NormalizedMermaidSource = mermaidConfig === source.config ? source : { ...source, config: mermaidConfig }
   const baseRenderOptions: RenderOptions = {
     ...canonicalEffective,
     ...(style ? { style } : {}),
     font,
-    mermaidConfig: source.config,
+    mermaidConfig,
   }
-  const baseColors = { ...resolveDiagramColors(baseRenderOptions, source.config, font) }
+  const baseColors = { ...resolveDiagramColors(baseRenderOptions, mermaidConfig, font) }
   const normalized = applyFamilyRequestNormalization(
     family,
-    source,
+    admittedSource,
     baseRenderOptions,
     baseColors,
     style,
