@@ -554,6 +554,27 @@ test('requirement unquoted text may start with a character reference', async () 
   }
 })
 
+// A card is named as read (`requirement&#32;R1` declares ` R1`), by the
+// typed body and the drawing alike: a relation to a name no card has is
+// refused by both, and one to the name read is drawn and typed.
+test.each([
+  ['E - satisfies -> R1', false],
+  ['E - satisfies -> &#32;R1', true],
+  ['E - satisfies -> R2', false],
+] as const)('requirement relation %s is read one way by every surface', (relation, drawn) => {
+  const source = `requirementDiagram\n  requirement&#32;R1 {\n    id: 1\n  }\n  element E {\n  }\n  ${relation}`
+  const parsed = parse(source)
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+  expect(parsed.value.body.kind).toBe(drawn ? 'requirement' : 'opaque')
+  if (drawn) {
+    expect(renderSourceSVG(source)).toContain(' R1')
+    expect(renderSourceASCII(source)).toContain('satisfies')
+  } else {
+    expect(() => renderSourceSVG(source)).toThrow('undeclared endpoint')
+    expect(() => renderSourceASCII(source)).toThrow()
+  }
+})
+
 // A reference is content: what it spells in a field is text, never markup
 // or emphasis, on every surface, and the written form keeps it so; markup
 // written as itself still formats.

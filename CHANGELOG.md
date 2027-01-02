@@ -841,6 +841,9 @@ read **Breaking changes** before upgrading.
   shows `**x**`), where it was drawn as markup and emphasis (` y` in bold);
   the body keeps the field's spelling (`spellings`) and the writer writes it
   back, so markup written as itself (`"<b>x</b>"`) still formats.
+  A Requirement relation to a name no card declares keeps its source, as
+  the drawing refuses it; the typed body admitted it (`requirement&#32;R1`
+  declares ` R1`, so `E - satisfies -> R1` names no card).
 
 - **Drawing is faster.** Building and writing the drawn marks costs less:
   mark fields are set directly, identity attributes are read with fixed

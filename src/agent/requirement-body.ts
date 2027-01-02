@@ -22,6 +22,12 @@ export function parseRequirementBody(input: string[] | string, accessibility: Ac
     const styles: RequirementStyleDirective[] = []
     const body = parseRequirementDiagram(source, directive => styles.push(directive))
     if (requirementStyleProblem(body, styles)) return null
+    // The drawing refuses a relation to a card no statement declares (as
+    // read: `requirement&#32;R1` declares ` R1`, not `R1`), so the typed
+    // body does too: the source is kept and verify reports the drawing's
+    // refusal.
+    const names = new Set([...body.requirements, ...body.elements].map(card => card.name))
+    if (body.relations.some(relation => !names.has(relation.src) || !names.has(relation.dst))) return null
     body.accessibilityTitle = accessibility.title ?? body.accessibilityTitle
     body.accessibilityDescription = accessibility.descr ?? body.accessibilityDescription
     return body
