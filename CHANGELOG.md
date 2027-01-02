@@ -1100,11 +1100,22 @@ read **Breaking changes** before upgrading.
   not one of the diamond's ports, so such an end no longer counts as seated
   on a port.
 
+- **A bus's members into one node share its terminal.** When two hubs' fans
+  reach the same far nodes (`A & B --> C & D`), each hub seated its member
+  into a far node on its own lane if that node's face could take it, else at
+  the node's centre. Where those seats fell a fraction of a pixel apart (in
+  risograph and patent-drawing, where `A` and `C` differ slightly in width),
+  the two arrowheads could not share one terminal, one hub's half of the bus
+  was refused, and the other hub's trunk ran back along the refused route.
+  Where two hubs' seats fall beside each other, every hub now takes the lane
+  of the hub that runs straight into the node. A hub whose own members were
+  refused draws no trunk and seats nothing.
+
   Measured on the real diagrams in all 17 looks at four spacings (default;
   `nodeSpacing: 20`; `layerSpacing: 20`; `nodeSpacing: 24` with
   `layerSpacing: 40`), 44,676 renders against the previous release
   candidate, with every measure of `measureQuality` and the quality
-  findings, these and the router change above change 451 renders of 11
+  findings, these and the router change above change 459 renders of 11
   diagrams:
   - mermaid#4458, 68 renders: `I` moves under `H`. One crossing instead of
     two in 64 renders, with 4 to 13 fewer bends, 11% to 21% less route and
@@ -1141,10 +1152,10 @@ read **Breaking changes** before upgrading.
   - frankenmermaid#16, 2 status-dashboard renders: certified again, with two
     more bends; port-lane alignment moved `Recording` over its own feedback
     riser.
-  - official Flowchart #83 and #84 in risograph, 8 renders: no crossing
-    instead of one, where `B`→`C` runs back along `A`→`D`'s bundled run
-    (an opposing overlap). The switch changes ELK's channels for the two
-    routes, and the bundle stage lays `A`→`D` on `B`→`C`'s.
+  - official Flowchart #83 and #84 in risograph and patent-drawing, 16
+    renders: drawn as one bus, as in the default look, with no crossing
+    instead of one. `A`→`D` and `B`→`C` share the bus's crossbar, and the
+    routes are 10 px longer.
   - mermaid#8636 and official Flowchart #83 and #84 in the other looks, 94
     renders: a node moves by up to 6 px; no measure is worse.
 

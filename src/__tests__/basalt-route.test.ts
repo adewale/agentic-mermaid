@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import type { ParallelTracks } from '../layout/rank-reservations.ts'
-import type { Point, PositionedGraph, RouteClass } from '../types.ts'
+import type { Point, PositionedGraph, RenderOptions, RouteClass } from '../types.ts'
 import { keepRouteGroupEndsOffCorners } from '../basalt/graph/route/extract.ts'
 import { type RouteStorage } from '../basalt/graph/route/model.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { segmentEntersBox } from '../shared/frame-containment.ts'
-import { withPlacedRoutes } from './helpers/placed-routes.ts'
+import { graphLayout, withPlacedRoutes } from './helpers/placed-routes.ts'
 import { shapeRoutingProfile } from '../shape-outline.ts'
 
 /** The source's first candidate as Basalt places it, with direct routes
@@ -23,7 +23,6 @@ function routeSource(source: string, visit?: (state: RouteStorage, tracks?: Para
  * their boxes and points before use. */
 async function positionedRecords(source: string): Promise<PositionedGraph> {
   await import('../index.ts')
-  const { graphLayout } = await import('./helpers/placed-routes.ts')
   return graphLayout(source).layout.positioned
 }
 
@@ -521,6 +520,35 @@ test('official flowchart83 constructs the actual four-route bus and restores tri
     expect(state.edges.map((_, at) => state.hasConstructedBundle(at))).toEqual([false, false, false, false])
     expect(state.preContractMetrics).toEqual(beforeMetrics)
   })
+})
+
+// A bus's hubs seat each far node once, so their members into it share one
+// terminal. In risograph official flowchart.md#83's A and C differ in width:
+// B --> C took C's centre 0.016 px beside the end A --> C took under A, the
+// arrowheads could not share, B's half of the bus was refused, and A --> D's
+// trunk ran back along B --> C's own route. In chalkboard A's half is refused,
+// so B --> C keeps C's centre, where the route contracts seat A --> C too.
+test.each<[string, RenderOptions, boolean[]]>([
+  ['default', {}, [true, true, true, true]],
+  ['risograph', { style: ['risograph'] }, [true, true, true, true]],
+  ['chalkboard', { style: ['chalkboard'] }, [true, true, false, false]],
+])('official flowchart83 in %s: the bus members into one node share its terminal', async (_, options, bundled) => {
+  const { withRouteStageObserver } = await import('../basalt/graph/route/observation.ts')
+  const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#83')!.source
+  let seen: { bundled: boolean[]; ends: Point[]; centres: number[] } | undefined
+  withRouteStageObserver((pass, state) => {
+    if (pass !== 'bundleEdgePaths') return
+    const at = (from: string, to: string) => state.edges.findIndex(edge => edge.presentation.source === from && edge.presentation.target === to)
+    const order = [at('B', 'C'), at('B', 'D'), at('A', 'C'), at('A', 'D')]
+    const centre = (id: string) => { const box = state.box(state.nodes.find(node => state.placement.nodes[node.placed]!.id === id)!.box); return box.x + box.width / 2 }
+    seen = { bundled: order.map(edge => state.isBundled(edge)), ends: order.map(edge => state.pathPoints(state.edges[edge]!.path).at(-1)!), centres: [centre('C'), centre('A')] }
+  }, () => graphLayout(source, options))
+  expect(seen!.bundled).toEqual(bundled)
+  const [bc, bd, ac, ad] = seen!.ends
+  // Both halves bundled: one terminal per far node. Only B's: B --> C ends
+  // at C's own centre, not at the lane of A's refused trunk.
+  if (bundled[2]) expect([ac, ad]).toEqual([bc, bd])
+  else expect(bc!.x).toBe(seen!.centres[0]!)
 })
 
 test('actual endpoint-approach contributions follow path/body edits, invisible exclusion and lazy nested rollback', async () => {
