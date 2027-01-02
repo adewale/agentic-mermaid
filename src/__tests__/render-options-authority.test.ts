@@ -242,8 +242,10 @@ describe('shared RenderOptions authority', () => {
     expect(digest).toBe(renderContractDigest([marker]))
   })
 
-  test.each(['array', 'object'] as const)('digest capture freezes each %s before a branding hook can change it', shape => {
-    const original = Object.getOwnPropertyDescriptor(WeakSet.prototype, 'add')!
+  // Admission records each kept copy in a WeakMap; a host that replaced
+  // WeakMap.prototype.set sees only a frozen copy.
+  test.each(['array', 'object'] as const)('digest capture freezes each %s before a recording hook can change it', shape => {
+    const original = Object.getOwnPropertyDescriptor(WeakMap.prototype, 'set')!
     const marker = 123456
     const source = () => shape === 'array' ? [marker] : { proofMarker: marker }
     let observed = 0
@@ -252,22 +254,22 @@ describe('shared RenderOptions authority', () => {
     let deferred: (() => string) | undefined
     let failure: unknown
     try {
-      Object.defineProperty(WeakSet.prototype, 'add', { ...original,
-        value(this: WeakSet<object>, value: object) {
+      Object.defineProperty(WeakMap.prototype, 'set', { ...original,
+        value(this: WeakMap<object, unknown>, value: object, recorded: unknown) {
           const key = Array.isArray(value) ? '0' : 'proofMarker'
           if (Reflect.get(value, key) === marker) {
             observed++
             if (!Object.isFrozen(value)) mutable++
             Reflect.set(value, key, Number.POSITIVE_INFINITY)
           }
-          return Reflect.apply(original.value, this, [value])
+          return Reflect.apply(original.value, this, [value, recorded])
         },
       })
       try {
         digest = renderContractDigest(source())
         deferred = deferredRenderContractDigest(source())
       } catch (error) { failure = error }
-    } finally { Object.defineProperty(WeakSet.prototype, 'add', original) }
+    } finally { Object.defineProperty(WeakMap.prototype, 'set', original) }
     expect(failure).toBeUndefined()
     expect(observed).toBe(2)
     expect(mutable).toBe(0)

@@ -2,9 +2,10 @@ import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import { layoutCertificateProof } from '../agent/certificates.ts'
+import { renderErrorOrigin } from '../agent/error-origin.ts'
 import type { FamilyDescriptor, FamilyLayoutResult } from '../agent/families.ts'
 import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
-import { layoutMermaid, parseRegisteredMermaid as parseMermaid } from '../agent/index.ts'
+import { layoutMermaid, parseRegisteredMermaid as parseMermaid, verifyMermaid } from '../agent/index.ts'
 import type { DiagramKind } from '../agent/types.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
 import { renderMermaidASCIIWithReceipt, renderMermaidSVG } from '../index.ts'
@@ -264,7 +265,7 @@ describe('property: FamilyDescriptor render waist', () => {
 
     reject(() => ({ appearance: { family: { callback: () => true } as never } }), '$.appearance.family.callback must be a JSON value, not function')
     for (const value of [NaN, Infinity, -Infinity, 1n, Symbol('invalid'), () => true]) {
-      reject(() => ({ familyConfig: { value } }), 'request normalizer result failed JSON/config admission: $.familyConfig.value')
+      reject(() => ({ familyConfig: { value } }), 'request normalizer returned invalid data: $.familyConfig.value')
     }
     reject(() => ({ familyConfig: JSON.parse('{"nested":{"constructor":true}}') }), 'uses a forbidden prototype key')
     reject(ctx => ({ appearance: { colors: { ...ctx.colors, font: 'A Different Font' } } }), 'may not rewrite appearance field "font"')
@@ -279,6 +280,20 @@ describe('property: FamilyDescriptor render waist', () => {
     reject(() => ({ appearance: { family: deep } }), 'exceeds maximum nesting depth 64')
     reject(() => ({ familyConfig: { values: new Array(4_097).fill(null) } }), '$.familyConfig.values must contain at most 4096 items')
     reject(() => ({ familyConfig: { value: 'x'.repeat(2_000_001) } }), 'exceeds the aggregate 2000000-character text limit')
+
+    // What a family's normalizer returns is the family's, not the caller's
+    // configuration: a refused result is the engine's defect.
+    const restoreInvalidResult = replaceFamilyForTest('flowchart', { ...original, normalizeRequest: () => ({ familyConfig: { value: NaN } }) })
+    try {
+      let thrown: unknown
+      try { resolveRenderRequest('flowchart LR\n  A --> B', {}, 'svg') } catch (error) { thrown = error }
+      expect(renderErrorOrigin(thrown)).toBe('engine')
+      const codes = verifyMermaid('flowchart LR\n  A --> B').warnings.map(warning => warning.code)
+      expect(codes).toContain('INTERNAL_ERROR')
+      expect(codes).not.toContain('RENDER_FAILED')
+    } finally {
+      restoreInvalidResult()
+    }
 
     let resultReads = 0
     let nestedOptionReads = 0

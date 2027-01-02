@@ -1037,18 +1037,24 @@ read **Breaking changes** before upgrading.
 
 - **`validateSerializableRenderOptions` accepts the settings rendering draws:
   module namespaces, compiled-module settings and computed settings.** Render
-  options, a registered family's parse data and its request normalizer's
-  result are admitted by one rule, and validation runs the render's own
-  admission: each own enumerable field is read once, a getter included, into a
-  frozen copy that everything later reads. A non-enumerable or symbol-keyed
-  property (a compiled module's `__esModule`, an `import * as` namespace's
-  `Symbol.toStringTag`) is not part of the data, and a field whose value is
-  `undefined` is absent; before, validation and a family's parse data refused
-  them while the render drew them. A value is still refused for what it is: a
-  class instance, `Map` or `Date`, a function, a cycle, a sparse array, a
-  non-finite number, or data over the size limits. A getter that throws is
-  reported as the field that could not be read. An array is read by its length
-  and indices once, so named properties on it are ignored.
+  options (through the sync and async entries), Style specs given to
+  `registerStyle`, the ZenUML backend's style, a registered family's parse data
+  and its request normalizer's result are admitted by one rule, and validation
+  runs the render's own admission: each own enumerable field is read once, a
+  getter included, into a frozen copy that everything later reads. A
+  non-enumerable or symbol-keyed property (a compiled module's `__esModule`, an
+  `import * as` namespace's `Symbol.toStringTag`) is not part of the data, and a
+  field whose value is `undefined` is absent; before, validation and a family's
+  parse data refused them while the render drew them, and the async entry
+  refused a namespace inside `mermaidConfig`. The options object itself may be
+  any object, as the render already read it: a class instance, an object with
+  defaults on its prototype or a function gives its own enumerable fields, and
+  validation now accepts it too. Below it, a value is still refused for what it
+  is: a class instance, `Map` or `Date` (also one given a `Module` tag), a
+  function, a cycle, a sparse array, a non-finite number, or data over the size
+  limits. A getter that throws is reported as the field that could not be read,
+  on the async entry as on the sync one. An array is read by its length and
+  indices once, so named properties on it are ignored.
 
 - **A batch verify line reports the code `am verify` reports for the same
   source.** Source that does not parse, or whose header names no family this

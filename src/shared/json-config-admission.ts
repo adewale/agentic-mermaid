@@ -1,6 +1,7 @@
 /**
  * The one admission rule for caller-owned JSON-shaped data: render options,
- * Mermaid configuration, and what a registered family's hooks return.
+ * Style specs, Mermaid configuration, and what a registered family's hooks
+ * return.
  * Admission copies what it sees. Each container's own enumerable string-keyed
  * fields (an array's indices) are read once, by ordinary property access, into
  * a fresh frozen copy that everything after admission reads: a getter runs
@@ -9,8 +10,10 @@
  * refused is about the value: a container that is not a plain object or array,
  * a function or other non-JSON value, a non-finite number, a cycle, a sparse
  * array, a prototype key, a field that cannot be read, and anything over the
- * shared budget. An object field whose value is undefined is absent. The walk
- * is iterative, so hostile depth is refused before anything recurses.
+ * shared budget. An object field whose value is undefined is absent. Render
+ * options may be any object at the root (`anyRoot`): its own fields are the
+ * options. The walk is iterative, so hostile depth is refused before anything
+ * recurses.
  */
 
 import { boundedUtf8ByteLength } from './utf8.ts'
@@ -56,11 +59,16 @@ export interface JsonConfigAdmissionOptions {
   /** What fields admitted beside `value`, as parts of one record, already
    * charged; the walk continues from these totals. */
   readonly seed?: { readonly nodes: number; readonly textCharacters: number }
-  /** For a copy its caller keeps and may embed in later admitted data:
-   * called once with each container of the copy, after it is frozen. Such a
-   * copy also keeps its totals, which a later admission that meets it charges
-   * instead of walking it again. */
-  readonly brand?: (container: object) => void
+  /** For a copy its caller keeps and may embed in later admitted data: each
+   * container of the copy admitted without a problem is recorded with its
+   * totals (admittedJsonConfigTotals), which a later admission that meets it
+   * charges instead of walking it again. */
+  readonly keep?: boolean
+  /** Read any object at the root, whatever its prototype or a function, by
+   * its own enumerable string-keyed fields (render options, which callers
+   * pass as class instances and option objects with defaults on their
+   * prototype). Below the root, the value refusals apply as everywhere. */
+  readonly anyRoot?: boolean
   /** Offered each field of the root object once read, before admission
    * checks it: returning true takes the field out of the data (the
    * executable render options). */
@@ -121,12 +129,15 @@ function nonJsonValueMessage(value: unknown): string {
 }
 
 /** A module namespace (`import * as settings`): its exports are its own
- * enumerable fields. Its prototype is null by the language, but some runtimes
- * give it another, so it is known by its fixed, non-writable `Module` tag on
- * a non-extensible object. */
+ * enumerable fields. Its prototype is null by the language; Bun gives it an
+ * object holding `__esModule` whose own prototype is null. It is known by
+ * that prototype and its fixed, non-writable `Module` tag on a non-extensible
+ * object, so a class instance, Map or Date given the tag is still refused. */
 function isModuleNamespace(value: object): boolean {
   const tag = Reflect.getOwnPropertyDescriptor(value, Symbol.toStringTag)
-  return tag !== undefined && tag.value === 'Module' && tag.writable === false && tag.configurable === false && !Object.isExtensible(value)
+  if (tag === undefined || tag.value !== 'Module' || tag.writable !== false || tag.configurable !== false || Object.isExtensible(value)) return false
+  const proto = Object.getPrototypeOf(value) as object | null
+  return proto === null || Object.getPrototypeOf(proto) === null
 }
 
 /** The text of what a caller's code threw. Reading it cannot throw: an Error
@@ -172,6 +183,8 @@ function walkJsonConfig(
   let textBytes = textCharacters * 3
   let deepest = 0
   let stopped = false
+  const keep = options.keep === true
+  const anyRoot = options.anyRoot === true
   // A fresh, prototype-free descriptor, so an ambient Object.prototype.get or
   // set cannot turn a slot of the copy into an accessor.
   const slot: PropertyDescriptor = Object.create(null)
@@ -246,7 +259,7 @@ function walkJsonConfig(
     depth: number,
     parent: object | undefined,
   ): void => {
-    if (typeof child === 'object' && child !== null) {
+    if ((typeof child === 'object' && child !== null) || (depth === 0 && anyRoot && typeof child === 'function')) {
       stack.push({ kind: 'visit', value: child, within, key, depth, parent })
       return
     }
@@ -325,7 +338,7 @@ function walkJsonConfig(
   const visitRecord = (frame: VisitFrame, current: object, path: Path, exit: ExitFrame): boolean => {
     let keys: string[]
     try {
-      if (!isPlainRecord(current) && !isModuleNamespace(current)) {
+      if (!(frame.depth === 0 && anyRoot) && !isPlainRecord(current) && !isModuleNamespace(current)) {
         addProblem('JSON_NON_PLAIN_OBJECT', path, 'must be a plain JSON object')
         return false
       }
@@ -367,9 +380,7 @@ function walkJsonConfig(
       const copy = frame.copy
       if (copy) {
         Object.freeze(copy)
-        const brand = options.brand
-        if (brand) brand(copy)
-        if (brand && problems.length === frame.problems) {
+        if (keep && problems.length === frame.problems) {
           ADMITTED_COPIES.set(copy, {
             nodes: nodes - frame.nodes,
             textCharacters: textCharacters - frame.textCharacters,

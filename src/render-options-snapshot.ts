@@ -5,7 +5,11 @@ import type { OutputSecurityDiagnostic } from './output-security.ts'
 // Async entry admission stays independent of the rendering/family graph.
 import type { RenderOptions } from './types.ts'
 import type { resolveStyleStackWithFace, ResolvedStyleReference } from './scene/style-registry.ts'
-import { snapshotDeclarativeStyleValue } from './shared/declarative-style.ts'
+import {
+  captureJsonConfig,
+  limitJsonConfigDiagnostics,
+  type JsonConfigAdmissionProblem,
+} from './shared/json-config-admission.ts'
 import { withRenderStageContinuation } from './render-stages.ts'
 
 /** Typed configuration refusal shared by early async admission and the
@@ -49,22 +53,75 @@ export function releaseAsyncRenderOptions(options: RenderOptions): void {
   awaitingRegistry.delete(options)
 }
 
-/** Capture caller-owned accessors/data before an async entry's first await.
- * Full option-schema validation remains owned by the canonical contract. */
+/** The request-data character bound: keys and strings of render options, a
+ * family's normalizer result and a request receipt, which holds both copies
+ * of the source. */
+export const REQUEST_DATA_MAX_CHARS = 2_000_000
+
+/** The executable render options: taken out of the data as they are read,
+ * and checked by the caller. */
+const EXECUTABLE_RENDER_OPTION_FIELDS: readonly string[] = ['onConfigDiagnostic', 'certify']
+
+export function renderOptionPath(path: readonly (string | number)[]): string {
+  let result = String(path[0] ?? '')
+  for (const part of path.slice(1)) result += typeof part === 'number' ? `[${part}]` : `.${part}`
+  return `render option "${result}"`
+}
+
+function renderOptionsAdmissionMessages(problems: readonly JsonConfigAdmissionProblem[]): string[] {
+  return limitJsonConfigDiagnostics(problems.map(problem =>
+    problem.path.length > 0
+      ? `${renderOptionPath(problem.path)} ${problem.message}`
+      : `render options ${problem.message}`), 'render options')
+}
+
+/**
+ * The one admission of a caller's render options, which the render, its
+ * async entry and validateSerializableRenderOptions share: the JSON/config
+ * rule with the request-data bound, and its problems as option messages. The
+ * root may be any object (a class instance, an object with defaults on its
+ * prototype, a function): its own enumerable fields are the options. `take`
+ * keeps the executable fields out of the data; `keep` records the copy for
+ * reuse, which validation, reading its copy once, does not.
+ */
+export function admitRenderOptionsCopy(
+  value: unknown,
+  options: { readonly take?: (key: string, value: unknown) => boolean; readonly keep: boolean },
+): { readonly copy: unknown; readonly problems: string[] } {
+  const { problems, copy } = captureJsonConfig(value, {
+    ...(options.take ? { take: options.take } : {}),
+    keep: options.keep,
+    anyRoot: true,
+    maxAggregateTextCharacters: REQUEST_DATA_MAX_CHARS,
+  })
+  const messages = renderOptionsAdmissionMessages(problems)
+  if (problems.length === 0 && (typeof copy !== 'object' || copy === null || Array.isArray(copy))) {
+    messages.push('render options must be a plain JSON object')
+  }
+  return { copy, problems: messages }
+}
+
+/** Capture caller-owned accessors/data before an async entry's first await,
+ * by the render's own admission: the copy the render then reads, with the
+ * executable fields as given. Full option-schema validation remains owned by
+ * the canonical contract. */
 export function snapshotAsyncRenderOptions(options: RenderOptions): Readonly<RenderOptions> {
   if (snapshots.has(options)) return options
-  if (options === null || (typeof options !== 'object' && typeof options !== 'function')) {
-    throw new RenderConfigError('Invalid RenderOptions: render options must be an object')
-  }
-  const own = Object.fromEntries(Object.entries(options))
-  if (own.onConfigDiagnostic !== undefined && typeof own.onConfigDiagnostic !== 'function') {
+  const executable: Record<string, unknown> = {}
+  const admitted = admitRenderOptionsCopy(options, {
+    keep: true,
+    take: (field, value) => {
+      if (!EXECUTABLE_RENDER_OPTION_FIELDS.includes(field)) return false
+      executable[field] = value
+      return true
+    },
+  })
+  if (admitted.problems.length > 0) throw new RenderConfigError(`Invalid RenderOptions: ${admitted.problems.join('; ')}`)
+  if (executable.onConfigDiagnostic !== undefined && typeof executable.onConfigDiagnostic !== 'function') {
     throw new RenderConfigError('Invalid RenderOptions: onConfigDiagnostic must be a function')
   }
-  let snapshot: Readonly<RenderOptions>
-  try { snapshot = snapshotDeclarativeStyleValue(own, true) as Readonly<RenderOptions> }
-  catch (error) {
-    throw new RenderConfigError(`Invalid RenderOptions: ${error instanceof Error ? error.message.replace(/^Style\b/, 'render option') : String(error)}`)
-  }
+  const data = admitted.copy as Readonly<RenderOptions>
+  const snapshot: Readonly<RenderOptions> = Object.keys(executable).length === 0 ? data : Object.freeze({ ...data, ...executable })
   const state = { style: styleCapture?.(snapshot.style) }
   snapshots.set(snapshot, state)
   if (!styleCapture) awaitingRegistry.add(snapshot)

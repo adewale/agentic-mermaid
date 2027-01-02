@@ -1,5 +1,12 @@
 import type { StagedGraphicalRenderer } from './render-options-snapshot.ts'
-import { capturedOptionStyle, installRequestFamilyReader, RenderConfigError } from './render-options-snapshot.ts'
+import {
+  admitRenderOptionsCopy,
+  renderOptionPath,
+  capturedOptionStyle,
+  installRequestFamilyReader,
+  RenderConfigError,
+  REQUEST_DATA_MAX_CHARS,
+} from './render-options-snapshot.ts'
 export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 import { DEFAULTS } from './layout/defaults.ts'
@@ -45,10 +52,10 @@ import {
   admittedJsonConfigTotals,
   captureJsonConfig,
   JSON_CONFIG_ADMISSION_LIMITS,
+  formatJsonConfigAdmissionPath,
   JsonConfigAdmissionError,
   limitJsonConfigDiagnostics,
   type JsonConfigAdmissionOptions,
-  type JsonConfigAdmissionProblem,
   type JsonConfigAdmitted,
 } from './shared/json-config-admission.ts'
 import type { MermaidRuntimeConfig } from './mermaid-source.ts'
@@ -419,19 +426,6 @@ function cloneSchema(schema: JsonSchemaNode): Record<string, unknown> {
   return cloneValue(schema) as Record<string, unknown>
 }
 
-function optionPath(path: readonly (string | number)[]): string {
-  let result = String(path[0] ?? '')
-  for (const part of path.slice(1)) result += typeof part === 'number' ? `[${part}]` : `.${part}`
-  return `render option "${result}"`
-}
-
-function renderOptionsAdmissionMessages(problems: readonly JsonConfigAdmissionProblem[]): string[] {
-  return limitJsonConfigDiagnostics(problems.map(problem =>
-    problem.path.length > 0
-      ? `${optionPath(problem.path)} ${problem.message}`
-      : `render options ${problem.message}`), 'render options')
-}
-
 /** Domain rules shared by render fields and tool-schema projections. */
 export function renderSchemaProblems(value: unknown, schema: JsonSchema, path: readonly (string | number)[]): SchemaProblem[] {
   const runtimeValidator = schema['x-agentic-mermaid-runtime-validator']
@@ -529,7 +523,7 @@ function admittedRenderOptionsProblems(value: AdmittedRenderOptionsData): string
     } else {
       problems.push(...schemaProblems.map(problem => {
         const hint = removedRenderOptionFieldHint(problem.path)
-        return `${optionPath(problem.path)} ${problem.message}${hint ? `; ${hint}` : ''}`
+        return `${renderOptionPath(problem.path)} ${problem.message}${hint ? `; ${hint}` : ''}`
       }))
     }
   }
@@ -994,22 +988,15 @@ function normalizedFamilyColors(
   return out
 }
 
-/** The request-data character bound: keys and strings of render options, a
- * family's normalizer result and a request receipt, which holds both copies
- * of the source. */
-const REQUEST_DATA_MAX_CHARS = 2_000_000
-
-const brandSnapshot = (container: object): void => { IMMUTABLE_SNAPSHOTS.add(container) }
-
 /** Admit request data under the one JSON/config admission rule, with the
  * request-data character bound: its problems, and its frozen copy, which this
  * module keeps as a snapshot unless `discard` says the copy is only read. */
-function captureRequestData(value: unknown, options: Omit<JsonConfigAdmissionOptions, 'brand' | 'maxAggregateTextCharacters'> = {}, discard = false): ReturnType<typeof captureJsonConfig> {
-  return captureJsonConfig(value, { ...options, ...(discard ? {} : { brand: brandSnapshot }), maxAggregateTextCharacters: REQUEST_DATA_MAX_CHARS })
+function captureRequestData(value: unknown, options: Omit<JsonConfigAdmissionOptions, 'keep' | 'maxAggregateTextCharacters'> = {}, discard = false): ReturnType<typeof captureJsonConfig> {
+  return captureJsonConfig(value, { ...options, keep: !discard, maxAggregateTextCharacters: REQUEST_DATA_MAX_CHARS })
 }
 
 /** Admit request data into its frozen copy, or throw its problems. */
-function admitRequestData<T>(value: T, context: string, options?: Omit<JsonConfigAdmissionOptions, 'brand' | 'maxAggregateTextCharacters'>): T {
+function admitRequestData<T>(value: T, context: string, options?: Omit<JsonConfigAdmissionOptions, 'keep' | 'maxAggregateTextCharacters'>): T {
   const { problems, copy } = captureRequestData(value, options)
   if (problems.length > 0) throw new JsonConfigAdmissionError(context, problems)
   return copy as T
@@ -1054,7 +1041,10 @@ function applyFamilyRequestNormalization(
   if (raw === undefined) return { renderOptions, colors }
   const { problems, copy: admitted } = captureRequestData(raw)
   if (problems.length > 0) {
-    throw new JsonConfigAdmissionError(`Family "${family.id}" request normalizer result`, problems)
+    // The family's code returned it, so the failure is the engine's, not the
+    // caller's configuration: a TypeError, as the normalizer's other refusals.
+    throw new TypeError(`Family "${family.id}" request normalizer returned invalid data: ${problems.map(problem =>
+      `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`).join('; ')}`)
   }
   if (!isPlainRecord(admitted)) {
     throw new TypeError(`Family "${family.id}" request normalizer must return a plain object`)
@@ -1101,7 +1091,7 @@ const CANONICAL_TEXT = new WeakMap<object, string>()
 
 function canonicalJson(value: unknown, depth = 0): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value)
-  const snapshot = IMMUTABLE_SNAPSHOTS.has(value)
+  const snapshot = isImmutableSnapshot(value)
   const kept = snapshot ? CANONICAL_TEXT.get(value) : undefined
   if (kept !== undefined) return kept
   let text: string
@@ -1272,6 +1262,12 @@ export function canonicalTextDigest(text: string): string {
  */
 const IMMUTABLE_SNAPSHOTS = new WeakSet<object>()
 
+/** A snapshot made here, or a copy request-data admission kept: both are
+ * deeply frozen plain data. */
+function isImmutableSnapshot(value: object): boolean {
+  return IMMUTABLE_SNAPSHOTS.has(value) || admittedJsonConfigTotals(value) !== undefined
+}
+
 function freezeSnapshot<T extends object>(value: T, reusable = true): T {
   // Branding is observable if a host replaces WeakSet.prototype.add. Expose
   // only the frozen container, after its captured descendants are frozen too.
@@ -1284,7 +1280,7 @@ function immutableSnapshot<T>(value: T, path = '$', ancestors?: Set<object>, cop
   if (value === null || typeof value !== 'object') return value
   // Object.isFrozen is insufficient: an externally frozen object may retain
   // getters or mutable descendants. Reuse only snapshots created here.
-  if (IMMUTABLE_SNAPSHOTS.has(value)) return value
+  if (isImmutableSnapshot(value)) return value
   ancestors ??= new Set<object>()
   copies ??= new WeakMap<object, object>()
   if (ancestors.has(value)) throw new TypeError(`render request contains a cycle at ${path}`)
@@ -1376,20 +1372,14 @@ export function capturedRenderBackend(options: RenderOptions): string {
   return captured.style ? inferBackend(captured.style) : 'default'
 }
 
-/** The one admission of a caller's render options, which render and
- * validateSerializableRenderOptions share: each field read once into a frozen
- * copy under the JSON/config rule, with the request-data bound, and its
- * problems as option messages. A request keeps the copy as a snapshot, and
- * `take` keeps the executable fields out of the data; validation reads its
- * copy once and drops it. */
+/** A caller's render options admitted (admitRenderOptionsCopy). A request
+ * keeps the copy as a snapshot; validation reads its copy once and drops it. */
 function admitRenderOptionsData(
   value: unknown,
   request?: { readonly take?: (key: string, value: unknown) => boolean },
 ): { readonly data: AdmittedRenderOptionsData; readonly problems: string[] } {
-  const { problems, copy } = captureRequestData(value, request ?? {}, request === undefined)
-  const messages = renderOptionsAdmissionMessages(problems)
-  if (problems.length === 0 && !isPlainRecord(copy)) messages.push('render options must be a plain JSON object')
-  return { data: copy as AdmittedRenderOptionsData, problems: messages }
+  const { copy, problems } = admitRenderOptionsCopy(value, { ...request, keep: request !== undefined })
+  return { data: copy as AdmittedRenderOptionsData, problems }
 }
 
 /** Capture the complete enumerable RenderOptions surface once. The sole
