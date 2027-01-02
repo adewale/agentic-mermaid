@@ -15,6 +15,7 @@ import { serializeUsecase } from '../usecase/serializer.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import fixture from './testdata/usecase/docs.json'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
+import { MIN_ARRIVAL_SLOT_PITCH } from '../layout/terminal-assignment.ts'
 
 const layoutUsecase = (source: string, renderOptions: RenderOptions = {}) => layoutUsecaseOnBasalt({ source: normalizeMermaidSource(source), renderOptions } as FamilyLayoutContext)
 const upstream = startUpstreamMermaid()
@@ -211,15 +212,13 @@ Early --> Inside`)
     }
     expect(failures).toEqual([])
   })
-  test('associations merged onto one use case certify as a single arrowhead', () => {
-    // Two actors' associations meet the ellipse at one seat; the certifier
-    // proves the coincident arrowheads identical only when the marker states
-    // its whole paint.
+  test('associations onto one use case each keep their own arrowhead and certify', () => {
+    // Two actors' associations meet the ellipse on seats of their own.
     for (const direction of ['LR', 'TD']) {
       const source = `usecase-beta\ndirection ${direction}\nactor Sales\nactor Broker\nQ("Prepare quote")\nSales --> Q\nBroker --> Q`
       const chart = layoutUsecase(source)
       const [a, b] = chart.edges.map(edge => edge.points.at(-1)!)
-      expect(Math.hypot(a!.x - b!.x, a!.y - b!.y)).toBeLessThan(1e-6)
+      expect(Math.hypot(a!.x - b!.x, a!.y - b!.y)).toBeGreaterThanOrEqual(MIN_ARRIVAL_SLOT_PITCH)
       // The certificate is read, so the render asks for it (plan decision 45).
       const certification = (withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source)).receipt as { layoutCertification?: { status: string; issues: unknown[] } }).layoutCertification
       expect(certification).toMatchObject({ status: 'passed', issues: [] })

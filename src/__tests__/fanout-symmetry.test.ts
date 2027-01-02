@@ -15,6 +15,7 @@ import { describe, test, expect } from 'bun:test'
 import { parseRegisteredMermaid as parseMermaid, layoutMermaid } from '../agent/index.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { graphLayout } from './helpers/placed-routes.ts'
+import { MIN_ARRIVAL_SLOT_PITCH } from '../layout/terminal-assignment.ts'
 
 const SYM = [
   'flowchart LR',
@@ -56,19 +57,19 @@ end`
     expect(svg).toContain('iPhone')
     expect(svg).toContain('section')
   })
-  // A fork whose own approach is centred leaves on one shared centre trunk
-  // instead of spreading its branches across the source's outlet side.
-  test.each(['LR', 'RL', 'TD', 'BT'] as const)('an internal fork continues its centre trunk (%s)', direction => {
+  // Each branch of an internal fork leaves on its own slot of the outlet side,
+  // the two slots mirrored about the fork's centre (no shared trunk).
+  test.each(['LR', 'RL', 'TD', 'BT'] as const)('an internal fork gives each branch its own slot about its centre (%s)', direction => {
     const p = parseMermaid(`flowchart ${direction}\nA-->C\nC-->D\nC-->E[Longer child]`)
     if (!p.ok) throw new Error('parse failed')
     const layout = layoutMermaid(p.value)
     const fork = layout.nodes.find(node => node.id === 'C')!
-    const [first, second] = layout.edges.filter(edge => edge.from === 'C').map(edge => edge.path)
-    const trunk = first!.slice(0, 2)
-    expect(second!.slice(0, 2)).toEqual(trunk)
-    expect(Math.hypot(trunk[1]![0] - trunk[0]![0], trunk[1]![1] - trunk[0]![1])).toBeGreaterThan(0)
+    const [first, second] = layout.edges.filter(edge => edge.from === 'C').map(edge => edge.path[0]!)
     const vertical = direction === 'TD' || direction === 'BT'
-    expect(vertical ? trunk[0]![0] : trunk[0]![1]).toBeCloseTo(vertical ? fork.x + fork.w / 2 : fork.y + fork.h / 2, 6)
+    const [along, across] = vertical ? [0, 1] as const : [1, 0] as const
+    expect(first![across]).toBe(second![across])
+    expect(Math.abs(first![along] - second![along])).toBeGreaterThanOrEqual(MIN_ARRIVAL_SLOT_PITCH)
+    expect((first![along] + second![along]) / 2).toBeCloseTo(vertical ? fork.x + fork.w / 2 : fork.y + fork.h / 2, 6)
   })
   test('peers with differing label widths are equalized to a common width and aligned', () => {
     const p = parseMermaid(SYM)

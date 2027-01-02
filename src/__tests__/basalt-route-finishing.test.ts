@@ -12,14 +12,19 @@ import { resolveRenderStyle } from '../styles.ts'
 import { graphLayout } from './helpers/placed-routes.ts'
 
 const cases = [
-  { name: 'mermaid-2131', look: undefined, closed: [0], clipped: [1] },
-  { name: 'mermaid-5094', look: undefined, closed: [2], clipped: [0] },
-  { name: 'pele-100', look: undefined, closed: [9, 14], clipped: [0, 0] },
-  { name: 'cyclic-labelled-9-chains', look: undefined, closed: [0, 0], clipped: [1, 1] },
+  // Links against the flow run between the layers of their ends (#651):
+  // mermaid-2131 and mermaid-5094 need no closing repair any more, and the
+  // clipped-caption seat is exercised by mermaid-8767 and mermaid-6337.
+  { name: 'mermaid-2131', look: undefined, closed: [0], clipped: [0] },
+  { name: 'mermaid-5094', look: undefined, closed: [0], clipped: [0] },
+  { name: 'pele-100', look: undefined, closed: [3, 14], clipped: [0, 0] },
+  { name: 'cyclic-labelled-9-chains', look: undefined, closed: [3, 3], clipped: [0, 0] },
   { name: 'mermaid-v13-674-flowchart-markers', look: 'look:tufte', closed: [2], clipped: [0] },
   // Through the public request, as the old pipeline also laid it out at the
   // reference revision; the deleted bare entry measured it as [2, 4] and [0, 6].
-  { name: 'xmiksay-mermaid-397', look: 'look:tufte', closed: [1, 6], clipped: [0, 3] },
+  { name: 'xmiksay-mermaid-397', look: 'look:tufte', closed: [1, 5], clipped: [0, 0] },
+  { name: 'mermaid-8767', look: undefined, closed: [0], clipped: [1] },
+  { name: 'mermaid-6337', look: undefined, closed: [0], clipped: [2] },
 ]
 
 test('whole actual source16 then17 preserves real excursion/clipped repairs and every source attempt', () => {

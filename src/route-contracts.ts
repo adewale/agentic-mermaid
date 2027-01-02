@@ -4,7 +4,7 @@ import type { PortLanePresentation } from './layout/passes/port-access.ts'
 import type { BundleRouteGeometry } from './layout/bundle-routes.ts'
 import type { RoutePortAllocation } from './layout/route-geometry.ts'
 import type { StraightenAttempt, DiamondSpreadTargetPortConstraint } from './layout/route-lanes.ts'
-import { CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, anchorMain, attachSpan, axisPoint, bendCount, facingSide, hasFacetAttachments, isMonotoneStaircase, isStraightenable, onRectPerimeter, orthogonalizeResidualDiagonals, perpendicularAxis, portAt, routesCrossOrOverlap, shapePorts, simplifyPolyline, terminalHookLength, type Axis, type CrossSpan, type LabelMetricsStyle } from './layout/route-geometry.ts'
+import { CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, anchorMain, attachSpan, axisPoint, bendCount, facingSide, endAnchored, hasFacetAttachments, isMonotoneStaircase, isStraightenable, onRectPerimeter, orthogonalizeResidualDiagonals, perpendicularAxis, portAt, routesCrossOrOverlap, shapePorts, simplifyPolyline, terminalHookLength, type Axis, type CrossSpan, type LabelMetricsStyle } from './layout/route-geometry.ts'
 import { dedupeBlockers, edgeId, portSharpness } from './layout/route-lanes.ts'
 import { routeScratch } from './layout/route-scratch.ts'
 import { routeMeetsSelfLoop } from './layout/route-self-loops.ts'
@@ -30,6 +30,7 @@ type DraftRouteCertificate = Omit<RouteCertificate, 'invariant' | 'straightened'
   straightened?: true
 }
 
+/** The side of a node's box nearest a point on its outline. */
 function hasDiagonalSegment(points: readonly Point[]): boolean {
   return points.some((point, index) => index > 0 && Math.abs(point.x - points[index - 1]!.x) > EPS && Math.abs(point.y - points[index - 1]!.y) > EPS)
 }
@@ -206,7 +207,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
     // A Z-repair below must drive the fixed-point retry loop: it can vacate
     // the lane that blocked a sibling, exactly like a straightening can.
     let mutated = false
-    if (cert.invariant === 'explained-detour' && (cert.bendCount > 2 || hasDiagonalSegment(read.points(edge)) || read.throughNode(edge) || !portAt(read.shape(source!), read.points(edge)[0]!) || !portAt(read.shape(target!), read.points(edge)[read.points(edge).length - 1]!))) {
+    if (cert.invariant === 'explained-detour' && (cert.bendCount > 2 || hasDiagonalSegment(read.points(edge)) || read.throughNode(edge) || offLonePort(edge, source!, true) || offLonePort(edge, target!, false))) {
       // Bend minimization (the Tamassia tradition): when the lane is
       // genuinely blocked, a 2-bend Z that terminates on the target's port
       // still beats ELK's multi-bend staircase. The same repair applies when
@@ -227,10 +228,23 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
     return { applied: false, mutated }
   }
 
-  /** Another terminal this route may not share already ends on `lane`. */
+  /** The end of `edge` on `node` is not anchored (endAnchored): it misses
+   * its port while no other link ends on that face. */
+  const offLonePort = (edge: Edge, node: Node, start: boolean): boolean => {
+    const points = read.points(edge), id = read.id(node)
+    const others = read.edges.flatMap(other => {
+      if (other === edge || read.edge(other).style === 'invisible' || read.edge(other).source === read.edge(other).target) return []
+      const route = read.points(other)
+      if (route.length < 2) return []
+      return [...read.edge(other).source === id ? [route[0]!] : [], ...read.edge(other).target === id ? [route.at(-1)!] : []]
+    })
+    return !endAnchored(read.shape(node), start ? points[0]! : points.at(-1)!, others)
+  }
+
+  /** Another link already ends on `lane` at this route's target. */
   const portHeldAgainst = (edge: Edge, lane: number, axis: Axis): boolean => read.someIncoming(edge, peer =>
     peer !== edge && read.edge(peer).target === read.edge(edge).target && read.points(peer).length > 1
-    && Math.abs(read.points(peer).at(-1)![axis.cross] - lane) <= PORT_TOLERANCE && !read.terminals.shares(edge, peer, 'end'))
+    && Math.abs(read.points(peer).at(-1)![axis.cross] - lane) <= PORT_TOLERANCE && !read.terminals.same(edge, peer))
 
   /**
    * Try to replace a blocked edge's multi-bend route with a single Z:
@@ -276,7 +290,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
       // port goes to it and this route keeps its own entry first.
       const portLane = read.shape(target)[axis.cross] + (axis.cross === 'y' ? read.shape(target).height : read.shape(target).width) / 2
       const peerOwnsPort = read.someIncoming(edge, peer => {
-        if (peer === edge || read.edge(peer).target !== read.edge(edge).target || read.edge(peer).source === read.edge(edge).target || read.terminals.shares(edge, peer, 'end')) return false
+        if (peer === edge || read.edge(peer).target !== read.edge(edge).target || read.edge(peer).source === read.edge(edge).target || read.terminals.same(edge, peer)) return false
         const emitter = read.sourceOf(peer)
         return emitter !== undefined && Math.abs(read.shape(emitter)[axis.cross] + (axis.cross === 'y' ? read.shape(emitter).height : read.shape(emitter).width) / 2 - portLane) <= PORT_TOLERANCE
       })
@@ -627,17 +641,6 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
     else return false
     const entryCross = shapePorts(read.shape(target))[entrySide][axis.cross]
     if (Math.abs(entryCross - lane) < HOOK_STUB_MIN) return false
-    // Fan-in merge outranks the hook: when a same-target sibling already
-    // holds the flow-side entry port, the Z that converges there into one
-    // shared arrowhead (yFiles edge grouping; Kakoulis–Tollis label/edge
-    // unambiguity) beats splitting the fan-in across two sides. The fixed
-    // point makes this order-independent: a hook taken before the sibling
-    // settles is re-proved and downgraded on the next round.
-    const entryPort = shapePorts(read.shape(target))[facingSide(axis, -1)]
-    const mergeAvailable = read.someIncoming(edge,
-      other => other !== edge && read.points(other).length > 0 && read.terminals.shares(edge, other, 'end') && Math.abs(read.points(other)[read.points(other).length - 1]!.x - entryPort.x) <= PORT_TOLERANCE && Math.abs(read.points(other)[read.points(other).length - 1]!.y - entryPort.y) <= PORT_TOLERANCE,
-    )
-    if (mergeAvailable) return false
     const portMain = shapePorts(read.shape(target))[entrySide][axis.main]
     const srcMain = anchorMain(read.shape(source), lane, axis, 1)
     if (srcMain === null) return false
@@ -731,7 +734,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
           cert.straightened = true
         }
       }
-    } else if (routeClass === 'primary-forward' || routeClass === 'feedback') {
+    } else if (routeClass === 'primary-forward' || routeClass === 'feedback' || routeClass === 'cross-hierarchy') {
       // Writer-equivalent elbows still need structural normalization.
       if (read.points(edge).length > 2) {
         const r = attemptStraighten(edge, cert)

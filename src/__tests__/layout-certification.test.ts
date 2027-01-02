@@ -349,19 +349,21 @@ describe('bounded final layout certification', () => {
 
   test('canonical ports outrank symmetry, which outranks compactness', () => {
     const graph = parseMermaid('flowchart LR\nA --> B\nE --> B\nC --> D')
+    // Each arrival keeps its own slot on B: A's on the port, E's a slot pitch below.
     const fan = (hubY: number, width: number) => routeWitness(graph, { A: [20, 100], B: [260, hubY], C: [140, 20], D: [140, 260], E: [20, 180] }, [
       [[60, 120], [220, 120], [220, hubY + 20], [260, hubY + 20]],
-      [[60, 200], [240, 200], [240, hubY + 20], [260, hubY + 20]],
+      [[60, 200], [240, 200], [240, hubY + 34], [260, hubY + 34]],
       [[160, 60], [160, 260]],
     ], width, 320)
     const asymmetric = fan(130, 320), symmetric = fan(140, 360), offset = structuredClone(symmetric)
-    offset.edges[0]!.points = [{ x: 60, y: 110 }, { x: 220, y: 110 }, { x: 220, y: 150 }, { x: 260, y: 150 }]
+    offset.edges[0]!.points = [{ x: 60, y: 110 }, { x: 220, y: 110 }, { x: 220, y: 160 }, { x: 260, y: 160 }]
     const style = resolveRenderStyle({})
     const canonical = certifyLayoutCandidates(graph, style, [
       { strategy: 'symmetric-offset', produce: () => offset }, { strategy: 'canonical-asymmetric', produce: () => asymmetric },
     ])
     expect(canonical).toBe(asymmetric)
-    expect(canonical.certification?.preference).toMatchObject({ reason: 'nonCanonicalEndpointRate', selectedScore: { edgeCrossings: 2, totalBends: 4, nonCanonicalEndpointRate: 0, peerBarycenterDelta: 10 } })
+    expect(canonical.certification?.preference).toMatchObject({ reason: 'nonCanonicalEndpointRate', selectedScore: { edgeCrossings: 2, totalBends: 4, peerBarycenterDelta: 10 } })
+    expect(canonical.certification?.preference.selectedScore.nonCanonicalEndpointRate).toBeCloseTo(1 / 6, 12)
     const balanced = certifyLayoutCandidates(graph, style, [
       { strategy: 'compact-asymmetric', produce: () => asymmetric }, { strategy: 'larger-symmetric', produce: () => symmetric },
     ])
@@ -455,12 +457,14 @@ describe('bounded final layout certification', () => {
     expect(positioned.edges.map(edge => invalidEndpointApproaches(edge, nodes.get(edge.source), nodes.get(edge.target)))).toEqual(graph.edges.map(() => 0))
     const a1 = nodes.get('a1')!
     const repaired = positioned.edges.find(edge => edge.source === 'a1' && edge.target === 'a2')!
+    // The link out of the subgraph is straightened like any other: a straight
+    // lane from a1's bottom face beats a port-exact Z into a2.
     const contact = repaired.points[0]!
-    const side = contact.x === a1.x ? 'W' : contact.x === a1.x + a1.width ? 'E' : contact.y === a1.y ? 'N' : 'S'
-    expect(contact).toEqual(side === 'W' ? { x: a1.x, y: a1.y + a1.height / 2 }
-      : side === 'E' ? { x: a1.x + a1.width, y: a1.y + a1.height / 2 }
-        : { x: a1.x + a1.width / 2, y: side === 'N' ? a1.y : a1.y + a1.height })
-    expect(repaired.routeCertificate).toMatchObject({ sourcePort: side, sourcePortAssignment: { side, port: side, slotIndex: 0, slotCount: 1 } })
+    expect(repaired.points).toHaveLength(2)
+    expect(contact.y).toBe(a1.y + a1.height)
+    expect(contact.x).toBeGreaterThanOrEqual(a1.x)
+    expect(contact.x).toBeLessThanOrEqual(a1.x + a1.width)
+    expect(repaired.routeCertificate).toMatchObject({ invariant: 'straight', sourcePortAssignment: { side: 'S', slotIndex: 0, slotCount: 1 } })
     const endpoints = new Map([...positioned.nodes, ...positioned.groups].map(endpoint => [endpoint.id, endpoint]))
     const noise = 1e-6
     for (const edge of positioned.edges) {

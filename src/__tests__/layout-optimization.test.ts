@@ -51,11 +51,15 @@ test('a clear ELK fan avoids irrelevant ordering exploration', () => {
   expect(after.receipt.layoutOptimization?.selected).toEqual([])
 })
 
-test('port-aware exploration skips a large graph with no rubric bends to improve', () => {
+// A binary tree: each link keeps its own slot, so a fork bends (#651), but
+// nothing crosses and no caption clashes, which is all the balanced order
+// search can improve.
+test('balanced exploration skips a large graph with no crossing or caption clash to improve', () => {
   const source = 'flowchart TD\n' + Array.from({ length: 64 }, (_, index) =>
     `N${index}[Step ${index}]${index ? `\nN${Math.floor((index - 1) / 2)} --> N${index}` : ''}`).join('\n')
   const result = layout(source, { graphLayout: { quality: 'balanced' } })
-  expect(result.positioned.certification?.preference.selectedScore.totalBends).toBe(0)
+  const score = result.positioned.certification?.preference.selectedScore
+  expect([score?.edgeCrossings, score?.labelConflicts]).toEqual([0, 0])
   expect(result.receipt.layoutOptimization?.additionalProducerCalls).toBe(0)
 })
 

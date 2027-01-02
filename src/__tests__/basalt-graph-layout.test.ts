@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import '../index.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { assessLayout, hardViolations, labelRouteRelation } from '../layout-rubric.ts'
-import { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } from '../basalt/graph/route/index.ts'
+import { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, clipRouteShapes } from '../basalt/graph/route/index.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { edgeStrokeWidth, labelHaloExtension, CAPTION_BESIDE_GAP } from '../shared/edge-label-geometry.ts'
 import { isImmutablePixelTextPart } from '../shared/prepared-text.ts'
@@ -12,7 +12,7 @@ import { graphLayout, withPlacedRoutes } from './helpers/placed-routes.ts'
 /** The first candidate through Basalt's route stages up to shape clipping. */
 function actual(source: string): RouteStorage {
   return withPlacedRoutes(source, ({ state }) => {
-    alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state); honorRouteRanks(state); bundleRoutePaths(state); clipRouteShapes(state)
+    alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state); honorRouteRanks(state); clipRouteShapes(state)
     return state
   })
 }
@@ -118,29 +118,27 @@ describe('Basalt existing label-route computation prerequisite', () => {
   })
 })
 
-test('actual terminal sharing observer bills reindex, inherited style keys and class visits without publishing a partial pair', async () => {
+test('two arrivals on one arrowhead are indistinct whatever they paint, and the observer publishes no partial pair', async () => {
   const { assignTerminalRoster } = await import('../layout/terminal-assignment.ts'), { indistinctGeometryPairs } = await import('../layout/route-marker-clearance.ts')
   const source = fixtures.find(f => f.id === 'official/flowchart:flowchart.md#82')!.source, produced = graphLayout(source).layout.positioned, selected = produced.edges.filter(e => ['b', 'c'].includes(e.source) && e.target === 'd')
   expect(selected).toHaveLength(2)
-  // Deliberately changed source metadata tests the existing sharing arithmetic;
-  // it is not forged input to the authenticated numeric checker.
-  const rows = selected.map((edge, at) => ({ ...edge, inlineStyle: Object.assign(Object.create({ stroke: 'red' }), { 'stroke-width': '2' }), classNames: ['common', at ? 'last-b' : 'last-a'], points: edge.points.map(point => ({ ...point })) }))
+  // Each link keeps its own arrowhead, so the drawn arrivals are apart; the
+  // rows below land the second on the first's tip to test the checker.
+  expect(selected[0]!.points.at(-1)).not.toEqual(selected[1]!.points.at(-1))
+  const rows = selected.map((edge, at) => ({ ...edge, classNames: ['common', at ? 'last-b' : 'last-a'], points: edge.points.map(point => ({ ...point })) }))
   rows[1]!.points[rows[1]!.points.length - 1] = { ...rows[0]!.points.at(-1)! }
   const data = (at: number) => rows[at]!, points = (at: number) => rows[at]!.points, members = [0, 1], abort = Object.freeze({})
   let visits = 0
   const work = () => { visits++ }, complete: unknown[] = []
   const expected = indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data, work), { work, completed: pair => complete.push(pair) })
   expect(expected).toEqual([{ a: 0, b: 1, reason: 'arrowhead' }]); expect(complete).toEqual(expected)
-  expect(visits).toBeGreaterThanOrEqual(10)
   for (let allowance = 0; allowance < visits; allowance++) {
     let used = 0, failure: unknown
     const completed: unknown[] = [], bounded = () => { if (used >= allowance) throw abort; used++ }
     try { indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data, bounded), { work: bounded, completed: pair => completed.push(pair) }) } catch (error) { failure = error }
     expect(failure).toBe(abort); expect(completed).toEqual([]); expect(used).toBe(allowance)
   }
-  expect(indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data))).toEqual(expected)
+  // Painting alike once let two arrivals share a glyph; it no longer does.
   rows[1]!.classNames[1] = 'last-a'
-  expect(indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data))).toEqual([])
-  rows[1]!.endMarker = 'cross'
-  expect(indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data))).toEqual([{ a: 0, b: 1, reason: 'arrowhead' }])
+  expect(indistinctGeometryPairs(members, data, points, assignTerminalRoster(members, data))).toEqual(expected)
 })

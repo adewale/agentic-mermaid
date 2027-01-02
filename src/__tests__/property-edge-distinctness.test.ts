@@ -86,7 +86,7 @@ function unassignedShares(positioned: PositionedGraph): string[] {
   const found: string[] = []
   for (let i = 0; i < arrivals.length; i++) for (let j = i + 1; j < arrivals.length; j++) {
     const a = arrivals[i]!, b = arrivals[j]!
-    if (a.target === b.target && near(a.points.at(-1)!, b.points.at(-1)!) && !terminals.shares(a, b, 'end')) found.push(`${a.source}->${a.target} / ${b.source}->${b.target}`)
+    if (a.target === b.target && near(a.points.at(-1)!, b.points.at(-1)!) && !terminals.same(a, b)) found.push(`${a.source}->${a.target} / ${b.source}->${b.target}`)
   }
   return found
 }

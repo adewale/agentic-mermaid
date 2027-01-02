@@ -36,7 +36,7 @@ test('source recertification keeps actual metadata references and explicit absen
 })
 
 test('recertification uses actual private bundle construction, not a copied bundle claim', () => {
-  const source = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#82')!.source, positioned = graphLayout(source).layout.positioned
+  const source = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#106')!.source, positioned = graphLayout(source).layout.positioned
   const original = positioned.edges.find(edge => edge.routeCertificate?.invariant === 'bundle' && edge.points.length > 2 && hasConstructedBundleRoute(edge))
   if (!original?.routeCertificate) throw new Error('Missing genuine real-source constructed bundle')
   const edge = { ...original }, saved = original.routeCertificate

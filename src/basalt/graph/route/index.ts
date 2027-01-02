@@ -38,7 +38,6 @@ export { centerRoutePeers } from './center.ts'
 
 export { honorRouteRanks } from './ranks.ts'
 
-export { bundleRoutePaths } from './bundles.ts'
 
 export { clipRouteShapes } from './clip.ts'
 

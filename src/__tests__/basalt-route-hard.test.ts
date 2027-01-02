@@ -79,7 +79,7 @@ test('a bare bundle claim cannot hide a real-source clear-lane hitch, while actu
   edge.routeCertificate = { ...ordinaryClaim, invariant: 'bundle' }
   expect(hasBundleRouteExemption(edge)).toBe(false)
   expect(findRouteHitches(positioned, graph)).toHaveLength(1)
-  const realBundle = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#82')!, bundleGraph = parseMermaid(realBundle.source), actual = graphLayout(realBundle.source).layout.positioned
+  const realBundle = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#106')!, bundleGraph = parseMermaid(realBundle.source), actual = graphLayout(realBundle.source).layout.positioned
   expect(actual.edges.some(hasBundleRouteExemption)).toBe(true)
   expect(findRouteHitches(actual, bundleGraph)).toEqual([])
 })

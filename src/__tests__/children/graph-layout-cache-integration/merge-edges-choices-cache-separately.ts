@@ -10,7 +10,8 @@ withPerformanceExperiments(['text-spans', 'output-cache'], () => {
   const choices: RenderOptions[] = [{ mergeEdges: false }, {}, { mergeEdges: true }]
   const cold = choices.map(choice => observe(() => renderMermaidSVGWithReceipt(source, { ...choice, idPrefix: 'bundling-cache' })))
   assert.ok(cold.every(result => result.stages.includes('elk')))
-  assert.notEqual(cold[0]!.value.svg, cold[1]!.value.svg)
+  // mergeEdges no longer changes a drawing: every link keeps its own end.
+  assert.equal(cold[0]!.value.svg, cold[1]!.value.svg)
   assert.equal(cold[1]!.value.svg, cold[2]!.value.svg)
   // Cache/request identity retains authored options, including explicit defaults, rather than pixel equivalence.
   assert.equal(new Set(cold.map(result => result.value.receipt.sharedRequestDigest)).size, 3)

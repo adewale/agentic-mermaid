@@ -30,7 +30,8 @@ function nonRegressingAlternative(first: PositionedGraph, other: PositionedGraph
 }
 
 // frankenmermaid-14 pays for one alternative and keeps the default, which is
-// strictly better at the criterion that decided; the other two are clear
+// strictly better at the criterion that decided (route contacts, where the
+// alternative's links share runs, else the objective); the other two are clear
 // (no crossing), so no alternative is produced. A clear first candidate is
 // the skip's own condition, so 0 crossings is the contract there, not a count.
 test('actual balanced source preserves paid unselected work and clear real-input skips', () => {
@@ -42,7 +43,12 @@ test('actual balanced source preserves paid unselected work and clear real-input
     const unselected = preference.compared.filter(entry => entry.strategy !== result.certification!.strategy)
     expect(unselected).toHaveLength(extra)
     if (extra === 0) expect(selected.edgeCrossings).toBe(0)
-    else {
+    else if (preference.reason === 'misleadingRoutes') {
+      // Route contacts decide before the objective: the kept default's ink
+      // meets unrelated routes less than every alternative's.
+      const ink = (score: typeof selected) => score.routeContacts!.touches + score.routeContacts!.overlaps
+      for (const other of unselected) expect(ink(other.score!)).toBeGreaterThan(ink(selected))
+    } else {
       const criterion = preference.reason as keyof typeof selected
       expect(typeof selected[criterion]).toBe('number')
       for (const other of unselected) expect(other.score![criterion] as number).toBeGreaterThan(selected[criterion] as number)

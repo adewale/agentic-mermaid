@@ -16,11 +16,11 @@ import { graphLayout, withPlacedRoutes } from './helpers/placed-routes.ts'
 // cyclic-labelled-19 multigraph still does, and keeps its publication covered.
 const cases = [
   { name: 'pele-3-grouped-fan-in', repaired: [10], work: [1707], marker: [0], inward: [0], inwardWork: [0] },
-  { name: 'pele-100', repaired: [6, 0], work: [9776, 4695], marker: [0, 0], inward: [0, 0], inwardWork: [0, 0] },
-  { name: 'zombie-mermaid-2110', repaired: [1], work: [219], marker: [0], inward: [0], inwardWork: [0] },
+  { name: 'pele-100', repaired: [6, 3], work: [9056, 5173], marker: [0, 0], inward: [0, 0], inwardWork: [0, 0] },
+  { name: 'zombie-mermaid-2110', repaired: [1], work: [207], marker: [0], inward: [0], inwardWork: [0] },
   { name: 'mermaid-660', repaired: [0], work: [696], marker: [0], inward: [0], inwardWork: [0] },
-  { name: 'mermaid-3739', repaired: [0], work: [1908], marker: [2], inward: [0], inwardWork: [0] },
-  { name: 'cyclic-labelled-19', repaired: [0], work: [3518], marker: [1], inward: [2], inwardWork: [317] },
+  { name: 'mermaid-3739', repaired: [0], work: [1908], marker: [3], inward: [0], inwardWork: [0] },
+  { name: 'cyclic-labelled-19', repaired: [0], work: [3552], marker: [1], inward: [2], inwardWork: [288] },
 ]
 const fixture = (name: string) => readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')
 const family = (source: string) => /^\s*(%%[^\n]*\n\s*)*stateDiagram/.test(source) ? 'state' : 'flowchart'

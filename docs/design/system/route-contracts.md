@@ -43,7 +43,7 @@ matter because they change where the fix belongs.
 | "edge-point orthogonalization after ELK" exists | TRUE | `orthogonalizeEdgePoints()` `src/layout/passes/orthogonalize.ts` — but it only fires for cross-hierarchy SEPARATE-mode edges |
 | "layer-node snapping after ELK has already routed" | TRUE | `alignRouteLayers()` `src/basalt/graph/route/align.ts` (over `alignLayerGeometry`) — adjusts only first/last edge points after moving nodes |
 | "shape clipping after routing" | TRUE | `src/shape-clipping.ts`; non-rectangular flowchart outlines come from the same `src/shape-outline.ts` authority as rendering and clipping runs after bundling |
-| "branch bundling after route extraction" | TRUE | `bundleEdgePaths()` (SVG) and `src/ascii/edge-bundling.ts` (ASCII); bundled paths are fully rebuilt, so they are never stale |
+| "branch bundling after route extraction" | REMOVED (#651) in SVG | `src/ascii/edge-bundling.ts` (ASCII) still bundles; the SVG bundler `bundleEdgePaths()` is gone: every link keeps its own slot and arrowhead |
 | "ASCII path re-selection and label-line guessing" | TRUE | `src/ascii/edge-routing.ts`; FIFO tie-breaking already deterministic (`pathfinder.ts` `seq` field) |
 | Hitches are caused by the aggregate of these passes | **FALSE for the common case** | Raw ELK output (before any post-pass) already contains every dogleg and the duplicated point listed above. The cause is ELK's FREE port placement spreading edge endpoints along node sides (B exits at y=120.5, C enters at y=97.8, both centers at y=126.7). |
 | A simplifier exists but is unsafe | **FALSE** | There is no simplifier at all. `pointsToPolylinePath()` emits ELK's points verbatim — not even consecutive-duplicate or collinear-point removal. |
@@ -83,7 +83,7 @@ type RouteClass =
 type RouteInvariant =
   | 'straight'             // exactly two points, axis-aligned with flow
   | 'explained-detour'     // bends, and directLaneBlockedBy is non-empty
-  | 'bundle'               // path owned by the fan-out/fan-in bundler
+  | 'bundle'               // path owned by a constructed fan-out, parallel-lane or junction producer
   | 'feedback-detour'      // feedback whose reverse lane between its layers is blocked; blockers say why
   | 'self-loop'
   | 'container-attach'
@@ -190,10 +190,9 @@ That is a seating goal, not a contract: `steepArrivals` counts such ends,
 `isOutwardShapeApproach` owns the angle, and the post-freeze
 `repairInwardEndpointApproaches` is its only consumer, so certification, the
 route contract and the audits judge the outward rule alone and agree with the
-repair wherever it keeps an end. The repair moves a too-steep end, or with
-`mergeEdges: false` an arrowhead drawn on another end, to its own side, a
-cardinal port, or a seat a slot pitch along a face, apart from (or, when
-merging is on, merged with) the node's other ends, and keeps a seat only when
+repair wherever it keeps an end. The repair moves a too-steep end, or an arrowhead drawn on another end, to
+its own side, a cardinal port, or a seat a slot pitch along a face, apart
+from the node's other ends, and keeps a seat only when
 it adds no crossing, no shared or touching run, no run under a group title and
 no other caption conflict; where none passes, the end keeps its seat (a wide
 ellipse's flank seats about one arrival within the angle). An end from inside,
@@ -207,7 +206,7 @@ of an edge never re-enters either incident node.
 points and collinear midpoints. These preserve the drawn geometry exactly;
 no certificate change beyond `bendCount`.
 
-**Proof-carrying straightening (primary-forward and feedback, not bundled,
+**Proof-carrying straightening (primary-forward, cross-hierarchy and feedback, not bundled,
 both endpoint shapes straightenable):** a route that is monotone along the
 edge's own flow axis but not straight is collapsed to a single axis-aligned
 segment iff a *candidate lane* exists that is provably clear. Feedback edges
@@ -299,25 +298,25 @@ contract; the branch is therefore certified as an `explained-detour` blocked by
 `kind: 'port'`, and verification treats the Z-route as intentional only while
 the final endpoints still sit on the selected ports.
 
-**Bundle contract (issue #25 Phase 4, first slice):** the fan-out/fan-in
-bundler used to rebuild trunk paths with no obstacle awareness, so a skip
-edge in `A --> X; A --> B; X --> B` could run its trunk straight through
-`X`'s box. Bundled paths are now proved clear of every non-endpoint node
-before they are assigned; a blocked member falls out of the bundle (keeping
-its ELK route, which the route-contract pass then straightens or explains),
-and the junction is re-derived from the members that remain.
+**Own slots (issue #651):** each link keeps its own slot and arrowhead up to
+the node. The fan-out/fan-in bundler that drew shared trunks and buses
+(issue #25 Phase 4, #566) is removed, and the terminal assignment lets an
+end share its terminal only with itself. A complete bipartite join
+`A & B --> C & D` draws four links, two of which cross once, as Mermaid's and
+pele's drawings of it do. Slots on one face are planned centred on its port,
+in the order of the routes' far ends; an end off its port is repaired toward
+the port only while no other link ends on that face.
 
-A member also falls out when its trunk would add ink shared in opposite
-directions with another edge (#566). Such ink reads as a bus: each route
-seems to reach the other's target. It is admitted only when both of those
-readings are real edges painted alike, as in the complete bipartite join of
-`A & B --> C & D`. A fan-in trunk laid back along the reverse route that
-leaves the same port does not qualify.
-An invisible layout link or a differently painted cross-relation cannot supply
-that proof. Admission compares the identities of opposing peers, not only their
-count: exchanging one existing misleading overlap for a new peer is rejected.
+Two known gaps remain, neither reached by a real diagram. A small symbol
+(hourglass, bolt, fork and the small, filled, framed and crossed circles)
+cannot seat three arrowheads side by side on one face: two of three
+arrivals share one, certification refuses it (`indistinctOccurrences`), and
+the drawing is `LAYOUT_UNCERTIFIED`, every end still on the symbol's ink.
+Junction contraction above the layout cost thresholds still draws its
+members through a shared junction onto one arrowhead per node, which
+certification refuses the same way (TRANS-24 in `TODO.md`).
 
-Bundle exemptions also cover symmetric convergence and separated parallel
+Bundle exemptions cover symmetric convergence and separated parallel
 lanes. Their bounded producers retain ownership of the actual related routes;
 the public `bundle` certificate label cannot create it. Clipping and polyline
 normalization preserve existing ownership, as do label-only edits, uniform
@@ -396,12 +395,8 @@ capacities) and Visio connection points with static vs dynamic glue:
 - **Static glue first**: straightening tries the lane through the target's
   port, then the source's, before any floating candidate — aligned chains
   run port to port, and a fan-in target receives its edge at the exact
-  side midpoint. Same-target edges may converge exactly collinearly at the
-  shared port (the classic fan-in merge into one arrowhead) when they paint
-  identically (stroke kind, inline style, classes, curve, animation) and at
-  most one of them carries a label. Otherwise the shared ink would overpaint
-  one relationship with another or leave two labels owning one arrowhead,
-  so each keeps its own terminal: a route that bends anyway yields the port
+  side midpoint. Same-target edges never converge on one arrowhead (#651):
+  each keeps its own terminal, so a route that bends anyway yields the port
   to a peer that can enter it straight, and takes its own entry or a lane
   one parallel-pair separation beside the port (#566).
 - **Dynamic glue second**: when centers don't align, a straight lane still
@@ -483,21 +478,13 @@ port-candidate cost model (fixed candidates with costs + overflow):
       manuals illustrate). Requires the vertex lane to clear the target's
       cross extent and a stub of at least `HOOK_STUB_MIN = 8` px (a
       shorter stub reads as a hitch, not an entry — the degenerate TD/BT
-      case keeps its Z). **A fan-in merge outranks the hook**: when a
-      same-target sibling it may share a terminal with already holds the
-      flow-side entry port, the Z
-      that converges there into one shared arrowhead (yFiles edge
-      grouping; Kakoulis–Tollis unambiguity) beats splitting the fan-in
-      across two sides;
+      case keeps its Z);
    3. the 2-bend Z from the vertex into the target's flow-side port.
    The fixed-point loop upgrades hook/Z back to a straight vertex lane
-   the moment a blocking obstacle moves, and downgrades an
-   order-dependent hook to the merging Z once the sibling settles on the
-   shared port.
+   the moment a blocking obstacle moves.
 2. **A side carrying several lines spreads them** along its legal region
-   (facet/flat) — no line hogs the point. Fan-ins INTO a side still prefer
-   the target port, where same-target edges that may share a terminal
-   merge into one arrowhead.
+   (facet/flat) — no line hogs the point. Fan-ins INTO a side take a slot
+   each on the target's face.
 3. **When two single-line port lanes conflict** (misaligned centers), the
    sharper shape wins — vertex (sharpness 2) over flat midpoint (1) — and
    the source wins ties (emit beats receive).
@@ -624,8 +611,8 @@ Every slide is proof-gated, mirroring the occlusion doctrine:
 Downstream, the certifying straightener collapses the aligned staircase
 onto the shared port lane with its usual proof, and the fan-in rules
 compose: once the side input holds the target's entry port, a
-co-terminating decision branch converges there (merge outranks the
-hook). Corpus effect: straight edges 97 → 99, multi-bend routes 7 → 6,
+co-terminating decision branch takes a slot of its own beside it (before
+#651 it converged on the same arrowhead). Corpus effect: straight edges 97 → 99, multi-bend routes 7 → 6,
 port-exact endpoints 76.0% → 77.1% — better on every axis, where the
 ranking-flip experiment traded one metric for another.
 
@@ -672,7 +659,9 @@ equal-rank peer fan-in** — a target T whose incoming edges are ≥2 distinct
 unlabeled forward sources all stacked in one layer — the pass instead
 snaps T to the **exact cross-axis barycenter** of its sources (correcting
 ELK's ~20px Brandes–Köpf placement drift), so both edges leave their
-source's port and converge **mirror-symmetric** at T's single exact port.
+source's port and enter T **mirror-symmetric**, each on its own slot of T's
+face centred on its port (before #651 they converged on T's single exact
+port).
 The move is gated by the same occlusion doctrine (`hubMoveSafe`: no node,
 foreign-corridor, or label-pill collision; T not in a group, T not also
 emitting a forward edge), and the centered hub is frozen against later
@@ -890,7 +879,6 @@ parse
   -> ELK layered layout
   -> extractEdgesRecursively (+ orthogonalize cross-hierarchy)
   -> alignLayerNodes
-  -> bundleEdgePaths (returns the set of bundle-owned edges)
   -> clipEdgeToShape
   -> route contracts: classify -> simplify (proof-free) -> straighten (proof-carrying) -> certify
   -> bounds, renderer

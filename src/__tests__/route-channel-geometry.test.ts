@@ -92,7 +92,7 @@ describe('revision-owned route channel geometry', () => {
     expect(reads).toBeGreaterThan(builtReads)
   })
 
-  it('keeps exact boundary hits, diagonal candidates, shared-target exceptions and authored blocker order', () => {
+  it('keeps exact boundary hits, diagonal candidates, same-target blockers and authored blocker order', () => {
     const edges = [
       peer([{ x: 0, y: 0 }, { x: 0, y: 100 }], 0),
       peer([{ x: 0.1, y: 0 }, { x: 0.1, y: 100 }], 1),
@@ -110,6 +110,8 @@ describe('revision-owned route channel geometry', () => {
       { kind: 'channel', id: 'source0->target0' },
       { kind: 'channel', id: 'source1->target1' },
       { kind: 'channel', id: 'source3->target3' },
+      // A link into the same target holds its own slot: it blocks the lane too.
+      { kind: 'channel', id: 'source4->target-1' },
     ])
     expect(routeChannelMayBlock(geometry, edges[1]!, 'x', 4.1, 10, 90, 4, 0.01)).toBe(true)
   })

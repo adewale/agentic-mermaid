@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from 'bun:test'
 import '../index.ts'
 import * as routeIndex from '../basalt/graph/route/index.ts'
-import { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths } from '../basalt/graph/route/index.ts'
+import { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks } from '../basalt/graph/route/index.ts'
 import { createRouteStorage, type RouteStorage } from '../basalt/graph/route/model.ts'
 import { translateRouteOrigin } from '../basalt/graph/route/origin.ts'
 import { translateGraphOriginGeometry, type LabelMetricsStyle } from '../layout/route-geometry.ts'
@@ -140,17 +140,18 @@ test('genuine current direct inputs match scalar compatibility without feeding l
   }
 })
 
-function constructedBus(): RouteStorage {
-  const fixture = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#83')!
-  const state = routeSource(fixture.source)
+/** A fan-out whose two members each bend into their targets, retained as a
+ * constructed bundle the way the fan-out and lane producers retain theirs. */
+function constructedFan(): RouteStorage {
+  const state = routeSource('flowchart TB\n    A --> B & C')
   alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state); honorRouteRanks(state)
-  expect([...bundleRoutePaths(state)]).toEqual([0, 1, 2, 3])
+  state.retainBundles([0, 1])
   expect(state.preContractMetrics).toEqual({ bends: 0, straight: 0 })
   return state
 }
 
-test('actual constructed bus evidence survives representable origin translation without renewing invalid lanes', () => {
-  const state = constructedBus(), first = state.edges[0]!
+test('actual constructed fan evidence survives representable origin translation without renewing invalid lanes', () => {
+  const state = constructedFan(), first = state.edges[0]!
   state.setLabel(0, { x: 80, y: 50 })
   if (first.label === undefined) expect(state.edges[0]).not.toBe(first)
   const witnesses = state.edges.map((_, at) => state.bundleBeforeRewrite(at))
@@ -158,7 +159,7 @@ test('actual constructed bus evidence survives representable origin translation 
   setBody(state, state.nodes[0]!.box, 1, state.box(state.nodes[0]!.box).y)
   const before = rows(state), frame = state.checkpoint()
   expect(compare(state, 40, state.setup.style)).toEqual({ dx: 7, dy: 0 })
-  expect(state.edges.map((_, at) => state.isBundled(at) && state.hasConstructedBundle(at))).toEqual([true, true, true, true])
+  expect(state.edges.map((_, at) => state.isBundled(at) && state.hasConstructedBundle(at))).toEqual([true, true])
   for (const [at, witness] of witnesses.entries()) expect(state.bundleBeforeRewrite(at)).toBe(witness)
   expect(state.preContractMetrics).toEqual({ bends: 0, straight: 0 })
   state.rollback(frame)
@@ -174,14 +175,14 @@ test('actual constructed bus evidence survives representable origin translation 
 })
 
 test('Float64 cancellation charges actual lost construction evidence and the outer journal restores it', () => {
-  const state = constructedBus(), witnesses = state.edges.map((_, at) => state.bundleBeforeRewrite(at))
+  const state = constructedFan(), witnesses = state.edges.map((_, at) => state.bundleBeforeRewrite(at))
   setBody(state, state.nodes[0]!.box, 1, -(2 ** 53))
   const before = rows(state), frame = state.checkpoint()
   compare(state, 40, state.setup.style)
-  expect(state.edges.map((_, at) => state.isBundled(at))).toEqual([true, true, true, true])
-  expect(state.edges.map((_, at) => state.hasConstructedBundle(at))).toEqual([false, false, false, false])
-  expect(state.preContractMetrics).toEqual({ bends: 8, straight: 0 })
-  expect(state.edges.map((_, at) => state.bundleBeforeRewrite(at))).toEqual([undefined, undefined, undefined, undefined])
+  expect(state.edges.map((_, at) => state.isBundled(at))).toEqual([true, true])
+  expect(state.edges.map((_, at) => state.hasConstructedBundle(at))).toEqual([false, false])
+  expect(state.preContractMetrics).toEqual({ bends: 4, straight: 0 })
+  expect(state.edges.map((_, at) => state.bundleBeforeRewrite(at))).toEqual([undefined, undefined])
   state.rollback(frame)
   expect(rows(state)).toEqual(before)
   expect(state.preContractMetrics).toEqual({ bends: 0, straight: 0 })

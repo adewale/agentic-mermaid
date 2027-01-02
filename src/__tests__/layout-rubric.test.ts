@@ -574,7 +574,10 @@ describe('property: ports and outlines (mathematical oracles over random diagram
     const MIN_SEP = 11
     // One additional sub-11px pair removes six crossings, remains distinct,
     // and shares no route span; the exact priority witness is tested above.
-    const UNSEPARATED_DUPLICATE_BASELINE = 8
+    // Links against the flow between layers and own slots (#651) add four,
+    // each on slots of its own 5-10px apart; the real diagrams' one duplicate
+    // pair stays separated.
+    const UNSEPARATED_DUPLICATE_BASELINE = 10
     const dist = (p: RubricPt, q: RubricPt) => Math.hypot(p.x - q.x, p.y - q.y)
     let unseparated = 0
     for (const edges of ratchetEdges()) {

@@ -69,7 +69,7 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
     const fixed = input.ownsInputs() && !chargeWork ? nodes.map(shape) : undefined
     const frames = () => fixed ?? nodes.map(shape)
     const rerouted = rerouteObstacleGeometry<number, number, number>({ nodes, edges, groups, direction: input.direction, style: input.style, chargeWork,
-      id, shape: fixed ? at => fixed[at]! : shape, edge: metadata, points, pointsReference, group, children, shares: terminals.shares,
+      id, shape: fixed ? at => fixed[at]! : shape, edge: metadata, points, pointsReference, group, children, same: terminals.same,
       crossings: involved => fixed ? state.counters.crossings(involved) : countEdgeCrossings(edges.map(at => ({ style: metadata(at).style, points: points(at) })), involved),
       clearNodes: (route, skip) => routeClearOfNodes(route, frames(), skip, chargeWork),
       clearSegment: (a, b, skip, clearance) => segmentClearOfNodes(a, b, frames(), skip, clearance, chargeWork),
@@ -100,9 +100,9 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
         recertify(edge, input.edges[edge]!.presentation.routeCertificate, source, target)
       },
     })
-    const inwardRepairs = repairInwardApproachGeometry<number, Member, number>({ nodes, edges, groups, style: input.style, chargeWork, mergeEdges: input.mergeEdges,
+    const inwardRepairs = repairInwardApproachGeometry<number, Member, number>({ nodes, edges, groups, style: input.style, chargeWork,
       id, shape, edge: metadata, points, label, pointsReference, anchorReference, group, children, key: edge => typeof edge === 'number' ? input.edges[edge]! : edge,
-      skip: edge => input.isBundled(owner(edge)), shares: terminals.shares,
+      skip: edge => input.isBundled(owner(edge)), same: terminals.same,
       invalid: (edge, route, source, target) => invalidEndpointApproaches({ points: route ?? points(edge) }, source === undefined ? undefined : shape(source), target === undefined ? undefined : shape(target)),
       steep: (edge, route, source, target) => steepArrivals({ ...metadata(edge), points: [...route] }, source === undefined ? undefined : shape(source), target === undefined ? undefined : shape(target)),
       clearNodes: (route, near, except) => routeClearOfNodes(route, near.map(shape), except),

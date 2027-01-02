@@ -19,6 +19,17 @@ read **Breaking changes** before upgrading.
   `unverified-shape` like any other. mermaid-rs-renderer#29 draws with no
   crossing at the default spacing and at `layerSpacing: 20` (1 and 6 before).
 
+- **Each Flowchart and State link keeps its own slot and arrowhead up to its
+  node.** Links into one node no longer merge into one arrowhead, and fans
+  and `A & B --> C & D` joins are no longer drawn as shared trunks or buses:
+  slots on a face centre on its port, in the order of the links' far ends.
+  Links between subgraphs are straightened like any other. The `mergeEdges`
+  option no longer changes a drawing. Over the 111 real flowcharts measured
+  against Mermaid 13 and pele, merged arrowheads go from 67 to 0 and links
+  running along another from 98 to 6; a complete bipartite join now has the
+  one crossing the peers draw (official flowchart.md#83 and #84,
+  mermaid#8636), and pele#110 gains one.
+
 - **A Flowchart, State, Swimlane or Agentflow edge without an author's id has
   one name everywhere.** The SVG `data-id`, paint certificate findings,
   `verifyMermaid` warnings and ASCII/Unicode regions now name it as layout JSON

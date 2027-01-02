@@ -81,7 +81,7 @@ function placementIdentities(graph: MermaidGraph, source: string) {
 export function measureUnplacedGraph(graph: MermaidGraph, options: RouteProductionOptions): RouteStorage {
   const { target, topology } = createPlacementTopology(), { elkGraph, setup } = prepareGraphPlacement(graph, options, target)
   const dense = compilePlacementTopology(topology, elkGraph), { identities, root } = placementIdentities(graph, '')
-  return prepareUnroutedNodes(placeUnarranged(dense, { identities, root, edges: [] }), dense, graph, graphPlacementRoutingSetup(setup.opts, setup.style, 'kernel', setup.mergeEdges, options.linkRankFallback))
+  return prepareUnroutedNodes(placeUnarranged(dense, { identities, root, edges: [] }), dense, graph, graphPlacementRoutingSetup(setup.opts, setup.style, 'kernel', options.linkRankFallback))
 }
 /** The placement half of a production: the graph placed, its direct routes
  * extracted, and nothing routed. */
@@ -142,7 +142,7 @@ function createPlacements(graph: MermaidGraph, production: ReturnType<typeof gra
       }
       // Routes/canvas are deliberately outside placement retry handling.
       // Keep the original first preparation's tracks, as the source does.
-      const setup = graphPlacementRoutingSetup(initial.input.setup.opts, initial.input.setup.style, initial.input.singleNodePadding !== undefined ? 'single-node' : 'kernel', initial.input.setup.mergeEdges, candidateOptions.linkRankFallback)
+      const setup = graphPlacementRoutingSetup(initial.input.setup.opts, initial.input.setup.style, initial.input.singleNodePadding !== undefined ? 'single-node' : 'kernel', candidateOptions.linkRankFallback)
       const { state: routes } = extractDirectRoutes(placed, selectedDense, working, setup, contraction ? { authored: graph, contraction, owners: (authoredOwners) } : undefined)
       return { routes, tracks: initial.input.tracks, style: setup.style, contraction }
     },

@@ -50,11 +50,11 @@ export function graphWithLayoutLinkCurves(graph: MermaidGraph): MermaidGraph {
 
 /** The routing scalars one placement hands to its route stages, and the
  * hinted ranks that link-length moves keep in order. */
-export type GraphPlacementRouting = Readonly<{ style: ResolvedRenderStyle; mergeEdges: boolean; layoutPadding: number; stateNoteMargin: number; stateOutlines: boolean; linkRankFallback?: LinkRankFallback; ranks?: ReadonlyMap<string, number> }>
+export type GraphPlacementRouting = Readonly<{ style: ResolvedRenderStyle; layoutPadding: number; stateNoteMargin: number; stateOutlines: boolean; linkRankFallback?: LinkRankFallback; ranks?: ReadonlyMap<string, number> }>
 
 /** Exact source routing setup, independent of a diagnostic observer. */
-export function graphPlacementRoutingSetup(opts: Pick<ElkConversionOptions, 'padding' | 'stateVisual' | 'placementHints'>, style: ResolvedRenderStyle, kind: 'kernel' | 'single-node', mergeEdges: boolean, linkRankFallback: LinkRankFallback | undefined): GraphPlacementRouting {
-  return { style: { ...style }, mergeEdges, layoutPadding: opts.padding, stateNoteMargin: kind === 'single-node' ? 18 : opts.stateVisual?.noteMargin ?? 18, stateOutlines: kind !== 'single-node' && Boolean(opts.stateVisual), linkRankFallback, ...(opts.placementHints?.ranks.size ? { ranks: opts.placementHints.ranks } : {}) }
+export function graphPlacementRoutingSetup(opts: Pick<ElkConversionOptions, 'padding' | 'stateVisual' | 'placementHints'>, style: ResolvedRenderStyle, kind: 'kernel' | 'single-node', linkRankFallback: LinkRankFallback | undefined): GraphPlacementRouting {
+  return { style: { ...style }, layoutPadding: opts.padding, stateNoteMargin: kind === 'single-node' ? 18 : opts.stateVisual?.noteMargin ?? 18, stateOutlines: kind !== 'single-node' && Boolean(opts.stateVisual), linkRankFallback, ...(opts.placementHints?.ranks.size ? { ranks: opts.placementHints.ranks } : {}) }
 }
 
 /** Exact source placement retry options; route/canvas failures are outside

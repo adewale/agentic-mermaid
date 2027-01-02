@@ -139,10 +139,12 @@ describe('checked graph layout selection', () => {
   })
 
   test.each(['TD', 'LR', 'BT', 'RL'].flatMap(direction => [
-    { direction, links: 'A & B --> C & D', ids: ['A', 'B', 'C', 'D'], facts: ['A->C', 'A->D', 'B->C', 'B->D'] },
-    { direction, links: 'A & B --> C', ids: ['A', 'B', 'C'], facts: ['A->C', 'B->C'] },
-    { direction, links: 'A --> B & C', ids: ['A', 'B', 'C'], facts: ['A->B', 'A->C'] },
-  ]))('routes a complete rectangular fan net $links without extra crossings in $direction', ({ direction, links, ids, facts }) => {
+    // Two links of K2,2 cross once when every link keeps its own run, as in
+    // Mermaid's and pele's drawings of it.
+    { direction, links: 'A & B --> C & D', ids: ['A', 'B', 'C', 'D'], facts: ['A->C', 'A->D', 'B->C', 'B->D'], crossings: 1 },
+    { direction, links: 'A & B --> C', ids: ['A', 'B', 'C'], facts: ['A->C', 'B->C'], crossings: 0 },
+    { direction, links: 'A --> B & C', ids: ['A', 'B', 'C'], facts: ['A->B', 'A->C'], crossings: 0 },
+  ]))('routes a complete rectangular fan net $links without extra crossings in $direction', ({ direction, links, ids, facts, crossings }) => {
     const source = `---\ntitle: Complete fan\n---\nflowchart ${direction}\n${links}`
     const svg = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, ELK))
     const layout = layoutMermaidWithReceipt(source, { ...ELK, debug: true })
@@ -150,17 +152,10 @@ describe('checked graph layout selection', () => {
     expect(layout.layout.nodes.map(node => node.id).sort()).toEqual(ids)
     expect(layout.layout.edges.map(edge => `${edge.from}->${edge.to}`).sort()).toEqual(facts)
     const quality = measureQuality(layout.layout)
-    expect(quality.edgeCrossings).toBe(0)
+    expect(quality.edgeCrossings).toBe(crossings)
     expect(quality.routeOverlaps?.parallel).toBe(0)
-    // Routes may run back along each other only as a bus: where both crossed
-    // readings are authored edges (A & B --> C & D's A->D and B->C on one
-    // junction lane read A->C and B->D, which exist).
-    const routes = layout.layout.edges.map(edge => ({ edge, ink: { style: 'solid' as const, points: edge.path.map(([x, y]) => ({ x, y })) } }))
-    for (const [i, a] of routes.entries()) for (const b of routes.slice(i + 1)) {
-      if (countOpposingRouteOverlaps([a.ink, b.ink]) === 0) continue
-      expect(facts).toContain(`${a.edge.from}->${b.edge.to}`)
-      expect(facts).toContain(`${b.edge.from}->${a.edge.to}`)
-    }
+    // No two links run back along each other.
+    expect(countOpposingRouteOverlaps(layout.layout.edges.map(edge => ({ style: 'solid' as const, points: edge.path.map(([x, y]) => ({ x, y })) })))).toBe(0)
     expect(quality.labelConflicts?.total).toBe(0)
     expect(svg.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
     JSON.stringify(svg.receipt)

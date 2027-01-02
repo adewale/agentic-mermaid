@@ -146,7 +146,7 @@ export function indistinctGeometryPairs<Edge>(edges: readonly Edge[], data: (edg
     audit?.work?.()
     const a = group[i]!, b = group[j]!, ap = points(a), bp = points(b)
     if (data(a).source === data(b).source && ap.length === bp.length && ap.every((point, k) => { audit?.work?.(); return near(point, bp[k]!) })) complete(a, b, 'twin')
-    else if (data(a).hasArrowEnd && data(b).hasArrowEnd && near(ap.at(-1)!, bp.at(-1)!) && !terminals.shares(a, b, 'end')) complete(a, b, 'arrowhead')
+    else if (data(a).hasArrowEnd && data(b).hasArrowEnd && near(ap.at(-1)!, bp.at(-1)!) && !terminals.same(a, b)) complete(a, b, 'arrowhead')
   }
   return pairs
 }
@@ -303,7 +303,7 @@ interface GeometryMarkerPeer<Edge> { peer: Edge; order: number; known: boolean; 
 export interface GeometryMarkerPeers<Edge> {
   edges: readonly Edge[]
   geometry(edge: Edge): MarkerGeometry
-  shares(a: Edge, b: Edge, end: 'start' | 'end'): boolean
+  same(a: Edge, b: Edge): boolean
   query?(bounds: Rectangle): readonly GeometryMarkerPeer<Edge>[] | undefined
 }
 
@@ -311,7 +311,7 @@ function checkMarkers(edge: PositionedEdge, points: readonly Point[], peers: rea
   let indexed: MarkerPeerIndex<RetainedPeer> | undefined
   return geometryCandidateMarkerBlocker(edge, edge, points, {
     edges: peers, geometry: peer => peer,
-    shares: (a, b, end) => terminalAssignment(peers).shares(a, b, end),
+    same: (a, b) => terminalAssignment(peers).same(a, b),
     query(bounds) { indexed ??= indexedMarkerPeers(peers, style); return indexed?.query(bounds) },
   }, style, peerOwner)
 }
@@ -349,13 +349,12 @@ export function geometryCandidateMarkerBlocker<Edge>(member: Edge, edge: MarkerG
       for (const occurrence of peerView.regions) {
         const ownNode = marker.position === 'start' ? edge.source : edge.target
         const peerNode = occurrence.position === 'start' ? peer.source : peer.target
-        // Existing Flowchart convergence may repaint one IDENTICAL glyph at
-        // one physical port. Neither target identity nor color alone proves
-        // this, and staged opposite occurrences above never get this rule.
+        // A staged copy's candidate may repaint its own link's IDENTICAL
+        // glyph at one physical port; another link's never stands for it.
         if (newView.directional && peerView.directional && measured(occurrence) && marker.position === occurrence.position
           && ownNode === peerNode && marker.resource === occurrence.resource && marker.repaint === occurrence.repaint
           && marker.anchor.x === occurrence.anchor.x && marker.anchor.y === occurrence.anchor.y
-          && sameEndpointRay(newView.points, peerView.points, marker.position) && marker.position !== 'mid' && peers.shares(member, entry.peer, marker.position)) continue
+          && sameEndpointRay(newView.points, peerView.points, marker.position) && marker.position !== 'mid' && peers.same(member, entry.peer)) continue
         if (!separated(marker, occurrence)) return blocker(entry.peer, occurrence.position, 'peer-marker')
       }
     }
@@ -373,7 +372,7 @@ export function routeCandidateMarkersClear(edge: PositionedEdge, points: readonl
 export function geometryMarkerPeers<Edge>(edges: readonly Edge[], geometry: (edge: Edge) => MarkerGeometry, style: LabelMetricsStyle, owns: () => boolean, terminals: TerminalAssignment<Edge>, retained?: GeometryMarkerRetention<Edge>, sources?: GeometryMarkerSources<Edge>): GeometryMarkerPeers<Edge> {
   type Entry = MarkerIndexEntry & { peer: Edge }
   let index: MarkerPeerIndex<Entry> | undefined, revision: RecordRevision | undefined
-  return { edges, geometry, shares: (a, b, end) => terminals.shares(a, b, end),
+  return { edges, geometry, same: (a, b) => terminals.same(a, b),
     query(bounds) {
       if (!owns()) return undefined
       if (retained && (!index || !revision || !sameRevision(revision, style))) { index = refreshRetainedMarkerPeers(retained, edges, geometry, style, sources); revision = recordRevision(style) }

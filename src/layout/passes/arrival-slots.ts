@@ -85,7 +85,7 @@ export function seatMeetingGeometry<Node, Edge>(access: TerminalGeometryAccess<N
 function seatFace<Node, Edge>(access: TerminalGeometryAccess<Node, Edge>, group: readonly Edge[], along: 'x' | 'y', node: ShapeRoutingInput, terminals: TerminalAssignment<Edge>, end: TerminalEnd): void {
   const at = terminalAt(access.points(group[0]!), end)
   const lo = node[along] + FACE_MARGIN, hi = node[along] + (along === 'x' ? node.width : node.height) - FACE_MARGIN
-  const face = (reach: number) => terminals.terminalSlots(group, { port: at[along], reach, approach: edge => terminalAt(access.points(edge), end === 'end' ? 'start' : 'end')[along] }, end)
+  const face = (reach: number) => terminals.terminalSlots(group, { port: at[along], reach, approach: edge => terminalAt(access.points(edge), end === 'end' ? 'start' : 'end')[along] })
   // Marked ends on a curved face take slots inside its band, where they meet
   // the outline within the arrival angle. A plan the band cannot hold at the
   // least pitch spreads over the whole face, as on a straight one.

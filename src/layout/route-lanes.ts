@@ -318,10 +318,8 @@ function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node
     }
     // Collinear overlap with another edge's flow-axis segment would merge the
     // two lines visually ("channel" conflict). Perpendicular crossings are
-    // fine. Exception: two edges into the SAME target may converge exactly
-    // collinearly at the shared target port — the classic flowchart fan-in
-    // merge, where the final approaches draw as one line into one arrowhead —
-    // when that shared ink can stand for both relationships.
+    // fine. Exception: a staged copy's lane may end on its own link's last
+    // segment at the target; another link's ink never stands for it.
     if (channelMayBlock && !channelMayBlock(otherAt, axis, c, mainLo, mainHi)) continue
     for (let i = 1; i < read.points(otherAt).length; i++) {
       const a = read.points(otherAt)[i - 1]!, b = read.points(otherAt)[i]!
@@ -330,7 +328,7 @@ function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node
       const sLo = Math.min((axis.main === 'x' ? a.x : a.y), (axis.main === 'x' ? b.x : b.y))
       const sHi = Math.max((axis.main === 'x' ? a.x : a.y), (axis.main === 'x' ? b.x : b.y))
       if (Math.min(mainHi, sHi) - Math.max(mainLo, sLo) > EPS) {
-        if (read.terminals().shares(member, otherAt, 'end') &&
+        if (read.terminals().same(member, otherAt) &&
           Math.abs((axis.cross === 'x' ? a.x : a.y) - c) < EPS && i === read.points(otherAt).length - 1) {
           continue
         }

@@ -57,7 +57,6 @@ export interface RouteLaneInputs extends Omit<RouteLayoutInputs, 'edges' | 'node
   groupShape(at: number): ShapeRoutingInput
   readonly style: Readonly<LabelMetricsStyle & Partial<Pick<ResolvedRenderStyle, 'nodeFillColor' | 'nodeBorderColor' | 'groupLineWidth' | 'cornerRadius'>> & { groupLabelPaddingX?: number }>
   readonly direction: Direction
-  readonly mergeEdges: boolean
   /** Actual semantic classifier result; the audit uses final claims instead. */
   readonly producerClasses: readonly RouteClass[]
   point(at: number): Readonly<Point>
@@ -76,7 +75,6 @@ interface LaneInput {
   readonly roots: readonly number[]
   readonly style: RouteLaneInputs['style']
   readonly direction: Direction
-  readonly mergeEdges: boolean
   readonly point: RouteLaneInputs['point']
   readonly pathPoints: RouteLaneInputs['pathPoints']
   readonly sourceReferences: RouteLaneInputs['sourceReferences']
@@ -97,7 +95,7 @@ export function createRouteLaneInputs(input: LaneInput): RouteLaneInputs {
     nodeShape: liveBoxViews(input.base.geometry, input.nodes, routeNodeShape),
     groupShape: liveBoxViews(input.base.geometry, groups, (_row, frame) => ({ ...frame, shape: 'rectangle' as const })),
     style: input.style, direction: input.direction,
-    mergeEdges: input.mergeEdges, producerClasses: classifyRoutes(input.graph), point: input.point, pathPoints: input.pathPoints,
+    producerClasses: classifyRoutes(input.graph), point: input.point, pathPoints: input.pathPoints,
     sourceReferences: input.sourceReferences, hasConstructed: input.hasConstructed, isBundled: input.isBundled, ownsInputs: input.ownsInputs,
   }
 }

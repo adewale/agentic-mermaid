@@ -6,6 +6,7 @@ import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { passRollbacks } from './helpers/pass-rollbacks.ts'
 import { bendCount, steepArrivals, setRoutePoints } from '../layout/route-geometry.ts'
+import { MIN_ARRIVAL_SLOT_PITCH } from '../layout/terminal-assignment.ts'
 import { hasDirectLaneBlocker, routeThroughNodeGeometry } from '../layout/route-lanes.ts'
 import { forwardLinkFlags } from '../layout/forward-links.ts'
 import { routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
@@ -119,7 +120,7 @@ describe('outward exact endpoint approaches', () => {
       }
       let work = 0
       expect(steepArrivals(edges[0]!, nodes[0], nodes[1])).toBe(1)
-      expect(repairInwardEndpointApproaches(nodes, edges, [], undefined, undefined, undefined, true, operations => { work += operations })).toBe(1)
+      expect(repairInwardEndpointApproaches(nodes, edges, [], undefined, undefined, undefined, operations => { work += operations })).toBe(1)
       expect(steepArrivals(edges[0]!, nodes[0], nodes[1])).toBe(0)
       return { route: edges[0]!.points, work }
     }
@@ -144,7 +145,7 @@ describe('outward exact endpoint approaches', () => {
       edges.push(link(`S${i}`, `T${i}`, [[from!, y!], [to!, y!]]))
     }
     let paid = 0
-    expect(repairInwardEndpointApproaches(nodes, edges, [], undefined, undefined, undefined, true, operations => { paid += operations })).toBe(1)
+    expect(repairInwardEndpointApproaches(nodes, edges, [], undefined, undefined, undefined, operations => { paid += operations })).toBe(1)
     expect(edges[0]!.points.map(point => [Number(point.x.toFixed(2)), Number(point.y.toFixed(2))])).toEqual(route)
     expect(paid).toBe(work)
     expect(paid).toBeLessThan(unbounded)
@@ -1508,7 +1509,6 @@ describe('bundle exemptions belong to constructed routes (#265)', () => {
 
   it.each([
     ['shared fan-out', 'A --> B\nA --> C'],
-    ['shared fan-in', 'A --> C\nB --> C'],
     ['separated parallel lanes', 'A --> B\nA --> B'],
   ])('%s: whole-graph translation preserves justified bends', (_name, body) => {
     const graph = parseMermaid(`flowchart LR\n${body}`), positioned = editableLayout(graph)
@@ -1642,17 +1642,16 @@ describe('bundle contract — trunks never pass through nodes', () => {
     expect(crossesRect(positioned.edges, positioned.nodes)).toEqual([])
   })
 
-  it('a high-degree rectangle fan-out keeps one clean trunk instead of forming a box', () => {
-    const positioned = layoutGraphSync(parseMermaid('flowchart TD\n  A --> B\n  A --> C\n  A --> D\n  A --> E'))
+  it('a high-degree rectangle fan-out gives each link its own departure instead of one trunk', () => {
+    const graph = parseMermaid('flowchart TD\n  A --> B\n  A --> C\n  A --> D\n  A --> E'), positioned = layoutGraphSync(graph)
     expect(positioned.edges.map(edge => [edge.source, edge.target]).sort()).toEqual([['A', 'B'], ['A', 'C'], ['A', 'D'], ['A', 'E']])
     const starts = positioned.edges.map(e => JSON.stringify(e.points[0]))
-    const trunks = positioned.edges.map(e => JSON.stringify(e.points[1]))
-    expect(new Set(starts).size).toBe(1)
-    expect(new Set(trunks).size).toBe(1)
+    expect(new Set(starts).size).toBe(4)
     expect(crossesRect(positioned.edges, positioned.nodes)).toEqual([])
+    expect(assessLayout(graph, positioned).metrics.edgeCrossings).toBe(0)
   })
 
-  it('clear bundled fan-out branches do not keep tiny visual hitches', () => {
+  it('clear fan-out branches do not keep tiny visual hitches', () => {
     const positioned = layoutGraphSync(parseMermaid(`flowchart LR
   A[main] --> B[develop]
   B --> C[feature/auth]
@@ -1664,11 +1663,9 @@ describe('bundle contract — trunks never pass through nodes', () => {
   F --> G{Tests?}
   G -->|pass| A
   G -->|fail| F`))
-    // Every branch certified as part of a bundle is straight or turns by a
-    // visible step, never by a sub-pixel hitch.
-    const bundled = positioned.edges.filter(edge => edge.routeCertificate?.invariant === 'bundle')
-    expect(bundled.length).toBeGreaterThan(0)
-    for (const branch of bundled) for (const [i, b] of branch.points.slice(1).entries()) {
+    // Every branch is straight or turns by a visible step, never by a
+    // sub-pixel hitch.
+    for (const branch of positioned.edges.filter(edge => edge.source !== edge.target)) for (const [i, b] of branch.points.slice(1).entries()) {
       const a = branch.points[i]!
       const step = Math.min(Math.abs(a.x - b.x), Math.abs(a.y - b.y))
       expect(step === 0 || step > 0.75).toBe(true)
@@ -2130,14 +2127,17 @@ describe('duplicate parallel edges (fast-check counterexample, pinned)', () => {
     })
   }
 
-  it('leaves pure distinct fan-in as a clean merge (issue #26 WS3 untouched)', () => {
+  it('gives pure distinct fan-in one slot per link, ordered by source (issue #651)', () => {
     const positioned = layoutGraphSync(parseMermaid('flowchart LR\n  A --> C\n  B --> C\n  D --> C'))
-    const ends = positioned.edges.filter(e => e.target === 'C').map(e => e.points[e.points.length - 1]!)
-    expect(ends.length).toBe(3)
-    // With no duplicate present the distribution stays out; the feeders merge to
-    // a single coincident entry port rather than fanning across the hub side.
-    const maxSep = Math.max(...ends.flatMap((p, i) => ends.slice(i + 1).map(q => Math.hypot(p.x - q.x, p.y - q.y))))
-    expect(maxSep).toBeLessThan(1)
+    const incoming = positioned.edges.filter(e => e.target === 'C')
+    expect(incoming.length).toBe(3)
+    // Each feeder keeps its own arrowhead on the hub side; the slots keep the
+    // order of the feeders, so the arrivals do not cross.
+    const centre = (id: string) => { const n = positioned.nodes.find(node => node.id === id)!; return n.y + n.height / 2 }
+    const bySource = [...incoming].sort((a, b) => centre(a.source) - centre(b.source)).map(e => e.source)
+    const byEntry = [...incoming].sort((a, b) => a.points.at(-1)!.y - b.points.at(-1)!.y)
+    expect(byEntry.map(e => e.source)).toEqual(bySource)
+    for (let k = 1; k < byEntry.length; k++) expect(byEntry[k]!.points.at(-1)!.y - byEntry[k - 1]!.points.at(-1)!.y).toBeGreaterThanOrEqual(MIN_ARRIVAL_SLOT_PITCH)
   })
 
   const mixedDuplicateCases = [
@@ -3024,7 +3024,7 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
   })
 
   it.each(['LR', 'RL'] as const)(
-    '%s: port-lane alignment makes the labeled main branch vertex-to-port straight; the side input converges at the same port',
+    '%s: port-lane alignment makes the labeled main branch vertex-to-port straight; the side input keeps its own slot beside it',
     dir => {
       const positioned = layoutGraphSync(parseMermaid(single(dir)))
       const t = positioned.nodes.find(n => n.id === 'T')!
@@ -3036,15 +3036,13 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
       expect(q.points.length).toBe(2)
       expect(q.routeCertificate?.sourcePort).toBe(dir === 'LR' ? 'E' : 'W')
       expect(q.routeCertificate?.targetPort).toBe(entry)
-      // The side input converges into the SAME exact entry port (fan-in
-      // merge; the port-seeking Z upgrade fires because its raw entry was
-      // off-port after the slide).
+      // The side input enters the same face on a slot of its own: the
+      // labeled branch holds the port, and the two arrowheads stay apart.
       const x = findEdge(positioned.edges, 'X', 'T')
       const port = { x: dir === 'LR' ? t.x : t.x + t.width, y: t.y + t.height / 2 }
       const last = x.points[x.points.length - 1]!
       expect(Math.abs(last.x - port.x)).toBeLessThanOrEqual(0.5)
-      expect(Math.abs(last.y - port.y)).toBeLessThanOrEqual(0.5)
-      expect(x.routeCertificate?.targetPort).toBe(entry)
+      expect(Math.abs(last.y - port.y)).toBeGreaterThanOrEqual(MIN_ARRIVAL_SLOT_PITCH)
     },
   )
 
@@ -3054,32 +3052,33 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
     ['hexagons', '{{One}}', '{{Hub}}', '{{Two}}'],
     ['cylinders', '[(One)]', '[(Hub)]', '[(Two)]'],
   ] as const)(
-    'PORT_EXACT shapes: an unlabeled equal-rank peer fan-in merges SYMMETRICALLY at the exact port',
+    'PORT_EXACT shapes: an unlabeled equal-rank peer fan-in enters SYMMETRICALLY on slots of its own',
     (_name, a, t, b) => {
       // Active fan-in centering snaps the hub T to the exact cross-axis
       // barycenter of its two unlabeled peer sources, so both edges leave
-      // their source E port and converge — mirror-symmetric — at T's single
-      // exact W port (port-exact preserved; the two equal bent lines replace
-      // the old one-straight/one-Z asymmetry).
+      // their source E port and enter T's W face on two slots mirrored about
+      // its centre: one arrowhead per link.
       const positioned = layoutGraphSync(parseMermaid(
         `flowchart LR\n  A${a} --> T${t}\n  B${b} --> T`))
       const at = findEdge(positioned.edges, 'A', 'T')
       const bt = findEdge(positioned.edges, 'B', 'T')
+      const hub = positioned.nodes.find(n => n.id === 'T')!
       for (const e of [at, bt]) {
         expect(e.routeCertificate?.sourcePort).toBe('E')
-        expect(e.routeCertificate?.targetPort).toBe('W')
+        const end = e.points.at(-1)!
+        expect(onShapeOutline(hub, end)).toBe(true)
+        expect(end.x).toBeLessThan(hub.x + hub.width / 2)
       }
-      // Both edges enter through the same exact W port (fan-in merge).
+      // Both edges enter the W face, each on its own slot.
       const lastA = at.points[at.points.length - 1]!
       const lastB = bt.points[bt.points.length - 1]!
-      expect(Math.abs(lastA.x - lastB.x)).toBeLessThanOrEqual(0.5)
-      expect(Math.abs(lastA.y - lastB.y)).toBeLessThanOrEqual(0.5)
-      // The hub is centered: the shared W port sits at the barycenter of the
+      expect(Math.abs(lastA.y - lastB.y)).toBeGreaterThanOrEqual(MIN_ARRIVAL_SLOT_PITCH)
+      // The hub is centered: the two slots straddle the barycenter of the
       // two source centers → the two edges are vertical mirror images.
       const A = positioned.nodes.find(n => n.id === 'A')!
       const B = positioned.nodes.find(n => n.id === 'B')!
       const bary = ((A.y + A.height / 2) + (B.y + B.height / 2)) / 2
-      expect(Math.abs(lastA.y - bary)).toBeLessThanOrEqual(1.5)
+      expect(Math.abs((lastA.y + lastB.y) / 2 - bary)).toBeLessThanOrEqual(1.5)
     },
   )
 
@@ -3137,15 +3136,14 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
         const bary = sources.reduce((a, s) => a + s.y + s.height / 2, 0) / n
         expect(Math.abs((hub.y + hub.height / 2) - bary)).toBeLessThanOrEqual(hubTol)
 
-        // (2) Both endpoints of every incoming edge land on the SAME exact
-        //     W port — all incoming arrowheads coincide (fan-in merge).
-        const entries = incoming.map(e => e.points[e.points.length - 1]!)
-        for (const p of entries) {
-          expect(Math.abs(p.x - entries[0]!.x)).toBeLessThanOrEqual(0.5)
-          expect(Math.abs(p.y - entries[0]!.y)).toBeLessThanOrEqual(0.5)
-        }
-        // The shared port sits on the hub centerline (the barycenter).
-        expect(Math.abs(entries[0]!.y - bary)).toBeLessThanOrEqual(hubTol + 1.5)
+        // (2) Every incoming edge lands on the hub's W side on a slot of its
+        //     own, the slots mirrored about the hub centerline (one
+        //     arrowhead per link).
+        const entries = incoming.map(e => e.points[e.points.length - 1]!).sort((p, q) => p.y - q.y)
+        for (let k = 1; k < n; k++) expect(entries[k]!.y - entries[k - 1]!.y).toBeGreaterThanOrEqual(MIN_ARRIVAL_SLOT_PITCH - 0.5)
+        // A diamond hub takes its outer links at its N and S vertices; its
+        // inner slots on the W facets are not mirrored (up to 8.6px at N=4).
+        if (name !== 'diamonds') for (let k = 0; k < Math.floor(n / 2); k++) expect(Math.abs(entries[k]!.y + entries[n - 1 - k]!.y - 2 * bary)).toBeLessThanOrEqual(mirrorTol + hubTol)
 
         // (3) Incoming edges are mirror-paired about the hub centerline:
         //     the k-th source from the top and the k-th from the bottom leave
@@ -3243,7 +3241,7 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
     expect(yes.points[0]!.y).toBeCloseTo(no.points[0]!.y, 3)
   })
 
-  it('a TD decision fork/rejoin: the two-way fork runs straight from named facets, every other line uses named ports', () => {
+  it('a TD decision fork/rejoin: the fork runs straight from named facets and the rejoin straight onto slots of its own', () => {
     const positioned = layoutGraphSync(parseMermaid(`flowchart TD
   A[Start] --> B{Decision?}
   B -->|Yes| C[Do the thing]
@@ -3252,8 +3250,16 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
   D --> E`))
     expect(positioned.edges).toHaveLength(5)
     const nodes = new Map(positioned.nodes.map(node => [node.id, node]))
+    // The rejoin's two links each keep their own arrowhead on E's top face,
+    // so each runs straight between its layers instead of a Z into E's
+    // midpoint.
+    const rejoin = positioned.edges.filter(edge => edge.target === 'E')
+    expect(rejoin.map(edge => edge.points.length)).toEqual([2, 2])
+    expect(Math.abs(rejoin[0]!.points[1]!.x - rejoin[1]!.points[1]!.x)).toBeGreaterThanOrEqual(MIN_ARRIVAL_SLOT_PITCH)
+    for (const edge of rejoin) expect(edge.points[1]!.y).toBeCloseTo(nodes.get('E')!.y, 5)
     for (const edge of positioned.edges) {
       const target = nodes.get(edge.target)!
+      if (edge.target === 'E') continue
       expectSourceEndpointAtNamedPort(edge, nodes.get(edge.source)!)
       if (edge.source !== 'B') {
         expectTargetEndpointAtNamedPort(edge, target)

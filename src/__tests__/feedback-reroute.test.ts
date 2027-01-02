@@ -225,11 +225,12 @@ test('marker candidates retain actual width and orientation instead of comparing
   expect(routeCandidateMarkersClear(vertical, route, [vertical, peer], markerStyle)).toBe(false)
 })
 
-test('exact convergent glyph repaint retains all other peer checks and never admits a different pose or paint', () => {
+test('an arrowhead landing on a peer\'s arrowhead is refused however alike they paint, as are a different pose or paint', () => {
   const edge = marked('A', 'T', [{ x: 200, y: 10 }, { x: 100, y: 10 }])
   const peer = marked('B', 'T', [{ x: 180, y: 20 }, { x: 100, y: 20 }])
   const route = [{ x: 200, y: 20 }, { x: 100, y: 20 }]
-  expect(routeCandidateMarkersClear(edge, route, [edge, peer], markerStyle)).toBe(true)
+  // Each link keeps its own arrowhead: an exact repaint of a peer's is not one.
+  expect(routeCandidateMarkersClear(edge, route, [edge, peer], markerStyle)).toBe(false)
   const third = marked('C', 'T', [{ x: 200, y: 24.3 }, { x: 100, y: 24.3 }])
   expect(routeCandidateMarkersClear(edge, route, [edge, peer, third], markerStyle)).toBe(false)
   peer.inlineStyle = { stroke: '#f00' }

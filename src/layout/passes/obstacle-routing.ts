@@ -74,7 +74,7 @@ export function offOutlineRoute(
 export function rerouteEdgesThroughNodes(nodes: PositionedNode[], edges: PositionedEdge[], graph: Pick<MermaidGraph, 'direction'>, chargeWork?: (operations: number) => void, groups: readonly PositionedGroup[] = [], terminals: TerminalAssignment = terminalAssignment(edges), style: LabelMetricsStyle = DEFAULT_STYLE): { titleBandRepairs: number; repaired: number } {
   return rerouteObstacleGeometry<PositionedNode, PositionedEdge, PositionedGroup>({ nodes, edges, groups, direction: graph.direction, style, chargeWork,
     id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, pointsReference: points => points,
-    group: group => group, children: group => group.children, shares: (edge, other, end) => terminals.shares(edge, other, end),
+    group: group => group, children: group => group.children, same: (edge, other) => terminals.same(edge, other),
     crossings: involved => countEdgeCrossings(edges, involved), setPoints(edge, points: Point[]) { edge.points = points },
     clearNodes: (points, except) => routeClearOfNodes(points, nodes, except, chargeWork),
     clearSegment: (a, b, except, clearance) => segmentClearOfNodes(a, b, nodes, except, clearance, chargeWork),
@@ -106,7 +106,7 @@ export interface ObstacleRouteRead<Node, Edge, Group> {
   pointsReference(points: readonly Point[]): object
   group(group: Group): Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'labelBlock' | 'concurrencyRegion' | 'sideHeader'>
   children(group: Group): readonly Group[]
-  shares(edge: Edge, other: Edge, end: 'start' | 'end'): boolean
+  same(edge: Edge, other: Edge): boolean
   crossings(involved: ReadonlySet<number>): number
   clearNodes(points: Point[], except: ReadonlySet<string>): boolean
   clearSegment(a: Point, b: Point, except: ReadonlySet<string>, clearance: number): boolean
@@ -551,7 +551,7 @@ export function rerouteObstacleGeometry<Node, Edge, Group>(read: ObstacleRouteRe
       if (Math.abs(end.x - oldEnd.x) < 0.5 && Math.abs(end.y - oldEnd.y) < 0.5) return true
       return !edges.some(other => other !== edge && read.edge(other).target === read.edge(edge).target && read.edge(other).style !== 'invisible' && read.points(other).length >= 2
         && Math.abs(read.points(other).at(-1)!.x - end.x) < 0.5 && Math.abs(read.points(other).at(-1)!.y - end.y) < 0.5
-        && (read.edge(edge).hasArrowEnd && read.edge(other).hasArrowEnd ? !read.shares(edge, other, 'end') : read.edge(other).source === read.edge(edge).source))
+        && (read.edge(edge).hasArrowEnd && read.edge(other).hasArrowEnd ? !read.same(edge, other) : read.edge(other).source === read.edge(edge).source))
     }
     const keepsApproach = (trial: Point[]): boolean => [true, false].every((start, end) => wasOutward[end] !== true || outward(trial, start) === true) && sharesLanding(trial)
     let route = shiftInteriorSegment(read.points(edge), skip, keepsApproach) ?? bracketOverBand(read.points(edge), skip, keepsApproach)
@@ -601,7 +601,6 @@ export interface InwardApproachRead<Node, Edge, Group> {
   readonly edges: readonly Edge[]
   readonly groups: readonly Group[]
   readonly style: LabelMetricsStyle
-  readonly mergeEdges: boolean
   readonly chargeWork?: (operations: number) => void
   id(node: Node): string
   shape(node: Node): ShapeRoutingInput
@@ -614,7 +613,7 @@ export interface InwardApproachRead<Node, Edge, Group> {
   children(group: Group): readonly Group[]
   key(edge: Edge): object
   skip(edge: Edge): boolean
-  shares(edge: Edge, other: Edge, end: 'start' | 'end'): boolean
+  same(edge: Edge, other: Edge): boolean
   invalid(edge: Edge, points: readonly Point[] | undefined, source?: Node, target?: Node): number
   steep(edge: Edge, points: readonly Point[], source?: Node, target?: Node): number
   clearNodes(points: Point[], near: Node[], except: ReadonlySet<string>): boolean
@@ -648,11 +647,10 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
     const gaps = [['N', Math.abs(point.y - read.shape(node).y)], ['S', Math.abs(point.y - read.shape(node).y - read.shape(node).height)], ['W', Math.abs(point.x - read.shape(node).x)], ['E', Math.abs(point.x - read.shape(node).x - read.shape(node).width)]] as const
     return [...gaps].sort((a, b) => a[1] - b[1])[0]![0]
   }
-  // With merging turned off (read.mergeEdges: false), an arrowhead drawn on
-  // another edge's end at the same point is a merge nobody asked for: the
-  // end is moved to a seat of its own like a too-steep one.
-  const coSeated = (edge: Edge, points: readonly Point[], source?: Node, target?: Node): number => read.mergeEdges ? 0
-    : ([[source, true], [target, false]] as const).filter(([node, start]) => {
+  // Each link keeps its own seat: an arrowhead drawn on another edge's end at
+  // the same point is moved to a seat of its own like a too-steep one.
+  const coSeated = (edge: Edge, points: readonly Point[], source?: Node, target?: Node): number =>
+    ([[source, true], [target, false]] as const).filter(([node, start]) => {
       if (node === undefined || !(start ? read.edge(edge).hasArrowStart : read.edge(edge).hasArrowEnd)) return false
       const end = start ? points[0]! : points.at(-1)!
       return (incident.get(read.id(node)) ?? []).some(other => other !== edge && read.edge(other).style !== 'invisible' && read.points(other).length >= 2
@@ -727,17 +725,14 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
       spread.sort((a, b) => Math.hypot(a.port.x - end.x, a.port.y - end.y) - Math.hypot(b.port.x - end.x, b.port.y - end.y))
       candidates.push(...spread)
       const endKind = start ? 'start' as const : 'end' as const
-      const marked = (other: Edge) => start ? read.edge(other).hasArrowStart : read.edge(other).hasArrowEnd
-      // Another end on this node it may not share keeps a slot pitch apart:
-      // two arrowheads (or an arrowhead and a bare end) stay distinct. With
-      // merging turned off (read.mergeEdges: false) no two ends share a seat.
+      // Every other end on this node keeps a slot pitch apart: two arrowheads
+      // (or an arrowhead and a bare end) stay distinct.
       const landsApart = (seat: Point): boolean => (incident.get(read.id(node)) ?? []).every(other => {
         if (other === edge || read.edge(other).style === 'invisible' || read.points(other).length < 2) return true
         return [[read.edge(other).source, read.points(other)[0]!, 'start'], [read.edge(other).target, read.points(other).at(-1)!, 'end']].every(([id, point, otherEnd]) => {
           if (id !== read.id(node)) return true
           const gap = Math.hypot((point as Point).x - seat.x, (point as Point).y - seat.y)
-          if (gap >= MIN_ARRIVAL_SLOT_PITCH) return true
-          return read.mergeEdges && gap < 0.5 && otherEnd === endKind && (marked(edge) && marked(other) ? read.shares(edge, other, endKind) : read.edge(other).source === read.edge(edge).source && read.edge(other).target === read.edge(edge).target)
+          return gap >= MIN_ARRIVAL_SLOT_PITCH
         })
       })
       // A too-steep end's seat is kept only when the rubric finds nothing new

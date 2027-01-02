@@ -8,6 +8,7 @@ import { measureMultilineText } from '../text-metrics.ts'
 import { resolveRenderStyle, type ResolvedRenderStyle } from '../styles.ts'
 import { resolveStyleStackWithFace } from '../scene/style-registry.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
+import { MIN_ARRIVAL_SLOT_PITCH } from '../layout/terminal-assignment.ts'
 import { equalizePeerGeometry } from '../layout/passes/peers.ts'
 import { alignPortLaneGeometry } from '../layout/passes/port-lanes.ts'
 import { positionedRouteAccess } from './helpers/positioned-route-access.ts'
@@ -318,17 +319,21 @@ describe('layout symmetry floor', () => {
     expect(isVertical(edge(g, 'Gateway', 'Auth'))).toBe(true)
   })
 
-  test('high-degree rectangle fan-out keeps a shared trunk instead of drawing a box', () => {
+  test('high-degree rectangle fan-out leaves on a slot per link, mirrored about the hub, instead of drawing a box', () => {
     const g = layout(D_DISPATCHER_FAN_OUT)
-    const targets = ['Email', 'SMS', 'Push', 'Webhook'].map(id => node(g, id))
+    const ids = ['Email', 'SMS', 'Push', 'Webhook'], targets = ids.map(id => node(g, id))
     equalSize(targets)
     const dispatcher = node(g, 'Dispatcher')
     close(cx(dispatcher), barycenter(targets))
-    const exits = g.edges.map(e => pkey(e.points[0]!))
-    const trunks = g.edges.map(e => pkey(e.points[1]!))
-    expect(new Set(exits).size).toBe(1)
-    expect(new Set(trunks).size).toBe(1)
-    close(edge(g, 'Dispatcher', 'Email').points[0]!.x, barycenter(targets))
+    // Each link leaves the bottom on its own slot, in the order of its far
+    // end, a slot pitch apart and mirrored about the centre (#651).
+    const exits = ids.map(id => edge(g, 'Dispatcher', id).points[0]!)
+    for (const exit of exits) close(exit.y, dispatcher.y + dispatcher.height)
+    for (let i = 1; i < exits.length; i++) expect(exits[i]!.x - exits[i - 1]!.x).toBeGreaterThanOrEqual(MIN_ARRIVAL_SLOT_PITCH)
+    close(exits[0]!.x + exits.at(-1)!.x, 2 * cx(dispatcher))
+    close(exits[1]!.x + exits[2]!.x, 2 * cx(dispatcher))
+    // No box: each route turns at most twice.
+    for (const id of ids) expect(edge(g, 'Dispatcher', id).points.length).toBeLessThanOrEqual(4)
   })
 
   test('non-terminal peer groups center through fan-in and fan-out chains', () => {

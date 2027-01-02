@@ -20,9 +20,8 @@ const { assessLayout, countOpposingRouteOverlaps, countParallelRouteOverlaps, ha
 import { resolveRenderStyle } from '../styles.ts'
 import { labelRectangle } from '../route-contracts.ts'
 import * as routeContracts from '../route-contracts.ts'
-import { applySymmetricParallelEdgeLanes, applyParallelDuplicateLanes, alignLayerNodes, bundleEdgePaths } from './helpers/positioned-route-stages.ts'
+import { applySymmetricParallelEdgeLanes, applyParallelDuplicateLanes, alignLayerNodes } from './helpers/positioned-route-stages.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
-import { opposingRoutePartners } from '../shared/edge-overlaps.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import type { MermaidGraph, PositionedEdge, PositionedGraph, PositionedNode } from '../types.ts'
 import type { MetricBudget, RubricMetric } from '../layout/pass.ts'
@@ -107,8 +106,10 @@ describe('a pass that worsens its own metric keeps its earlier routes', () => {
   d0 --> o2
   i0 --> o2
   d0 -->|two<br/>lines| d0`
+    // With every link in its own slot the arrivals at o2 no longer meet, and
+    // route contracts keep their straightening: nothing is rolled back.
     const { result, rollbacks } = passRollbacks(() => expectOriginalRender(source))
-    expect(rollbacks).toEqual(['applyRouteContracts:portRate', 'applyRouteContracts:portRate'])
+    expect(rollbacks).toEqual([])
     expect(result.receipt.layoutCertification?.status).toBe('passed')
     expect(verifyMermaid(source).ok).toBe(true)
   })
@@ -164,7 +165,7 @@ S1["same word ok"] --> D`],
     ['detached feedback endpoint', 'flowchart TD\nS0["warnings"] --> H["hub"]\nS1["ok"] --> H\nS2["same word ok"] --> H\nS3["a longer label goes here"] --> H\nH --> T["out"]\nT --> S3'],
   ])('route certification may repair an infeasible early route: %s', (_name, source) => {
     const graph = parseMermaid(source)
-    const repairs: Array<{ bundled: boolean; placement: unknown; before: number; after: number }> = []
+    const repairs: Array<{ placement: unknown; before: number; after: number }> = []
     // Basalt's contract stage runs between these two observations.
     let before: number | undefined
     const measure = (state: Parameters<Parameters<typeof withRouteStageObserver>[0]>[1]) => {
@@ -174,26 +175,18 @@ S1["same word ok"] --> D`],
     }
     const positioned = withRouteStageObserver((pass, state, ran) => {
       if (pass === 'exchangeCrossedArrivals') before = measure(state)
-      if (pass === 'applyRouteContracts' && ran) repairs.push({ bundled: state.setup.mergeEdges, placement: state.placement, before: before!, after: measure(state) })
+      if (pass === 'applyRouteContracts' && ran) repairs.push({ placement: state.placement, before: before!, after: measure(state) })
     }, () => layoutGraphSync(graph))
     expect(positioned.edges).toHaveLength(graph.edges.length)
     expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
-    // These feasible fixtures need at most two placement strategies, followed
-    // by one unbundled proposal on the selected placement. Every producer must
-    // independently repair an infeasible route or preserve an already clean
-    // route before its completed geometry is scored.
-    const bundled = repairs.filter(repair => repair.bundled)
-    const unbundled = repairs.filter(repair => !repair.bundled)
-    expect(bundled.length).toBeGreaterThanOrEqual(1)
-    expect(bundled.length).toBeLessThanOrEqual(2)
-    expect(unbundled.length).toBeLessThanOrEqual(1)
+    // These feasible fixtures need at most two placement strategies. Every
+    // producer must independently repair an infeasible route or preserve an
+    // already clean route before its completed geometry is scored.
+    expect(repairs.length).toBeGreaterThanOrEqual(1)
+    expect(repairs.length).toBeLessThanOrEqual(2)
     for (const repair of repairs) {
       expect(repair.after).toBe(0)
       if (repair.before > 0) expect(repair.after).toBeLessThan(repair.before)
-    }
-    for (const repair of unbundled) {
-      expect(bundled.some(previous => previous.placement === repair.placement)).toBe(true)
-      expect(repairs.at(-1)).toBe(repair)
     }
   })
 
@@ -249,22 +242,6 @@ S1["same word ok"] --> D`],
     expect(positioned.edges.map(edge => [edge.source, edge.target, edge.style])).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.style]))
     expect(countOpposingRouteOverlaps(positioned.edges)).toBe(0)
     expect(renderMermaidSVG(`flowchart ${direction}\nB ${operator} D\nA --> C\nB --> C\nA --> D${styling}`)).toContain('<svg')
-  })
-  test('bundling cannot exchange an existing misleading overlap for a new peer', () => {
-    const node = (id: string, x: number, y: number): PositionedNode => ({ id, label: id, shape: 'rectangle', x, y, width: 60, height: 36.9 })
-    const nodes = [node('A', 40, 40), node('C', 148, 40), node('D', 148, 104.9), node('E', 300, 200), node('F', 400, 300), node('G', 500, 400), node('H', 600, 500)]
-    const edge = (source: string, target: string, points: number[][]): PositionedEdge => ({ source, target, style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: points.map(([x, y]) => ({ x: x!, y: y! })) })
-    const edges = [
-      edge('A', 'C', [[100, 58.45], [148, 58.45]]),
-      edge('A', 'D', [[100, 58.45], [112, 58.45], [112, 123.35], [148, 123.35]]),
-      edge('E', 'F', [[300, 218.45], [112, 218.45], [112, 10], [430, 10], [430, 300]]),
-      edge('G', 'H', [[500, 418.45], [124, 418.45], [124, 20], [630, 20], [630, 500]]),
-    ]
-    const subject = edges[1]!, peers = edges.slice(2)
-    expect(opposingRoutePartners(subject, peers)).toEqual([edges[2]!])
-    const bundled = bundleEdgePaths(edges, nodes, [], 'LR', resolveRenderStyle())
-    expect(opposingRoutePartners(subject, peers)).toEqual([edges[2]!])
-    expect(bundled.has(subject)).toBe(false)
   })
   test('the engine undoes actual detour bends without another candidate or audit options', () => {
     // Basalt's layer stage, with its controller adding detour bends to A --> B.

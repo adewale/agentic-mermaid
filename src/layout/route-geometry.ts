@@ -122,6 +122,24 @@ export function diamondFacetPorts(node: ShapeRoutingInput): Record<DiamondFacet,
   }
 }
 
+/** The face of `box` nearest `point`. */
+export function faceOf(box: { x: number; y: number; width: number; height: number }, point: Point): 'N' | 'E' | 'S' | 'W' {
+  const gaps = [['N', Math.abs(point.y - box.y)], ['S', Math.abs(point.y - box.y - box.height)], ['W', Math.abs(point.x - box.x)], ['E', Math.abs(point.x - box.x - box.width)]] as const
+  return gaps.reduce((best, gap) => gap[1] < best[1] ? gap : best)[0]
+}
+
+/** Whether the end `end` of a link on `box` is anchored: on its port, or on
+ * its own slot of a face that other ends on the node share. A port belongs to
+ * a lone end; several ends on one face take a slot each, and a slot off the
+ * port is not a defect (issue #651). `others` yields the node's other visible
+ * link ends (self-loops excluded). */
+export function endAnchored(box: ShapeRoutingInput, end: Point, others: Iterable<Point>, onPort: (box: ShapeRoutingInput, end: Point) => boolean = (node, point) => portAt(node, point) !== undefined): boolean {
+  if (onPort(box, end)) return true
+  const face = faceOf(box, end)
+  for (const other of others) if (faceOf(box, other) === face) return true
+  return false
+}
+
 /**
  * The port (if any) an endpoint sits on, within PORT_TOLERANCE. The four
  * cardinal side-midpoints are checked first for EVERY shape (byte-identical to

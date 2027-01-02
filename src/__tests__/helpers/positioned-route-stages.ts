@@ -5,24 +5,22 @@
 // stages' metric budgets, which `keepingRoutes` enforces on the slab, and the
 // port-lane stage's State-note room and ELK port pitches (none here).
 import { alignLayerGeometry } from '../../layout/passes/layer-alignment.ts'
-import { bundleGeometry, bundleShapeSupport, type BundleNeighborhood } from '../../layout/passes/edge-bundling.ts'
 import { applyParallelDuplicateGeometry, applySymmetricParallelGeometry, labelTouchesGeometryRoutes, parallelCrossingBudgetAccepts, type ParallelLaneProposal } from '../../layout/passes/parallel-lanes.ts'
 import { admitPortLaneGeometry, alignPortLaneGeometry, portLaneGeometryInkClear, portLaneRouteChanged, withinPortLaneGeometryBudget } from '../../layout/passes/port-lanes.ts'
 import { portLaneJournal, type PortLaneRead } from '../../layout/passes/port-access.ts'
-import { joinedTerminalGeometry, seatMeetingGeometry } from '../../layout/passes/arrival-slots.ts'
+import { seatMeetingGeometry } from '../../layout/passes/arrival-slots.ts'
 import { endpointRepairMoves, offOutlineRoute, repairInwardApproachGeometry } from '../../layout/passes/obstacle-routing.ts'
 import { routeClearOfNodes } from '../../layout/passes/shared.ts'
-import { bindLayoutRouteEligibility, geometryCandidateMarkerBlocker, geometryMarkerPeers, ownsLayoutRouteInputs, type GeometryMarkerRetention } from '../../layout/route-marker-clearance.ts'
+import { bindLayoutRouteEligibility, geometryCandidateMarkerBlocker, geometryMarkerPeers, ownsLayoutRouteInputs } from '../../layout/route-marker-clearance.ts'
 import { measureLabelConflicts, measureLabelGeometryConflicts } from '../../layout/label-conflicts.ts'
-import { assignTerminalRoster, MIN_ARRIVAL_SLOT_PITCH, terminalAssignment, type TerminalAssignment } from '../../layout/terminal-assignment.ts'
-import { CLEARANCE, invalidEndpointApproaches, steepArrivals, terminalHookLength, type LabelMetricsStyle } from '../../layout/route-geometry.ts'
+import { assignTerminalRoster, terminalAssignment, type TerminalAssignment } from '../../layout/terminal-assignment.ts'
+import { invalidEndpointApproaches, steepArrivals, terminalHookLength, type LabelMetricsStyle } from '../../layout/route-geometry.ts'
 import { seatCaption, seatCaptionGeometry } from '../../layout/label-seat.ts'
 import { runsAlongOwnBorder } from '../../layout/own-border-runs.ts'
 import { calculatePathMidpoint } from '../../layout/geometry.ts'
 import { countEdgeCrossings, countParallelRouteOverlaps } from '../../layout-rubric.ts'
 import { graphEdgeMarkerPaintRegions } from '../../graph-connectors.ts'
 import { labelRectangle } from '../../shared/edge-label-geometry.ts'
-import { ROUTE_CONTACT_RADIUS } from '../../shared/edge-crossings.ts'
 import { recertifyReroutedEdge } from '../../route-finishing.ts'
 import { resolveRenderStyle, type ResolvedRenderStyle } from '../../styles.ts'
 import type { Direction, MermaidGraph, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
@@ -99,42 +97,6 @@ export function alignPortLanes(nodes: PositionedNode[], edges: PositionedEdge[],
     if (!accepted) { transaction.rollback(); open = false; return }
     transaction.commit(); open = false
   } finally { if (open) transaction.rollback() }
-}
-
-/** Stage 7 (`bundleRoutePaths`): fan and bus trunks. Returns the edges whose
- * routes it constructed. */
-export function bundleEdgePaths(edges: PositionedEdge[], nodes: PositionedNode[], groups: PositionedGroup[], direction: Direction, style: ResolvedRenderStyle): Set<PositionedEdge> {
-  const access = positionedStageAccess(nodes, edges, groups, style), terminals = assignTerminalRoster(edges, edge => edge)
-  const padding = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH) + 1
-  const incident = (id: string) => edges.filter(edge => edge.source === id || edge.target === id)
-  const neighborhood = (): BundleNeighborhood<PositionedEdge> => ({
-    incident,
-    neighbors(edge, alternative, withEnds = false) {
-      const hits = new Set<PositionedEdge>()
-      for (const route of [edge.points, ...(alternative ? [alternative] : [])]) {
-        if (!route.length) return edges
-        for (const other of access.nearEdges!(Math.min(...route.map(point => point.x)) - padding, Math.min(...route.map(point => point.y)) - padding, Math.max(...route.map(point => point.x)) + padding, Math.max(...route.map(point => point.y)) + padding)) hits.add(other)
-      }
-      if (withEnds) { for (const other of incident(edge.source)) hits.add(other); for (const other of incident(edge.target)) hits.add(other) }
-      return edges.filter(other => hits.has(other))
-    },
-    trial(changes, check) {
-      const frame = access.begin()
-      try { for (const [edge, route] of changes) access.setPoints(edge, route); return check() }
-      finally { frame.rollback() }
-    },
-  })
-  const markerViews: GeometryMarkerRetention<PositionedEdge> = { entries: [] }
-  return bundleGeometry({ ...access,
-    support: node => bundleShapeSupport(node, style),
-    stageMarkers(candidates) {
-      const staged = geometryMarkerPeers(edges, edge => ({ ...edge, points: candidates.get(edge) ?? edge.points }), style, access.ownsInputs, terminals, markerViews)
-      return edge => !geometryCandidateMarkerBlocker(edge, edge, candidates.get(edge)!, staged, style)
-    },
-    neighborhood,
-    join: (edge, node, tip, end) => joinedTerminalGeometry(edge.points, edge, node, tip, end),
-    retain(members, processed) { retainConstructedBundleRoutes(members, processed) },
-  }, direction, style, terminals)
 }
 
 const clearRoute = (nodes: readonly PositionedNode[]) => (points: readonly Point[], exclude: ReadonlySet<string>) => routeClearOfNodes(points, nodes, exclude)
@@ -215,11 +177,11 @@ const TRIAL_ROUTE: ReadonlySet<number> = new Set([0])
 
 /** Stage 13 (`repairRoutePostFreeze`, inward approaches): rebuild a terminal
  * shaft that approaches its card from inside or along the border. */
-export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = resolveRenderStyle({}), terminals: TerminalAssignment = terminalAssignment(edges), mergeEdges = true, chargeWork?: (operations: number) => void): number {
-  return repairInwardApproachGeometry<PositionedNode, PositionedEdge, PositionedGroup>({ nodes, edges, groups, style, chargeWork, mergeEdges,
+export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = resolveRenderStyle({}), terminals: TerminalAssignment = terminalAssignment(edges), chargeWork?: (operations: number) => void): number {
+  return repairInwardApproachGeometry<PositionedNode, PositionedEdge, PositionedGroup>({ nodes, edges, groups, style, chargeWork,
     id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition, pointsReference: points => points, anchorReference: point => point,
     group: group => group, children: group => group.children, key: edge => edge,
-    skip: skipEdge, shares: (edge, other, end) => terminals.shares(edge, other, end),
+    skip: skipEdge, same: (edge, other) => terminals.same(edge, other),
     invalid: (edge, points, source, target) => invalidEndpointApproaches(points === undefined ? edge : { ...edge, points }, source, target),
     steep: (edge, points, source, target) => steepArrivals({ ...edge, points: [...points] }, source, target),
     clearNodes: (points, near, except) => routeClearOfNodes(points, near, except),

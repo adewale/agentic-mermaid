@@ -79,10 +79,6 @@ const FAMILY_SCOPED_OPTION_VALUES = {
 // Inputs on which a scoped option visibly acts, where the family's example is
 // too small to show it (or the probe value is the default). Keyed field/family.
 const OPTION_EFFECT_PROBES: Readonly<Record<string, { source?: string; value?: unknown }>> = {
-  'mergeEdges/flowchart': { source: 'flowchart TD\nA1 --> A\nA2 --> A\nB1 --> B\nB2 --> B\nA --> C\nB --> C' },
-  'mergeEdges/usecase': { source: 'usecase-beta\nA1("a1")\nA2("a2")\nA("a")\nB("b")\nA1 --> A\nA2 --> A\nA --> B' },
-  'mergeEdges/agentflow': { source: 'agentflow-beta TB\nA1 --> A\nA2 --> A\nB1 --> B\nB2 --> B\nA --> C\nB --> C' },
-  'mergeEdges/state': { source: 'stateDiagram-v2\nA --> B\nA --> C\nA --> D' },
   'layoutHints/state': { source: 'stateDiagram-v2\n  [*] --> A\n  [*] --> B\n  A --> C\n  B --> C', value: { adjacent: [['B', 'A']] } },
   'layoutHints/usecase': { source: 'usecase-beta\nactor A\nactor B\nC("c")\nA --> C\nB --> C' },
   // A lane already places A and B one after the other; the hint swaps them.

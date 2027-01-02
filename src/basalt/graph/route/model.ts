@@ -440,7 +440,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   function inputData(): { layout: RouteLayoutInputs; lanes: RouteLaneInputs; final: RouteFinalInputs; noteInputs: RouteNoteInputs; drawing: RouteDrawingInputs } {
     const layout: RouteLayoutInputs = { geometry, index, identities: placement.identities.entries, nodes, edges, lineWidth }
     const noteInputs: RouteNoteInputs = { geometry, identities: placement.identities.entries, authored: noteSources.map((source, sourceIndex) => ({ sourceIndex, owner: noteOwners[sourceIndex]!, source })), notes }
-    const lanes = createRouteLaneInputs({ base: layout, graph, nodes, edges, groups, roots: groupRoots, style: setupStyle, direction: graph.direction, mergeEdges: setup.mergeEdges,
+    const lanes = createRouteLaneInputs({ base: layout, graph, nodes, edges, groups, roots: groupRoots, style: setupStyle, direction: graph.direction,
       point, pathPoints, sourceReferences, hasConstructed, isBundled: at => bundleMembers.has(at), ownsInputs: () => ownsInputs(setupStyle) })
     const final: RouteFinalInputs = { ...lanes, nodes, groups: groups.map((row, at) => ({ ...lanes.groups[at]!, label: row.source.label, ...(row.source.labelContent ? { labelContent: row.source.labelContent } : {}) })), style: setupStyle, authored: graph, notes: noteInputs }
     const drawing: RouteDrawingInputs = { geometry, identities: placement.identities, nodes, groups, edges, notes, point,

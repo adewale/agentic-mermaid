@@ -866,7 +866,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
     // unmarked dotted Top <-.- Bot ending on Bot's port).
     const entry = shapePorts(shape(tgt))[isHorizontal ? (sign > 0 ? 'W' : 'E') : (sign > 0 ? 'N' : 'S')]
     if (line.length === 2 && Math.abs(line[0]![cross] - line[1]![cross]) <= 0.5 && edges.some(o => o !== e && data(o).target === data(e).target
-      && data(o).source !== data(o).target && data(o).style !== 'invisible' && points(o).length >= 2 && Math.hypot(points(o).at(-1)!.x - entry.x, points(o).at(-1)!.y - entry.y) <= 0.5 && !terminals.shares(e, o, 'end'))) continue
+      && data(o).source !== data(o).target && data(o).style !== 'invisible' && points(o).length >= 2 && Math.hypot(points(o).at(-1)!.x - entry.x, points(o).at(-1)!.y - entry.y) <= 0.5 && !terminals.same(e, o))) continue
     // A fan-out the symmetric emitter owns stays where it is: sliding its
     // source over one child leaves the other branch carrying the whole
     // offset, so only the child may move onto the source's lane.

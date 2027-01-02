@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { LayoutCertificationError } from '../layout/certification-error.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { contractBipartiteBlocks } from '../layout/junction-contraction.ts'
 import { parseMermaid } from '../parser.ts'
 import type { Point, PositionedGraph, PositionedNode } from '../types.ts'
@@ -41,6 +43,12 @@ describe('complete-bipartite block contraction', () => {
 
 // Above the layout cost thresholds (400 edges in one gap): 21 x 21 = 441.
 const N = 21
+
+/** Whether an axis-aligned segment passes through the inside of a card. */
+function segmentEntersBox(a: Point, b: Point, node: PositionedNode): boolean {
+  const inset = 0.5, left = node.x + inset, right = node.x + node.width - inset, top = node.y + inset, bottom = node.y + node.height - inset
+  return Math.max(a.x, b.x) > left && Math.min(a.x, b.x) < right && Math.max(a.y, b.y) > top && Math.min(a.y, b.y) < bottom
+}
 
 function onBoxBoundary(point: Point, node: PositionedNode): boolean {
   const inX = point.x >= node.x - 0.5 && point.x <= node.x + node.width + 0.5
@@ -92,22 +100,27 @@ function sharedPoint(routes: readonly Point[][]): boolean {
 }
 
 describe('dense complete-bipartite layouts above the cost thresholds', () => {
-  const cases: Array<{ name: string; source: string; flow: 'horizontal' | 'vertical' }> = [
-    { name: 'LR arrows', source: `flowchart LR\n${product('a', 'b', N)}`, flow: 'horizontal' },
-    { name: 'TD bidirectional', source: `flowchart TD\n${product('a', 'b', N, '<-->')}`, flow: 'vertical' },
-    { name: 'RL dotted inside a group, fed from outside', source: `flowchart RL\nsubgraph G[Grid]\n${product('a', 'b', N, '-.->')}\nend\nx --> a0`, flow: 'horizontal' },
-    { name: 'BT open links', source: `flowchart BT\n${product('a', 'b', N, '---')}`, flow: 'vertical' },
+  const cases: Array<{ name: string; source: string }> = [
+    { name: 'LR arrows', source: `flowchart LR\n${product('a', 'b', N)}` },
+    { name: 'TD bidirectional', source: `flowchart TD\n${product('a', 'b', N, '<-->')}` },
+    { name: 'RL dotted inside a group, fed from outside', source: `flowchart RL\nsubgraph G[Grid]\n${product('a', 'b', N, '-.->')}\nend\nx --> a0` },
+    { name: 'BT open links', source: `flowchart BT\n${product('a', 'b', N, '---')}` },
   ]
 
-  for (const { name, source, flow } of cases) {
-    test(`${name}: every authored edge keeps its identity on a shared, one-way bus`, () => {
+  for (const { name, source } of cases) {
+    test(`${name}: every authored edge keeps its identity, its ends and a one-way path through the junction`, () => {
       const graph = parseMermaid(source)
       const positioned: PositionedGraph = graphLayout(source).layout.positioned
       // The receipt names the relaxation and the graph actually laid out.
       expect(positioned.layoutCost?.relaxed[0]).toBe('junction-contraction')
       expect(positioned.layoutCost?.estimate.edges).toBe(graph.edges.length)
       expect(positioned.layoutCost?.contracted?.edges).toBe(graph.edges.length - N * N + 2 * N)
-      expect(positioned.certification?.status).toBe('passed')
+      // A bus draws every marked member into one arrowhead per node, which
+      // no link's own arrowhead can stand for (#651): certification names
+      // exactly that, and nothing else; an unmarked bus certifies.
+      const receipt = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source)).receipt as { layoutCertification?: { geometry?: { violations: Array<{ kind: string }> } } }
+      const refused = new Set(receipt.layoutCertification?.geometry?.violations.map(violation => violation.kind))
+      expect([...refused]).toEqual(graph.edges.some(edge => edge.hasArrowEnd || edge.hasArrowStart) ? ['indistinctOccurrences'] : [])
 
       // Authored node identities only: the junction is not drawn.
       expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
@@ -126,25 +139,29 @@ describe('dense complete-bipartite layouts above the cost thresholds', () => {
 
       const members = positioned.edges.filter(edge => edge.source.startsWith('a') && edge.target.startsWith('b')).map(edge => edge.points)
       expect(members).toHaveLength(N * N)
-      // Owned ink is connected through one junction, and the bus runs on
-      // exactly two trunk lines across the flow (collector and distributor)
-      // instead of a routing slot per edge.
+      // Owned ink is connected through one junction. Each member keeps its
+      // own slot at its nodes, so the collector and distributor are combs of
+      // lanes rather than two trunks (the contraction's shared ink is an open
+      // transition, TODO.md), but no lane runs through a card it does not end on.
       expect(sharedPoint(members)).toBe(true)
+      for (const edge of positioned.edges) for (const node of positioned.nodes) {
+        if (node.id === edge.source || node.id === edge.target) continue
+        expect(edge.points.slice(1).some((b, i) => segmentEntersBox(edge.points[i]!, b, node))).toBe(false)
+      }
       const { vertical, horizontal } = axisSegments(members)
-      const trunks = flow === 'horizontal' ? vertical : horizontal
-      expect(new Set(trunks.map(segment => segment.line)).size).toBe(2)
       // No two members share ink in opposite directions.
       expect(opposingSharedInk(vertical) + opposingSharedInk(horizontal)).toBe(0)
     })
   }
 
-  test('the SVG draws each authored edge once, deterministically, under strict layout safety', () => {
+  test('the SVG draws each authored edge once, deterministically; strict layout safety refuses its shared arrowheads', () => {
     const source = `flowchart LR\n${product('a', 'b', N, '<-->')}`
-    const first = renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })
+    expect(() => renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })).toThrow(LayoutCertificationError)
+    const first = renderMermaidSVGWithReceipt(source)
     const pairs = [...first.svg.matchAll(/data-from="([^"]+)" data-to="([^"]+)"/g)].map(match => `${match[1]}->${match[2]}`)
     expect(new Set(pairs)).toEqual(new Set(ids('a', N).flatMap(a => ids('b', N).map(b => `${a}->${b}`))))
     expect(pairs).toHaveLength(N * N)
     expect((first.receipt.layoutCertification as { layoutCost?: { relaxed: readonly string[] } }).layoutCost?.relaxed).toEqual(['junction-contraction'])
-    expect(renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' }).svg).toBe(first.svg)
+    expect(renderMermaidSVGWithReceipt(source).svg).toBe(first.svg)
   })
 })

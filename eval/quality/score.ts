@@ -6,7 +6,6 @@ import type { RenderedLayout } from '../../src/agent/types.ts'
 import { compactnessFindings } from '../../src/layout/compactness.ts'
 import { forwardLinkFlags } from '../../src/layout/forward-links.ts'
 import { runsAlongOwnBorder, type OwnBorderBox } from '../../src/layout/own-border-runs.ts'
-import { sharedInkMisleads } from '../../src/layout/passes/edge-bundling.ts'
 import { positionedEdgeFromAuthored } from '../../src/layout/passes/elk-edges.ts'
 import { measureRouteContacts, ROUTE_CONTACT_RADIUS } from '../../src/shared/edge-crossings.ts'
 import { edgeSelectorIndices } from '../../src/shared/edge-selectors.ts'
@@ -169,8 +168,36 @@ type LayoutEdge = RenderedLayout['edges'][number]
 /** Whether two routes' shared ink reads only real edges (a bus). */
 type Bus = (a: LayoutEdge, b: LayoutEdge) => boolean
 
-/** Pairs of Flowchart routes whose shared ink does not mislead, by the edge
- * bundler's own definition (`sharedInkMisleads`): both paint alike and both
+/** Two edges draw the same shaft: identical stroke, curve, animation, inline
+ * style and authored classes. One shared shaft paints over any difference. */
+function paintsAlike(a: PositionedEdge, b: PositionedEdge): boolean {
+  if (a.style !== b.style || a.curve !== b.curve || a.animate !== b.animate || a.animation !== b.animation) return false
+  const styleA = a.inlineStyle ?? {}, styleB = b.inlineStyle ?? {}
+  for (const key in styleA) { if (!(key in styleB) || styleB[key] !== styleA[key]) return false }
+  for (const key in styleB) { if (!(key in styleA)) return false }
+  const classesA = a.classNames ?? [], classesB = b.classNames ?? []
+  if (classesA.length !== classesB.length) return false
+  for (let index = 0; index < classesA.length; index++) { if (classesA[index] !== classesB[index]) return false }
+  return true
+}
+
+/**
+ * Whether ink two routes share misleads. Routes whose ink meets read as each
+ * reaching the other's target. That reading is true only when the two paint
+ * alike and both crossed readings are real edges painted alike, with the same
+ * markers: a complete bipartite join drawn as one bus (official
+ * flowchart.md#83's `A & B --> C & D`, as the removed edge bundler drew it).
+ */
+export function sharedInkMisleads(a: PositionedEdge, b: PositionedEdge, edges: readonly PositionedEdge[]): boolean {
+  const realEdge = (source: string, target: string, paint: PositionedEdge) => edges.some(edge => edge.source === source && edge.target === target
+    && edge.style !== 'invisible' && paintsAlike(paint, edge)
+    && edge.hasArrowStart === paint.hasArrowStart && edge.hasArrowEnd === paint.hasArrowEnd
+    && (edge.startMarker ?? 'arrow') === (paint.startMarker ?? 'arrow') && (edge.endMarker ?? 'arrow') === (paint.endMarker ?? 'arrow'))
+  return !paintsAlike(a, b) || !realEdge(a.source, b.target, a) || !realEdge(b.source, a.target, b)
+}
+
+/** Pairs of Flowchart routes whose shared ink does not mislead
+ * (`sharedInkMisleads`): both paint alike and both
  * crossed readings are real edges painted alike, so the bus they draw reads
  * only edges that exist (official flowchart.md#83's `A & B --> C & D`). Each
  * layout edge's paint is its authored edge's, resolved from the source by its

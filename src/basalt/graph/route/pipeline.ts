@@ -7,7 +7,6 @@ import { equalizeRoutePeers } from './peers.ts'
 import { alignRoutePorts } from './ports.ts'
 import { centerRoutePeers } from './center.ts'
 import { honorRouteRanks } from './ranks.ts'
-import { bundleRoutePaths } from './bundles.ts'
 import { clipRouteShapes } from './clip.ts'
 import { emitRouteFanouts } from './fanout.ts'
 import { routeParallelLanes } from './parallel.ts'
@@ -88,9 +87,6 @@ export function runRoutePlacementStages(state: RouteStorage): void {
   observeRouteStage('centerPeerBarycenters', state, fans)
   if (rankDistance) honorRouteRanks(state)
   observeRouteStage('honorLinkRankDistance', state, rankDistance)
-  // A bundle requires two edges with the same source or target.
-  if (fans) bundleRoutePaths(state)
-  observeRouteStage('bundleEdgePaths', state, fans)
   observeRouteStage('clipEdgeToShape', state, edges && keptStage(state, () => clipRouteShapes(state)))
   observeRouteStage('applySymmetricFanoutEmissions', state, fans && keptStage(state, () => emitRouteFanouts(state)))
 }

@@ -561,7 +561,7 @@ export interface RenderOptions {
   layoutHints?: GraphLayoutHints
   /** ELK graph placement preferences; when present (even empty) receipts record the layout decision. */
   graphLayout?: GraphLayoutOptions
-  /** Optional graph post-layout fan-in/fan-out trunks (Flowchart, State, Usecase, Agentflow). Default: true. False skips bundling; solver overlaps may remain. */
+  /** No effect: every Flowchart, State, Usecase and Agentflow link keeps its own slot and arrowhead up to its node. Kept so existing requests stay valid (TRANS-23). */
   mergeEdges?: boolean
   /** Require complete built-in layout evidence, or report explicit limitations. */
   layoutSafety?: 'report' | 'strict'

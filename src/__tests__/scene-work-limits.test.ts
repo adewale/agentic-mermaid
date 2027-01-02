@@ -3,6 +3,9 @@ import { SCENE_VALIDATION_LIMITS } from '../scene/scene-validation-core.ts'
 
 const names = (prefix: string, n: number): string[] => Array.from({ length: n }, (_, i) => `${prefix}${i}`)
 const fan = (n: number, id = ''): string => `flowchart TD\n${names(`a${id}`, n).join(' & ')} --> ${names(`b${id}`, n).join(' & ')}`
+// Points grow with the links while every link keeps its own route: a star's
+// links never cross, so its drawing costs no more than its size.
+const star = (n: number): string => `flowchart TD\na --> ${names('b', n).join(' & ')}`
 
 // Each limit in the Scene's own table, with a source on either side of it, or
 // the reason no source reaches it. Every surface accepts `under` and refuses
@@ -30,7 +33,7 @@ type Answer = 'accepted' | typeof REFUSALS[number]
 type Answers = Readonly<Record<string, Answer>>
 interface Sources { under: string; over: string }
 const AT_LIMIT: Record<keyof typeof SCENE_VALIDATION_LIMITS, Sources & { divided?: Sources; refusal: Answer; otherwise?: { under?: Answers; over?: Answers } } | { unreachable: string }> = {
-  maxPoints: { under: fan(57), over: fan(58), divided: { under: fan(6), over: fan(7) }, refusal: 'scene points' },
+  maxPoints: { under: star(3845), over: star(3846), divided: { under: star(37), over: star(38) }, refusal: 'scene points' },
   // A caption counts twice: as its own text and as its connector's label.
   maxTextBytes: { under: captioned(52), over: captioned(58), divided: { under: captioned(1, 6), over: captioned(1, 7) }, refusal: 'scene text bytes',
     otherwise: { over: { 'strict safety': 'accepted', sketch: 'accepted' } } },

@@ -77,9 +77,14 @@ test('the terminal assignment judges a replaced roster entry as it now is', () =
     ({ source, target: 'T', style, hasArrowStart: false, hasArrowEnd: true, points: [{ x: 0, y: 0 }, { x: 0, y: 10 }], edgeIndex })
   const roster = [arrival('A', 0, 'solid'), arrival('B', 1, 'solid')]
   const terminals = assignTerminals(roster)
-  expect(terminals.shares(roster[0]!, roster[1]!, 'end')).toBe(true)
+  // Each link keeps its own arrowhead, however alike two links paint.
+  expect(terminals.same(roster[0]!, roster[1]!)).toBe(false)
+  const replaced = roster[1]!
   roster[1] = arrival('B', 1, 'dotted')
-  expect(terminals.shares(roster[0]!, { ...roster[1]!, points: [] }, 'end')).toBe(false)
+  // A staged copy is read as the roster's current entry with its index.
+  expect(terminals.same(roster[1]!, { ...roster[1]!, points: [] })).toBe(true)
+  expect(terminals.same(replaced, { ...roster[1]!, points: [] })).toBe(true)
+  expect(terminals.same(roster[0]!, { ...roster[1]!, points: [] })).toBe(false)
 })
 
 // Official flowchart.md#97: c1 --> a2's slot beside a1 --> a2 was planned
@@ -144,19 +149,22 @@ test.each([
 
 // Dense handles preserve authored occurrence indices independently of their
 // local order. Each assignment keeps its own lazy, replaceable roster.
-test('handle terminal rosters preserve occurrence authority and independent sharing', () => {
+test('handle terminal rosters preserve occurrence authority and independent identity', () => {
   const presentation = (source: string, edgeIndex: number, label?: string): TerminalPresentation =>
     ({ source, target: 'T', edgeIndex, label, style: 'solid', hasArrowStart: false, hasArrowEnd: true })
   const rows = [presentation('A', 40, 'retry'), presentation('B', 90, 'validate input'), presentation('B', 90)]
   const roster: number[] = [], terminals = assignTerminalRoster(roster, edge => rows[edge]!)
   roster.push(0, 1)
-  // A stripped staged view still resolves to the named authored occurrence.
-  expect(terminals.shares(0, 2, 'end')).toBe(false)
+  // A stripped staged view still resolves to the named authored occurrence,
+  // and is the same link only as that occurrence.
+  expect(terminals.same(1, 2)).toBe(true)
+  expect(terminals.same(0, 2)).toBe(false)
   const otherRoster = [0, 2], other = assignTerminalRoster(otherRoster, edge => rows[edge]!)
-  expect(other.shares(0, 2, 'end')).toBe(true)
+  expect(other.same(2, 1)).toBe(true)
   roster[1] = 2
-  expect(terminals.shares(0, 1, 'end')).toBe(true)
-  expect(other.shares(0, 2, 'end')).toBe(true)
+  expect(terminals.same(1, 2)).toBe(true)
+  expect(terminals.same(0, 1)).toBe(false)
+  expect(other.same(0, 2)).toBe(false)
 })
 
 // Captions riding the seated run move with it for both ends, even when node

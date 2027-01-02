@@ -354,6 +354,32 @@ gone from code and current docs. Dated documents may keep old words.
   decided by the hooks it protects, whatever the graph's cycles, and the
   cycle test is gone.
 
+- [ ] **TRANS-23 — `mergeEdges` and the bundling cost relaxation outlive the bundler**
+  (`todo`, #651). Each link now keeps its own slot and arrowhead up to the
+  node, and the SVG fan/bus bundler is removed, so the public `mergeEdges`
+  option (`src/types.ts`, `src/render-contract.ts`, `src/layout/defaults.ts`)
+  no longer changes a drawing, the layout cost's `'edge-bundling'` relaxation
+  and its `bundleWork` threshold (`src/layout/layout-cost.ts`) relax nothing,
+  and the quality scorer's bus exemption (`busPairs`, `sharedInkMisleads` in
+  `eval/quality/score.ts`) judges only drawings the removed bundler made.
+  The render contract already describes the option as having no effect.
+  Done when the option is removed in a breaking release, the relaxation and
+  its threshold are gone (or re-derived from a cost that still exists), and
+  the scorer's exemption is removed.
+
+- [ ] **TRANS-24 — Junction contraction still draws shared ink** (`todo`, #651).
+  Above the layout cost thresholds, `src/layout/junction-contraction.ts`
+  replaces a complete bipartite block by collector and distributor links
+  through a hidden junction, so its members share ink up to the junction
+  and meet on one arrowhead per node. Every other link keeps its own slot
+  and arrowhead; without the bundler the contracted routes draw as combs of
+  lanes, and certification refuses the shared arrowheads
+  (`indistinctOccurrences`), so such a render is `LAYOUT_UNCERTIFIED` and
+  strict layout safety throws. No real diagram reaches the thresholds.
+  Done when large complete blocks are laid out with a slot per member (or
+  the relaxation is re-derived for a form certification accepts) and
+  `src/__tests__/junction-contraction.test.ts` expects certification to pass.
+
 - [ ] **TRANS-21 — Scene marks hold two paint conventions** (`todo`, #651).
   Marks drawn by a built-in producer's direct writer and by Basalt's graph
   writer hold their fills and strokes resolved through the document's colour

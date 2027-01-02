@@ -26,6 +26,7 @@ import type { EdgeMarker, EdgeStyle, PositionedEdge, PositionedGraph, RenderOpti
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import '../index.ts' // installs the built-in families and their Basalt layouts
 import { graphLayout } from './helpers/placed-routes.ts'
+import { MIN_ARRIVAL_SLOT_PITCH } from '../layout/terminal-assignment.ts'
 
 function layoutEdges(source: string): PositionedEdge[] {
   const graph = parseMermaid(source), positioned = graphLayout(source).layout.positioned
@@ -426,15 +427,14 @@ describe('syntax range — & multi-edge chains hit the same fan heuristics', () 
       .toBe(geometry('flowchart LR\n  A --> B\n  A --> C'))
   })
 
-  it('a &-declared fan-in merges at the shared entry port like the expanded form', () => {
+  it('a &-declared fan-in gives each link its own entry slot like the expanded form', () => {
     const compact = layoutEdges('flowchart LR\n  A[One] & B[Two] --> T[Hub]')
     const expanded = layoutEdges('flowchart LR\n  A[One] --> T[Hub]\n  B[Two] --> T')
-    for (const edges of [compact, expanded]) {
-      const lastA = findEdge(edges, 'A', 'T').points.at(-1)!
-      const lastB = findEdge(edges, 'B', 'T').points.at(-1)!
-      expect(Math.abs(lastA.x - lastB.x)).toBeLessThanOrEqual(0.5)
-      expect(Math.abs(lastA.y - lastB.y)).toBeLessThanOrEqual(0.5)
-    }
+    const ends = (edges: typeof compact) => [findEdge(edges, 'A', 'T').points.at(-1)!, findEdge(edges, 'B', 'T').points.at(-1)!]
+    expect(ends(compact)).toEqual(ends(expanded))
+    const [lastA, lastB] = ends(compact)
+    expect(lastA!.x).toBe(lastB!.x)
+    expect(Math.abs(lastA!.y - lastB!.y)).toBeGreaterThanOrEqual(MIN_ARRIVAL_SLOT_PITCH)
   })
 
   it('an unlabeled &-declared diamond fan-out uses equivalent facet-symmetric branch routes', () => {

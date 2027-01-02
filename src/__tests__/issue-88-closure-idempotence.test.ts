@@ -40,20 +40,19 @@ describe('final route-contract closer invariants (issue #88)', () => {
   })
 
   test('a context-only regression keeps its bend when settled label halos conflict', () => {
-    const source = diamondFan(79), graph = parseMermaid(source)
+    const source = diamondFan(18), graph = parseMermaid(source)
     const positioned = graphLayout(source).layout.positioned
-    const edge = positioned.edges.find(item => item.source === 'D' && item.target === 'T3')!
+    const edge = positioned.edges.find(item => item.source === 'D' && item.target === 'T4')!
 
-    // Under the legacy 2px label clearance this BT edge has a straight lane.
-    // The final closer's label-halo clearance refuses it because the settled
-    // D->T2 pill sits inside the halo, so the edge keeps its bend, and its
-    // certificate names that label as the blocker.
+    // The final closer's label-halo clearance refuses this edge's straight
+    // lane because the settled D->T3 pill sits inside the halo, so the edge
+    // keeps its bend, and its certificate names that label as the blocker.
     const certificate = edge.routeCertificate
     expect({
       points: edge.points.length,
       invariant: certificate?.invariant,
       directLaneClear: certificate?.directLaneClear,
-      blockedByNeighbourLabel: certificate?.directLaneBlockedBy?.some(b => b.kind === 'label' && b.id === 'D->T2'),
+      blockedByNeighbourLabel: certificate?.directLaneBlockedBy?.some(b => b.kind === 'label' && b.id === 'D->T3'),
     }).toEqual({ points: 4, invariant: 'explained-detour', directLaneClear: false, blockedByNeighbourLabel: true })
     expect(findRouteHitches(positioned, graph)).toEqual([])
     withRoutedStorage(source, state => {

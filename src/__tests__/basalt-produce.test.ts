@@ -66,8 +66,8 @@ test('route stage observation names every stage once, restores its scope on a th
   withRouteStageObserver((pass, _state, ran) => {
     calls.push(pass)
     if (pass === 'extractEdgesRecursively') render()
-    // One edge: no fan (so no bundle), no rank distance, no parallel pair, no note.
-    if (['equalizePeerNodeDimensions', 'centerPeerBarycenters', 'honorLinkRankDistance', 'bundleEdgePaths', 'applySymmetricFanoutEmissions',
+    // One edge: no fan, no rank distance, no parallel pair, no note.
+    if (['equalizePeerNodeDimensions', 'centerPeerBarycenters', 'honorLinkRankDistance', 'applySymmetricFanoutEmissions',
       'applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes', 'placeStateNotes'].includes(pass)) expect(ran).toBe(false)
   }, () => {
     expect(() => withRouteStageObserver(() => { throw new Error('borrowed observer failure') }, render)).toThrow('borrowed observer failure')
@@ -75,11 +75,11 @@ test('route stage observation names every stage once, restores its scope on a th
     expect(() => withRouteStageObserver(() => Promise.resolve(), render)).toThrow('synchronous')
     expect(() => withRouteStageObserver(() => {}, () => Promise.resolve())).toThrow('synchronous')
   })
-  expect(calls).toHaveLength(19)
+  expect(calls).toHaveLength(18)
   expect(calls[0]).toBe('extractEdgesRecursively')
   expect(calls.at(-1)).toBe('placeStateNotes')
   render()
-  expect(calls).toHaveLength(19)
+  expect(calls).toHaveLength(18)
   // No edge: every edge stage reports that it did not run; layer alignment
   // and origin translation still act on the nodes.
   const ran = new Map<string, boolean>()

@@ -1,24 +1,22 @@
-// One owner for terminal sharing. Several route producers may land edge ends
-// on one point of a node's outline, where one painted shaft and glyph then
-// stands for every edge ending there. Whether two ends may meet that way is
-// decided here, once per roster, by one rule; route producers, repair passes
-// and the final rubric all read that decision rather than carrying their own
+// One owner for terminal sharing. Each link keeps its own slot and
+// arrowhead up to the node: an end shares its terminal only with itself (a
+// staged copy of the same roster edge). Route producers, repair passes and
+// the final rubric all read that decision rather than carrying their own
 // predicate.
 //
-// The assignment also plans where ends that may not share a port sit on its
-// face: their order along it and their offsets (`terminalSlots`), for
-// arrivals and departures alike. The producers that aim several ends at one
-// canonical point and then needed a later pass to pull them apart
-// (rank-distance reconnection, port-lane centering) seat them by that plan
-// when they build the routes. Producers
+// The assignment also plans where ends sit on a face: their order along it
+// and their offsets (`terminalSlots`), for arrivals and departures alike. The
+// producers that aim several ends at one canonical point and then needed a
+// later pass to pull them apart (rank-distance reconnection, port-lane
+// centering) seat them by that plan when they build the routes. Producers
 // that choose a port by their own proof keep doing so, and read only the
 // sharing rule: route contracts' straight-lane, Z and side-entry proofs (a
 // port held against the route leaves the lanes one pair separation beside
 // it), the duplicate-lane planner (it separates whole repeated routes, not
 // terminals), and the co-ranked fan-in owner (it spreads its spokes
 // symmetrically about the hub's port). The rubric's indistinct-occurrence
-// check is the safety net: a layout that lands arrivals on an arrowhead this
-// rule forbids fails certification.
+// check is the safety net: a layout that lands two arrivals on one arrowhead
+// fails certification.
 
 import type { PositionedEdge } from '../types.ts'
 
@@ -27,42 +25,17 @@ export type TerminalEnd = 'start' | 'end'
 /** Authored terminal metadata, independent of a route's geometry storage. */
 export type TerminalPresentation = Pick<PositionedEdge, 'source' | 'target' | 'style' | 'curve' | 'animate' | 'animation' | 'inlineStyle' | 'classNames' | 'label' | 'hasArrowEnd' | 'hasArrowStart' | 'endMarker' | 'startMarker' | 'edgeIndex'>
 
-/** Two edges draw the same shaft: identical stroke, curve, animation, inline
- * style and authored classes. One shared shaft paints over any difference. */
-export function paintsAlike(a: TerminalPresentation, b: TerminalPresentation, work?: () => void): boolean {
-  if (a.style !== b.style || a.curve !== b.curve || a.animate !== b.animate || a.animation !== b.animation) return false
-  const styleA = a.inlineStyle ?? {}, styleB = b.inlineStyle ?? {}
-  for (const key in styleA) { work?.(); if (!(key in styleB) || styleB[key] !== styleA[key]) return false }
-  for (const key in styleB) { work?.(); if (!(key in styleA)) return false }
-  const classesA = a.classNames ?? [], classesB = b.classNames ?? []
-  if (classesA.length !== classesB.length) return false
-  for (let index = 0; index < classesA.length; index++) { work?.(); if (classesA[index] !== classesB[index]) return false }
-  return true
-}
-
-const marker = (edge: TerminalPresentation, end: TerminalEnd): string | undefined =>
-  end === 'end' ? (edge.hasArrowEnd ? edge.endMarker ?? 'arrow' : undefined) : (edge.hasArrowStart ? edge.startMarker ?? 'arrow' : undefined)
-
-/** The share/merge rule. One terminal's shaft and glyph stand for each end
- * merged into it, so the ends must be different relationships (a repeated
- * occurrence stays countable), paint identically, carry the same glyph, and at
- * most one of them may be named. */
-function mayMerge(a: TerminalPresentation, b: TerminalPresentation, end: TerminalEnd, work?: () => void): boolean {
-  if (a.label && b.label) return false
-  if (end === 'end' ? a.source === b.source : a.target === b.target) return false
-  return marker(a, end) === marker(b, end) && paintsAlike(a, b, work)
-}
-
-/** The recorded sharing decision for one roster. A staged copy of an edge
- * (`{ ...edge, points }`, or one stripped of its label for a lane proof) is
- * read as the roster edge with the same `edgeIndex`, so every consumer judges
- * the authored end, never a transient view of it. */
+/** The terminals of one roster. Each link keeps its own terminal: an end is
+ * only ever its own link's. A staged copy of an edge (`{ ...edge, points }`,
+ * or one stripped of its label for a lane proof) is read as the roster edge
+ * with the same `edgeIndex`, so every consumer judges the authored link,
+ * never a transient view of it. */
 export interface TerminalAssignment<Edge = PositionedEdge> {
-  /** Whether `a` and `b` end at one node at `end` and may share that terminal. */
-  shares(a: Edge, b: Edge, end: TerminalEnd): boolean
-  /** Slot plans on one face for ends (`end` of each edge) that would
-   * otherwise meet at its port, most preferred first: see `planTerminalSlots`. */
-  terminalSlots(ends: readonly Edge[], face: TerminalFace<Edge>, end: TerminalEnd): TerminalSlot<Edge>[][]
+  /** Whether `a` and `b` are the same authored link (one may be a staged copy). */
+  same(a: Edge, b: Edge): boolean
+  /** Slot plans on one face for ends that would otherwise meet at its port,
+   * most preferred first: see `planTerminalSlots`. */
+  terminalSlots(ends: readonly Edge[], face: TerminalFace<Edge>): TerminalSlot<Edge>[][]
 }
 
 /** A face, measured along it: the port's coordinate, how far a slot may sit
@@ -74,7 +47,7 @@ export interface TerminalFace<Edge = PositionedEdge> {
   approach: (edge: Edge) => number
 }
 
-/** Ends that share one terminal, `offset` from the face's port along it. */
+/** One link's end (with any staged copies of it), `offset` from the face's port along it. */
 export interface TerminalSlot<Edge = PositionedEdge> { members: Edge[]; offset: number }
 
 /** Spacing between neighbouring terminal slots, and the least a crowded face
@@ -83,31 +56,34 @@ export interface TerminalSlot<Edge = PositionedEdge> { members: Edge[]; offset: 
 export const ARRIVAL_SLOT_PITCH = 14
 export const MIN_ARRIVAL_SLOT_PITCH = 6
 
-/** Ends that may not all share one terminal each get a slot of their own
- * along the face. Sets of mutually shareable ends are ordered by where their
- * routes approach from, so their terminal runs nest without crossing.
- * One set keeps the port: preferably the largest, then the one approaching
- * nearest it. The plans list every keeper in that preference, each in
- * approach order and then mirrored, so a producer that can measure the
- * routes it is building may pick the plan that crosses least. Plans whose
- * slots do not fit the face are left out. */
-function planTerminalSlots<Edge>(shares: (a: Edge, b: Edge) => boolean, ends: readonly Edge[], face: TerminalFace<Edge>): TerminalSlot<Edge>[][] {
+/** Each link's end gets a slot of its own along the face. The slots are
+ * ordered by where their routes approach from, so their terminal runs nest
+ * without crossing.
+ * The slots first centre on the port, so a fan's arrowheads sit symmetric
+ * about the node's middle. Then one slot keeps the port: the one
+ * approaching nearest it. The plans list the centred
+ * plan and every keeper in that preference, each in approach order and then
+ * mirrored, so a producer that can measure the routes it is building may
+ * pick the plan that crosses least. Plans whose slots do not fit the face
+ * are left out. */
+function planTerminalSlots<Edge>(same: (a: Edge, b: Edge) => boolean, ends: readonly Edge[], face: TerminalFace<Edge>): TerminalSlot<Edge>[][] {
   const ordered = [...ends].sort((a, b) => face.approach(a) - face.approach(b))
   const sets: Edge[][] = []
   for (const edge of ordered) {
-    const home = sets.find(members => members.every(member => shares(member, edge)))
+    const home = sets.find(members => same(members[0]!, edge))
     if (home) home.push(edge)
     else sets.push([edge])
   }
   if (sets.length < 2) return [sets.map(members => ({ members, offset: 0 }))]
   const mean = (members: readonly Edge[]) => members.reduce((sum, edge) => sum + face.approach(edge), 0) / members.length
   sets.sort((a, b) => mean(a) - mean(b))
-  const keepers = sets.map((_, index) => index).sort((a, b) => sets[b]!.length - sets[a]!.length
-    || Math.abs(mean(sets[a]!) - face.port) - Math.abs(mean(sets[b]!) - face.port) || a - b)
+  const keepers = sets.map((_, index) => index).sort((a, b) => Math.abs(mean(sets[a]!) - face.port) - Math.abs(mean(sets[b]!) - face.port) || a - b)
   // Of a keeper's two orders, the one moving each set toward where it comes
   // from goes first.
   const drift = (plan: TerminalSlot<Edge>[]) => plan.reduce((sum, slot) => sum + slot.members.reduce((total, edge) => total + Math.abs(face.approach(edge) - face.port - slot.offset), 0), 0)
   const plans: TerminalSlot<Edge>[][] = []
+  const middle = (sets.length - 1) / 2, centred = Math.min(ARRIVAL_SLOT_PITCH, face.reach / middle)
+  if (centred >= MIN_ARRIVAL_SLOT_PITCH) plans.push(...[1, -1].map(direction => sets.map((members, index) => ({ members, offset: direction * (index - middle) * centred }))).sort((a, b) => drift(a) - drift(b)))
   for (const keeper of keepers) {
     const steps = Math.max(keeper, sets.length - 1 - keeper)
     const pitch = Math.min(ARRIVAL_SLOT_PITCH, face.reach / steps)
@@ -118,11 +94,11 @@ function planTerminalSlots<Edge>(shares: (a: Edge, b: Edge) => boolean, ends: re
   return plans
 }
 
-/** The optional observer bills actual sharing/reindex/paint visits. A caller
+/** The optional observer bills actual identity and reindex visits. A caller
  * that aborts a query must discard this fresh planner; terminalSlots is not a
  * bounded audit entry. Default producers omit the observer.
  *
- * Record the sharing decision for every end of `edges`. The roster is read
+ * Record the terminals of every end of `edges`. The roster is read
  * when first queried, so a layout can create its assignment before
  * extraction fills the roster. The index is rebuilt when the roster grows or
  * shrinks, or when the entry it holds for an edge index is no longer the
@@ -149,15 +125,12 @@ export function assignTerminalRoster<Edge>(edges: readonly Edge[], presentationO
     return entry?.member ?? edge
   }
   return {
-    shares(a, b, end) {
+    same(a, b) {
       work?.()
-      const pa = presentationOf(a), pb = presentationOf(b)
-      if (end === 'end' ? pa.target !== pb.target : pa.source !== pb.source) return false
-      const ra = resolve(a), rb = resolve(b)
-      return ra === rb || mayMerge(presentationOf(ra), presentationOf(rb), end, work)
+      return resolve(a) === resolve(b)
     },
-    terminalSlots(ends, face, end) {
-      return planTerminalSlots((a, b) => this.shares(a, b, end), ends, face)
+    terminalSlots(ends, face) {
+      return planTerminalSlots((a, b) => this.same(a, b), ends, face)
     },
   }
 }

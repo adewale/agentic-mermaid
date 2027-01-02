@@ -640,8 +640,7 @@ export function graphPlacementSetup(options: LayoutEngineOptions) {
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
   const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
   const noteMargin = stateVisual?.noteMargin ?? 18
-  const mergeEdges = (options.mergeEdges ?? DEFAULTS.mergeEdges) && !options.layoutCost?.relaxed.includes('edge-bundling')
-  return { opts, style, noteMargin, mergeEdges }
+  return { opts, style, noteMargin }
 }
 /** The default bypass's exact admission. Empty requests still use the real
  * placement root; a State visual never accidentally selects this bypass. */

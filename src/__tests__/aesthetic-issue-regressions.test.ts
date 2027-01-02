@@ -17,6 +17,7 @@
 // ============================================================================
 
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { renderMermaidSVG } from '../index.ts'
 import { detectSvg, parseSvg, type Finding, type Rendered } from '../../eval/ugly-detector/detect.ts'
 import { parseRegisteredMermaid as parseMermaid, layoutMermaid, measureQuality, type QualityMetrics } from '../agent/index.ts'
@@ -124,10 +125,13 @@ function expectLabelBoxesSeparated(labels: EdgeLabel[]): void {
 describe('layout-aesthetic regression fixtures (issue-keyed)', () => {
   // upstream: mermaid-js/mermaid#6476 — "Unnecessary crossing of edges between
   // nodes": dagre crosses two edges that could be uncrossed by swapping
-  // endpoints. K2,2 is planar, so a faithful layout has zero crossings.
-  test('#6476 avoidable edge crossings: a planar bipartite graph renders with none', () => {
-    const src = 'flowchart LR\n  A --> C\n  B --> D\n  A --> D\n  B --> C'
-    assertRendered(src, ['A', 'B', 'C', 'D'], [['A', 'C'], ['B', 'D'], ['A', 'D'], ['B', 'C']])
+  // endpoints. The issue's own diagram is planar and renders with none. (A
+  // bare K2,2 across two layers does force one crossing once each link keeps
+  // its own arrowhead, #651: Mermaid and pele draw it too.)
+  test('#6476 avoidable edge crossings: the issue\'s planar diagram renders with none', () => {
+    const src = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-6476.mmd', import.meta.url), 'utf8')
+    const edges = 'a1-a2 a2-a4 a3-a4 a5-a4 a5-a6 a5-a9 a9-a12 a6-a12 a4-a7 a4-a9 a12-a8 a8-a4 a9-a10 a10-a11 a11-a12'.split(' ').map(pair => pair.split('-') as [string, string])
+    assertRendered(src, Array.from({ length: 12 }, (_, i) => `a${i + 1}`), edges)
     expect(quality(src).edgeCrossings).toBe(0)
     expect(hardFindings(src)).toEqual([])
   })

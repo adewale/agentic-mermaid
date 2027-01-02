@@ -24,6 +24,7 @@ import { renderFlowchart } from '../agent/flowchart-body.ts'
 import { assessLayout } from '../layout-rubric.ts'
 import type { PositionedEdge, PositionedNode } from '../types.ts'
 import { graphLayout } from './helpers/placed-routes.ts'
+import { MIN_ARRIVAL_SLOT_PITCH } from '../layout/terminal-assignment.ts'
 
 describe('parser — parallelogram (lean) shapes', () => {
   it('parses A[/text/] as lean-r (Mermaid lean_right, the flowchart I/O symbol)', () => {
@@ -141,27 +142,23 @@ describe('PORT_EXACT promotion — slanted fan-ins get the port-to-port composit
     ['parallelograms (lean-l)', '[\\One\\]', '[\\Hub\\]', '[\\Two\\]'],
     ['trapezoids', '[/One\\]', '[/Hub\\]', '[/Two\\]'],
   ] as const)(
-    'the slanted family: %s fan-in merges symmetrically at the exact port',
+    'the slanted family: %s fan-in enters on two slots mirrored about the hub',
     (_name, a, t, b) => {
-      // Active fan-in centering: both peer edges leave their E port and
-      // converge mirror-symmetric at T's single exact W port.
+      // Active fan-in centering: both peer edges leave their E port and enter
+      // T's W side on slots of their own, mirrored about the source barycenter.
       const positioned = graphLayout(`flowchart LR\n  A${a} --> T${t}\n  B${b} --> T`).layout.positioned
       const at = findEdge(positioned.edges, 'A', 'T')
       const bt = findEdge(positioned.edges, 'B', 'T')
-      for (const e of [at, bt]) {
-        expect(e.routeCertificate?.sourcePort).toBe('E')
-        expect(e.routeCertificate?.targetPort).toBe('W')
-      }
-      // Both edges enter through the same exact W port (fan-in merge).
+      for (const e of [at, bt]) expect(e.routeCertificate?.sourcePort).toBe('E')
       const lastA = at.points[at.points.length - 1]!
       const lastB = bt.points[bt.points.length - 1]!
-      expect(Math.abs(lastA.x - lastB.x)).toBeLessThanOrEqual(0.5)
-      expect(Math.abs(lastA.y - lastB.y)).toBeLessThanOrEqual(0.5)
-      // Hub centered → merge point at the source barycenter (symmetric).
+      const T = positioned.nodes.find(n => n.id === 'T')!
+      for (const last of [lastA, lastB]) expect(last.x).toBeLessThan(T.x + T.width / 2)
+      expect(Math.abs(lastA.y - lastB.y)).toBeGreaterThanOrEqual(MIN_ARRIVAL_SLOT_PITCH - 0.5)
       const A = positioned.nodes.find(n => n.id === 'A')!
       const B = positioned.nodes.find(n => n.id === 'B')!
       const bary = ((A.y + A.height / 2) + (B.y + B.height / 2)) / 2
-      expect(Math.abs(lastA.y - bary)).toBeLessThanOrEqual(1.5)
+      expect(Math.abs((lastA.y + lastB.y) / 2 - bary)).toBeLessThanOrEqual(1.5)
     },
   )
 })
