@@ -250,17 +250,17 @@ test('hosted, strict, debug and incomplete-proof layout requests are never answe
 // verify asks with one term set and the SVG and layout JSON follow without it,
 // each against a cold answer. Each row's source and follower options are ones
 // whose cold answer the term changes (asserted), so a key without the term
-// fails the row: a long label for the wrapping width, a fan-in for merged
-// edges, hand-drawn requests for the seed. A graph family and a family of its
-// own layout. `graphLayout.quality` has one value, the default, and no
-// built-in family reads `componentSpacing`; neither can change an answer.
+// fails the row: a long label for the wrapping width, hand-drawn requests for
+// the seed. A graph family and a family of its own layout.
+// `graphLayout.quality` has one value, the default, no built-in family reads
+// `componentSpacing`, and `mergeEdges` draws nothing since each link keeps its
+// own slot (TODO TRANS-23); none can change an answer.
 const flowchart = example('flowchart'), eventModeling = example('eventmodeling')
 const keyTerms: Array<{ term: string; source: string; options: RenderOptions; follower?: RenderOptions }> = [
   { term: 'padding', source: flowchart, options: { padding: 48 } },
   { term: 'nodeSpacing', source: flowchart, options: { nodeSpacing: 70 } },
   { term: 'layerSpacing', source: flowchart, options: { layerSpacing: 90 } },
   { term: 'wrappingWidth', source: 'flowchart LR\n  A["A label long enough to wrap at a narrow wrapping width"] --> B', options: { wrappingWidth: 80 } },
-  { term: 'mergeEdges', source: 'flowchart LR\n  A --> D\n  B --> D\n  C --> D', options: { mergeEdges: false } },
   ...[flowchart, eventModeling].flatMap(source => [
     { term: 'font', source, options: { font: 'Georgia' } },
     { term: 'fontMetrics', source, options: { fontMetrics: 'bundled-inter' } },
