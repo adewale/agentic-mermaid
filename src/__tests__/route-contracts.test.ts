@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { passRollbacks } from './helpers/pass-rollbacks.ts'
-import { bendCount, steepArrivals, setRoutePoints } from '../layout/route-geometry.ts'
+import { bendCount, portAt, steepArrivals, setRoutePoints } from '../layout/route-geometry.ts'
 import { hasDirectLaneBlocker } from '../layout/route-lanes.ts'
 import { forwardLinkFlags } from '../layout/forward-links.ts'
 import { routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
@@ -17,14 +17,15 @@ import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { layoutParsed as layoutGraphSync, parseMermaid } from './helpers/parsed-layout.ts'
 import { auditRouteContracts, hasBundleRouteExemption, classifyRoutes, diamondFacetPorts, findLabelSlot, findRouteHitches, laneContextFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairMarkerTerminals, separateEdgeLabelPills } from '../route-contracts.ts'
 import { applyRouteContracts, closeRouteContracts, directLaneBlockers, repairLabelsOnSharedTrunks, seatClippedGraphCaptions, straightLaneFor } from './helpers/positioned-route-contracts.ts'
-import { seatCaption } from '../layout/label-seat.ts'
-import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from '../layout-rubric.ts'
+import { seatCaption, seatOnRoute } from '../layout/label-seat.ts'
+import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRouteReadability, measureRubricMetrics, onShapeOutline } from '../layout-rubric.ts'
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
-import { layoutMermaid, parseRegisteredMermaid as agentParse, verifyMermaid } from '../agent/index.ts'
+import { layoutMermaid, layoutMermaidWithReceipt, parseRegisteredMermaid as agentParse, verifyMermaid } from '../agent/index.ts'
 import { graphGeometryWarnings } from '../agent/verify.ts'
-import type { AnyPort, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from '../types.ts'
+import { measureQuality } from '../agent/quality.ts'
+import type { AnyPort, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, RenderOptions } from '../types.ts'
 import { EDGE_FORMS, renderEdgeLine } from './helpers/edge-vocabulary.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
@@ -1065,6 +1066,58 @@ describe('route contracts — MFA/login regression (issue #25 acceptance criteri
         expect([from, to, edge.label, inGap]).toEqual([from, to, edge.label, between])
       }
     }
+  })
+
+  // In Status Dashboard the database blocks all the regularly spaced north
+  // ports, but there is room for the return between its left edge and the
+  // steepest allowed approach to the circle. A line grazing the database
+  // would lose the crossings while still reading as a link to that card.
+  // At other spacings the two returns compete. Moving the one from
+  // User must not leave Ke2's arrow crossing the path to ServerDB.
+  it.each([
+    { look: 'default', facing: false, options: {} },
+    { look: 'compact default', facing: false, options: { layerSpacing: 20 } },
+    { look: 'compact Status Dashboard', facing: false, options: { style: 'status-dashboard', layerSpacing: 20 } },
+    { look: 'Status Dashboard', facing: true, options: { style: 'status-dashboard' } },
+    { look: 'Accessible High Contrast', facing: true, options: { style: 'accessible-high-contrast', nodeSpacing: 24, layerSpacing: 40 } },
+    { look: 'Chalkboard', facing: true, options: { style: 'chalkboard', layerSpacing: 20 } },
+  ])('mermaid-rs-renderer#29 keeps the labelled returns to Forseti and Baldr clear in $look', ({ options, facing }) => {
+    const source = fixtureSource('mermaid-rs-renderer-29.mmd')
+    const graph = parseMermaid(source)
+    const layout = layoutGraphSync(graph, options)
+    const reply = findEdge(layout.edges, 'Ke2', 'Baldr')
+    if (facing) expect(seatOnRoute(reply.labelPosition!, reply.points)).toBe(true)
+    // The last two crossed returns enter Forseti. Ke1 and Baldr can trade
+    // arrival seats only if the captions still belong to the right arrows.
+    const client = layout.nodes.find(node => node.id === 'Forseti')!
+    for (const edge of [findEdge(layout.edges, 'Ke1', 'Forseti', '7. Ke1'), findEdge(layout.edges, 'Baldr', 'Forseti', '11. Ke2')]) {
+      expect(seatOnRoute(edge.labelPosition!, edge.points)).toBe(true)
+      const port = portAt(client, edge.points.at(-1)!)
+      expect(edge.routeCertificate!.targetPort).toBe(port)
+      expect(edge.routeCertificate!.targetPortAssignment!.port).toBe(port)
+      if (port) expect(port).toBe(edge.routeCertificate!.targetPortAssignment!.side)
+    }
+    const assessment = assessLayout(graph, layout)
+    expect(assessment.metrics).toMatchObject({ edgeCrossings: 0, labelConflicts: 0 })
+    expect(hardViolations(assessment)).toEqual([])
+    expect(measureRouteReadability(layout)).toMatchObject({ borderRuns: 0, routeContacts: 0, terminalShafts: 0 })
+    expect(layout.certification?.status).toBe('passed')
+    const svg = renderMermaidSVG(source, { ...options, layoutSafety: 'strict' })
+    const captions = scanSvgStartTags(svg).filter(tag => decodedSvgAttributeValue(tag, 'class') === 'edge-label')
+    expect(captions.map(tag => ['data-from', 'data-to', 'data-label'].map(key => decodedSvgAttributeValue(tag, key))))
+      .toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]))
+  })
+
+  it('keeps a wide Ke1 caption clear of the other returns to Forseti', () => {
+    const source = fixtureSource('mermaid-rs-renderer-29.mmd').replace('7. Ke1', 'W'.repeat(12))
+    const { layout } = layoutMermaidWithReceipt(source, { style: 'status-dashboard', layoutSafety: 'strict' })
+    expect(measureQuality(layout).labelConflicts?.total).toBe(0)
+  })
+
+  it('mermaid-rs-renderer#29 keeps the return marker visible when a wider Baldr label shifts the database', () => {
+    const source = fixtureSource('mermaid-rs-renderer-29.mmd').replace('Baldr API', 'Baldr APIxx')
+    const svg = renderMermaidSVG(source, { style: 'chalkboard', layerSpacing: 20, layoutSafety: 'strict' })
+    expect(svg).toContain('5. Enter master password and confirm sync')
   })
 
   it('unlabeled reciprocal pairs straighten into two parallel lanes', () => {
@@ -4542,6 +4595,48 @@ it('an overflowing terminal displacement cannot bypass marker separation', () =>
   const candidate = [edge.points[0]!, { x: 0, y: 0 }, ...edge.points.slice(1)]
   const peer: PositionedEdge = { ...edge, source: 'C', target: 'D', points: [{ x: -9.5e307, y: 0 }, { x: -9e307, y: 0 }] }
   expect(routeCandidateMarkerBlocker(edge, candidate, [edge, peer], { ...resolveRenderStyle(), lineWidth: 1e306, edgeBendRadius: 0 })).toEqual(expect.objectContaining({ kind: 'port' }))
+})
+
+// Inward-approach repair must not turn a return back behind its own
+// source. Sample the final paths against the drawn outlines independently
+// of the route certificate.
+it.each<[string, RenderOptions]>([
+  ['mermaid-3739', { style: 'accessible-high-contrast' }],
+  ['mermaid-rs-renderer-29', { style: 'accessible-high-contrast' }],
+])('%s: no route runs behind its own end node', (name, options) => {
+  const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')
+  expect(verifyMermaid(source, { renderOptions: options }).warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED')).toEqual([])
+  const layout = layoutMermaidWithReceipt(source, options).layout, nodes = new Map(layout.nodes.map(node => [node.id, node]))
+  const behind: string[] = []
+  for (const edge of layout.edges) for (const [id, start] of [[edge.from, true], [edge.to, false]] as const) {
+    const node = nodes.get(id)
+    if (!node) continue
+    const cx = node.x + node.w / 2, cy = node.y + node.h / 2
+    const within = (x: number, y: number) => node.shape === 'diamond' ? Math.abs(x - cx) / (node.w / 2) + Math.abs(y - cy) / (node.h / 2) < 1 - 1e-3
+      : node.shape === 'circle' ? Math.hypot(x - cx, y - cy) < Math.min(node.w, node.h) / 2 - 0.5
+      : x > node.x + 0.5 && x < node.x + node.w - 0.5 && y > node.y + 0.5 && y < node.y + node.h - 0.5
+    for (let i = 1; i < edge.path.length; i++) {
+      if (i === (start ? 1 : edge.path.length - 1) || edge.from === edge.to && (i === 1 || i === edge.path.length - 1)) continue
+      const [ax, ay] = edge.path[i - 1]!, [bx, by] = edge.path[i]!, steps = Math.ceil(Math.hypot(bx - ax, by - ay))
+      for (let k = 0; k <= steps; k++) if (within(ax + (bx - ax) * k / steps, ay + (by - ay) * k / steps)) { behind.push(`${edge.id} segment ${i} in ${id}`); break }
+    }
+  }
+  expect(behind).toEqual([])
+})
+
+// A too-steep end's seat answers for its own node, and for the far end's node
+// only where the route did not already run behind it: that run is the far
+// end's seat to replace. mermaid#5060 with layerSpacing 20: C --> D's source
+// seat was refused because the route still ran behind D, which D's own seat
+// then replaced, and C --> D crossed its sibling twice instead.
+it.each<[string, number]>([
+  ['accessible-high-contrast', 5],
+  ['publication-figure', 4],
+  ['status-dashboard', 5],
+])('mermaid-5060 in %s with layerSpacing 20: seating C --> D\'s source does not wait on D', (look, crossings) => {
+  const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-5060.mmd', import.meta.url), 'utf8')
+  const layout = layoutMermaidWithReceipt(source, { style: [look], layerSpacing: 20 }).layout
+  expect(measureQuality(layout).edgeCrossings).toBe(crossings)
 })
 
 // lukilabs/beautiful-mermaid#25: peer equalization widened K after routing, so

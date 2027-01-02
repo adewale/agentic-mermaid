@@ -7,6 +7,7 @@ import { type RouteStorage } from '../basalt/graph/route/model.ts'
 import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
 import { runRouteGraphStages } from '../basalt/graph/route/pipeline.ts'
 import { repairRoutePostFreeze } from '../basalt/graph/route/post-freeze.ts'
+import { uncrossReturnPair } from '../basalt/graph/route/return-exchange.ts'
 import type { RenderExecutionResolutionOptions } from '../render-contract.ts'
 import { graphLayout, withPlacedRoutes } from './helpers/placed-routes.ts'
 
@@ -46,7 +47,7 @@ test('whole genuine post-freeze source sequence preserves both retries, header c
           markers = 0; payments = []; rerouteWork = undefined
           expect(repairRoutePostFreeze(state, units => payments.push(units))).toEqual({ titleBandRepairs: 0, repaired: scenario.repaired[attempt]!, inwardRepairs: scenario.inward[attempt]! })
           expect(rerouteWork as number | undefined).toBe(scenario.work[attempt]!)
-          expect(payments.reduce((sum, units) => sum + units, 0) - rerouteWork!).toBe(scenario.inward[attempt] ? [480, 478][attempt]! : 0)
+          expect(payments.reduce((sum, units) => sum + units, 0) - rerouteWork!).toBe(scenario.inward[attempt] ? [465, 463][attempt]! : 0)
           expect(markers).toBe(scenario.marker[attempt]!)
           attempt++
         } catch (error) { errors.push(error) } finally { state.rollback(frame) }
@@ -128,6 +129,46 @@ test('whole numeric post-freeze retains handle zero and custom unowned input', (
     expect(state.lanes.ownsInputs()).toBe(false); postFreezeRollsBack(state)
     state.withPointCopy(() => expect(state.lanes.ownsInputs()).toBe(false))
   }, { textMeasurement: profile })
+})
+
+test('nested returns keep their departures and uncross in either order under axis reflection and rotation', () => {
+  for (const transpose of [false, true]) for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const path = (...points: [number, number][]) => points.map(([x, y]) => transpose ? { x: sx * y, y: sy * x } : { x: sx * x, y: sy * y })
+    const a = path([300, 200], [350, 200], [350, 420], [30, 420], [30, 140], [100, 140])
+    const b = path([300, 100], [380, 100], [380, 360], [60, 360], [60, 180], [100, 180])
+    const inner = path([300, 200], [350, 200], [350, 360], [60, 360], [60, 180], [100, 180])
+    const outer = path([300, 100], [380, 100], [380, 420], [30, 420], [30, 140], [100, 140])
+    expect(uncrossReturnPair(a, b)).toEqual([inner, outer])
+    expect(uncrossReturnPair(b, a)).toEqual([outer, inner])
+    expect(uncrossReturnPair(inner, outer)).toBeUndefined()
+    // Reject a diagonal, a collapsed elbow, and another inversion on
+    // the approach to the shared target.
+    expect(uncrossReturnPair(a, path([300, 100], [380, 100], [381, 360], [60, 360], [60, 180], [100, 180]))).toBeUndefined()
+    expect(uncrossReturnPair(a, path([300, 100], [380, 100], [380, 200], [60, 200], [60, 180], [100, 180]))).toBeUndefined()
+    expect(uncrossReturnPair(a, path([300, 100], [380, 100], [380, 360], [20, 360], [20, 180], [100, 180]))).toBeUndefined()
+  }
+})
+
+test.each(['clear', 'circle', 'blocked turn'])('the Forseti arrivals move as a pair only with compatible ink and free turns (%s)', scenario => {
+  const source = fixture('mermaid-rs-renderer-29')
+  atPostFreeze(scenario === 'circle' ? source.replace('Ke1 -->', 'Ke1 --o') : source, state => {
+    const a = state.sourceReferences(6), b = state.sourceReferences(10)
+    if (scenario === 'blocked turn') {
+      // The new outer turn would cross this box. Both existing turns clear it.
+      state.setNodeBox(state.nodes.findIndex(node => node.source.id === 'LocalDB'), {
+        x: b.points[1]!.x - 2, y: a.points[2]!.y - 2, width: 4, height: 4,
+      })
+    }
+    if (scenario === 'clear') postFreezeRollsBack(state)
+    repairRoutePostFreeze(state)
+    const ke1 = state.sourceReferences(6), baldr = state.sourceReferences(10)
+    if (scenario === 'clear') {
+      expect(ke1.points.at(-1)).toEqual(b.points.at(-1))
+      expect(baldr.points.at(-1)).toEqual(a.points.at(-1))
+    } else {
+      expect([ke1, baldr]).toEqual([a, b])
+    }
+  })
 })
 
 test('actual source callback failure retains earlier accepted post-freeze publications until caller rollback', () => {

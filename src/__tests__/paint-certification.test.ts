@@ -502,6 +502,48 @@ test.each(['ellipse', 'circle'] as const)('a supporting line proves a diagonal m
   expect(entering.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'edge', by: 'node' }))
 })
 
+// A horizontal dashboard arrow meets the circle on its upper-left arc.
+// The radius at (40,20) is (-40,-30). The marker viewport clips the round
+// join at x=40, whereas its bounding box would extend inside the circle.
+test('a clipped round arrow at an oblique circle port keeps the distinction between contact and entry', () => {
+  const marker = tipAnchoredArrow('arrow', { width: 8, height: 5 }, 'end', { fill: '#111', stroke: '#111', strokeWidth: '0.75', strokeLinejoin: 'round' })
+  const circle = marks.shape({ id: 'node', role: 'node', geometry: { kind: 'circle', cx: 80, cy: 50, r: 50 }, paint: { fill: '#fff', stroke: '#111', strokeWidth: '1.4' } })
+  const check = (inset: number, end: MarkerDescriptor = marker) => {
+    const arrow = marks.connector({ id: 'arrow-edge', role: 'edge', lineStyle: 'solid', endpoints: { from: 'outside', to: 'node' },
+      geometry: { kind: 'line', x1: 10, y1: 20, x2: 40 + inset, y2: 20 }, paint: { stroke: '#111', strokeWidth: '2' }, markers: { end } })
+    return certifyScenePaint(scene([arrow, circle]))
+  }
+  expect(check(0).status).toBe('passed')
+  for (const unsafe of [check(1), check(0, { ...marker, overflow: 'visible' })]) {
+    expect(unsafe.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'arrow-edge', by: 'node' }))
+  }
+})
+
+// mermaid-rs-renderer#29: the feedback paths graze LocalDB, ServerDB or
+// Ke1 once the look roughens the two outlines. Keep the arrows, crossing
+// budget and spaced nodes when making room for the drawn strokes.
+test.each([
+  { style: 'chalkboard', layerSpacing: 20 },
+  { style: 'ops-schematic', layerSpacing: 20 },
+  { style: 'patent-drawing', layerSpacing: 20 },
+  { style: 'risograph', layerSpacing: 20 },
+  { style: 'chalkboard', nodeSpacing: 24, layerSpacing: 40 },
+  { style: 'status-dashboard', layerSpacing: 20 },
+])('strict paint preserves all sixteen arrows beside the database and KE1 in $style at layer spacing $layerSpacing', options => {
+  const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-rs-renderer-29.mmd'), 'utf8')
+  const strict = { ...options, layoutSafety: 'strict' as const }
+  const { svg, receipt } = renderMermaidSVGWithReceipt(source, strict)
+  expect(receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [], outputDigest: renderedSvgDigest(svg), checks: { markers: 16 } })
+  expect(svg.match(/\smarker-end="url\(/g)).toHaveLength(16)
+  const { layout } = layoutMermaidWithReceipt(source, strict)
+  const metrics = measureQuality(layout)
+  expect(metrics.paintCertification?.status).toBe('passed')
+  expect(metrics.edgeCrossings).toBe(0)
+  expect(metrics.minimumNodeSpacing).toBeGreaterThanOrEqual(options.nodeSpacing ?? 28)
+  expect(metrics.labelConflicts?.total).toBe(0)
+  expect(metrics.routeClearance?.borderRuns).toBe(0)
+})
+
 // UseCase's circle and cross ends against a later ellipse, met aslant: with
 // its near side at the endpoint the end is wholly outside and proved; centred
 // on the endpoint (as before a09184b44), the ellipse hides half of it.

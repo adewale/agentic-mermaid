@@ -225,8 +225,8 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
     clearNodes: (points, near, except) => routeClearOfNodes(points, near, except),
     ownBorder: (points, source, target) => runsAlongOwnBorder(points, source, target),
     hook: (edge, end) => terminalHookLength(style, edge, end),
-    captionTrial(edge, route: Point[]) {
-      const trial = { ...edge, points: route, labelPosition: calculatePathMidpoint(route) }
+    captionTrial(edge, route: Point[], preferred) {
+      const trial = { ...edge, points: route, labelPosition: preferred ?? calculatePathMidpoint(route) }
       return rest => measureLabelConflicts({ nodes, edges: [trial, ...rest] }, style, TRIAL_ROUTE).labelLabel
     },
     approachTrial(edge, points) {
@@ -243,11 +243,11 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
       return invalidEndpointApproaches({ ...edge, points: [first, last] }, undefined, far) + steepArrivals({ ...edge, points: [first, last] }, undefined, far)
     },
     moved(kind) { endpointRepairMoves[kind]++ },
-    publish(edge, points: Point[], source, target) {
+    publish(edge, points: Point[], source, target, preferred) {
       const savedCert = edge.routeCertificate
       edge.points = points
       recertifyReroutedEdge(edge, savedCert, source, target)
-      seatCaption(edge, { nodes, edges, groups }, style)
+      seatCaption(edge, { nodes, edges, groups }, style, preferred)
     },
   })
 }
