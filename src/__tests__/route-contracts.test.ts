@@ -1308,15 +1308,18 @@ describe('certificates', () => {
 
   it('feedback retry edges certify as feedback routes (acceptance criterion 2)', () => {
     const positioned = layoutGraphSync(parseMermaid(MFA_SOURCE))
-    for (const [from, to] of [['C', 'B'], ['F', 'E']] as const) {
-      const e = findEdge(positioned.edges, from, to)
-      expect(e.routeCertificate?.routeClass).toBe('feedback')
-      // The caption keeps the retry off the forward link's straight lane, so
-      // it keeps a detour between the layers, certified with its blockers.
-      expect(e.routeCertificate?.invariant).toBe('feedback-detour')
-      expect(e.routeCertificate?.directLaneClear).toBe(false)
-      expect(e.routeCertificate?.directLaneBlockedBy?.length).toBeGreaterThan(0)
-    }
+    for (const [from, to] of [['C', 'B'], ['F', 'E']] as const) expect(findEdge(positioned.edges, from, to).routeCertificate?.routeClass).toBe('feedback')
+    // The caption keeps C's retry off the forward link's straight lane, so it
+    // keeps a detour between the layers, certified with its blockers.
+    const detour = findEdge(positioned.edges, 'C', 'B').routeCertificate
+    expect(detour?.invariant).toBe('feedback-detour')
+    expect(detour?.directLaneClear).toBe(false)
+    expect(detour?.directLaneBlockedBy?.length).toBeGreaterThan(0)
+    // F's retry runs straight through where its caption sits, clear of E --> F.
+    const straight = findEdge(positioned.edges, 'F', 'E')
+    expect(straight.routeCertificate?.invariant).toBe('straight')
+    expect(straight.points).toHaveLength(2)
+    expect(straight.labelPosition!.y).toBeCloseTo(straight.points[0]!.y, 6)
   })
 
   it('straight forward lanes certify as straight (as laid out or by proof)', () => {

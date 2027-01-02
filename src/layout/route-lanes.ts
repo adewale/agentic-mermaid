@@ -686,6 +686,10 @@ export function laneSearchGeometry<Node, Edge, Group>(read: LaneProofRead<Node, 
       push(Math.min(...crossValues))
       push(Math.max(...crossValues))
     }
+    // A caption holds the run ELK's label layer gave it: the link may run
+    // straight through where its caption already sits.
+    const caption = edge.label ? read.label(at) : undefined
+    if (caption) push(caption[axis.cross])
     push((overlapLo + overlapHi) / 2)
     // Span quartiles: an unlabeled feedback loop's own cross values all sit
     // on the forward lane or outside the span, so the parallel back-lane
