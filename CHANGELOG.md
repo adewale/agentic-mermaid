@@ -1056,6 +1056,28 @@ read **Breaking changes** before upgrading.
   on the async entry as on the sync one. An array is read by its length and
   indices once, so named properties on it are ignored.
 
+- **Every render entry gives one answer for the same options.** Options or an
+  `%%{init}%%` directive nested to the last permitted level (64) draw on every
+  entry, and one level deeper is refused as configuration on every entry,
+  `validateSerializableRenderOptions` and `verifyMermaid` included. Before, a
+  Flowchart, Class or State render refused them one level early and blamed the
+  engine (`verifyMermaid` said `INTERNAL_ERROR`), because the depth was counted
+  from the family's request around the options rather than from the options.
+  The copy keeps the order the fields were written in (an object field was
+  moved after the plain ones, so `getStyle()` returned `name, font, colors`
+  for `name, colors, font`). The ASCII/Unicode and PNG entries admit the
+  options object as the SVG entry does, so a throwing getter or `null` is a
+  `RenderConfigError` naming the field, not a raw error. Code Mode admits
+  render and verify options by the same walk before they cross into the host,
+  so a `Map` or function inside them is refused rather than turned into `{}`
+  or dropped. A style the style registry refuses is reported by validation in
+  the registry's words, as the render reports it (`render option "style" is
+  invalid: Invalid style spec: unknown field "accent"`, where it said
+  `render option "style.accent" is not allowed`). A registered family's
+  request normalizer that throws, or returns render options that are not an
+  object or that add a problem the caller's options did not have, is an
+  engine error (`INTERNAL_ERROR`), not the author's configuration or source.
+
 - **A batch verify line reports the code `am verify` reports for the same
   source.** Source that does not parse, or whose header names no family this
   build draws, was `VERIFY_FAILED` on an `am batch` verify line while per-file

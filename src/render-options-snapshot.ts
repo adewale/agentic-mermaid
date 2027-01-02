@@ -80,15 +80,17 @@ function renderOptionsAdmissionMessages(problems: readonly JsonConfigAdmissionPr
  * root may be any object (a class instance, an object with defaults on its
  * prototype, a function): its own enumerable fields are the options. `take`
  * keeps the executable fields out of the data; `keep` records the copy for
- * reuse, which validation, reading its copy once, does not.
+ * reuse, which validation, reading its copy once, does not. `composed` is
+ * for options a family composed from the admitted ones.
  */
 export function admitRenderOptionsCopy(
   value: unknown,
-  options: { readonly take?: (key: string, value: unknown) => boolean; readonly keep: boolean },
+  options: { readonly take?: (key: string, value: unknown) => boolean; readonly keep: boolean; readonly composed?: boolean },
 ): { readonly copy: unknown; readonly problems: string[] } {
   const { problems, copy } = captureJsonConfig(value, {
     ...(options.take ? { take: options.take } : {}),
     keep: options.keep,
+    composed: options.composed === true,
     anyRoot: true,
     maxAggregateTextCharacters: REQUEST_DATA_MAX_CHARS,
   })
@@ -99,17 +101,19 @@ export function admitRenderOptionsCopy(
   return { copy, problems: messages }
 }
 
-/** Capture caller-owned accessors/data before an async entry's first await,
- * by the render's own admission: the copy the render then reads, with the
- * executable fields as given. Full option-schema validation remains owned by
- * the canonical contract. */
-export function snapshotAsyncRenderOptions(options: RenderOptions): Readonly<RenderOptions> {
-  if (snapshots.has(options)) return options
+/** A render entry's options, admitted once as its caller gave them: the
+ * kept data copy the render then reads, with the executable fields (the
+ * shared ones and the entry's own, such as a terminal's
+ * onProjectionDiagnostic or a PNG's onWarning) as given. Every entry that
+ * reads an option before the canonical contract admits through this, so a
+ * throwing getter or a non-object is one refusal on every surface. Full
+ * option-schema validation remains owned by the canonical contract. */
+export function admitEntryRenderOptions<T extends object>(options: T, entryExecutable: readonly string[] = []): Readonly<T> {
   const executable: Record<string, unknown> = {}
   const admitted = admitRenderOptionsCopy(options, {
     keep: true,
     take: (field, value) => {
-      if (!EXECUTABLE_RENDER_OPTION_FIELDS.includes(field)) return false
+      if (!EXECUTABLE_RENDER_OPTION_FIELDS.includes(field) && !entryExecutable.includes(field)) return false
       executable[field] = value
       return true
     },
@@ -118,8 +122,15 @@ export function snapshotAsyncRenderOptions(options: RenderOptions): Readonly<Ren
   if (executable.onConfigDiagnostic !== undefined && typeof executable.onConfigDiagnostic !== 'function') {
     throw new RenderConfigError('Invalid RenderOptions: onConfigDiagnostic must be a function')
   }
-  const data = admitted.copy as Readonly<RenderOptions>
-  const snapshot: Readonly<RenderOptions> = Object.keys(executable).length === 0 ? data : Object.freeze({ ...data, ...executable })
+  const data = admitted.copy as Readonly<T>
+  return Object.keys(executable).length === 0 ? data : Object.freeze({ ...data, ...executable })
+}
+
+/** Capture caller-owned accessors/data before an async entry's first await,
+ * by the render's own admission. */
+export function snapshotAsyncRenderOptions(options: RenderOptions): Readonly<RenderOptions> {
+  if (snapshots.has(options)) return options
+  const snapshot = admitEntryRenderOptions(options)
   const state = { style: styleCapture?.(snapshot.style) }
   snapshots.set(snapshot, state)
   if (!styleCapture) awaitingRegistry.add(snapshot)
