@@ -191,7 +191,10 @@ read **Breaking changes** before upgrading.
   texts no item or relation owns outside the charts, Timeline and titles (a
   C4 legend, Wardley axis, stage and annotation labels), and the order of an
   owner's texts: two ER attribute rows, Class members, Railroad terminals or
-  chart axis labels that trade places pass.
+  chart axis labels that trade places pass; in C4, Block, Requirement, Use
+  Case, Architecture, Wardley and Cynefin, two relations between the same ends
+  that trade captions; and a container that loses its box but keeps its
+  header strip.
 
 - Terminal certification reports `TERMINAL_FRAME_INTRUDED` when a card sits
   wholly inside a container it does not belong to.

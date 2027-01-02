@@ -291,7 +291,11 @@ title, lifelines, activations, ER cardinality marks, Architecture icon glyphs,
 other decoration), texts no item or relation owns outside the charts,
 Timeline and titles (a C4 legend, Wardley axis, stage and annotation labels),
 or the order of an owner's texts: two ER attribute rows, Class members,
-Railroad terminals or chart axis labels that trade places pass. Paint the author hid
+Railroad terminals or chart axis labels that trade places pass. In C4, Block,
+Requirement, Use Case, Architecture, Wardley and Cynefin, two relations
+between the same ends that trade captions pass, and a container (subgraph,
+composite, lane, namespace, group, boundary, column, period, section) that
+loses its box but keeps its header strip passes. Paint the author hid
 (`~~~`, `stroke:none`, a relation drawn without an arrowhead) is listed as
 hidden or without a head, so it is never a difference; a hover tooltip
 (`interactive`) is not content. `render --format

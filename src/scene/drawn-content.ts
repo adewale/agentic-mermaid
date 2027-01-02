@@ -53,7 +53,13 @@
  * legend, Wardley axis, stage and annotation labels) one lost passes. Texts
  * are compared as a multiset per item, relation or chart, not in order: two
  * texts of one owner that trade places (ER attribute rows, Class members,
- * Railroad terminals, a chart's axis labels) pass.
+ * Railroad terminals, a chart's axis labels) pass. In C4, Block,
+ * Requirement, Use Case, Architecture, Wardley and Cynefin relations carry no
+ * id in the list, so two relations between the same ends that trade captions
+ * pass. A container (a Flowchart subgraph, State composite, Swimlane lane,
+ * Class namespace, ER group, C4 boundary, Architecture group, Kanban column,
+ * Timeline period, Journey section or task) counts its header strip as its
+ * own mark, so one that loses its box but keeps its header passes.
  *
  * Paint an author hid (`stroke:none`, a marker turned off) is content the
  * list marks alike: a connector is counted whatever its paint, and an
