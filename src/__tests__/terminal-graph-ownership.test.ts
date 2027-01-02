@@ -658,6 +658,8 @@ const hiddenInkCases: Array<[string, string, string, { line: boolean; markers: b
   ['stroke width zero', 'A[Alpha] -->|CAPTION| B[Beta]\nlinkStyle 0 stroke-width:0', 'A->B', { line: false, markers: true, caption: true }],
   ['a plain arrow', 'A[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: true, markers: true, caption: true }],
   ['a transparent theme line colour (the arrow colour is not the line\'s)', '%%{init: {"themeVariables":{"lineColor":"transparent"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: false, markers: true, caption: true }],
+  ['a transparent theme arrow colour beside a visible line', '%%{init: {"themeVariables":{"arrowheadColor":"transparent"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: true, markers: false, caption: true }],
+  ['a transparent theme arrow colour, in a state diagram', '%%{init: {"themeVariables":{"arrowheadColor":"transparent"}}}%%\nSTATE\nA --> B : CAPTION', 'A->B', { line: true, markers: false, caption: true }],
   ['transparent theme line and arrow colours', '%%{init: {"themeVariables":{"lineColor":"transparent","arrowheadColor":"#0000"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: false, markers: false, caption: true }],
   ['a zero-alpha theme line colour, under a linkStyle colour', '%%{init: {"themeVariables":{"lineColor":"#0000"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta] -->|NEXT| C[Gamma]\nlinkStyle 1 stroke:red', 'B->C', { line: true, markers: true, caption: true }],
   ...([
@@ -669,7 +671,8 @@ const hiddenInkCases: Array<[string, string, string, { line: boolean; markers: b
 ]
 for (const useAscii of [false, true]) for (const direction of ['LR', 'TD'] as const) {
   test.each(hiddenInkCases)(`${direction}: %s draws the line, marker and caption the SVG draws (${useAscii ? 'ASCII' : 'Unicode'})`, (_name, body, id, expected) => {
-    const source = body.includes('FLOW') ? body.replace('FLOW', `flowchart ${direction}`) : `flowchart ${direction}\n${body}`
+    const source = body.includes('FLOW') ? body.replace('FLOW', `flowchart ${direction}`)
+      : body.includes('STATE') ? body.replace('STATE', `stateDiagram-v2\ndirection ${direction}`) : `flowchart ${direction}\n${body}`
     const caption = id === 'B->C' ? 'NEXT' : 'CAPTION'
     const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', certify: true })
     expect({ svg: svgEdgeInk(renderMermaidSVG(source), id, caption), terminal: terminalEdgeInk(terminalDocumentOf(rendered)!, id, caption) }).toEqual({ svg: expected, terminal: expected })

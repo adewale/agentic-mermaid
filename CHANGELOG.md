@@ -1053,7 +1053,8 @@ read **Breaking changes** before upgrading.
   full arrow; `stroke-width:0` draws the fixed-size arrowhead without its
   line. A transparent theme line colour (`themeVariables.lineColor`) hides
   every default line in the SVG but keeps its arrowheads, which take the
-  theme's arrow colour. The terminal now takes these decisions from the stroke
+  theme's arrow colour; a transparent `arrowheadColor` leaves lines without
+  heads. The terminal now takes these decisions from the stroke
   the SVG painter writes (one shared function, given the SVG's resolved theme
   colours), draws such a link as hidden (with only its arrowheads where the
   SVG keeps them), and places its caption where the layout put it, clear of
