@@ -61,12 +61,12 @@ export function reserveSketchClearance(state: RouteStorage, sketch: { pen: numbe
           }
         }
         const moved = new Set([...moving].map(at => boxes[at]!.id))
-        const before = measureRouteContractConditions(state), labels = conflicts()
+        const crossings = state.counters.crossings()
         const journal = state.checkpoint()
         let keep = false
         try {
           for (const at of moving) state.setNodeBox(at, shift(at))
-          const changed = new Set<number>(), ids = new Map(boxes.map((box, at) => [box.id, at]))
+          const changed = new Map<number, ReturnType<typeof state.pathPoints>>(), ids = new Map(boxes.map((box, at) => [box.id, at]))
           for (const [at, row] of state.edges.entries()) {
             const start = moved.has(row.presentation.source), end = moved.has(row.presentation.target)
             if (!start && !end) continue
@@ -89,21 +89,23 @@ export function reserveSketchClearance(state: RouteStorage, sketch: { pen: numbe
             if (from === undefined || to === undefined) return
             state.setRoute(at, points)
             recertify(at, from, to)
-            changed.add(at)
+            changed.set(at, original)
           }
           const current = boxes.map((_, at) => state.lanes.nodeShape(at)), shifted = [...moving].map(at => current[at]!)
           const lanes = createRouteBaseLanes(state)
           for (const [at, row] of state.edges.entries()) {
             const route = state.pathPoints(row.path), skip = new Set([row.presentation.source, row.presentation.target])
-            const obstacles = changed.has(at) ? current : shifted
-            if (changed.has(at) && lanes.markerBlocker(at, route)) return
+            const original = changed.get(at), obstacles = original ? current : shifted
+            // Compare the previous ray with its proposal against the final
+            // peer roster. Reading the rewritten route twice cancels this test.
+            if (original && lanes.markerBlocker(lanes.copy(at, { points: original }), route, at)) return
             for (let j = 1; j < route.length; j++) if (!segmentClearOfNodes(route[j - 1]!, route[j]!, obstacles, skip, CLEARANCE, chargeWork)) return
             const markers = routeMarkerPaintRegions({ ...row.presentation, points: route }, style)
             if (!markers || markers.some(m => !m.bounds || obstacles.some(body => !skip.has(body.id) && boxesWithinGap(m.bounds!, body, CLEARANCE)))) return
           }
-          const after = measureRouteContractConditions(state), seats = conflicts()
-          keep = after.hard === 0 && after.crossings <= before.crossings && after.opposingOverlaps <= before.opposingOverlaps &&
-            seats.labelEdge <= labels.labelEdge && seats.labelLabel <= labels.labelLabel && seats.labelNode <= labels.labelNode
+          const after = measureRouteContractConditions(state)
+          keep = after.hard === 0 && after.crossings <= crossings && after.endpointApproaches === 0 &&
+            after.opposingOverlaps === 0 && conflicts().total === 0
         } finally {
           if (keep) state.commit(journal)
           else state.rollback(journal)
