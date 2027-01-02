@@ -30,7 +30,8 @@ Flags:
   --canonical            For mutate: re-serialize the whole diagram instead of keeping
                          untouched authored lines (the default)
   --output <FILE>, -o    Write render/preview output to FILE instead of stdout; an
-                         existing FILE is replaced whole, or left as it was if the write fails
+                         existing FILE is replaced whole (owner, group and mode kept; extended
+                         attributes and ACLs not), or left as it was if the write fails
   --open                 For preview: open generated HTML in browser
   --force                For init-agent: refresh generated skill/MCP files
   --style <NAMES|file>   Style stack — comma-separated names and/or .json spec files
@@ -77,8 +78,11 @@ export const COMMAND_HELP: Record<string, string> = {
 Render a diagram. Default is ${DEFAULT_CLI_RENDER_FORMAT.toUpperCase()}.
 ${cliRenderFormatHelpLines()}
   --output <FILE>, -o <FILE> Write the artifact to FILE instead of stdout. An
-                    existing FILE is replaced whole; if the write fails it is
-                    left as it was and the error is OUTPUT_WRITE_FAILED (exit 2)
+                    existing FILE is replaced whole by a new file with its
+                    owner, group and mode; extended attributes and ACLs are
+                    not carried (where they matter, write to a new path or to
+                    stdout). If the write fails FILE is left as it was and the
+                    error is OUTPUT_WRITE_FAILED (exit 2)
   --certificates     Compute the paint certificate and include it in --json
                     receipts (default: none is computed); with --format layout,
                     also route/family certificates

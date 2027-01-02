@@ -1064,10 +1064,11 @@ read **Breaking changes** before upgrading.
   one path could leave one run's file followed by the other's tail. The
   artifact is now written beside the destination and renamed over it, so a
   failed write leaves the old file as it was with no temporary file behind, and
-  racing runs each leave a complete file (the last one wins). Hard-linked,
-  another user's, and non-regular files, and files a rename cannot replace (a
-  writable file in a read-only directory, a bind mount), are still written in
-  place. A write the environment refuses (missing directory, a directory at the
+  racing runs each leave a complete file (the last one wins). The replacement
+  keeps the file's owner, group and mode; extended attributes and ACLs are not
+  carried. Hard-linked and non-regular files, files whose owner or group the
+  caller cannot give a new file, and files a rename cannot replace (a writable
+  file in a read-only directory, a bind mount), are still written in place. A write the environment refuses (missing directory, a directory at the
   path, permissions, a full disk) was reported as `INTERNAL_ERROR`, "report it
   with the source", exit 4; it is now `OUTPUT_WRITE_FAILED`, exit 2, naming the
   path and the system's reason (`details.path`, `details.reason` under

@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, chownSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BOOLEAN_FLAGS, COMMAND_FLAGS, COMMAND_HELP, COMMAND_POSITIONALS, FLAG_SPECS, flagEnabled, flagValue, GLOBAL_USAGE, parseArgs, runCli } from '../cli/index.ts'
@@ -286,25 +286,55 @@ describe('--output publication', () => {
     }
   }, 30_000)
 
-  // Both writers complete; the first one's last step is held back so it lands
-  // after the second has finished. Bun writes a file in place by writing and
-  // then truncating to length, so the held step is ftruncate.
+  test.skipIf(process.platform === 'win32')('a replaced output keeps its owner, group and mode', () => {
+    const file = temp.file('owned.mmd', 'flowchart TD\nA --> B\n')
+    const output = join(temp.dir('am-owned-'), 'out.svg')
+    writeFileSync(output, 'previous output\n')
+    // A group other than the file's default one: any supplementary group the
+    // runner has, or any group at all for root.
+    const gid = process.getuid!() === 0 ? process.getgid!() + 1 : process.getgroups!().find(group => group !== process.getegid!())
+    if (gid === undefined) throw new Error('this runner belongs to one group, so no second group can show the group is kept')
+    chownSync(output, process.getuid!(), gid)
+    chmodSync(output, 0o640)
+    expect(captureCli(() => runCli(['render', file, '--output', output])).code).toBe(0)
+    const after = statSync(output)
+    expect({ uid: after.uid, gid: after.gid, mode: after.mode & 0o7777, svg: readFileSync(output, 'utf8').startsWith('<svg') }).toEqual({ uid: process.getuid!(), gid, mode: 0o640, svg: true })
+  })
+
+  test('an output name the directory accepts is published whatever its length', () => {
+    const file = temp.file('long-name.mmd', 'flowchart TD\nA --> B\n')
+    const dir = temp.dir('am-long-')
+    const name = `${'流程图'.repeat(26)}.svg` // 238 bytes of a 255-byte name limit
+    expect(captureCli(() => runCli(['render', file, '--output', join(dir, name)])).code).toBe(0)
+    expect(readdirSync(dir)).toEqual([name])
+  })
+
+  // The first writer is held at its rename, after its whole artifact is in
+  // a sibling. While it is held the destination must hold a complete file (the
+  // old one, then the second writer's), and the sibling must exist; a write in
+  // place (O_TRUNC) makes no sibling, and fails here. strace holds the
+  // rename; without strace the test is skipped, and CI installs it.
   const traced = process.platform === 'linux' && Bun.which('strace') !== null && spawnSync('strace', ['-f', '-qq', '-o', '/dev/null', 'true']).status === 0
+  if (process.env.CI === 'true' && process.platform === 'linux' && !traced) throw new Error('CI runs the racing-writers test: install strace')
   test.skipIf(!traced)('two renders racing for one path each leave a complete file, never a mix', async () => {
     const small = temp.file('race-small.mmd', 'flowchart TD\nA --> B\n')
     const large = temp.file('race-large.mmd', `flowchart TD\n${Array.from({ length: 40 }, (_, index) => `  n${index} --> n${index + 1}`).join('\n')}\n`)
+    const [smallSvg, largeSvg] = [small, large].map(source => am(['render', source, '--timeout', '0']).stdout)
     const dir = temp.dir('am-race-')
     const output = join(dir, 'race.svg')
-    const first = Bun.spawn(['strace', '-f', '-qq', '-o', '/dev/null', '-P', output, '-e', 'trace=ftruncate,write', '-e', 'inject=ftruncate:delay_enter=2000000',
-      process.execPath, AM_ENTRY, 'render', small, '--output', output, '--timeout', '0'], { stdout: 'ignore', stderr: 'ignore' })
-    while (readdirSync(dir).length === 0 && first.exitCode === null) await Bun.sleep(10)
+    writeFileSync(output, 'previous output\n')
+    // No transpiler cache, so the only renames held are the CLI's own.
+    const first = Bun.spawn(['strace', '-f', '-qq', '-o', '/dev/null', '-e', 'trace=rename,renameat,renameat2', '-e', 'inject=rename,renameat,renameat2:delay_enter=4000000',
+      process.execPath, AM_ENTRY, 'render', small, '--output', output, '--timeout', '0'], { stdout: 'ignore', stderr: 'ignore', env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' } })
+    const siblings = () => readdirSync(dir).filter(name => name.endsWith('.tmp'))
+    const deadline = Date.now() + 20_000
+    while (siblings().length === 0 && first.exitCode === null && Date.now() < deadline) await Bun.sleep(10)
+    expect({ held: first.exitCode === null, siblings: siblings().length, destination: readFileSync(output, 'utf8') }).toEqual({ held: true, siblings: 1, destination: 'previous output\n' })
     expect(am(['render', large, '--output', output, '--timeout', '0']).status).toBe(0)
+    expect({ held: first.exitCode === null, siblings: siblings().length, destination: readFileSync(output, 'utf8') === largeSvg }).toEqual({ held: true, siblings: 1, destination: true })
     expect(await first.exited).toBe(0)
-    const written = readFileSync(output, 'utf8')
-    const complete = [small, large].map(source => am(['render', source, '--timeout', '0']).stdout)
-    expect(complete).toContain(written)
-    expect(readdirSync(dir)).toEqual(['race.svg'])
-  }, 30_000)
+    expect({ destination: readFileSync(output, 'utf8') === smallSvg, entries: readdirSync(dir) }).toEqual({ destination: true, entries: ['race.svg'] })
+  }, 60_000)
 })
 
 describe('command positional arity', () => {

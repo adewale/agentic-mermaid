@@ -4,16 +4,18 @@
 // uniquely named sibling, flushed, and renamed over the destination, so a
 // failed write (a full disk, a file-size limit) leaves an existing file as it
 // was and two writers racing for one path each leave a complete file (the last
-// rename wins). A rename would change what the path is, so the file is written
-// in place instead when it is not a plain file this process owns and alone
-// names (a device, a pipe, a hard-linked or another user's file), and when the
-// directory cannot hold the sibling or the file cannot be renamed over (a
-// writable file in a read-only directory, a bind-mounted file). A symlink is
-// followed, so it keeps pointing at the new output.
+// rename wins). The replacement is a new file carrying the old one's owner,
+// group and mode; extended attributes and ACLs are not carried. A rename would
+// change what the path is, so the file is written in place instead when it is
+// not a plain file this process may write and that alone names it (a device, a
+// pipe, a hard-linked file), when the replacement cannot take its owner or
+// group, and when the directory cannot hold the sibling or the file cannot be
+// renamed over (a writable file in a read-only directory, a bind-mounted
+// file). A symlink is followed, so it keeps pointing at the new output.
 
-import { accessSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync, type Stats } from 'node:fs'
+import { accessSync, closeSync, constants, fchmodSync, fchownSync, fstatSync, fsyncSync, lstatSync, openSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync, type Stats } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import { basename, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 /** The output file could not be written. The cause is the caller's
  * environment (a missing directory, permissions, a full disk), not the
@@ -74,7 +76,9 @@ function publish(path: string, data: string | Uint8Array): void {
     existing = undefined
   }
   if (existing && !replaceableByRename(destination, existing)) return writeInPlace(path, data)
-  const temporary = join(dirname(destination), `.${basename(destination)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`)
+  // The sibling's name does not grow with the destination's, so any name
+  // the directory accepts can be published.
+  const temporary = join(dirname(destination), `.am-${process.pid}-${randomBytes(6).toString('hex')}.tmp`)
   let fd: number
   try {
     fd = openSync(temporary, 'wx', existing ? existing.mode & 0o7777 : 0o666)
@@ -84,15 +88,31 @@ function publish(path: string, data: string | Uint8Array): void {
   }
   try {
     try {
+      // The replacement carries the file's owner, group and mode (chown
+      // first: it may clear set-id bits). A caller that may not give it that
+      // owner or group writes the file in place instead. Extended attributes
+      // and ACLs are not carried; the CLI reference says so.
+      if (existing && process.platform !== 'win32') {
+        try {
+          fchownSync(fd, existing.uid, existing.gid)
+        } catch (error) {
+          if (errorCode(error) !== 'EPERM') throw error
+          closeSync(fd)
+          fd = -1
+          rmSync(temporary, { force: true })
+          return writeInPlace(path, data)
+        }
+      }
       const bytes = typeof data === 'string' ? Buffer.from(data) : data
       for (let offset = 0; offset < bytes.length;) offset += writeSync(fd, bytes, offset, bytes.length - offset)
       // The requested mode, not the one the umask left.
       if (existing) fchmodSync(fd, existing.mode & 0o7777)
       fsyncSync(fd)
     } finally {
-      closeSync(fd)
+      if (fd !== -1) closeSync(fd)
     }
   } catch (error) {
+    if (error instanceof CliOutputError) throw error
     rmSync(temporary, { force: true })
     throw new CliOutputError(path, error)
   }
@@ -106,10 +126,10 @@ function publish(path: string, data: string | Uint8Array): void {
 }
 
 /** A rename keeps what the path means only for a plain file this process may
- * write, owns, and alone names. */
+ * write and that alone names it; its owner and group are checked when the
+ * replacement takes them. */
 function replaceableByRename(path: string, existing: Stats): boolean {
   if (!existing.isFile() || existing.nlink > 1) return false
-  if (typeof process.getuid === 'function' && existing.uid !== process.getuid()) return false
   try {
     accessSync(path, constants.W_OK)
   } catch {

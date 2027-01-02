@@ -51,13 +51,17 @@ Per-file commands suit one-shot and interactive work. For many diagrams, see
 Exit codes: 0 ok, 2 arg/parse/mutation error, a render the input refuses, or an output file that cannot be written (`OUTPUT_WRITE_FAILED`), 3 verify failed, 4 internal (an `INTERNAL_ERROR` render, or a verify whose errors are all `INTERNAL_ERROR`), 124 the command exceeded `--timeout` and was stopped (`RENDER_TIMEOUT`).
 
 `--output FILE` (short form `-o FILE`) writes the render or preview artifact to
-FILE. An existing FILE is replaced whole: the artifact is written beside it and
-renamed over it, so a failed write leaves the old file as it was and two runs
-writing one path each leave a complete file. A file that a rename would change
-in meaning (a hard link, another user's file, a device) is written in place. A
-write the environment refuses (missing directory, permissions, a full disk) fails
-with `OUTPUT_WRITE_FAILED`, exit 2; `--json` carries `details.path` and the
-system's `details.reason` (for example `ENOSPC`).
+FILE. An existing FILE is replaced whole: the artifact is written beside it
+and renamed over it, so a failed write leaves the old file as it was and two
+runs writing one path each leave a complete file. The
+replacement is a new file carrying the old one's owner, group and mode.
+Extended attributes and ACLs (and labels such as SELinux contexts) are not
+carried; where they matter, write to a new path or to stdout and copy the
+bytes. A file a rename would change in meaning (a hard link, a device), or
+whose owner or group the caller cannot give a new file, is written in place. A
+write the environment refuses (missing directory, permissions, a full disk)
+fails with `OUTPUT_WRITE_FAILED`, exit 2; `--json` carries `details.path` and
+the system's `details.reason` (for example `ENOSPC`).
 
 Commands that lay out a diagram (`render`, `verify`, `mutate`, `describe`,
 `preview`, `render-markdown`) stop after 120 s by default; pass `--timeout
