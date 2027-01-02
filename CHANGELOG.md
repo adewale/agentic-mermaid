@@ -833,7 +833,10 @@ read **Breaking changes** before upgrading.
   break and a space, where it refused them. Class `add_member` takes
   `+wq&#41;z`, whose reference spells no `)`. Source-map spans of a Gantt
   or Ishikawa statement run to its end: a `;` there is text (`section
-  qa#92;nbz` ended at `qa#92`).
+  qa#92;nbz` ended at `qa#92`). A Journey section's layout group contains
+  its tasks exactly: each edge is rounded once, where a title above a
+  two-line section name put a task's bottom a pixel below its section's and
+  verify reported `GROUP_BREACH`.
 
 - **Drawing is faster.** Building and writing the drawn marks costs less:
   mark fields are set directly, identity attributes are read with fixed

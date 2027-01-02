@@ -463,13 +463,23 @@ describe('journey ineffective-config lint', () => {
 })
 
 describe('journey verify + render', () => {
-  test('section containment is checked (groups healthy on a real journey)', () => {
-    // groupContainment is enabled for journey: sections project as groups
-    // with task members, so this is the regression guard that keeps it on.
-    const verify = verifyMermaid(journey())
+  // groupContainment is enabled for journey: sections project as groups
+  // with task members. A section contains its tasks exactly, its edges and
+  // theirs rounded once each (a title above a two-line section name puts
+  // the column's bottom on a half pixel).
+  test.each<[string, () => Parameters<typeof verifyMermaid>[0]]>([
+    ['a real journey', () => journey()],
+    ['a title above a two-line section', () => 'journey\n  title a\n  section a<br>b\n    t: 5: Me'],
+  ])('section containment is checked on %s', (_name, input) => {
+    const verify = verifyMermaid(input())
     expect(verify.ok).toBe(true)
     expect(verify.warnings.filter(w => w.code === 'GROUP_BREACH')).toEqual([])
     expect(verify.layout.groups.length).toBeGreaterThan(0)
+    const nodes = new Map(verify.layout.nodes.map(node => [node.id, node]))
+    for (const group of verify.layout.groups) for (const id of group.members) {
+      const node = nodes.get(id)!
+      expect([node.x >= group.x, node.y >= group.y, node.x + node.w <= group.x + group.w, node.y + node.h <= group.y + group.h]).toEqual([true, true, true, true])
+    }
   })
 
   test('verify passes on a healthy journey and serializes after the loop', () => {
