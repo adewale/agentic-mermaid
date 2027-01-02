@@ -309,6 +309,16 @@ describe('--output publication', () => {
     expect(readdirSync(dir)).toEqual([name])
   })
 
+  test('--output with several inputs is refused instead of writing nothing', () => {
+    const a = temp.file('several-a.mmd', 'flowchart TD\nA --> B\n'), b = temp.file('several-b.mmd', 'flowchart TD\nC --> D\n')
+    const dir = temp.dir('am-several-')
+    for (const flag of ['--output', '-o']) {
+      const result = capture(['render', a, b, flag, join(dir, 'out.svg')])
+      expect({ flag, code: result.code, said: result.output.includes('--output accepts exactly one input') }).toEqual({ flag, code: 2, said: true })
+    }
+    expect(readdirSync(dir)).toEqual([])
+  })
+
   // The first writer is held at its rename, after its whole artifact is in
   // a sibling. While it is held the destination must hold a complete file (the
   // old one, then the second writer's), and the sibling must exist; a write in

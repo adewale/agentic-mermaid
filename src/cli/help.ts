@@ -77,12 +77,12 @@ export const COMMAND_HELP: Record<string, string> = {
   render: `am render <file|-> [--format ${CLI_RENDER_FORMATS.join('|')}] [--output FILE] [--json]
 Render a diagram. Default is ${DEFAULT_CLI_RENDER_FORMAT.toUpperCase()}.
 ${cliRenderFormatHelpLines()}
-  --output <FILE>, -o <FILE> Write the artifact to FILE instead of stdout. An
-                    existing FILE is replaced whole by a new file with its
-                    owner, group and mode; extended attributes and ACLs are
-                    not carried (where they matter, write to a new path or to
-                    stdout). If the write fails FILE is left as it was and the
-                    error is OUTPUT_WRITE_FAILED (exit 2)
+  --output <FILE>, -o <FILE> Write the artifact to FILE instead of stdout (one
+                    input only). An existing FILE is replaced whole by a new
+                    file with its owner, group and mode; extended attributes
+                    and ACLs are not carried (where they matter, write to a new
+                    path or to stdout). If the write fails FILE is left as it
+                    was and the error is OUTPUT_WRITE_FAILED (exit 2)
   --certificates     Compute the paint certificate and include it in --json
                     receipts (default: none is computed); with --format layout,
                     also route/family certificates

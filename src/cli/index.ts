@@ -274,6 +274,9 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
     targetWidth,
   }
 
+  if (args.positional.length > 1 && flagValue(args, 'output') !== undefined && output.id !== 'png') {
+    throw new CliArgumentError('am render --output accepts exactly one input; run once per file with a distinct --output path')
+  }
   if (args.positional.length > 1 && output.id === 'png') {
     throw new CliArgumentError('am render --format png accepts exactly one input; run once per file with a distinct --output path')
   }
