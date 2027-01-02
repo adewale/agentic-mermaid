@@ -1068,6 +1068,19 @@ describe('route contracts — MFA/login regression (issue #25 acceptance criteri
     }
   })
 
+  it('mermaid-rs-renderer#29 keeps the labelled return to Forseti clear when the database blocks the centre of the circle', () => {
+    const source = fixtureSource('mermaid-rs-renderer-29.mmd')
+    const graph = parseMermaid(source)
+    const layout = layoutGraphSync(graph, { layerSpacing: 20 })
+    const back = layout.edges.findIndex(edge => edge.source === 'User' && edge.target === 'Forseti')
+    expect(back).toBeGreaterThanOrEqual(0)
+    expect(countEdgeCrossings(layout.edges, new Set([back]))).toBe(0)
+    expect(countEdgeCrossings(layout.edges)).toBeLessThanOrEqual(1)
+    expect(layout.certification?.status).toBe('passed')
+    expect(hardViolations(assessLayout(graph, layout))).toEqual([])
+    expect(renderMermaidSVG(source, { layerSpacing: 20, layoutSafety: 'strict' })).toContain('5. Enter master password and confirm sync')
+  })
+
   it('unlabeled reciprocal pairs straighten into two parallel lanes', () => {
     const pair = layoutEdges('flowchart LR\n  A --> B\n  B --> A')
     const fwd = findEdge(pair, 'A', 'B')
