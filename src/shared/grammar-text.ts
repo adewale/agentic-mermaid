@@ -16,6 +16,15 @@ function readGrammarCode(authored: string, token: string, code: string, offset: 
   return value && (NEUTRAL.has(value) || additionalEscapes.includes(value) || offset === 0 && /^[A-Za-z]$/.test(value)) ? value : token
 }
 
+/** The spelling readGrammarFieldText reads back as `character`: its entity
+ * code (`#123;`) when it reads one, a formatting-neutral character's, and
+ * otherwise its numeric reference. Pinned Mermaid reads the code as the
+ * character too, where its entity pass leaves a reference's `&` before it. */
+export function grammarCharacterSpelling(character: string): string {
+  const point = character.codePointAt(0)!
+  return NEUTRAL.has(character) ? `#${point};` : `&#${point};`
+}
+
 /** A field as written, read once: its references and its formatting-neutral
  * entity codes (readGrammarText) in one pass (readReferencesAndCodes), so no
  * character one spells is read again, and a reference that spells a line
@@ -54,19 +63,6 @@ export function writeGrammarText(value: string, reserved = '', keyword?: RegExp,
  * written as its reference. */
 export function writeGrammarAccessibilityText(value: string, reserved = ':;,%{}', lineBreaks: 'reference' | 'block' = 'reference', additionalEscapes = ''): string {
   const written = writeControlReferences(writeGrammarText(value, reserved + additionalEscapes, undefined, additionalEscapes))
-  return lineBreaks === 'block' ? written.split(/\r\n?|\n/).map(line => writeEdgeWhiteSpace(line)).join('\n')
-    : writeEdgeWhiteSpace(written.replace(/\r\n|[\r\n]/g, breaks => [...breaks].map(character => `&#${character.codePointAt(0)!};`).join('')))
-}
-
-/** Accessibility text as held (the text read) written on a directive line
- * for readGrammarFieldText to read back, changed only where that reader
- * would read it otherwise: the `&` of a reference and the `#` of an entity
- * code it holds, the first `%` of a `%%{` (a directive opener) or of a
- * `%%` that starts a line (a comment), a control, a line break in a title
- * and the white space the directive trims, each written as its reference.
- * Text holding none of these is written as it is. */
-export function writeAccessibilityText(value: string, lineBreaks: 'reference' | 'block' = 'reference'): string {
-  const written = writeControlReferences(value.replace(/&(?=(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);)|#(?=\w+;)|%(?=%\{)|(?<=^[^\S\r\n]*)%(?=%)/gm, character => `&#${character.codePointAt(0)!};`))
   return lineBreaks === 'block' ? written.split(/\r\n?|\n/).map(line => writeEdgeWhiteSpace(line)).join('\n')
     : writeEdgeWhiteSpace(written.replace(/\r\n|[\r\n]/g, breaks => [...breaks].map(character => `&#${character.codePointAt(0)!};`).join('')))
 }

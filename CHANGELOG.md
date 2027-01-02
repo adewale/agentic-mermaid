@@ -803,12 +803,21 @@ read **Breaking changes** before upgrading.
   (`accTitle: R&amp;D` is `R&D`), facts state it as held, and each writer
   spells it so it reads back the same. Before, most families held the
   authored spelling and facts wrote and re-read it. A literal `%%{` in
-  accessibility text is text, written `&#37;%{`: a Flowchart, State, Class,
+  accessibility text is text, written `#37;%{`: a Flowchart, State, Class,
   Sequence, ER, Gantt, Git Graph, Pie, Quadrant, XY Chart, Radar, Packet,
   Architecture or Requirement diagram holding one kept its source only. A C4
   diagram still does, as its writer keeps an unchanged statement as written.
   Verify reports the authored form (`accessibility_directive_text`) whether
   or not the body is typed.
+  Every writer of an `accTitle`/`accDescr` line (Treemap, Timeline and
+  Journey now use the shared one) spells what the directive's reader would
+  read as syntax in the reader's own spelling: every `%%` (`#37;%`), a `{`
+  or `}` in a description (a literal `}` closed a block early, so the
+  written source no longer drew), the start of a reference or entity code,
+  a control, and the white space it trims. A syntax character is written as
+  its entity code, which pinned Mermaid also reads as the character. Radar
+  keeps a `%%` in accessibility text in its drawing, as its facts and every
+  other family do; its SVG had cut the text there.
   A `<br>` in Radar accessibility text is text, as in every other family,
   where Radar alone drew it as a line break in the SVG `<title>`.
   A declared State name shows its references read, as one named in a

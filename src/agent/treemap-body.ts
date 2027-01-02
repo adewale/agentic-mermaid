@@ -5,10 +5,10 @@ import { parseTreemapDiagram } from '../treemap/parser.ts'
 import type { LayoutWarning, MutationError, Result, VerifyOptions } from './types.ts'
 import { ok, err } from './types.ts'
 import { labelOverflowCollector } from './body-utils.ts'
-import { accessibilityDescriptionText, accessibilityTitleText, appendAccessibilityLines } from './accessibility-envelope.ts'
+import { accessibilityDescriptionText, accessibilityTitleText, appendReadAccessibilityLines } from './accessibility-envelope.ts'
 import { hierarchyDescendants, validateHierarchy } from '../shared/hierarchy-model.ts'
 import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
-import { writeGrammarAccessibilityText, writeGrammarText } from '../shared/grammar-text.ts'
+import { writeGrammarText } from '../shared/grammar-text.ts'
 import { mermaidNumber } from '../shared/mermaid-number.ts'
 import { writeControlReferences } from '../shared/character-references.ts'
 
@@ -35,9 +35,9 @@ function treemapText(value: string, reserved: string): string {
 export function renderTreemap(body: TreemapBody): string {
   validateHierarchy(body.nodes)
   const lines = ['treemap']
-  appendAccessibilityLines(lines, {
-    ...(body.accessibilityTitle !== undefined ? { accessibilityTitle: writeGrammarAccessibilityText(body.accessibilityTitle) } : {}),
-    ...(body.accessibilityDescription !== undefined ? { accessibilityDescription: writeGrammarAccessibilityText(body.accessibilityDescription, undefined, 'block') } : {}),
+  appendReadAccessibilityLines(lines, {
+    ...(body.accessibilityTitle !== undefined ? { accessibilityTitle: body.accessibilityTitle } : {}),
+    ...(body.accessibilityDescription !== undefined ? { accessibilityDescription: body.accessibilityDescription } : {}),
   })
   if (body.title !== undefined) lines.push(`title ${treemapText(body.title, '%')}`)
   const children = new Map<string | undefined, typeof body.nodes>()

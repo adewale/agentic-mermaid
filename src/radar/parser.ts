@@ -315,14 +315,15 @@ export function parseRadarChart(lines: string[], options: RadarParseOptions = {}
 
 function readRadarChart(lines: string[], options: RadarParseOptions): RadarChart {
   // Mermaid's hidden SINGLE_LINE_COMMENT token applies after every statement,
-  // including title/accessibility free text and multiline curve blocks, but
-  // not inside a quoted label, which runs to its closing quote across line
-  // breaks. Apply that family rule first, then let the universal scanner own
-  // accessibility.
+  // including title free text and multiline curve blocks, but not inside a
+  // quoted label, which runs to its closing quote across line breaks. The
+  // universal scanner owns accessibility, whose text keeps a `%%` as every
+  // family's does (docs/project/divergences.md BUG-53); the family rule
+  // applies to the lines it leaves.
   const physical = joinQuotedTextLines(lines.join('\n').split(/\r?\n/), RADAR_QUOTED_TEXT)
-  const scanned = scanAccessibilityDirectives(physical.map(stripTrailingComment))
+  const scanned = scanAccessibilityDirectives(physical)
   requireClosedAccessibility(scanned)
-  const source = scanned.familyLines.join('\n').trimStart()
+  const source = scanned.familyLines.map(stripTrailingComment).join('\n').trimStart()
   if (!source) throw new Error('Radar chart is empty')
   const header = source.match(HEADER_RE)
   if (!header) throw new Error(`Radar chart must start with "radar-beta", got: "${source.split(/\r?\n/, 1)[0]}"`)

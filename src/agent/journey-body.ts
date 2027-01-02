@@ -26,8 +26,8 @@ import { ok, err, DEFAULT_LABEL_CHAR_CAP } from './types.ts'
 import { indexedIdAllocator, labelOverflowCollector, resolveInsertIndex, setOptionalField } from './body-utils.ts'
 import { readOr } from '../shared/statement-reader.ts'
 import { encodeMermaidEntities, toEntityMarkers } from '../shared/mermaid-entities.ts'
-import { writeGrammarAccessibilityText } from '../shared/grammar-text.ts'
 import { prepareDisplayText, resolveLabelContent, writeDisplayText, type LabelContent } from '../shared/display-text.ts'
+import { appendReadAccessibilityLines } from './accessibility-envelope.ts'
 import {
   walkJourneyLines, normalizeJourneyText, normalizeJourneyActor,
   isValidJourneyScore, journeyActorKey, JOURNEY_ACTOR_COLOR_LIMIT, type JourneyParseIssue,
@@ -38,10 +38,6 @@ import {
 export type JourneyBodyParse =
   | { ok: true; body: JourneyBody }
   | { ok: false; issue: JourneyParseIssue }
-
-function formatJourneyInline(value: string, lineBreaks: 'reference' | 'block' = 'reference'): string {
-  return writeGrammarAccessibilityText(value, ':;,%{}\\', lineBreaks)
-}
 
 function serializeJourneyLabel(value: string, content?: LabelContent): string {
   const prepared = prepareDisplayText(resolveLabelContent(value, content))
@@ -110,18 +106,10 @@ export function parseJourneyBody(lines: string[], accessibility: import('./types
 export function renderJourney(body: JourneyBody): string {
   const lines: string[] = ['journey']
   if (body.title) lines.push(`  title ${serializeJourneyLabel(body.title, body.titleContent)}`)
-  if (body.accessibilityTitle) lines.push(`  accTitle: ${formatJourneyInline(body.accessibilityTitle)}`)
-  if (body.accessibilityDescription) {
-    if (body.accessibilityDescription.includes('\n')) {
-      lines.push('  accDescr {')
-      for (const line of body.accessibilityDescription.split(/\r?\n/)) {
-        lines.push(`    ${formatJourneyInline(line, 'block')}`)
-      }
-      lines.push('  }')
-    } else {
-      lines.push(`  accDescr: ${formatJourneyInline(body.accessibilityDescription)}`)
-    }
-  }
+  appendReadAccessibilityLines(lines, {
+    ...(body.accessibilityTitle ? { accessibilityTitle: body.accessibilityTitle } : {}),
+    ...(body.accessibilityDescription ? { accessibilityDescription: body.accessibilityDescription } : {}),
+  })
   for (const section of body.sections) {
     if (section.label !== undefined) lines.push(`  section ${serializeJourneyLabel(section.label, section.labelContent)}`)
     for (const task of section.tasks) {

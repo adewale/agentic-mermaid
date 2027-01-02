@@ -46,7 +46,8 @@ source-only, with a warning and atomic refusal of typed class edits.
 
 An init-directive opener inside ordinary accessibility text is text, and
 verify warns: the typed field holds the text read once, and the writer spells
-the opener `&#37;%{`, which reads back to the same field (C4, whose writer
+the opener `#37;%{`, as it spells every `%%` and, in a description, every
+`{` and `}`, which reads back to the same field (C4, whose writer
 keeps an unchanged statement as written, keeps that source). Comment-backed
 accessibility keeps its existing JSON transport. Invalid or unusually delimited YAML wrappers can
 remain verbatim on default export; canonical wrapper mode repairs those whose
@@ -674,7 +675,7 @@ identified below; this record does not excuse them as opaque preservation.
 | State class on a `[*]` endpoint | **Keep the class silently.** | Implemented: Mermaid colours the start or end node of `[*]:::c --> A`, drops the class inside a composite, and merges every `[*]` start in a scope into one node, so `[*]:::c --> A` also colours the start of `[*] --> B`. Ours keeps the class on that transition's own endpoint (each transition draws its own start, an existing difference) and writes it back inline, the only portable spelling. A hyphenated class there has none, so that source stays opaque. |
 | State `direction XX` sharing a line | **Keep the line's statements silently.** | Implemented: Mermaid's `.*direction` lexer rule swallows the whole line, so `state X { direction LR` loses `state X {` and the later `}` becomes a state. Ours reads each statement, as for ER. |
 | BUG-50: Mindmap `%%` in node text | **Real content-loss defect; preserve the node text.** | Still open at the baseline: `a %% b` becomes `a` in our body, drawing and output; Mermaid 12.2 retains the whole text. The historical claim that the newer pin strips this is not current. This and State description loss belong to #372 comment item 5, not a new issue. |
-| BUG-53: accessibility text ends at `%%` | **Keep ours silently.** Do not truncate authored accessibility text to mimic upstream. | Pie, GitGraph and Architecture preserve `Full %% text` across our facts and output. Mermaid 12.2 truncates that value to `Full`; syntactic acceptance of our output does not mean another renderer preserves the same accessibility value. |
+| BUG-53: accessibility text ends at `%%` | **Keep ours silently.** Do not truncate authored accessibility text to mimic upstream. | Pie, GitGraph, Architecture and Radar preserve `Full %% text` across our facts and output, and every writer spells the pair `#37;%`, which Mermaid reads as the text. Mermaid 12.2 truncates that value to `Full`; syntactic acceptance of our output does not mean another renderer preserves the same accessibility value. |
 | BUG-57: Quadrant `"A" B` and `a ---> b` | **Keep ours silently.** Text surrounding a quoted fragment stays literal, and an extra dash before our `-->` delimiter stays in the left label. | This is a documented interpretation difference, not a demonstrated defect: ours reads `"A" B` and left label `a -`; both canonical outputs are accepted by 12.2, and our bodies, facts, SVG and terminal output are identical after reload. Upstream reading different label characters alone does not justify a change. |
 | BUG-59: sanitizer tags, literal Sankey/Radar, Journey `<br>` | **Keep explicit local display policies silently.** Do not copy upstream sanitizer output or require a literal/formatted policy merely for parity. | The shared display/prepared-text path is in place. Source/display codec defects remain under CONS-46/#372; break-only Journey admission is BUG-47/#367. These real defects are separate from the decision to retain our formatting policy. |
 

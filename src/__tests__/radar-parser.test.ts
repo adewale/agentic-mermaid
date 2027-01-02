@@ -88,15 +88,17 @@ describe('radar parser', () => {
     expect(compact.showLegend).toBe(false)
   })
 
-  test('matches upstream free-text and empty title/comment tokenization', () => {
+  // A title ends at a comment as upstream's does; accessibility text keeps
+  // it, as every family's does (docs/project/divergences.md BUG-53).
+  test('reads upstream free-text and empty title/comment tokenization', () => {
     const chart = parseRadarChart(lines(`radar-beta
       title Cost {USD %% reviewer note
-      accTitle: Coverage %% hidden
-      accDescr: Visible description %% hidden
+      accTitle: Coverage %% kept
+      accDescr: Visible description %% kept
       axis a
       curve x{1}`))
     expect(chart.title).toBe('Cost {USD')
-    expect(chart.accessibility).toEqual({ title: 'Coverage', description: 'Visible description' })
+    expect(chart.accessibility).toEqual({ title: 'Coverage %% kept', description: 'Visible description %% kept' })
 
     const empty = parseRadarChart(lines('radar-beta\n title\n axis a\n curve x{1}'))
     expect(empty.title).toBe('')

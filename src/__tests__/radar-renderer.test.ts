@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { renderMermaidSVG } from '../agent/index.ts'
+import { parseRegisteredMermaid, renderMermaidSVG } from '../agent/index.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { knownStyles } from '../scene/style-registry.ts'
 import { hexToOklch } from '../shared/perceptual-color.ts'
@@ -65,17 +65,20 @@ describe('radar SVG renderer', () => {
 
   // Accessibility text is read as every family reads it: a `<br>` in it is
   // text, not a line break.
-  test('Radar accessibility text drops an inline comment and keeps a <br> as text', () => {
-    const svg = renderMermaidSVG(`radar-beta
-  accTitle: Alpha<br>Beta %% hidden
+  test('Radar accessibility text keeps a %% and a <br> as text, as its facts do', () => {
+    const source = `radar-beta
+  accTitle: Alpha<br>Beta %% kept
   accDescr: First<br/>Second
-  axis a, b
+  axis a, b %% dropped
   curve x{1,2}
-  max 3`)
+  max 3`
+    const svg = renderMermaidSVG(source)
 
-    expect(svg).toContain('Alpha&lt;br&gt;Beta</title>')
+    expect(svg).toContain('Alpha&lt;br&gt;Beta %% kept</title>')
     expect(svg).toContain('First&lt;br/&gt;Second</desc>')
-    expect(svg).not.toContain('%% hidden')
+    expect(svg).not.toContain('dropped')
+    const parsed = parseRegisteredMermaid(source)
+    expect(parsed.ok && parsed.value.meta.accessibility).toEqual({ title: 'Alpha<br>Beta %% kept', descr: 'First<br/>Second' })
   })
 
   test('disambiguates semantic identities for duplicate upstream curve and axis ids', () => {

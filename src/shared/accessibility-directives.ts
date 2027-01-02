@@ -1,4 +1,5 @@
-import { writeGrammarText } from './grammar-text.ts'
+import { grammarCharacterSpelling, writeGrammarText } from './grammar-text.ts'
+import { writeControlReferences, writeEdgeWhiteSpace } from './character-references.ts'
 
 // Mermaid-universal accessibility directives — accTitle / accDescr single
 // lines and accDescr { … } blocks — belong to our shared source envelope.
@@ -42,6 +43,45 @@ export interface AccessibilityScan {
 /** Whether a line starts as one of these directives, complete or not. */
 export const ACCESSIBILITY_LINE = /^\s*acc(?:Title\s*:|Descr\s*[:{])/i
 const ACC_TITLE_RE = /^\s*accTitle\s*:\s*([^\r\n]+)$/i
+/** The delimiters of a description block, `accDescr { … }`: the reader
+ * (parseAccessibilityDirective) opens one at a `{` after `accDescr`, even
+ * after its colon, and closes it at the first `}`. */
+const BLOCK_OPEN = '{'
+const BLOCK_CLOSE = '}'
+/** Mermaid's comment marker. Its preprocessing opens a directive at `%%{`,
+ * and its Langium grammars (Pie, GitGraph, Packet, Architecture, Radar) end
+ * the text at any `%%`; Radar's reader does too. */
+const COMMENT_MARKER = '%%'
+/** What the value reader, readGrammarFieldText, reads as a reference or an
+ * entity code: the `&` or `#` that starts one. */
+const REFERENCE_START_RE = /&(?=(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);)|#(?=\w+;)/g
+/** The syntax a directive's reader reads in its value, by form: the
+ * characters whose first is written as its spelling, so none is read. */
+const VALUE_SYNTAX: Readonly<Record<'title' | 'description', readonly string[]>> = {
+  title: [COMMENT_MARKER],
+  description: [COMMENT_MARKER, BLOCK_OPEN, BLOCK_CLOSE],
+}
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Accessibility text as held (the text read) written as a directive's
+ * value, for the reader to read back as it: a title on its `accTitle:` line,
+ * a description on its `accDescr:` line or the lines of its block. What the
+ * reader would read otherwise is written as the reader's spelling of it
+ * (grammarCharacterSpelling): the start of a
+ * reference or entity code, the syntax of the form (VALUE_SYNTAX), a
+ * control, a title's line break, and the white space the reader trims (at
+ * the value's ends, and at each description line's). */
+export function writeAccessibilityText(value: string, form: 'title' | 'description'): string {
+  let written = value.replace(REFERENCE_START_RE, grammarCharacterSpelling)
+  // Each character that starts the syntax (each `%` before a `%`), so no
+  // run of them spells it.
+  for (const syntax of VALUE_SYNTAX[form]) written = written.replace(new RegExp(`${escapeRegExp(syntax[0]!)}(?=${escapeRegExp(syntax.slice(1))})`, 'g'), grammarCharacterSpelling)
+  // A raw `&` before a code's `#` would be read with it as a reference.
+  written = writeControlReferences(written.replace(/&(?=#)/g, grammarCharacterSpelling))
+  if (form === 'title') return writeEdgeWhiteSpace(written.replace(/\r\n|[\r\n]/g, breaks => [...breaks].map(grammarCharacterSpelling).join('')))
+  written = written.replace(/^\s+|\s+$/g, run => [...run].map(grammarCharacterSpelling).join(''))
+  return written.split(/\r\n?|\n/).map(line => writeEdgeWhiteSpace(line)).join('\n')
+}
 const ACC_DESCR_PREFIX_RE = /^\s*accDescr(?=\s|:|\{)/i
 /**
  * Parse one universal accessibility directive. `null` means the line is not
@@ -72,14 +112,14 @@ export function parseAccessibilityDirective(
     let description = line.slice(descriptionPrefix[0].length).trimStart()
     const colon = description.startsWith(':')
     if (colon) description = description.slice(1).trimStart()
-    if (!description.startsWith('{')) {
+    if (!description.startsWith(BLOCK_OPEN)) {
       const value = description.trim()
       return colon && value ? { title: false, form: 'inline', value, endIndex: startIndex } : null
     }
     const parts: string[] = []
     for (let index = startIndex; index < lines.length; index++) {
       const content = index === startIndex ? description.slice(1) : lines[index]!
-      const closing = content.indexOf('}')
+      const closing = content.indexOf(BLOCK_CLOSE)
       if (closing < 0) {
         parts.push(content.trim())
         continue
@@ -88,7 +128,7 @@ export function parseAccessibilityDirective(
       parts.push(beforeClosing)
       // The block holds no `}`, so the physical line's first one closes it.
       const physical = lines[index]!
-      const after = physical.slice(physical.indexOf('}') + 1)
+      const after = physical.slice(physical.indexOf(BLOCK_CLOSE) + 1)
       const suffix = after.trim()
       const indent = physical.match(/^\s*/)?.[0] ?? ''
       return {

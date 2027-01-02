@@ -24,7 +24,7 @@ import { indexedIdAllocator, resolveInsertIndex, setOptionalField } from './body
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { sourceLineStarts } from '../shared/source-spans.ts'
 import { applySourceEdits, sameSourceMeaning, type SourceEdit } from './source-mutation.ts'
-import { writeGrammarAccessibilityText } from '../shared/grammar-text.ts'
+import { appendReadAccessibilityLines } from './accessibility-envelope.ts'
 
 // ---- Parser -----------------------------------------------------------------
 
@@ -100,18 +100,10 @@ export function timelineUnsupportedSyntaxWarnings(canonicalSource: string): Layo
 function renderTimelineUnchecked(body: TimelineBody): string {
   const lines: string[] = [body.direction ? `timeline ${body.direction}` : 'timeline']
   if (body.title) lines.push(`  title ${writeTimelineText(body.title, 'title')}`)
-  if (body.accessibilityTitle) lines.push(`  accTitle: ${writeGrammarAccessibilityText(body.accessibilityTitle)}`)
-  if (body.accessibilityDescription) {
-    if (body.accessibilityDescription.includes('\n')) {
-      lines.push('  accDescr {')
-      for (const line of body.accessibilityDescription.split(/\r?\n/)) {
-        lines.push(line ? `    ${writeGrammarAccessibilityText(line, undefined, 'block')}` : '')
-      }
-      lines.push('  }')
-    } else {
-      lines.push(`  accDescr: ${writeGrammarAccessibilityText(body.accessibilityDescription)}`)
-    }
-  }
+  appendReadAccessibilityLines(lines, {
+    ...(body.accessibilityTitle ? { accessibilityTitle: body.accessibilityTitle } : {}),
+    ...(body.accessibilityDescription ? { accessibilityDescription: body.accessibilityDescription } : {}),
+  })
   for (const section of body.sections) {
     if (section.label !== undefined) lines.push(`  section ${writeTimelineText(section.label, 'section')}`)
     for (const period of section.periods) {
@@ -358,8 +350,9 @@ function timelineSourceEdits(input: TimelineBody, next: TimelineBody, op: Timeli
       }
       const value = isTitle ? next.accessibilityTitle : next.accessibilityDescription
       if (value !== undefined) {
-        const text = isTitle ? `  accTitle: ${writeGrammarAccessibilityText(value)}`
-          : value.includes('\n') ? `  accDescr {\n${value.split('\n').map(line => line ? `    ${writeGrammarAccessibilityText(line, undefined, 'block')}` : '').join('\n')}\n  }` : `  accDescr: ${writeGrammarAccessibilityText(value)}`
+        const written: string[] = []
+        appendReadAccessibilityLines(written, isTitle ? { accessibilityTitle: value } : { accessibilityDescription: value })
+        const text = written.join('\n')
         if (last !== undefined) replace(last, text)
         else appendAt(1, text)
       }

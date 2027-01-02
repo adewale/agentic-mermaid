@@ -1,8 +1,8 @@
-import { appendGrammarAccessibilityLines, parseAccessibilityDirective, scanAccessibilityDirectives, statementEndAt } from '../shared/accessibility-directives.ts'
+import { appendGrammarAccessibilityLines, parseAccessibilityDirective, scanAccessibilityDirectives, statementEndAt, writeAccessibilityText } from '../shared/accessibility-directives.ts'
 import type { Accessibility, DiagramBody, FamilyParsedBody, ValidDiagramMeta } from './types.ts'
 import type { FamilyOperations } from './family-registry.ts'
 import { familyDirectiveEnds } from '../shared/accessibility-colon.ts'
-import { readAuthoredGrammarAccessibility, writeAccessibilityText } from '../shared/grammar-text.ts'
+import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { getInstalledFamilyDescriptor, installedFamilyStatementEnds } from '../shared/family-router.ts'
 
 export class AccessibilityTextError extends Error {}
@@ -14,7 +14,7 @@ export function accessibilitySerializationProblem(source: string, family?: Pick<
   if (!source.includes('%%{')) return undefined
   const lines = source.split(/\r?\n/)
   const value = scanAccessibilityDirectives(lines, familyDirectiveEnds(family, lines)).accessibility
-  return [value.title, value.descr].some(text => text?.includes('%%{')) ? 'Accessibility text contains a literal init-directive opener, which pinned Mermaid\'s preprocessing can read as a directive. It is read here as text; a portable source spells it `&#37;%{`.' : undefined
+  return [value.title, value.descr].some(text => text?.includes('%%{')) ? 'Accessibility text contains a literal init-directive opener, which pinned Mermaid\'s preprocessing can read as a directive. It is read here as text; a portable source spells it `#37;%{`.' : undefined
 }
 
 /** JSON-comment fields have no physical-line grammar restriction. */
@@ -68,8 +68,8 @@ export function normalizeBodyAccessibility<T extends DiagramBody>(body: T, retai
  * written as directive lines that read back as it (writeAccessibilityText). */
 export function appendReadAccessibilityLines(lines: string[], value: { accessibilityTitle?: string; accessibilityDescription?: string }): void {
   appendAccessibilityLines(lines, {
-    ...(value.accessibilityTitle !== undefined ? { accessibilityTitle: value.accessibilityTitle.trim() ? writeAccessibilityText(value.accessibilityTitle) : value.accessibilityTitle } : {}),
-    ...(value.accessibilityDescription !== undefined ? { accessibilityDescription: value.accessibilityDescription.trim() ? writeAccessibilityText(value.accessibilityDescription, 'block') : value.accessibilityDescription } : {}),
+    ...(value.accessibilityTitle !== undefined ? { accessibilityTitle: value.accessibilityTitle.trim() ? writeAccessibilityText(value.accessibilityTitle, 'title') : value.accessibilityTitle } : {}),
+    ...(value.accessibilityDescription !== undefined ? { accessibilityDescription: value.accessibilityDescription.trim() ? writeAccessibilityText(value.accessibilityDescription, 'description') : value.accessibilityDescription } : {}),
   })
 }
 

@@ -19,6 +19,8 @@ import { synthesizeFromGraph } from '../agent/index.ts'
 import { parseMindmap } from '../mindmap/parser.ts'
 import { decodeXML } from 'entities'
 import { serializeMermaid } from '../agent/serialize.ts'
+import { attachAccessibilityToBody } from '../agent/accessibility-envelope.ts'
+import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
 
 test('successful accessibility edits close through body, metadata and source without creating statements', () => {
   const parsed = parseMermaid('packet\n0-7: "Payload"')
@@ -557,4 +559,59 @@ test('an enclosing init scalar owns Agentic-metadata-looking text even after a l
     expect(decodeXML(renderMermaidSVG(source))).toContain('A&B')
     expect(renderMermaidSVG(source)).not.toContain('A\\u0026B')
   }
+})
+
+// Accessibility text written by any family's writer reads back as it, and
+// pinned Mermaid reads the written source: each character the directive's
+// reader would read as syntax in its position (a `}` or `{` in a
+// description, a `%%` anywhere, a reference's `&`, the white space it trims)
+// is written as its reference.
+describe('generated accessibility text survives every writer', () => {
+  const FORMS = [
+    'flowchart LR\n  A', 'stateDiagram-v2\n  A', 'pie\n  "a": 1', 'architecture-beta\n  service a(server)[A]',
+    'radar-beta\n  axis a, b, c\n  curve c{1,2,3}', 'classDiagram\n  class A', 'sequenceDiagram\n  A->>B: x',
+    'erDiagram\n  A ||--o{ B : r', 'gantt\n  section s\n    t :a, 2024-01-01, 1d', 'gitGraph\n  commit',
+    'quadrantChart\n  A: [0.3, 0.4]', 'xychart-beta\n  bar [1]', 'requirementDiagram\n  requirement r {\n  id: 1\n  }',
+    'C4Context\n  Person(a, "A")', 'packet-beta\n  0-7: "a"', 'kanban\n  a[x]', 'treemap-beta\n  "a": 1', 'sankey-beta\n  a,b,1',
+    'block-beta\n  a', 'ishikawa-beta\n  P\n    c', 'mindmap\n  root', 'timeline\n  2020 : x', 'journey\n  section s\n    t: 5: Me',
+  ]
+  const PIECES = ['a', 'b', ' ', '\t', '%', '%%', '%%{', '{', '}', '&', '&amp;', '&#123;', '#59;', '#', ';', '<br>', '\\n', 'é']
+  const text = (lineBreaks: boolean) => fc.array(fc.constantFrom(...PIECES, ...(lineBreaks ? ['\n'] : [])), { minLength: 1, maxLength: 12 })
+    .map(parts => parts.join('')).filter(value => value.trim() !== '')
+  const written = (form: string, title: string, descr: string): string => {
+    const parsed = parseMermaid(form)
+    if (!parsed.ok || parsed.value.body.kind === 'opaque' || parsed.value.body.kind === 'extension' || parsed.value.body.kind === 'preserved') throw new Error(`Expected a typed ${form}`)
+    const accessibility = { title, descr }
+    // C4 writes the statements it read; one created with no statements
+    // (as createMermaid makes it) writes its fields canonically.
+    if (parsed.value.body.kind === 'c4') parsed.value.body.statements = []
+    attachAccessibilityToBody(parsed.value.body, accessibility)
+    return serializeMermaid({ ...parsed.value, meta: { ...parsed.value.meta, accessibility } })
+  }
+
+  test.each(FORMS)('%s reads back what it writes', form => {
+    fc.assert(fc.property(text(true), text(true), (title, descr) => {
+      const reread = parseMermaid(written(form, title, descr))
+      expect(reread.ok && reread.value.body.kind !== 'opaque' && reread.value.meta.accessibility).toEqual({ title, descr })
+    }), fcParameters({ numRuns: 40, examples: [['a &#123;x&#125; b', 'use {id} here\ntwo'], ['50%% off', 'x %%{y\n%% z']] }))
+  })
+
+  test('pinned Mermaid reads what every writer writes, and its syntax characters as text', async () => {
+    const upstream = startUpstreamMermaid()
+    try {
+      const examples: Array<[string, string]> = [['50%% off', 'use {id} here\ntwo'], ['a&{b} &#35;', 'x %%{y}\n&amp; #59;']]
+      const cases = [...fc.sample(fc.tuple(text(false), text(true)), { numRuns: 4, seed: 118 }), ...examples]
+      for (const form of FORMS) for (const [title, descr] of cases) {
+        const source = written(form, title, descr)
+        expect(await upstream.publicAccepts(source), source).toBe(true)
+        // Mermaid's C4 database does not report the directives it reads.
+        if (!examples.some(example => example[0] === title) || form.startsWith('C4')) continue
+        const read = await upstream.project(source, diagram => [diagram.db.getAccTitle?.(), diagram.db.getAccDescription?.()] as Array<string | undefined>)
+        if (!read.ok) throw new Error(read.error)
+        const [readTitle, readDescr] = read.value.map(value => value && projectEntityMarkers(value).split('\n').map(line => line.trim()).join('\n'))
+        if (readTitle) expect(readTitle, source).toBe(title)
+        if (readDescr) expect(readDescr, source).toBe(descr)
+      }
+    } finally { upstream.close() }
+  })
 })
