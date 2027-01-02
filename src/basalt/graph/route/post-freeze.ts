@@ -62,7 +62,7 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
       setClaim(at, claim) { if (claim === undefined) producer.clearRouteCertificate(at); else producer.setRouteCertificate(at, claim) },
     }, edge, saved, source, target)
   }
-  const settle = (edge: number) => seatCaptionGeometry(caption, edge, input.style)
+  const settle = (edge: number, preferred?: Point) => seatCaptionGeometry(caption, edge, input.style, preferred)
   {
     // Only routes and anchors change in the obstacle pass. Its probes
     // borrow one set of node frames, even across a rejected route. The
@@ -109,14 +109,14 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
       clearNodes: (route, near, except) => routeClearOfNodes(route, near.map(shape), except),
       ownBorder: (route, source, target) => runsAlongOwnBorder(route, source === undefined ? undefined : shape(source), target === undefined ? undefined : shape(target)),
       hook: (edge, end) => terminalHookLength(input.style, metadata(edge), end),
-      captionTrial(edge, route) { const trial = copy(edge, { points: route, labelPosition: calculatePathMidpoint(route) }); return rest => conflicts([trial, ...rest], nodes, TRIAL_ROUTE).labelLabel },
+      captionTrial(edge, route, preferred) { const trial = copy(edge, { points: route, labelPosition: preferred ?? calculatePathMidpoint(route) }); return rest => conflicts([trial, ...rest], nodes, TRIAL_ROUTE).labelLabel },
       approachTrial(edge, route) { const trial = copy(edge, { points: route }); return (source, target) => invalidEndpointApproaches({ points: points(trial) }, source === undefined ? undefined : shape(source), target === undefined ? undefined : shape(target)) },
       pill(edge) { return labelRectangle({ ...captionMetadata(edge), labelPosition: label(edge) ?? calculatePathMidpoint(points(edge)) }, input.style) },
       pairCrossings: (edge, route, other) => countEdgeCrossings([{ ...metadata(edge), points: [...route] }, { ...metadata(other), points: points(other) }]),
       captionFindingsTrial(edge, route) { const moved = copy(edge, { points: route, label: undefined, labelPosition: undefined }); return rest => conflicts([moved, ...rest], [], TRIAL_ROUTE).total },
       farFaults: (edge, first, last, far) => invalidEndpointApproaches({ points: [first, last] }, undefined, shape(far)) + steepArrivals({ ...metadata(edge), points: [first, last] }, undefined, shape(far)),
       moved(kind) { endpointRepairMoves[kind]++ },
-      publish(edge, route, source, target) { const at = owner(edge), saved = input.edges[at]!.presentation.routeCertificate; producer.setRoute(at, route); recertify(at, saved, source, target); settle(at) },
+      publish(edge, route, source, target, preferred) { const at = owner(edge), saved = input.edges[at]!.presentation.routeCertificate; producer.setRoute(at, route); recertify(at, saved, source, target); settle(at, preferred) },
     })
     if (state.setup.sketch) reserveSketchClearance(state, state.setup.sketch,
       () => measureLabelGeometryConflicts(caption, input.style),
