@@ -79,7 +79,11 @@ reproduce.
 
 The Mermaid syntax references under
 `skills/agentic-mermaid-diagram-workflow/references/upstream/` are copied from
-Mermaid 12.2.0, source commit `1fb7869866dd619168d840291c9c54b4f129758b`.
+Mermaid 12.2.0, source commit `1fb7869866dd619168d840291c9c54b4f129758b`. Links
+to files that do not ship beside them are pinned to that commit on GitHub: a
+docs-site route to the docs page it is built from, and a generated schema page
+to the configuration schema (`scripts/docs/pin-upstream-syntax-links.ts`); the
+text is otherwise unchanged.
 
 - Source: <https://github.com/mermaid-js/mermaid/tree/1fb7869866dd619168d840291c9c54b4f129758b/docs/syntax>
 - Copyright: © 2014–2022 Knut Sveidqvist
@@ -124,3 +128,12 @@ control; the product backend calls the same core native SVG API directly.
 Event Modeling tests and syntax investigation use the pinned Mermaid reference
 identified above. Its layout, text measurement and drawing implementation are
 Agentic Mermaid's.
+
+## YAML reader in the Node package
+
+`dist/mermaid-yaml-runtime.cjs` bundles the ESM build of the `yaml`
+dependency, so a Node bundle of the package carries its YAML reader.
+
+- Source: <https://github.com/eemeli/yaml>
+- Copyright: Eemeli Aro
+- License: **ISC**, reproduced in the installed `yaml` dependency's `LICENSE`.

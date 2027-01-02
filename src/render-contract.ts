@@ -1592,6 +1592,11 @@ function executionCapabilityError(
     return new RenderCapabilityError(`Family "${family.id}" does not support styled rendering (no SceneGraph lowering registered). Render without the style option, or register a lowerScene hook for the family.${suffix}`, output, family, decision)
   }
   if (mode === 'scene' && family.layout && family.lowerScene && !backend) {
+    // The first-party sketch backends load with every entry but the focused
+    // `agentic-mermaid/svg`, which leaves them to an opt-in import.
+    if (appearance.styled && (appearance.inferredBackend === 'rough' || appearance.inferredBackend === 'hybrid')) {
+      return new RenderCapabilityError(`Style "${appearance.style?.name ?? '(inline)'}" draws with the built-in "${appearance.inferredBackend}" sketch backend, which is not loaded: import 'agentic-mermaid/svg/styles' beside 'agentic-mermaid/svg' (or use the root or agent entry).`, output, family, decision)
+    }
     return new RenderCapabilityError(appearance.styled
       ? `Style "${appearance.style?.name ?? '(inline)'}" requires an unavailable SceneGraph backend${suffix}`
       : `Default SceneGraph backend is not registered${suffix}`, output, family, decision)

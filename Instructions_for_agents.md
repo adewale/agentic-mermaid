@@ -165,7 +165,7 @@ On opaque bodies, source-preserving mode accepts only Class
 `add_member`/`remove_member` and Flowchart `set_label`/`rename_node`; the body
 remains opaque and its portability warning remains, and ambiguous ownership
 refuses atomically. Read the
-[mutation policy](https://agentic-mermaid.dev/docs/agent-mutation-policy/) for
+[mutation policy](https://github.com/adewale/agentic-mermaid/blob/78dc5748747a2edad6675e96896144525a37ed7a/docs/agent-mutation-policy.md) for
 operation limits before choosing this path.
 
 ## Render and inspect
@@ -216,6 +216,6 @@ If no Agentic Mermaid channel is available, return the best source and say
 secondary parser checks as secondary; never invent an Agentic Mermaid result.
 Do not modify project files unless the user asked for file changes.
 
-For task recipes, read the [editing cookbook](https://agentic-mermaid.dev/docs/agent-api-cookbook/).
+For task recipes, read the [editing cookbook](https://github.com/adewale/agentic-mermaid/blob/78dc5748747a2edad6675e96896144525a37ed7a/docs/agent-api-cookbook.md).
 Use local package declarations and discovery over newer online examples when
 working with an older installed version.

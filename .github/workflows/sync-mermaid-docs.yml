@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/sync-mermaid-docs.yml"
       - "docs/project/upstream-mermaid-policy.json"
+      - "scripts/docs/pin-upstream-syntax-links.ts"
       - "skills/agentic-mermaid-diagram-workflow/references/upstream/**"
   schedule:
     - cron: "0 0 * * 0"
@@ -17,6 +18,10 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+          no-cache: true
       - name: Read the reviewed upstream pin
         id: pin
         run: |
@@ -43,7 +48,9 @@ jobs:
           expected="skills/agentic-mermaid-diagram-workflow/references/upstream"
           harvested="$(mktemp -d)"
           find mermaid-upstream/docs/syntax -maxdepth 1 -type f -name '*.md' -exec cp {} "$harvested/" \;
+          # The shipped copies pin links that point outside the package.
+          bun scripts/docs/pin-upstream-syntax-links.ts "$harvested"
           diff -ru "$expected" "$harvested"
 
           echo "Pinned syntax references are current at $actual"
-          echo "Upgrades must update the reviewed policy and syntax references together, then verify the owning parser/corpus tests."
+          echo "Upgrades must update the reviewed policy and syntax references together (copy, then run scripts/docs/pin-upstream-syntax-links.ts), then verify the owning parser/corpus tests."
