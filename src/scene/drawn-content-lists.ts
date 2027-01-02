@@ -10,6 +10,7 @@ import type { PreparedDisplayText } from '../shared/display-text-reading.ts'
 import { type LabelContent, resolveLabelContent } from '../shared/display-text.ts'
 import { gitBranchIds } from '../gitgraph/branch-ids.ts'
 import { noteSceneIds } from '../sequence/note-ids.ts'
+import { radarCurveDrawn } from '../radar/types.ts'
 import { type PixelTextBlock, pixelTextLine } from '../shared/prepared-text.ts'
 import type { DrawnContentItem, DrawnContentList, DrawnContentRelation, DrawnText } from './drawn-content.ts'
 
@@ -243,11 +244,11 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
     marks: { bar: model.bars.length, series: model.lines.filter(line => line.points.length >= 2).length },
   }),
   radar: (model: Readonly<{
-    title?: Readonly<{ block: Block }>; axes: readonly Readonly<{ block: Block }>[]; curves: readonly unknown[]; tickLabels: readonly Readonly<{ block: Block }>[]; legend: readonly Readonly<{ block: Block }>[]
+    title?: Readonly<{ block: Block }>; axes: readonly Readonly<{ block: Block }>[]; curves: readonly Parameters<typeof radarCurveDrawn>[0][]; tickLabels: readonly Readonly<{ block: Block }>[]; legend: readonly Readonly<{ block: Block }>[]
   }>) => ({
     items: [], relations: [],
     texts: blocks(model.title?.block, ...model.tickLabels.map(tick => tick.block), ...model.axes.map(axis => axis.block), ...model.legend.map(entry => entry.block)),
-    marks: { 'pie-slice': model.curves.length },
+    marks: { 'pie-slice': model.curves.filter(radarCurveDrawn).length },
   }),
   timeline: (model: Readonly<{
     title?: Readonly<{ block: Block }>

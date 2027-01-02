@@ -126,6 +126,13 @@ export interface PositionedRadarCurve {
 }
 
 /** Ring value label (Agentic extension; hidden by `tickLabels: false`). */
+/** Whether a curve's area and vertex dots are drawn: one value per axis, as
+ * Mermaid draws it (a curve with another count keeps its legend entry). The
+ * painter and the drawing's content list read this one decision. */
+export function radarCurveDrawn(curve: Pick<PositionedRadarCurve, 'arityMismatch' | 'vertices'>): boolean {
+  return !curve.arityMismatch && curve.vertices.length > 0
+}
+
 export interface PositionedRadarTickLabel {
   text: string
   x: number

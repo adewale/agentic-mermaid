@@ -401,6 +401,15 @@ export function radarUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
       })
     }
   }
+  // A curve without one value per axis is not drawn (radarCurveDrawn), as in
+  // Mermaid; its legend entry stays.
+  for (const curve of chart.curves) {
+    if (curve.values.length === chart.axes.length) continue
+    warnings.push({
+      code: 'UNSUPPORTED_SYNTAX', syntax: 'radar_curve_value_count', node: curve.id,
+      message: `Radar curve "${curve.id}" has ${curve.values.length} ${curve.values.length === 1 ? 'value' : 'values'} for ${chart.axes.length} ${chart.axes.length === 1 ? 'axis' : 'axes'}, so its area and points are not drawn (its legend entry stays), as in Mermaid. Give it one value per axis.`,
+    })
+  }
   return warnings.concat(statementAccessibilityConflicts(chart.statementAccessibility ?? {}, source.accessibility).map(directive => ({
     code: 'UNSUPPORTED_SYNTAX',
     syntax: 'radar_accessibility_order',

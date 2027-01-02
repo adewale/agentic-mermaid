@@ -1,5 +1,5 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
-import type { PositionedRadarChart } from './types.ts'
+import { radarCurveDrawn, type PositionedRadarChart } from './types.ts'
 import type { RenderContext } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs } from '../theme.ts'
@@ -160,7 +160,7 @@ export function lowerRadarDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   // them). Drawn back-to-front in source order; a value-count mismatch draws
   // nothing but still legends (upstream parity).
   for (const [curveIndex, curve] of chart.curves.entries()) {
-    if (curve.arityMismatch || curve.vertices.length === 0) continue
+    if (!radarCurveDrawn(curve)) continue
     const identity = curveIdentities[curveIndex]!
     const channels = { category: curve.label }
     const roleStyle = resolveRoleStyle(resolved.styleFace, 'pie-slice', channels, { includeFallback: false })
@@ -186,7 +186,7 @@ export function lowerRadarDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
 
   // Vertex dots on top of the areas.
   for (const [curveIndex, curve] of chart.curves.entries()) {
-    if (curve.arityMismatch) continue
+    if (!radarCurveDrawn(curve)) continue
     const identity = curveIdentities[curveIndex]!
     const channels = { category: curve.label }
     const roleStyle = resolveRoleStyle(resolved.styleFace, 'point', channels, { includeFallback: false })

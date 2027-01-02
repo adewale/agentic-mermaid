@@ -181,6 +181,17 @@ describe('radar agent surface', () => {
     expect(mutate(parsed, { kind: 'set_title', title: 'Changed' }).ok).toBe(false)
   })
 
+  // A curve without one value per axis is not drawn, as in Mermaid: the
+  // drawing is not refused for it, and verify names the curve.
+  test.each([
+    ['more values than axes', 'radar-beta\n  axis a, b\n  curve k{1, 2, 3}'],
+    ['no axis line', 'radar-beta\n  curve k{1, 2, 3}'],
+    ['an axis label holding a comma', 'radar-beta\n  axis a["x, y"], b\n  curve k{1, 2, 3}\n  curve j{1, 2}'],
+  ])('a curve with %s is left out of the drawing and reported', (_name, source) => {
+    for (const style of [undefined, 'hand-drawn']) expect(renderMermaidSVG(source, style ? { style } : {})).toContain('radar-legend')
+    expect(verifyMermaid(source).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'radar_curve_value_count', node: 'k' }))
+  })
+
   test('portable ID neighbours keep structured identity through editing and pinned reload', async () => {
     const diagram = radar('radar-beta\naxis a1, _1, axis1, ticks1, Title, True\ncurve sample{1, 2, 3, 4, 5, 6}')
     const changed = expectOk(mutate(diagram, { kind: 'rename_curve', from: 'sample', to: 'Curve1' }))
