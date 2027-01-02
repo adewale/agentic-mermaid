@@ -1,3 +1,5 @@
+import { noteSceneIds } from './note-ids.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
 import { noteOutline } from '../note-outline.ts'
 import type { PositionedSequenceDiagram, PositionedActor, Lifeline, PositionedMessage, Activation, PositionedBlock, PositionedBlockHeader, PositionedNote, PositionedBoxGroup, LifelineCross, SequenceBounds } from './types.ts'
@@ -116,7 +118,7 @@ export function lowerSequenceDrawing<T>(
   const inkAt = surfaceInk(diagram.boxes, backgroundOrder, style, colors)
 
   // The diagram's title, in the band layout reserved above the participants.
-  if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style)))
+  if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style, generatedIds(diagram.actors.map(actor => actor.id)))))
 
   // 0. Box group frames (behind everything, including block backgrounds)
   const boxOccurrence = new Map<string, number>()
@@ -519,16 +521,6 @@ function noteFill(style: ResolvedRenderStyle): string { return style.nodeFillCol
  * only its own actor's lifeline and the bars painted before it (`order`). */
 interface Cover { key: string; actorId?: string; order: number; x: number; y: number; right: number; bottom: number; inset: number }
 
-/** Each note's Scene id, in paint order. */
-function noteSceneIds(notes: readonly PositionedNote[]): string[] {
-  const occurrence = new Map<string, number>()
-  return notes.map(note => {
-    const noteKey = `${(note.actors ?? []).join(',')}@${note.position ?? 'over'}`
-    const k = occurrence.get(noteKey) ?? 0
-    occurrence.set(noteKey, k + 1)
-    return note.id ?? `note:${noteKey}#${k}`
-  })
-}
 
 /**
  * Render a lifeline (dashed vertical line from actor to bottom).

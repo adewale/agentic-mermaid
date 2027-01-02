@@ -1,4 +1,5 @@
 import { type DrawingFactory, type DrawingDocument, sceneLowering } from '../scene/drawing.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields, resolveRenderStyle, FLOWCHART_STYLE_DEFAULTS } from '../styles.ts'
 import type { RenderContext } from '../types.ts'
@@ -14,7 +15,7 @@ export function lowerVennDrawing<T>(marks: DrawingFactory<T>, { positioned: char
     children.push(part)
     subjects.set(id, children)
   }
-  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style)))
+  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style, generatedIds([...chart.circles, ...chart.regions, ...chart.labels].map(item => item.id)))))
   for (const circle of chart.circles) {
     const paint = authored([circle.id])
     append(

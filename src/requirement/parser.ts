@@ -8,6 +8,7 @@ import { markCharacterReferences, projectCharacterReferenceMarkers } from '../sh
 import { T, TOKEN_NAMES } from './tokens.ts'
 import type { Requirement, RequirementBody, RequirementElement } from './types.ts'
 import { checkedAuthoredTextStyle, mergeStyleProps, parseStyleProps } from '../shared/style-props.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 
 // What the keyword tokens stand for, from REQUIREMENT to TRACES in token order.
 const VALUES: readonly string[] = [
@@ -66,12 +67,14 @@ export function readRequirementDiagram(input: string | string[], onStyle?: (dire
     return props
   }
   const styles = new Map([...db.applied].map(([card, lists]) => [card, mergeStyleProps(...lists.map(record))]))
+  const relationId = generatedIds([...db.requirements.keys(), ...db.elements.keys()])
   return { styles, body: {
     kind: 'requirement',
     direction: db.direction as RequirementBody['direction'],
     requirements: [...db.requirements.values()],
     elements: [...db.elements.values()],
-    relations: db.relations.map((r, i) => ({ ...r, id: `relation-${i + 1}` })),
+    // A relation's generated id stays clear of the authored names.
+    relations: db.relations.map((r, i) => ({ ...r, id: relationId(`relation-${i + 1}`, ['relation', i]) })),
     classDefs: [...db.classes.values()],
     title: db.title,
     accessibilityTitle: db.accTitle,

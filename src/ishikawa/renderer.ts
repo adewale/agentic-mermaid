@@ -1,4 +1,5 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import type { PositionedIshikawa } from './types.ts'
 import type { RenderContext } from '../types.ts'
 import type { SceneNode } from '../scene/ir.ts'
@@ -15,7 +16,7 @@ export function lowerIshikawaDrawing<T>(marks: DrawingFactory<T>, { positioned: 
   const marker = style.edgeStrokeColor ? { ...arrow, paint: { ...arrow.paint, fill: style.edgeStrokeColor } } : arrow
   const parts: T[] = [drawingDocumentOpen(marks, diagram, colors, resolved.renderOptions.transparent ?? false)]
   parts.push(marks.definitions({ id: 'defs', markerResources: [marker] }, `<defs>${serializeMarkerResources([marker])}</defs>`))
-  if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style)))
+  if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style, generatedIds(diagram.nodes.map(node => node.node.id)))))
   const effect = diagram.nodes.find(item => item.depth === 0)
   if (diagram.spine.length)
     parts.push(

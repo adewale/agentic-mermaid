@@ -359,10 +359,11 @@ export function positionDiagramTitle(band: DiagramTitleBand, width: number, top:
   return { text: band.text, x: width / 2, y: top + (band.height - DIAGRAM_TITLE_GAP) / 2, ...(band.block ? { block: band.block } : {}) }
 }
 
-export function diagramTitleFields(title: PositionedDiagramTitle, style: ResolvedRenderStyle): Parameters<typeof marks.text>[0] {
+export function diagramTitleFields(title: PositionedDiagramTitle, style: ResolvedRenderStyle, part: (preferred: string) => string): Parameters<typeof marks.text>[0] {
   const fill = style.groupTextColor ?? 'var(--_text)'
   return {
-    id: 'diagram-title', role: 'title', text: title.text, block: title.block, x: title.x, y: title.y,
+    // `part` allocates the id beside the family's authored names, which keep theirs.
+    id: part('diagram-title'), role: 'title', text: title.text, block: title.block, x: title.x, y: title.y,
     fontSize: DIAGRAM_TITLE_FONT_SIZE, fontWeight: DIAGRAM_TITLE_FONT_WEIGHT, letterSpacing: style.groupLetterSpacing,
     anchor: 'middle', paint: { fill }, attributes: { className: 'diagram-title' },
   }

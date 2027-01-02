@@ -37,7 +37,7 @@ function sceneMarks<T>(marks: DrawingFactory<T>): BasaltMarks<T> {
     graphMarkerDefinitions: ({ markerResources, colors }) => graphMarkerDefinitions(marks, markerResources, colors),
     graphNodeGroup: r => marks.group({ id: r.id, role: r.role, close: '</g>', children: [...r.children], channels: r.channels, open: nodeGroupTag(r, undefined, sceneAttribute) }),
     graphSubgraphGroup: r => marks.group({ id: r.id, role: 'group', close: '</g>', children: [...r.children], open: subgraphGroupTag(r, undefined, sceneAttribute) }),
-    graphEdgeLabelGroup: r => marks.group({ id: r.id, role: 'edge-label', close: '</g>', children: [...r.children], open: edgeLabelGroupTag(r, sceneAttribute) }),
+    graphEdgeLabelGroup: r => marks.group({ id: r.id, role: 'edge-label', owner: { id: r.connectorId, role: 'edge' }, close: '</g>', children: [...r.children], open: edgeLabelGroupTag(r, sceneAttribute) }),
     graphHeaderBand: r => band(marks, r),
     graphStateNoteGroup: r => marks.group({ id: r.id, role: 'note', close: '</g>', children: [...r.children], open: stateNoteGroupTag(r, undefined, sceneAttribute) }),
     graphConnector: refuse,

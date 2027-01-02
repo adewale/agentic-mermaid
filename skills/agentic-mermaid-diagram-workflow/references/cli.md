@@ -48,7 +48,7 @@ am mutate seq.mmd --op '{"kind":"add_message","from":"A","to":"B","text":"Hi"}'
 Per-file commands suit one-shot and interactive work. For many diagrams, see
 [Many diagrams: one batch process](#many-diagrams-one-batch-process).
 
-Exit codes: 0 ok, 2 arg/parse/mutation error or a render the input refuses, 3 verify failed, 4 internal (an `INTERNAL_ERROR` render, or a verify whose errors are all `INTERNAL_ERROR`), 124 the command exceeded `--timeout` and was stopped (`RENDER_TIMEOUT`).
+Exit codes: 0 ok, 2 arg/parse/mutation error or a render the input refuses (`am render a b` exits 2 when any input fails, 4 when every failure is `INTERNAL_ERROR`), 3 verify failed, 4 internal (an `INTERNAL_ERROR` render, or a verify whose errors are all `INTERNAL_ERROR`), 124 the command exceeded `--timeout` and was stopped (`RENDER_TIMEOUT`).
 
 Commands that lay out a diagram (`render`, `verify`, `mutate`, `describe`,
 `preview`, `render-markdown`) stop after 120 s by default; pass `--timeout

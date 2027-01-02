@@ -333,11 +333,12 @@ test('an arrowhead on a bend is a terminal run shorter than the marker depth', (
 // timeout]") clear of the lifelines that ran through them.
 const paint = await paintedTextApi()
 const official = new Map(officialDiagrams().map(diagram => [diagram.id, diagram.source]))
-const over = (text: string, role: string, owner: string) => `text-over-mark: ${JSON.stringify(text)} over ${role} ${JSON.stringify(owner)}`
 test.each([
   ['official/timeline:timeline.md#5', []],
   ['official/wardley:wardley.md#6', []],
-  ['official/class:classDiagram.md#27', [over('rides', 'relationship', 'rel:Student->Bike#0')]],
+  // The label is its relation's own: its line through it is not another
+  // subject's mark, as a Flowchart edge's is not.
+  ['official/class:classDiagram.md#27', []],
   ['official/xychart:xyChart.md#5', []],
   ['official/wardley:wardley.md#15', []],
   ['official/wardley:wardley.md#18', []],

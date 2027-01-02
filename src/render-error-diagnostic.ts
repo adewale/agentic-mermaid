@@ -2,6 +2,7 @@ import { renderErrorOrigin } from './agent/error-origin.ts'
 import { parseRegisteredMermaid } from './agent/parse.ts'
 import type { ParsedDiagram, ParseError, Result } from './agent/types.ts'
 import { ResolvedSceneError } from './scene/resolved-error.ts'
+import { DrawnContentError } from './scene/drawn-content.ts'
 import { LocatedParserError, type MermaidSyntaxErrorLocation } from './shared/syntax-error.ts'
 import { AsciiWidthError } from './ascii/index.ts'
 import {
@@ -78,10 +79,12 @@ export type RenderRefusalDiagnostic = Readonly<{
   message: string
 }>
 
-/** A defect in Agentic Mermaid: the failure verify reports as INTERNAL_ERROR. */
+/** A defect in Agentic Mermaid: the failure verify reports as INTERNAL_ERROR.
+ * `findings` names each difference the drawn-content check found. */
 export type InternalRenderErrorDiagnostic = Readonly<{
   code: 'INTERNAL_ERROR'
   message: string
+  findings?: readonly string[]
 }>
 export type MermaidSyntaxErrorDiagnostic = Readonly<MermaidSyntaxErrorLocation & { code: 'MERMAID_SYNTAX_ERROR'; message: string }>
 export type KnownRenderErrorDiagnostic = MermaidSyntaxErrorDiagnostic | ResolvedSceneDiagnostic | FamilyDetectionDiagnostic | AsciiWidthErrorDiagnostic | AuthoredStyleColorDiagnostic | ThemeVariableColorDiagnostic | FamilyConfigColorDiagnostic | RenderOptionColorDiagnostic
@@ -290,6 +293,7 @@ export function projectRenderErrorDiagnostic(thrown: unknown, context: RenderErr
     if (parseErrors) return parseFailedDiagnostic(parseErrors)
   }
   const message = hasHostOnlyMessage(error) ? undefined : ownMessage(error)
+  if (error instanceof DrawnContentError) return { code: 'INTERNAL_ERROR', message: message ?? OPAQUE_INTERNAL_MESSAGE, findings: [...error.findings] }
   if (origin === 'engine' || isSystemError(error)) return { code: 'INTERNAL_ERROR', message: message ?? OPAQUE_INTERNAL_MESSAGE }
   if (message === undefined) return { code: 'RENDER_FAILED', message: 'Rendering failed' }
   return { code: 'RENDER_FAILED', origin, message }

@@ -1,4 +1,5 @@
 import { sceneLowering, type DrawingDocument, type DrawingFactory } from '../scene/drawing.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import { serializeMarkerResources, tipAnchoredArrow } from '../scene/marker-resources.ts'
@@ -9,7 +10,7 @@ export function lowerCynefinDrawing<T>(marks: DrawingFactory<T>, { positioned: c
   const stroke = style.edgeStrokeColor ?? 'var(--_line)', ink = style.nodeTextColor ?? 'var(--_text)'
   const arrow = tipAnchoredArrow('cynefin-arrow', { width: 8, height: 8 }, 'end', { fill: stroke }, 'userSpaceOnUse')
   parts.push(marks.definitions({ id: 'defs', markerResources: [arrow] }, `<defs>${serializeMarkerResources([arrow])}</defs>`))
-  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style)))
+  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style, generatedIds(chart.domains.flatMap(domain => [domain.heading.id, ...domain.items.map(item => item.id)])))))
   const label = (item: CynefinPlacedLabel, owner: { id: string; role: 'node' | 'group' | 'edge' }) => marks.text({ id: `label:${item.id}`, role: 'label', owner, text: item.block.text, block: item.block, x: item.x, y: item.y, fontSize: item.block.fontSize, fontWeight: item.block.fontWeight, anchor: 'middle', paint: { fill: owner.role === 'edge' ? style.edgeTextColor ?? ink : owner.role === 'group' ? style.groupTextColor ?? ink : ink, stroke: 'var(--bg)', strokeWidth: '3', strokeLinejoin: 'round', paintOrder: 'stroke' } })
   for (const domain of chart.domains) {
     parts.push(marks.shape({ id: domain.name, role: 'group', geometry: { kind: 'rect', x: domain.x, y: domain.y, width: domain.width, height: domain.height, rx: style.groupCornerRadius }, paint: { fill: style.groupFillColor ?? 'var(--_group-fill)', stroke: style.groupBorderColor ?? 'var(--_node-stroke)', strokeWidth: String(style.groupLineWidth) } }))

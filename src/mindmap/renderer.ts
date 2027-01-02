@@ -1,4 +1,5 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import type { RenderContext } from '../types.ts'
 import { resolveRenderStyle, diagramTitleFields } from '../styles.ts'
 import type { PositionedMindmapDiagram, PositionedMindmapNode } from './types.ts'
@@ -58,7 +59,7 @@ export function lowerMindmapDrawing<T>(marks: DrawingFactory<T>, ctx: RenderCont
   if (title) parts.push(marks.documentText({ id: 'acc-title', element: 'title', domId: titleId, text: title }))
   if (diagram.accessibilityDescription) parts.push(marks.documentText({ id: 'acc-desc', element: 'description', domId: descId, text: diagram.accessibilityDescription }))
   // The diagram's frontmatter title, in the band layout reserved above.
-  if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, resolveRenderStyle(options, undefined, resolved.styleFace))))
+  if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, resolveRenderStyle(options, undefined, resolved.styleFace), generatedIds(diagram.nodes.map(node => node.id)))))
 
   const relationId = semanticRelationIds(diagram.nodes.map(node => node.id))
   for (const edge of diagram.edges) {

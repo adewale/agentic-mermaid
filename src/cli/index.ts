@@ -278,9 +278,11 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
   }
 
   // #959: multi-input — when more than one positional file is given, render
-  // each and emit a JSON array of results, skipping bad files (like #543).
-  // Single-input keeps the existing single-output behavior. PNG is excluded
-  // because it writes bytes to a single --output path.
+  // each and emit a JSON array of results, reporting each bad file in its
+  // place (like #543) and exiting as a single render of it would: a failed
+  // input makes the exit non-zero, internal (4) only when every failure is
+  // the engine's. Single-input keeps the existing single-output behavior.
+  // PNG is excluded because it writes bytes to a single --output path.
   if (args.positional.length > 1) {
     const results = args.positional.map((file, index) => {
       try {
@@ -301,7 +303,8 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
       }
     })
     process.stdout.write(JSON.stringify({ ok: true, files: results }) + '\n')
-    return EXIT_OK
+    const failed = results.flatMap(result => result.ok ? [] : [result.error?.code])
+    return failed.length === 0 ? EXIT_OK : failed.every(code => code === 'INTERNAL_ERROR') ? EXIT_INTERNAL : EXIT_ARG_ERROR
   }
 
   // #930: watch mode — re-render on file change.
@@ -672,11 +675,11 @@ function cmdVerify(args: ParsedArgs): number {
   return r.ok ? EXIT_OK : verifyFailureExit(r.warnings)
 }
 
-/** A verify failure whose every error is an engine defect (INTERNAL_ERROR,
- * DRAWN_CONTENT_MISMATCH), not the diagram's, exits with the internal status. */
+/** A verify failure whose every error is INTERNAL_ERROR is an engine defect,
+ * not the diagram's, so it exits with the internal status. */
 function verifyFailureExit(warnings: readonly LayoutWarning[]): number {
   const errors = warnings.filter(warning => WARNING_SEVERITY[warning.code] === 'error')
-  return errors.length > 0 && errors.every(warning => warning.code === 'INTERNAL_ERROR' || warning.code === 'DRAWN_CONTENT_MISMATCH') ? EXIT_INTERNAL : EXIT_VERIFY_FAILED
+  return errors.length > 0 && errors.every(warning => warning.code === 'INTERNAL_ERROR') ? EXIT_INTERNAL : EXIT_VERIFY_FAILED
 }
 
 function cmdParse(args: ParsedArgs): number {

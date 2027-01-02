@@ -108,7 +108,8 @@ describe('#959 multi-input rendering', () => {
     const b = tmp('flowchart LR\n X --> Y')
     const bad = tmp('not a diagram')
     const { code, out } = capture(() => runCli(['render', a, b, bad, '--format', 'ascii']))
-    expect(code).toBe(0)
+    // Any input that fails makes the exit non-zero; the others still render.
+    expect(code).toBe(2)
     const payload = JSON.parse(out)
     expect(payload.files.length).toBe(3)
     expect(payload.files[0].ok).toBe(true)
@@ -117,11 +118,16 @@ describe('#959 multi-input rendering', () => {
     expect(payload.files[2].error.code).toBe('UNKNOWN_HEADER')
   })
 
+  test('a multi-input render in which every input fails exits non-zero', () => {
+    const [x, y] = [tmp('not a diagram'), tmp('flowchart XX\n  A --> B')]
+    expect(capture(() => runCli(['render', x, y, '--json'])).code).toBe(2)
+  })
+
   test('multi-input json parse errors expose structured details, not stringified blobs', () => {
     const good = tmp('flowchart TD\n A --> B')
     const bad = tmp('flowchart XX\n  A --> B')
     const { code, out } = capture(() => runCli(['render', good, bad, '--format', 'layout']))
-    expect(code).toBe(0)
+    expect(code).toBe(2)
     const payload = JSON.parse(out)
     expect(payload.files[1].ok).toBe(false)
     expect(payload.files[1].error.code).toBe('PARSE_FAILED')

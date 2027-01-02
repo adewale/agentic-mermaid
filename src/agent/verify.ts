@@ -233,7 +233,7 @@ function verifyMermaidInternal(input: ParsedDiagram | string, opts: VerifyOption
   const suppressed = new Set(opts.suppress ?? [])
   const warnings = dedupedConcat(result.warnings, [...sourceEvidence, ...links].filter(warning => !suppressed.has(warning.code)))
   const suppressedErrors = (opts.suppress ?? []).some(code => WARNING_SEVERITY[code] === 'error')
-  const renderFailed = warnings.some(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR' || warning.code === 'DRAWN_CONTENT_MISMATCH')
+  const renderFailed = warnings.some(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR')
   return { ...result, warnings, checks: {
     renderability: renderFailed ? 'failed' : result.ok && !suppressedErrors ? 'passed' : 'not-checked',
     sourceLoss: sourceEvidence.length > 0 || result.checks?.sourceLoss === 'detected' ? 'detected' : 'not-detected',
@@ -327,11 +327,9 @@ export function renderFailureWarning(error: unknown, defaultRender: () => Defaul
   const deferred = deferredDependency(error)
   if (deferred) throw deferred
   const reason = `${prefix}${error instanceof Error ? error.message : String(error)}`
-  // A drawing that does not show its layout's content is an engine defect
-  // with a code of its own, naming each difference.
-  if (error instanceof DrawnContentError) return { code: 'DRAWN_CONTENT_MISMATCH', findings: [...error.findings], message: reason }
   const origin = renderErrorOrigin(error)
-  return origin === 'engine' ? { code: 'INTERNAL_ERROR', reason, defaultRender: defaultRender() } : { code: 'RENDER_FAILED', reason, origin }
+  if (origin !== 'engine') return { code: 'RENDER_FAILED', reason, origin }
+  return { code: 'INTERNAL_ERROR', reason, defaultRender: defaultRender(), ...(error instanceof DrawnContentError ? { findings: [...error.findings] } : {}) }
 }
 
 /**
@@ -1358,7 +1356,6 @@ function warningKey(w: LayoutWarning): string {
   // (flowchart_shape_substitution) so two substituted nodes both surface.
   if (w.code === 'UNSUPPORTED_SYNTAX') return `${w.code}:${w.syntax}:${w.line ?? ''}:${w.node ?? ''}`
   if (w.code === 'RENDER_FAILED' || w.code === 'INTERNAL_ERROR') return `${w.code}:${w.reason}`
-  if (w.code === 'DRAWN_CONTENT_MISMATCH') return `${w.code}:${w.message}`
   if (w.code === 'EDGE_UNDER_GROUP_TITLE') return `${w.code}:${w.edge}:${w.group}`
   if (w.code === 'NOTE_NEAR_OTHER_STATE') return `${w.code}:${w.note}`
   if ('target' in w) return `${w.code}:${w.target}`
@@ -1596,7 +1593,7 @@ function finalize(warnings: LayoutWarning[], layout: RenderedLayout, opts: Verif
   if (
     guardEmptyLayout &&
     !suppress.has('UNSUPPORTED_SYNTAX') &&
-    !kept.some(w => w.code === 'RENDER_FAILED' || w.code === 'INTERNAL_ERROR' || w.code === 'DRAWN_CONTENT_MISMATCH') &&
+    !kept.some(w => w.code === 'RENDER_FAILED' || w.code === 'INTERNAL_ERROR') &&
     layout.nodes.length === 0 &&
     layout.edges.length === 0 &&
     layout.groups.length === 0 &&

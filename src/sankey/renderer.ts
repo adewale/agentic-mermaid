@@ -215,6 +215,7 @@ export function lowerSankeyDrawing<T>(marks: DrawingFactory<T>, ctx: RenderConte
       marks.text({
         id: `${node.id}:label`,
         role: 'label',
+        owner: { id: node.label, role: 'bar' },
         text,
         x: node.labelX,
         y: node.labelY,

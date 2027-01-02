@@ -112,6 +112,8 @@ export interface GraphNodeGroupRecipe<T> {
 export interface GraphEdgeLabelGroupRecipe<T> {
   readonly id: string
   readonly connectorSceneId: string
+  /** The public id of the connector it labels, which owns it. */
+  readonly connectorId: string
   readonly connector: T
   readonly from: string
   readonly to: string

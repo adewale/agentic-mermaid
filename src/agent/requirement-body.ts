@@ -210,7 +210,8 @@ export function mutateRequirement(body: RequirementBody, op: RequirementMutation
         find(op.relation.src)
         find(op.relation.dst)
         if (!Object.values(Relationships).includes(op.relation.type as never)) throw new Error('Invalid requirement relation')
-        const ids = new Set(next.relations.map(e => e.id))
+        // A relation's id stays clear of the requirement and element names too.
+        const ids = new Set([...next.relations.map(e => e.id), ...next.requirements.map(r => r.name), ...next.elements.map(e => e.name)])
         let index = 1
         while (ids.has(`relation-${index}`)) index++
         const id = op.relation.id ?? `relation-${index}`

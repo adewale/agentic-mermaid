@@ -149,35 +149,33 @@ read **Breaking changes** before upgrading.
 ### Added
 
 - **Every render checks that it draws its layout's content, exactly once.**
-  Each node, container and label the layout lists, each relation with its
-  endpoints and stated arrowheads, and each shown text must appear in the
-  painted drawing once, under its identity; nothing extra may claim a relation.
-  The SVG, PNG, sketch looks, receipts, the resolved Scene and `verifyMermaid`
-  all check it where the drawing is produced (Scene lowering, the direct
-  drawing, and the staged Flowchart/State/Swimlane/Agentflow writer). A
-  difference is an engine defect: the render throws `DrawnContentError`
-  (code `DRAWN_CONTENT_MISMATCH`) rather than return a drawing with a passed
-  certificate, `verifyMermaid` reports the structural error
-  `DRAWN_CONTENT_MISMATCH` with its `findings`, and `am render`/`am verify`
-  exit with the internal status. Before, a drawing with every part removed,
-  a dropped edge, a dropped arrowhead or two swapped labels passed paint
+  Each item its family's content list holds (a node, container, note, or a
+  chart's period or event) must appear in the painted drawing once, under its
+  identity, with a mark of its own and each of its texts (Class members, ER
+  attributes, Requirement fields, State, Class and Sequence notes, Mindmap
+  icon fallbacks included); each relation (a note's leader and a call from
+  outside a ZenUML diagram included) with its endpoints, its arrowheads and a
+  path, and its label only
+  where the drawing paints it under that relation; and a chart's other texts
+  and its data marks (Gantt tasks and milestones, Pie slices, Quadrant points,
+  XYChart bars and lines, Radar curves). Texts are compared whole, as the
+  label parser reads them, under a case fold a text transform keeps. The SVG,
+  PNG, sketch looks, receipts, the resolved Scene and `verifyMermaid` all
+  check it where the drawing is produced (Scene lowering, the direct drawing,
+  and the staged Flowchart/State/Swimlane/Agentflow writer). A difference is
+  an engine defect: the render throws `DrawnContentError`, every render
+  surface (`am render`, `am batch`, MCP `render_svg`/`render_png`, Code Mode)
+  reports `INTERNAL_ERROR` with its `findings`, and `verifyMermaid` reports
+  `INTERNAL_ERROR` with the `findings` and its `defaultRender`; `am render`
+  and `am verify` exit 4. Before, a drawing with every part removed, a dropped
+  edge, note, leader, member or caption, a dropped or added arrowhead, an empty path,
+  a label drawn twice or extended, or two swapped labels passed paint
   certification and verify. Paint the author hid (`~~~`, `stroke:none`, a
-  relation without an arrowhead) is not a difference. All 657 real diagrams
-  draw unchanged (the SVG bytes are identical). Gantt, Pie, Quadrant,
-  XYChart, Timeline and Radar, whose layout ids do not name drawn parts, and
-  external families are not checked; Sequence notes and blocks, Sankey node
-  text, and arrowheads outside Flowchart, State, Swimlane, Agentflow, Class
-  and Sequence are not compared.
-- The `certify: true` render option computes the paint certificate during the
-  render, so reading `receipt.layoutCertification` draws nothing again. It is
-  accepted by SVG, PNG, layout and terminal renders, the async browser entries
-  included, and is not part of the request: output, receipts and request
-  digests are the same with or without it. See [API](docs/api.md).
-- Host-bound `renderResolvedScene` and `renderResolvedSceneWithReceipt` on
-  `createMermaidRenderer` use the host's text-measurement profile and backend
-  policy. The standalone `renderResolvedSceneWithReceipt` also returns the
-  scene's SVG request receipt and layout certification. Measurement callbacks
-  remain host-only; receipts contain only their profile identity. Fixes #649.
+  relation without an arrowhead) is not a difference, and a hover tooltip
+  is not content. All 657 real diagrams
+  draw unchanged in every built-in look (the SVG bytes are identical).
+  `am render --format layout` draws nothing and is not checked; external
+  families have no content list.
 
 - Terminal certification reports `TERMINAL_FRAME_INTRUDED` when a card sits
   wholly inside a container it does not belong to.
@@ -1054,6 +1052,22 @@ read **Breaking changes** before upgrading.
   as in MCP `verify`.
 
 ### Fixed
+
+- **A name that equals a part's generated id no longer draws two parts with
+  one id.** An ER entity named `entity-rect:A`, a Class named
+  `class:Foo:box`, a Kanban card named `t:text-0`, a Requirement element
+  named `relation-1`, or a node of any titled family named `diagram-title`
+  kept its name while the part the painter generated from another name
+  (entity A's box, class Foo's box, card t's first text, the first relation,
+  the title) took the same `data-id`. The ER, Class, Kanban and Requirement
+  painters and every diagram title now allocate part ids beside the authored
+  names, which keep theirs, so each `data-id` appears once; a Requirement
+  relation id and `add_relation`'s default id skip requirement and element
+  names. 0 of the 657 real diagrams change.
+- **`am render a b` exits non-zero when an input fails.** A multi-input
+  render wrote each input's result and exited 0 however many inputs failed
+  (since #959); it now exits 2 when any input fails, or 4 when every failure
+  is an engine defect. The inputs that render still render.
 
 - **GitGraph layout JSON names a branch as the SVG does.** Beside an authored
   commit named as a branch's id (`commit id:"branch:main"`), the SVG named

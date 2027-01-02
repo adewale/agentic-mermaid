@@ -127,16 +127,18 @@ export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
       svgOpenTag(positioned.width, positioned.height, ctx.colors, transparent) + '\n' + buildStyleBlock(font, false, ctx.colors.shadow, ctx.colors.embedFontImport)),
     graphMarkerDefinitions(marks, markerResources, ctx.colors),
   ]
-  if (positioned.title) parts.push(marks.text(diagramTitleFields(positioned.title, style)))
+  if (positioned.title) parts.push(marks.text(diagramTitleFields(positioned.title, style, preferred => allocateGeneratedId(identities.generated, preferred, ['c4', 'title']))))
   parts.push(...positioned.groups.map(frame))
   for (const { reference: edge, sceneId, publicId } of connectorOccurrences(positioned.edges, edge => edge, edge => edge.points.length, edge => edge.id!)) parts.push(connector(relationshipFields(edge, style, sceneId, publicId, markerResources)))
   const labels = positioned.edges.flatMap(edge => {
     if (!edge.label || !edge.labelBlock || !edge.labelPosition) return []
     const item = relationshipById.get(edge.id!)!, block = edge.labelBlock, { x, y } = edge.labelPosition, color = item.style.textColor ?? item.style.fontColor ?? style.edgeTextColor ?? 'var(--_text-sec)'
     const halo = c4LabelBox(edge)!, haloGeometry = { kind: 'rect', ...halo, rx: 3, ry: 3 } as const, haloPaint = { fill: 'var(--bg)', stroke: 'var(--_inner-stroke)', strokeWidth: '1' }
-    return [marks.group({ id: id(item.id, 'relationship-label'), role: 'edge-label', open: `<g class="edge-label" data-id="${escapeAttr(id(item.id, 'label'))}" data-role="edge-label" data-edge-id="${escapeAttr(item.id)}" data-from="${escapeAttr(item.source)}" data-to="${escapeAttr(item.target)}">`, close: '</g>', children: [
-      { indent: 2, node: marks.shape({ id: id(item.id, 'label-halo'), role: 'chrome', geometry: haloGeometry, paint: haloPaint }) },
-      { indent: 2, node: marks.text({ id: id(item.id, 'label-text'), role: 'label', text: block.text, block, x, y, fontSize: block.fontSize, fontWeight: block.fontWeight, letterSpacing: block.letterSpacing, anchor: 'middle', paint: { fill: color }, pageFill: item.style.textColor ?? item.style.fontColor ?? toneOnFill('var(--_text-sec)', 'var(--bg)', ctx.colors) }) },
+    // The label's parts are its own; the label is its relationship's (drawn content).
+    const owner = { id: id(item.id, 'label'), role: 'edge-label' as const }
+    return [marks.group({ id: id(item.id, 'relationship-label'), role: 'edge-label', owner: { id: item.id, role: 'edge' }, open: `<g class="edge-label" data-id="${escapeAttr(id(item.id, 'label'))}" data-role="edge-label" data-edge-id="${escapeAttr(item.id)}" data-from="${escapeAttr(item.source)}" data-to="${escapeAttr(item.target)}">`, close: '</g>', children: [
+      { indent: 2, node: marks.shape({ id: id(item.id, 'label-halo'), role: 'chrome', owner, geometry: haloGeometry, paint: haloPaint }) },
+      { indent: 2, node: marks.text({ id: id(item.id, 'label-text'), role: 'label', owner, text: block.text, block, x, y, fontSize: block.fontSize, fontWeight: block.fontWeight, letterSpacing: block.letterSpacing, anchor: 'middle', paint: { fill: color }, pageFill: item.style.textColor ?? item.style.fontColor ?? toneOnFill('var(--_text-sec)', 'var(--bg)', ctx.colors) }) },
     ] })]
   })
   parts.push(...labels, ...positioned.nodes.map(node => card(body.elements.find(item => item.id === node.id)!, node)))

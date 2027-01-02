@@ -1,4 +1,5 @@
 import type { MarkerDescriptor } from '../scene/ir.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import { createFillInkResolver } from '../color-resolver.ts'
@@ -143,7 +144,7 @@ export function lowerBlockDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
       )
     }
 
-  if (p.title) parts.push(marks.text(diagramTitleFields(p.title, p.style)))
+  if (p.title) parts.push(marks.text(diagramTitleFields(p.title, p.style, generatedIds(p.nodes.map(node => node.id)))))
   parts.push(marks.documentClose())
   return { family: 'block', width: p.width, height: p.height, colors, transparent, parts }
 }

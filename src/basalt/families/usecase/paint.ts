@@ -1,4 +1,5 @@
 import { inkOnNodeFill } from '../../../color-resolver.ts'
+import { generatedIds } from '../../../shared/generated-identity.ts'
 import { noteOutline } from '../../../note-outline.ts'
 import { escapeAttr } from '../../../multiline-utils.ts'
 import type { DrawingDocument, DrawingFactory } from '../../../scene/drawing.ts'
@@ -36,7 +37,7 @@ export function drawUsecase<T>(marks: DrawingFactory<T>, { positioned: chart, co
   const [crossStart, crossEnd] = endMarker('usecase-cross', 'cross', { kind: 'path', d: 'M1 1L7 7M7 1L1 7' }, { fill: 'none', stroke: line, strokeWidth: '1' })
   const markers = [arrow, reverse, open, triangle, circleStart!, circleEnd!, crossStart!, crossEnd!]
   parts.push(marks.definitions({ id: 'defs', markerResources: markers }, `<defs>${serializeMarkerResources(markers)}</defs>`))
-  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style)))
+  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style, generatedIds([...chart.nodes, ...chart.groups, ...chart.edges].flatMap(item => item.id ?? [])))))
   const nodesById = new Map(body.nodes.map(node => [node.id, node])),
     notesById = new Map(body.notes.map(note => [note.id, note]))
   const nodeMarks = new Map<string, T>()

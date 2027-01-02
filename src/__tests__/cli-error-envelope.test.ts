@@ -10,8 +10,9 @@ import { verifyMermaid } from '../agent/verify.ts'
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
-import { renderMarkdownBlocks, renderWatchFrame, runCli } from '../cli/index.ts'
+import { renderMarkdownBlocks, renderWatchFrame, runBatchLine, runCli } from '../cli/index.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
+import { DrawnContentError } from '../scene/drawn-content.ts'
 import { handleHostedRequest } from '../mcp/hosted-server.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import { runHostedTool, type HostedToolRequest } from '../mcp/hosted-tool-runtime.ts'
@@ -170,6 +171,14 @@ describe('render failure diagnostics agree across render surfaces', () => {
       exit: 4, cli: ['svg', 'layout', 'png'], tools: graphicalTools, markdown: false, codeMode: true,
     },
     {
+      // Injected below: the drawing does not show its layout's content; the
+      // diagnostic keeps the check's findings.
+      name: 'a drawing that does not show its content',
+      source: 'flowchart LR\n  Lost --> B',
+      expected: { code: 'INTERNAL_ERROR', message: expect.stringContaining('relation Lost -> B is not drawn'), findings: ['relation Lost -> B is not drawn'] },
+      exit: 4, cli: ['svg', 'png'], tools: graphicalTools, markdown: false, codeMode: true,
+    },
+    {
       name: 'a PNG over the raster budget',
       source: chain,
       expected: {
@@ -196,6 +205,7 @@ describe('render failure diagnostics agree across render surfaces', () => {
         if (context.source.text.includes('Defect')) {
           throw new LayoutCertificationError([{ strategy: 'default', violations: ['member Defect: outside authored group G'] }] as never)
         }
+        if (context.source.text.includes('Lost')) throw new DrawnContentError(['relation Lost -> B is not drawn'])
         return flowchart.layout!(context)
       },
     })
@@ -219,14 +229,15 @@ describe('render failure diagnostics agree across render surfaces', () => {
         for (const tool of tools) {
           expect(await hostedPayload(tool, source), `${name} hosted ${tool}`).toEqual({ ok: false, error: expected })
         }
+        if ((cli as readonly string[]).includes('svg')) expect(JSON.parse(JSON.stringify(runBatchLine(JSON.stringify({ op: 'render', source })))), `${name} batch`).toMatchObject({ ok: false, error: expected })
         // The stdio server renders in its renderer process, which the
         // in-process defect injection cannot reach.
-        if (name !== 'an engine defect') {
+        if (exit !== 4) {
           const stdio = await handleRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'render_png', arguments: { source } } })
           expect(JSON.parse((stdio!.result as { content: Array<{ text: string }> }).content[0]!.text), `${name} stdio render_png`).toEqual({ ok: false, error: expected })
         }
         if (codeMode) {
-          const sandbox = await executeInSandbox(`try { mermaid.renderMermaidSVG(${JSON.stringify(source)}); return null } catch (e) { return { code: e.code, origin: e.origin, message: e.message, details: e.details, ...(e.code === 'MERMAID_SYNTAX_ERROR' ? { diagramType: e.diagramType, line: e.line, column: e.column } : {}) } }`)
+          const sandbox = await executeInSandbox(`try { mermaid.renderMermaidSVG(${JSON.stringify(source)}); return null } catch (e) { return { code: e.code, origin: e.origin, message: e.message, details: e.details, findings: e.findings, ...(e.code === 'MERMAID_SYNTAX_ERROR' ? { diagramType: e.diagramType, line: e.line, column: e.column } : {}) } }`)
           expect(JSON.parse(JSON.stringify(sandbox.value)), `${name} Code Mode`).toEqual(expected)
         }
         if (markdown) {
@@ -240,7 +251,7 @@ describe('render failure diagnostics agree across render surfaces', () => {
     const present = tmp('flowchart LR\n  A --> B')
     const missing = `${present}.missing.mmd`
     const { code, out } = capture(() => runCli(['render', present, missing, '--format', 'svg']))
-    expect(code).toBe(0)
+    expect(code).toBe(2)
     expect(JSON.parse(out).files[1]).toMatchObject({ ok: false, error: { code: 'ARG', message: `File not found: ${missing}` } })
   })
 })

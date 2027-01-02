@@ -84,13 +84,15 @@ function paintConnector<T>(edges: ConnectorSource<T>, occurrence: ConnectorOccur
  * the text, in the label's wrapper bound to `connector`. */
 export function paintConnectorLabel<T>(marks: BasaltMarks<T>, edges: ConnectorSource<T>, occurrence: ConnectorOccurrence, style: ResolvedRenderStyle, connector: T): T {
   const reference = occurrence.reference, edge = edges.metadata(reference), id = connectorLabelId(occurrence.sceneId), ids = connectorLabelChildIds(id)
+  // The parts are the label's; the label is its connector's (drawn content).
+  const owner = { id, role: 'edge-label' as const }
   const mid = edges.anchor(reference) ?? calculatePathMidpoint(edges.points(reference))
   const block = edges.block(reference) ?? graphTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style, 'edge')
   const inner = pillRectangle(mid.x, mid.y, block), outer = labelHaloRectangle(inner, labelHaloExtension(edge, style.lineWidth))
-  const halo = marks.shape({ id: ids.halo, role: 'chrome', geometry: { kind: 'rect', x: outer.x, y: outer.y, width: outer.width, height: outer.height, rx: LABEL_HALO_RADIUS, ry: LABEL_HALO_RADIUS }, paint: { fill: 'var(--bg)', stroke: 'none' }, attributes: { className: 'edge-label-halo' } })
-  const pill = marks.shape({ id: ids.pill, role: 'chrome', geometry: { kind: 'rect', x: inner.x, y: inner.y, width: inner.width, height: inner.height, rx: 2, ry: 2 }, paint: { fill: 'var(--bg)', stroke: 'var(--_inner-stroke)', strokeWidth: '1' } })
-  const text = edges.text(marks, reference, { id: ids.text, role: 'label', text: block.text, block, x: mid.x, y: mid.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint: { fill: style.edgeTextColor ?? 'var(--_text-sec)' } })
-  return marks.graphEdgeLabelGroup({ id, connectorSceneId: occurrence.sceneId, connector, from: edge.source, to: edge.target, label: edge.label!,
+  const halo = marks.shape({ id: ids.halo, role: 'chrome', owner, geometry: { kind: 'rect', x: outer.x, y: outer.y, width: outer.width, height: outer.height, rx: LABEL_HALO_RADIUS, ry: LABEL_HALO_RADIUS }, paint: { fill: 'var(--bg)', stroke: 'none' }, attributes: { className: 'edge-label-halo' } })
+  const pill = marks.shape({ id: ids.pill, role: 'chrome', owner, geometry: { kind: 'rect', x: inner.x, y: inner.y, width: inner.width, height: inner.height, rx: 2, ry: 2 }, paint: { fill: 'var(--bg)', stroke: 'var(--_inner-stroke)', strokeWidth: '1' } })
+  const text = edges.text(marks, reference, { id: ids.text, role: 'label', owner, text: block.text, block, x: mid.x, y: mid.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint: { fill: style.edgeTextColor ?? 'var(--_text-sec)' } })
+  return marks.graphEdgeLabelGroup({ id, connectorSceneId: occurrence.sceneId, connectorId: occurrence.publicId, connector, from: edge.source, to: edge.target, label: edge.label!,
     children: [{ indent: 2, node: halo }, { indent: 2, node: pill }, { indent: 2, node: text }],
   })
 }

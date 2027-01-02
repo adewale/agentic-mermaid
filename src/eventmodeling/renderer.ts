@@ -1,4 +1,5 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields } from '../styles.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
@@ -11,7 +12,7 @@ function lowerEventModelingDrawing<T>(marks: DrawingFactory<T>, { positioned: di
   const ink = createFillInkResolver(colors)
   const marker = style.edgeStrokeColor ? { ...arrow, paint: { ...arrow.paint, fill: style.edgeStrokeColor } } : arrow
   const parts: T[] = [drawingDocumentOpen(marks, diagram, colors, resolved.renderOptions.transparent ?? false), marks.definitions({ id: 'defs', markerResources: [marker] }, `<defs>${serializeMarkerResources([marker])}</defs>`)]
-  if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style)))
+  if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style, generatedIds([...diagram.lanes, ...diagram.nodes].map(item => item.id)))))
   for (const lane of diagram.lanes) {
     const owner = { id: lane.id, role: 'group' as const }
     parts.push(

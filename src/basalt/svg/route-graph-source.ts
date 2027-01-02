@@ -1,5 +1,6 @@
 
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
+import { generatedIds } from '../../shared/generated-identity.ts'
 import { graphGroupHeader } from '../../graph-group-header.ts'
 import { type ResolvedRenderRequest } from '../../render-contract.ts'
 import { graphicalOutputColors } from '../../shared/graphical-output.ts'
@@ -19,7 +20,6 @@ import type { RenderOptions, ResolvedFamilyRenderContext } from '../../types.ts'
 import type { CommonDocumentRecipe, DrawingFactory, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata } from '../../scene/drawing.ts'
 import { type RouteDrawingInputs } from '../graph/route/model.ts'
 import { type RouteTitle } from '../graph/route/title.ts'
-import type { DrawnContentList } from '../../scene/drawn-content.ts'
 export interface RouteRectangleDrawing {
   source: RouteDrawingRows
   header: CommonDocumentRecipe
@@ -192,7 +192,9 @@ export function lowerRouteRectangleDrawing<T>(marks: BasaltMarks<T>, factories: 
   const parts = [marks.graphDocumentOpen(input.header), paintMarkerDefinitions(marks, markers, colors)]
   if (input.title) {
     const title = input.title, { x, y } = source.geometry.points, at = title.anchor
-    parts.push(factories.title(diagramTitleFields({ text: title.text, block: title.block, x: x[at]!, y: y[at]! }, style)))
+    // The title's id stays clear of the authored names, which keep theirs.
+    const authored = [input.nodes, input.groups, input.notes].flatMap(rows => rows.map(row => row.metadata.id)).concat(source.edges.flatMap(edge => edge.presentation.id ?? []))
+    parts.push(factories.title(diagramTitleFields({ text: title.text, block: title.block, x: x[at]!, y: y[at]! }, style, generatedIds(authored))))
   }
   parts.push(...paintGroups(marks, input.groupRoots, groups, style, colors, !appearance.stateVisual, transparent))
   paintConnectors(marks, edges, input.occurrences, style, markers, parts)
@@ -202,17 +204,3 @@ export function lowerRouteRectangleDrawing<T>(marks: BasaltMarks<T>, factories: 
   return parts
 }
 
-/** The content a drawing of these rows must show (drawn-content.ts): the
- * fields the graph projection reads of them (`routeProjectionRead`), with the
- * arrowheads each edge's presentation states. */
-export function routeDrawingContent(rows: Pick<RouteDrawingRows, 'nodes' | 'groups' | 'edges'>): DrawnContentList {
-  return {
-    items: [
-      ...rows.nodes.map(({ source: { id, label } }) => label ? { id, text: label } : { id }),
-      ...rows.groups.map(({ source: { id, label } }) => label ? { id, text: label } : { id }),
-    ],
-    relations: rows.edges.map(({ presentation: { source, target, label, style, hasArrowStart, hasArrowEnd } }) => ({
-      from: source, to: target, ...(label ? { text: label } : {}), ...(style === 'invisible' ? { hidden: true } : {}), start: !!hasArrowStart, end: !!hasArrowEnd,
-    })),
-  }
-}

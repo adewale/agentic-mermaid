@@ -6,16 +6,27 @@ import { canvasOf, f, labelContainerBounds, retainedLabelBounds, retainedLabelGe
 import { projectRoundedConnectorPath } from '../scene/rounded-connector-path.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
 import { requirementArrow as defaultArrow, requirementContains as defaultContains, requirementMarkerTerminal } from './markers.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import { diagramTitleFields } from '../styles.ts'
 import { buildStyleBlock, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedRequirementDiagram } from './types.ts'
+
+/** The ids of a drawing's parts, beside its authored names, which keep
+ * theirs: the drawing and the layout JSON name a field alike. */
+function requirementPartIds(p: PositionedRequirementDiagram): (preferred: string) => string {
+  const part = generatedIds([...p.nodes.map(node => node.id), ...p.edges.map(edge => edge.id)])
+  // Each field is named first, in the layout JSON's order.
+  for (const node of p.nodes) node.rows.forEach((_, i) => part(`field:${node.id}:${i}`))
+  return part
+}
 
 export function lowerRequirementDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedRequirementDiagram>): DrawingDocument<T> {
   const { positioned: p, colors } = ctx,
     transparent = ctx.resolved.renderOptions.transparent ?? false,
     font = colors.font ?? 'Inter',
     parts: T[] = [],
+    part = requirementPartIds(p),
     arrow = p.style.edgeStrokeColor ? { ...defaultArrow, paint: { ...defaultArrow.paint, stroke: p.style.edgeStrokeColor } } : defaultArrow,
     contains = p.style.edgeStrokeColor ? { ...defaultContains, paint: { ...defaultContains.paint, stroke: p.style.edgeStrokeColor } } : defaultContains,
     resources = [arrow, contains]
@@ -34,7 +45,7 @@ export function lowerRequirementDrawing<T>(marks: DrawingFactory<T>, ctx: Render
       {
         indent: 2,
         node: marks.shape({
-          id: `frame:${node.id}`,
+          id: part(`frame:${node.id}`),
           role: 'node',
           identity: false,
           owner: { id: node.id, role: 'node' },
@@ -42,12 +53,12 @@ export function lowerRequirementDrawing<T>(marks: DrawingFactory<T>, ctx: Render
           paint: { fill, stroke, strokeWidth: node.style['stroke-width'] ?? String(p.style.nodeLineWidth), ...(node.style['stroke-dasharray'] !== undefined ? { strokeDasharray: node.style['stroke-dasharray'] } : {}) },
         }),
       },
-      { indent: 2, node: marks.shape({ id: `separator:${node.id}`, role: 'node', identity: false, owner: { id: node.id, role: 'node' }, geometry: { kind: 'line', x1: node.x, y1: node.y + node.headerHeight, x2: node.x + node.width, y2: node.y + node.headerHeight }, paint: { stroke, strokeWidth: '0.75' } }) },
-      { indent: 2, node: marks.text({ id: `header:${node.id}`, role: 'label', owner: { id: node.id, role: 'node' }, text: node.header.text, block: node.header, x: node.x + node.width / 2, y: node.y + node.headerHeight / 2, fontSize: node.header.fontSize, anchor: 'middle', paint: { fill: ink } }) },
-      ...node.rows.map((row, i) => ({ indent: 2, node: marks.text({ id: `field:${node.id}:${i}`, role: 'attribute', owner: { id: node.id, role: 'node' }, text: row.block.text, block: row.block, x: node.x + node.paddingX, y: node.y + row.y, fontSize: row.block.fontSize, anchor: 'start', paint: { fill: ink } }) })),
+      { indent: 2, node: marks.shape({ id: part(`separator:${node.id}`), role: 'node', identity: false, owner: { id: node.id, role: 'node' }, geometry: { kind: 'line', x1: node.x, y1: node.y + node.headerHeight, x2: node.x + node.width, y2: node.y + node.headerHeight }, paint: { stroke, strokeWidth: '0.75' } }) },
+      { indent: 2, node: marks.text({ id: part(`header:${node.id}`), role: 'label', owner: { id: node.id, role: 'node' }, text: node.header.text, block: node.header, x: node.x + node.width / 2, y: node.y + node.headerHeight / 2, fontSize: node.header.fontSize, anchor: 'middle', paint: { fill: ink } }) },
+      ...node.rows.map((row, i) => ({ indent: 2, node: marks.text({ id: part(`field:${node.id}:${i}`), role: 'attribute', owner: { id: node.id, role: 'node' }, text: row.block.text, block: row.block, x: node.x + node.paddingX, y: node.y + row.y, fontSize: row.block.fontSize, anchor: 'start', paint: { fill: ink } }) })),
     ]
     const classes = ['requirement-node', ...(node.requirement ?? node.element)!.classes.filter(name => /^[\w-]+$/.test(name))]
-    parts.push(marks.group({ id: `node:${node.id}`, role: 'node', open: `<g class="${escapeAttr(classes.join(' '))}" data-id="${escapeAttr(node.id)}">`, close: '</g>', children }))
+    parts.push(marks.group({ id: part(`node:${node.id}`), role: 'node', open: `<g class="${escapeAttr(classes.join(' '))}" data-id="${escapeAttr(node.id)}">`, close: '</g>', children }))
   }
   for (const edge of p.edges) {
     const projection = p.style.edgeBendRadius > 0 && edge.points.length > 2 ? projectRoundedConnectorPath(edge.points, p.style.edgeBendRadius, { terminalClearance: { end: edge.type === 'contains' ? 0 : requirementMarkerTerminal(defaultArrow.id, p.style.lineWidth, 'end') } }) : undefined
@@ -71,24 +82,25 @@ export function lowerRequirementDrawing<T>(marks: DrawingFactory<T>, ctx: Render
       q = edge.labelPosition
     parts.push(
       marks.group({
-        id: `edge-label:${edge.id}`,
+        id: part(`edge-label:${edge.id}`),
         role: 'edge-label',
         open: '<g class="requirement-edge-label">',
         close: '</g>',
         children: [
-          { indent: 2, node: marks.shape({ id: `label-bg:${edge.id}`, role: 'chrome', owner: { id: edge.id, role: 'relationship' }, geometry: { kind: 'rect', x: q.x - b.width / 2 - 6, y: q.y - b.height / 2 - 4, width: b.width + 12, height: b.height + 8 }, paint: { fill: 'var(--bg)', stroke: 'none' } }) },
-          { indent: 2, node: marks.text({ id: `label:${edge.id}`, role: 'edge-label', owner: { id: edge.id, role: 'relationship' }, text: b.text, block: b, x: q.x, y: q.y, fontSize: b.fontSize, anchor: 'middle', paint: { fill: p.style.edgeTextColor ?? 'var(--_text)' } }) },
+          { indent: 2, node: marks.shape({ id: part(`label-bg:${edge.id}`), role: 'chrome', owner: { id: edge.id, role: 'relationship' }, geometry: { kind: 'rect', x: q.x - b.width / 2 - 6, y: q.y - b.height / 2 - 4, width: b.width + 12, height: b.height + 8 }, paint: { fill: 'var(--bg)', stroke: 'none' } }) },
+          { indent: 2, node: marks.text({ id: part(`label:${edge.id}`), role: 'edge-label', owner: { id: edge.id, role: 'relationship' }, text: b.text, block: b, x: q.x, y: q.y, fontSize: b.fontSize, anchor: 'middle', paint: { fill: p.style.edgeTextColor ?? 'var(--_text)' } }) },
         ],
       }),
     )
   }
 
-  if (p.title) parts.push(marks.text(diagramTitleFields(p.title, p.style)))
+  if (p.title) parts.push(marks.text(diagramTitleFields(p.title, p.style, part)))
   parts.push(marks.documentClose())
   return { family: 'requirement', width: p.width, height: p.height, colors, transparent, parts }
 }
 export function projectRequirementPositioned({ positioned: p }: FamilyPositionedProjectionContext<PositionedRequirementDiagram>): FamilyPositionedView {
-  const labels = p.nodes.flatMap(n => n.rows.map((row, i) => ({ id: `field:${n.id}:${i}`, text: row.block.text, bounds: retainedLabelBounds(row.block, n.x + n.paddingX, n.y + row.y, 'start'), container: labelContainerBounds(n) })))
+  const part = requirementPartIds(p)
+  const labels = p.nodes.flatMap(n => n.rows.map((row, i) => ({ id: part(`field:${n.id}:${i}`), text: row.block.text, bounds: retainedLabelBounds(row.block, n.x + n.paddingX, n.y + row.y, 'start'), container: labelContainerBounds(n) })))
   if (p.title) labels.push({ id: 'title', text: p.title.text, bounds: retainedLabelBounds(p.title.block, p.title.x, p.title.y), container: labelContainerBounds(canvasOf(p)) })
   return {
     version: 1,

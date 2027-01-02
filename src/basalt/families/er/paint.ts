@@ -16,6 +16,7 @@ import { topRoundedRectPath } from '../../../scene/rounded-rect-paths.ts'
 import { hashId } from '../../../scene/seed.ts'
 import { type InternalStyleFace, resolveRoleStyle } from '../../../scene/style-registry.ts'
 import { prepareDisplayText, resolveLabelContent } from '../../../shared/display-text.ts'
+import { generatedIds } from '../../../shared/generated-identity.ts'
 import { escapeRelationshipKeyPart } from '../../../shared/relationship-key.ts'
 import { buildAccessibilityAttrs } from '../../../shared/svg-a11y.ts'
 import { sanitizeDisplayLines } from '../../../shared/text-controls.ts'
@@ -31,6 +32,9 @@ export type ErPaintContext = Omit<RenderContext<PositionedErDiagram>, 'positione
 
 /** Font sizes specific to ER diagrams (weights belong to the prepared
  * attribute blocks). */
+/** The id of one of the drawing's parts, distinct from every authored name. */
+type PartIds = ReturnType<typeof generatedIds>
+
 const ER_FONT = {
   attrSize: 11,
   keySize: 9,
@@ -85,11 +89,15 @@ export function drawBasaltEr<T>(
       `<desc id="${descId}">${escapeXml(diagram.accessibilityDescription)}</desc>`))
   }
 
+  // Part ids are generated beside the authored names, which keep theirs: an
+  // entity named `entity-rect:A` and entity A's box each have their own id.
+  const part: PartIds = generatedIds([...diagram.entities.map(entity => entity.id), ...diagram.groups.map(group => group.id)])
+
   // The diagram's frontmatter title, in the band layout reserved above.
-  if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style)))
+  if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style, part)))
 
   // 0. ER subgraph frames, parent-first and behind relationships/entities.
-  for (const group of diagram.groups) parts.push(renderErGroup(marks, group, style, colors))
+  for (const group of diagram.groups) parts.push(renderErGroup(marks, part, group, style, colors))
 
   // 1. Relationship lines
   const lineOccurrence = new Map<string, number>()
@@ -99,12 +107,12 @@ export function drawBasaltEr<T>(
     const pairKey = relationshipPairKey(rel)
     const k = lineOccurrence.get(pairKey) ?? 0
     lineOccurrence.set(pairKey, k + 1)
-    parts.push(renderRelationshipLine(marks, rel, style, resolved.styleFace, `rel:${pairKey}#${k}`, endpointOwner))
+    parts.push(renderRelationshipLine(marks, part, rel, style, resolved.styleFace, part(`rel:${pairKey}#${k}`), endpointOwner))
   }
 
   // 2. Entity boxes
   for (const entity of diagram.entities) {
-    parts.push(renderEntityBox(marks, entity, style, colors))
+    parts.push(renderEntityBox(marks, part, entity, style, colors))
   }
 
   // 3. Cardinality markers at relationship endpoints
@@ -113,7 +121,7 @@ export function drawBasaltEr<T>(
     const pairKey = relationshipPairKey(rel)
     const k = cardOccurrence.get(pairKey) ?? 0
     cardOccurrence.set(pairKey, k + 1)
-    parts.push(...renderCardinality(marks, rel, style, `card:${pairKey}#${k}`, `rel:${pairKey}#${k}`))
+    parts.push(...renderCardinality(marks, part, rel, style, part(`card:${pairKey}#${k}`), part(`rel:${pairKey}#${k}`)))
   }
 
   // 4. Relationship labels, on the centres the layout separated.
@@ -122,7 +130,7 @@ export function drawBasaltEr<T>(
     const pairKey = relationshipPairKey(rel)
     const k = labelOccurrence.get(pairKey) ?? 0
     labelOccurrence.set(pairKey, k + 1)
-    parts.push(...renderRelationshipLabel(marks, rel, style, resolved.styleFace, `rel-label:${pairKey}#${k}`, `rel:${pairKey}#${k}`, finalErCaption(rel.label, rel.points.length, rel.finalLabelPosition)))
+    parts.push(...renderRelationshipLabel(marks, part, rel, style, resolved.styleFace, part(`rel-label:${pairKey}#${k}`), part(`rel:${pairKey}#${k}`), finalErCaption(rel.label, rel.points.length, rel.finalLabelPosition)))
   }
 
   parts.push(marks.documentClose())
@@ -136,7 +144,7 @@ function relationshipPairKey(rel: PositionedErRelationship): string {
   return `${escapeRelationshipKeyPart(rel.entity1)}-${escapeRelationshipKeyPart(rel.entity2)}`
 }
 
-function renderErGroup<T>(marks: DrawingFactory<T>, group: PositionedErGroup, style: ResolvedRenderStyle, colors: DiagramColors): T {
+function renderErGroup<T>(marks: DrawingFactory<T>, part: PartIds, group: PositionedErGroup, style: ResolvedRenderStyle, colors: DiagramColors): T {
   const paint = group.inlineStyle, stroke = paint?.stroke ?? style.groupBorderColor ?? 'var(--_node-stroke)'
   const fill = paint?.fill ?? style.groupFillColor ?? 'var(--_group-fill)'
   const headerFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
@@ -148,13 +156,13 @@ function renderErGroup<T>(marks: DrawingFactory<T>, group: PositionedErGroup, st
   const outlined = !paint?.fill && ['stroke', 'stroke-width', 'stroke-dasharray'].some(property => paint?.[property] !== undefined)
   const block = group.labelBlock ?? erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
   return marks.group({
-    id: `er-group:${group.id}`, role: 'group',
+    id: part(`er-group:${group.id}`), role: 'group',
     open: `<g class="er-subgraph" data-id="${escapeAttr(group.id)}" data-label="${escapeDisplayAttr(group.label)}"${group.parentId ? ` data-parent-id="${escapeAttr(group.parentId)}"` : ''}>`,
     close: '</g>', children: [
-      { node: marks.shape({ id: `er-group:${group.id}:box`, role: 'group', geometry: frame, paint: outlined ? { fill, stroke: 'none' } : { fill, ...border } }), indent: 2 },
-      ...(paint?.fill ? [] : [{ node: marks.shape({ id: `er-group:${group.id}:header`, role: 'group-header', geometry: { ...frame, height: headerHeight }, paint: { fill: headerFill, stroke: 'none' } }), indent: 2 }]),
-      ...(outlined ? [{ node: marks.shape({ id: `er-group:${group.id}:outline`, role: 'group', geometry: frame, paint: { fill: 'none', ...border } }), indent: 2 }] : []),
-      { node: marks.text({ id: `er-group:${group.id}:label`, role: 'label', text: block.text, block, x: group.x + 10, y: group.y + group.headerHeight / 2, fontSize: block.fontSize, anchor: 'start', paint: { fill: text } }), indent: 2 },
+      { node: marks.shape({ id: part(`er-group:${group.id}:box`), role: 'group', geometry: frame, paint: outlined ? { fill, stroke: 'none' } : { fill, ...border } }), indent: 2 },
+      ...(paint?.fill ? [] : [{ node: marks.shape({ id: part(`er-group:${group.id}:header`), role: 'group-header', geometry: { ...frame, height: headerHeight }, paint: { fill: headerFill, stroke: 'none' } }), indent: 2 }]),
+      ...(outlined ? [{ node: marks.shape({ id: part(`er-group:${group.id}:outline`), role: 'group', geometry: frame, paint: { fill: 'none', ...border } }), indent: 2 }] : []),
+      { node: marks.text({ id: part(`er-group:${group.id}:label`), role: 'label', text: block.text, block, x: group.x + 10, y: group.y + group.headerHeight / 2, fontSize: block.fontSize, anchor: 'start', paint: { fill: text } }), indent: 2 },
     ],
   })
 }
@@ -167,7 +175,7 @@ function renderErGroup<T>(marks: DrawingFactory<T>, group: PositionedErGroup, st
  * Render an entity box with header and attribute rows.
  * Wrapped in <g class="entity"> with semantic data attributes.
  */
-function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity, style: ResolvedRenderStyle, colors: DiagramColors): T {
+function renderEntityBox<T>(marks: DrawingFactory<T>, part: PartIds, entity: PositionedErEntity, style: ResolvedRenderStyle, colors: DiagramColors): T {
   const { id, x, y, width, height, headerHeight, rowHeight, label, attributes } = entity
   const children: Array<{ node: T; indent: number }> = []
 
@@ -191,7 +199,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
   children.push({
     indent: 2,
     node: marks.shape({
-      id: `entity-rect:${id}`,
+      id: part(`entity-rect:${id}`),
       role: 'entity',
       geometry: { kind: 'rect', x, y, width, height, rx: style.cornerRadius ?? 0, ry: style.cornerRadius ?? 0 },
       paint: { fill: rectFill, stroke: rectStroke, strokeWidth: String(entity.borderWidth), ...authoredDash },
@@ -204,7 +212,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
   children.push({
     indent: 2,
     node: marks.shape({
-      id: `entity-header:${id}`,
+      id: part(`entity-header:${id}`),
       role: 'group-header',
       geometry: { kind: 'path', d: headerPath },
       paint: { fill: headerFill, stroke: rectStroke, strokeWidth: String(entity.borderWidth), ...authoredDash },
@@ -218,7 +226,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
   children.push({
     indent: 2,
     node: marks.text({
-      id: `entity-name:${id}`,
+      id: part(`entity-name:${id}`),
       role: 'label',
       text: displayLabel, block: labelBlock,
       x: x + width / 2,
@@ -235,7 +243,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
   children.push({
     indent: 2,
     node: marks.shape({
-      id: `entity-divider:${id}`,
+      id: part(`entity-divider:${id}`),
       role: 'entity',
       identity: false,
       owner: { id, role: 'entity' },
@@ -249,7 +257,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
   for (let i = 0; i < attributes.length; i++) {
     const attr = attributes[i]!
     const rowY = attrTop + i * rowHeight + rowHeight / 2
-    for (const node of renderAttribute(marks, attr, id, x, rowY, width, style, ink, commentColumn, entity.attributeBlocks?.[i])) {
+    for (const node of renderAttribute(marks, part, attr, id, x, rowY, width, style, ink, commentColumn, entity.attributeBlocks?.[i], i)) {
       children.push({ indent: 2, node })
     }
   }
@@ -261,7 +269,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
     children.push({
       indent: 2,
       node: marks.text({
-        id: `entity-empty:${id}`,
+        id: part(`entity-empty:${id}`),
         role: 'attribute',
         text: block.text,
         block,
@@ -275,7 +283,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
   }
 
   return marks.group({
-    id: `entity:${id}`,
+    id: part(`entity:${id}`),
     role: 'entity',
     open,
     close: '</g>',
@@ -295,7 +303,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
  * wrapped in a single <g><title>…</title> group mark for tooltip support.
  */
 function renderAttribute<T>(
-  marks: DrawingFactory<T>,
+  marks: DrawingFactory<T>, part: PartIds,
   attr: ErAttribute,
   entityId: string,
   boxX: number,
@@ -304,10 +312,11 @@ function renderAttribute<T>(
   style: ResolvedRenderStyle,
   ink: (tone: string) => string,
   commentColumn: number,
-  prepared?: ReturnType<typeof erAttributeBlocks>,
+  prepared: ReturnType<typeof erAttributeBlocks> | undefined,
+  row: number,
 ): T[] {
   const rowNodes: T[] = []
-  const attrId = `attr:${entityId}:${attr.name}`
+  const attrId = part(`attr:${entityId}:${attr.name}`, ['attr', entityId, row])
   const blocks = prepared ?? erAttributeBlocks(attr)
   // Key text sits on its theme-tinted badge; type and name sit on the entity fill.
   const keyTextColor = style.nodeTextColor ?? 'var(--_text-sec)'
@@ -321,13 +330,13 @@ function renderAttribute<T>(
     keyWidth = blocks.keys.width + 8
     const badgeX = boxX + Math.max(6, style.nodePaddingX / 2)
     rowNodes.push(marks.shape({
-      id: `${attrId}:key-badge`,
+      id: part(`${attrId}:key-badge`),
       role: 'chrome',
       geometry: { kind: 'rect', x: badgeX, y: y - 7, width: keyWidth, height: 14, rx: 2, ry: 2 },
       paint: { fill: 'var(--_key-badge)' },
     }))
     rowNodes.push(marks.text({
-      id: `${attrId}:key-text`,
+      id: part(`${attrId}:key-text`),
       role: 'attribute',
       text: keyText, block: blocks.keys,
       x: badgeX + keyWidth / 2,
@@ -341,7 +350,7 @@ function renderAttribute<T>(
   // Type (left-aligned after keys, monospace with syntax highlighting)
   const typeX = boxX + Math.max(8, style.nodePaddingX / 2) + (keyWidth > 0 ? keyWidth + 6 : 0)
   rowNodes.push(marks.text({
-    id: `${attrId}:type`,
+    id: part(`${attrId}:type`),
     role: 'attribute',
     text: sanitizeDisplayLines(attr.type), block: blocks.type,
     x: typeX,
@@ -372,7 +381,7 @@ function renderAttribute<T>(
   if (attr.comment) {
     const comment = sanitizeDisplayLines(erCommentText(attr.comment, attr.commentContent))
     rowNodes.push(marks.text({
-      id: `${attrId}:comment`,
+      id: part(`${attrId}:comment`),
       role: 'attribute',
       text: comment, block: blocks.comment,
       x: rightEdge,
@@ -389,7 +398,7 @@ function renderAttribute<T>(
     // Line breaks become newlines for tooltip display
     const tooltipText = breakLineTags(attr.comment!)
     return [marks.group({
-      id: `${attrId}:row`,
+      id: part(`${attrId}:row`),
       role: 'attribute',
       open: `<g><title>${escapeXml(tooltipText)}</title>`,
       close: '</g>',
@@ -408,7 +417,7 @@ function renderAttribute<T>(
  * Render a relationship line with semantic data attributes.
  */
 function renderRelationshipLine<T>(
-  marks: DrawingFactory<T>,
+  marks: DrawingFactory<T>, part: PartIds,
   rel: PositionedErRelationship,
   style: ResolvedRenderStyle,
   styleFace: Readonly<InternalStyleFace> | undefined,
@@ -492,7 +501,7 @@ function renderRelationshipLine<T>(
 /** Render a relationship label at the midpoint (supports multi-line).
  *  Emits the background pill and the text as separate marks (in old part order). */
 function renderRelationshipLabel<T>(
-  marks: DrawingFactory<T>,
+  marks: DrawingFactory<T>, part: PartIds,
   rel: PositionedErRelationship,
   style: ResolvedRenderStyle,
   styleFace: Readonly<InternalStyleFace> | undefined,
@@ -516,7 +525,7 @@ function renderRelationshipLabel<T>(
   const owner: SceneOwner = { id: sceneId, role: 'label' }
   // Background pill for readability
   const pill = marks.shape({
-    id: `${sceneId}:bg`,
+    id: part(`${sceneId}:bg`),
     role: 'chrome',
     owner,
     geometry: erLabelPillGeometry(metrics, mid),
@@ -539,7 +548,7 @@ function renderRelationshipLabel<T>(
   })
 
   return [marks.group({
-    id: `${sceneId}:group`,
+    id: part(`${sceneId}:group`),
     role: 'label',
     owner: { id: relationshipId, role: 'relationship' },
     open: `<g data-id="${escapeAttr(sceneId)}" data-owner-id="${escapeAttr(relationshipId)}" data-owner-role="relationship" data-role="label">`,
@@ -559,7 +568,7 @@ function renderRelationshipLabel<T>(
  *   'many':      ─│<─  (one tick + crow's foot: one or more)
  *   'zero-many': ─o<─  (circle + crow's foot)
  */
-function renderCardinality<T>(marks: DrawingFactory<T>, rel: PositionedErRelationship, style: ResolvedRenderStyle, sceneId: string, relationshipId: string): T[] {
+function renderCardinality<T>(marks: DrawingFactory<T>, part: PartIds, rel: PositionedErRelationship, style: ResolvedRenderStyle, sceneId: string, relationshipId: string): T[] {
   if (rel.points.length < 2) {
     // Old renderer pushed '' for degenerate relationships — keep the empty
     // slot (a compound shape with no children writes '').
@@ -580,8 +589,8 @@ function renderCardinality<T>(marks: DrawingFactory<T>, rel: PositionedErRelatio
   const pN1 = rel.points[rel.points.length - 2]!
 
   return [
-    crowsFootMark(marks, p1, p2, rel.cardinality1, style, `${sceneId}:1`, relationshipId, 'start', rel.entity1),
-    crowsFootMark(marks, pN, pN1, rel.cardinality2, style, `${sceneId}:2`, relationshipId, 'end', rel.entity2),
+    crowsFootMark(marks, part, p1, p2, rel.cardinality1, style, part(`${sceneId}:1`), relationshipId, 'start', rel.entity1),
+    crowsFootMark(marks, part, pN, pN1, rel.cardinality2, style, part(`${sceneId}:2`), relationshipId, 'end', rel.entity2),
   ]
 }
 
@@ -591,7 +600,7 @@ function renderCardinality<T>(marks: DrawingFactory<T>, rel: PositionedErRelatio
  * its pieces, which names the relationship and endpoint it belongs to: every
  * line and circle resolves to this glyph through its nearest `data-id`. */
 function crowsFootMark<T>(
-  marks: DrawingFactory<T>,
+  marks: DrawingFactory<T>, part: PartIds,
   point: { x: number; y: number },
   toward: { x: number; y: number },
   cardinality: Cardinality,
@@ -608,7 +617,7 @@ function crowsFootMark<T>(
   const pieces = erCardinalityPieces(point, toward, cardinality, paint)
   const glyph: SceneOwner = { id: sceneId, role: 'cardinality' }
   return marks.group({
-    id: `${sceneId}:glyph`,
+    id: part(`${sceneId}:glyph`),
     role: 'cardinality',
     owner: { id: relationshipId, role: 'relationship' },
     open: `<g data-id="${escapeAttr(sceneId)}" data-owner-id="${escapeAttr(relationshipId)}" data-owner-role="relationship" data-end="${end}" data-endpoint="${escapeAttr(endpoint)}">`,

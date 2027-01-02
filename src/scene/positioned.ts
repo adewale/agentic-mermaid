@@ -8,7 +8,10 @@ import type { PositionedErDiagram } from '../er/types.ts'
 import type { ResolvedRenderRequest } from '../render-contract.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { retainedFamilyProjection } from '../positioning.ts'
-import { assertDrawnContent, layoutContentList, tallySceneContent, type DrawnContentList } from './drawn-content.ts'
+import { assertDrawnContent, tallySceneContent, type DrawnContentList } from './drawn-content.ts'
+import { layoutContentList } from './drawn-content-lists.ts'
+import { routeGraphContent } from '../basalt/graph/route-content.ts'
+import type { PositionedGraph } from '../types.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { certificationAsked } from '../shared/certification-ask.ts'
 import { keepsLateCertificate } from '../shared/late-certificate.ts'
@@ -62,19 +65,24 @@ export function retainedPositionedScene(request: ResolvedRenderRequest, layout: 
 }
 
 const drawnContents = new WeakMap<FamilyLayoutResult, DrawnContentList | null>()
-/** The content list a built-in family's own painter must draw: the
- * projection the final family check certified, else the layout projected
- * now. It is taken once per layout, at its first drawing, inside the call
- * that laid it out: the projection is the layout JSON a caller holds and may
- * edit before a late read draws it again (review R72-5). Undefined for an
- * extension or a replaced producer, whose identities are its own. */
+/** Families drawn from the rows their layout was written from, whose list
+ * those rows give. */
+const ROUTE_GRAPH_FAMILIES: ReadonlySet<string> = new Set(['flowchart', 'state', 'swimlane', 'agentflow'])
+/** The content list a built-in family's own painter must draw: the rows a
+ * route graph was written from, else the projection the final family check
+ * certified, else the layout projected now. It is taken once per layout, at
+ * its first drawing, inside the call that laid it out: the projection is the
+ * layout JSON a caller holds and may edit before a late read draws it again
+ * (review R72-5). Undefined for an extension or a replaced producer, whose
+ * identities are its own, and for layout output, which draws nothing. */
 export function positionedDrawnContent(request: ResolvedRenderRequest, layout: FamilyLayoutResult): DrawnContentList | undefined {
   const family = resolvedRenderExecutionPlanOf(request).family
-  if (!isOwnedFamily(family) || !isOriginalSceneLowering(family.lowerScene)) return undefined
+  if (request.output === 'layout' || !isOwnedFamily(family) || !isOriginalSceneLowering(family.lowerScene)) return undefined
   let content = drawnContents.get(layout)
   if (content === undefined) {
-    const view = retainedFamilyProjection(layout) ?? family.projectPositioned?.({ positioned: layout.positioned, options: {} })
-    drawnContents.set(layout, content = (view && layoutContentList(family.id, view, layout.positioned)) ?? null)
+    const view = ROUTE_GRAPH_FAMILIES.has(family.id) ? undefined : retainedFamilyProjection(layout) ?? family.projectPositioned?.({ positioned: layout.positioned, options: {} })
+    content = ROUTE_GRAPH_FAMILIES.has(family.id) ? routeGraphContent(layout.positioned as PositionedGraph) : view && layoutContentList(family.id, view, layout.positioned)
+    drawnContents.set(layout, content ?? null)
   }
   return content ?? undefined
 }

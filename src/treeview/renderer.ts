@@ -1,4 +1,5 @@
 import { inkOnNodeFill } from '../color-resolver.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import { escapeAttr } from '../multiline-utils.ts'
 import { type DrawingDocument, type DrawingFactory, sceneLowering } from '../scene/drawing.ts'
 import { hierarchyChildren } from '../shared/hierarchy-model.ts'
@@ -10,7 +11,7 @@ import type { PositionedTreeview } from './types.ts'
 export function lowerTreeviewDrawing<T>(marks: DrawingFactory<T>, { positioned: chart, colors, resolved }: RenderContext<PositionedTreeview>): DrawingDocument<T> {
   const style = resolveRenderStyle(resolved.renderOptions, FLOWCHART_STYLE_DEFAULTS, resolved.styleFace)
   const parts: T[] = [drawingDocumentOpen(marks, chart, colors, resolved.renderOptions.transparent ?? false)]
-  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style)))
+  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style, generatedIds(chart.rows.map(row => row.node.id)))))
   for (const guide of chart.guides)
     parts.push(
       marks.connector({

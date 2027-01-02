@@ -1,4 +1,5 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import { createFillInkResolver } from '../color-resolver.ts'
 import { escapeAttr } from '../multiline-utils.ts'
 import type { SceneNode } from '../scene/ir.ts'
@@ -105,7 +106,7 @@ export function lowerTreemapDrawing<T>(marks: DrawingFactory<T>, { positioned: c
   }
   const childrenByParent = hierarchyChildren(chart.body.nodes)
   const total = chart.cells.filter(cell => !cell.node.parentId).reduce((sum, cell) => sum + cell.total, 0)
-  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style)))
+  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style, generatedIds(chart.cells.map(cell => cell.node.id)))))
   // Wrappers on the neutral panel draw last, so the panel can keep apart from
   // the fills drawn inside it.
   const drawnFills = new Set<string>(), deferred: typeof chart.cells = []

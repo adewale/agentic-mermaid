@@ -104,23 +104,24 @@ export function drawArchitectureOnBasalt<T>(
     parts.push(lowerGroup(marks, group, visual, paints))
   }
 
-  const edgeOccurrence = new Map<string, number>()
+  const edgeOccurrence = new Map<string, number>(), edgeIds: string[] = []
   for (const edge of diagram.edges) {
     const pairKey = `${edge.source.id}->${edge.target.id}`
     const k = edgeOccurrence.get(pairKey) ?? 0
     edgeOccurrence.set(pairKey, k + 1)
-    parts.push(lowerEdge(marks, edge, visual, paints, `edge:${pairKey}#${k}`))
+    edgeIds.push(`edge:${pairKey}#${k}`)
+    parts.push(lowerEdge(marks, edge, visual, paints, edgeIds.at(-1)!))
   }
 
   const labelOccurrence = new Map<string, number>()
-  for (const edge of diagram.edges) {
+  for (const [index, edge] of diagram.edges.entries()) {
     if (!edge.label) continue
     const pairKey = `${edge.source.id}->${edge.target.id}`
     const k = labelOccurrence.get(pairKey) ?? 0
     labelOccurrence.set(pairKey, k + 1)
     // The string renderer emitted "<rect bg>\n<text>" as one part; two flat
     // marks joined with '\n' by the backend produce the same bytes.
-    for (const mark of lowerEdgeLabel(marks, edge, visual, paints, `edge-label:${pairKey}#${k}`)) {
+    for (const mark of lowerEdgeLabel(marks, edge, visual, paints, `edge-label:${pairKey}#${k}`, { id: edgeIds[index]!, role: 'edge' })) {
       parts.push(mark)
     }
   }
@@ -422,7 +423,8 @@ function lowerEdge<T>(marks: DrawingFactory<T>, edge: PositionedArchitectureEdge
   })
 }
 
-function lowerEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedArchitectureEdge, visual: ArchitectureVisualConfig, paints: ArchitecturePaints, sceneId: string): T[] {
+/** An edge's label, drawn for its edge (`owner`). */
+function lowerEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedArchitectureEdge, visual: ArchitectureVisualConfig, paints: ArchitecturePaints, sceneId: string, owner: SceneOwner): T[] {
   const block = edge.labelBlock ?? preparePixelText(edge.label!, { display: 'formatted', transform: visual.edgeTextTransform, fontSize: visual.edgeFontSize, fontWeight: visual.edgeFontWeight, letterSpacing: visual.edgeLetterSpacing })
   const label = block.text
   const mid = edge.labelPosition ?? edgeMidpoint(edge.points)
@@ -432,6 +434,7 @@ function lowerEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedArchitectur
     marks.shape({
       id: `${sceneId}:bg`,
       role: 'chrome',
+      owner,
       geometry: { kind: 'rect', x: mid.x - bgWidth / 2, y: mid.y - bgHeight / 2, width: bgWidth, height: bgHeight, rx: 0, ry: 0 },
       paint: {
         fill: 'color-mix(in srgb, var(--bg) 90%, var(--_group-hdr))',
@@ -443,6 +446,7 @@ function lowerEdgeLabel<T>(marks: DrawingFactory<T>, edge: PositionedArchitectur
     marks.text({
       id: sceneId,
       role: 'label',
+      owner,
       text: label,
       x: mid.x,
       y: mid.y,

@@ -1,4 +1,5 @@
 import { sceneLowering, type DrawingDocument, type DrawingFactory } from '../scene/drawing.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import { serializeMarkerResources, tipAnchoredArrow } from '../scene/marker-resources.ts'
@@ -14,7 +15,7 @@ export function lowerWardleyDrawing<T>(marks: DrawingFactory<T>, { positioned: c
   const startArrow = tipAnchoredArrow('wardley-arrow-start', { width: 7, height: 7 }, 'start', { fill: stroke }, 'userSpaceOnUse')
   const resources = chart.edges.some(edge => edge.flow === 'backward' || edge.flow === 'bidirectional') ? [arrow, startArrow] : [arrow]
   parts.push(marks.definitions({ id: 'defs', markerResources: resources }, `<defs>${serializeMarkerResources(resources)}</defs>`))
-  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style)))
+  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style, generatedIds([...chart.nodes, ...chart.edges, ...chart.pipelines, ...chart.boundaries].map(item => item.id)))))
   const text = (item: WardleyPlacedText, owner?: { id: string; role: 'node' | 'edge' }) => marks.text({ id: `label:${item.id}`, role: 'label', ...(owner ? { owner } : {}), text: item.block.text, block: item.block, x: item.x, y: item.y, fontSize: item.block.fontSize, fontWeight: item.block.fontWeight, anchor: 'middle', paint: { fill: item.textRole === 'group' ? style.groupTextColor ?? ink : item.textRole === 'edge' ? style.edgeTextColor ?? ink : ink, stroke: 'var(--bg)', strokeWidth: '3', strokeLinejoin: 'round', paintOrder: 'stroke' } })
   const p = chart.plot
   parts.push(marks.connector({ id: 'axes', role: 'rail', geometry: { kind: 'polyline', points: [{ x: p.x, y: p.y }, { x: p.x, y: p.y + p.height }, { x: p.x + p.width, y: p.y + p.height }] }, lineStyle: 'solid', paint: { stroke, strokeWidth: String(style.lineWidth) } }))

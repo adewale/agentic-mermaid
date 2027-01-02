@@ -4,7 +4,8 @@ import type { PositionedGitGraphDiagram } from '../gitgraph/types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import type { Finite, RenderedLayoutEdge, RenderedLayoutGroup, RenderedLayoutNode } from '../agent/types.ts'
 import { f, fSpan, canvasOf, labelContainerBounds, retainedLabelBounds } from './geometry.ts'
-import { gitBranchIds, gitCommitLabelPlacement } from '../gitgraph/layout.ts'
+import { gitBranchIds } from '../gitgraph/branch-ids.ts'
+import { gitCommitLabelPlacement } from '../gitgraph/layout.ts'
 import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
 
 export function projectGitGraphPositioned({ positioned }: FamilyPositionedProjectionContext<PositionedGitGraphDiagram>): FamilyPositionedView {

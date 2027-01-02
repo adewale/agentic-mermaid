@@ -16,7 +16,7 @@ import { projectSvgCss, transformSvgCssValues, type SvgCssProjection } from '../
 import { formatSvgNumbers } from '../svg-postprocess.ts'
 import { SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
 import { conditionalPaint, type PaintExtrema } from './paint-viewport.ts'
-import { assertDrawnContent, createDrawnContentTally, type DrawnContentList, type DrawnContentTally, type DrawnIdentity } from './drawn-content.ts'
+import { assertDrawnContent, tallyDrawnParts, type DrawnContentList, type DrawnIdentity } from './drawn-content.ts'
 
 interface FragmentData {
   readonly nodeCount: number
@@ -34,6 +34,8 @@ interface GroupFragment extends FragmentData {
   /** The shell's semantic identity, which drawn content counts. */
   readonly identity: DrawnIdentity | undefined
   readonly conditional: boolean
+  /** The shell is shown only in an interactive state (a hover tooltip). */
+  readonly interactive: boolean
   readonly opacity: number
 }
 /** A document fragment's bytes are final once the drawing's stylesheets are
@@ -266,18 +268,6 @@ function paintExtrema(header: PaintInspectionHeader, parts: readonly Fragment[])
   return { x0, y0, x1, y1 }
 }
 
-/** The drawing's content, tallied over the fragments it is written from. */
-function tallyFragments(parts: readonly Fragment[], tally: DrawnContentTally = createDrawnContentTally()): DrawnContentTally {
-  const visit = (children: readonly Fragment[], owner: DirectPaintEntry['owner']): void => {
-    for (const fragment of children) {
-      if (fragment.kind === 'leaf') { tally.leaf(fragment.node, owner); continue }
-      tally.group(fragment.identity)
-      visit(fragment.children, fragment.identity ? { id: fragment.identity.id, role: fragment.identity.role } : owner)
-    }
-  }
-  visit(parts, undefined)
-  return tally
-}
 
 /** Emit leaves immediately and retain group handles until inspection.
  *
@@ -432,7 +422,7 @@ export function drawDirect(
         validator.serialization(svg)
       }
       return ownFragment({ kind: 'group', svg, children: privateGroups ? children : Object.freeze(children), matrix, own, owner: capturedShell?.owner, identity: shell.identity,
-        conditional: !capturedShell || shell.visibility === 'conditional', opacity: sceneGroupOpacity(capturedShell?.paint?.opacity),
+        conditional: !capturedShell || shell.visibility === 'conditional', interactive: shell.visibility === 'conditional', opacity: sceneGroupOpacity(capturedShell?.paint?.opacity),
         nodeCount, depth, prepared: !/<\s*text/i.test(shell.open + shell.close) && prepared })
     },
     pathArtwork: fields => marks.drawPathArtwork(factory, fields),
@@ -448,7 +438,7 @@ export function drawDirect(
   for (const part of parts) if (!ownedFragments.has(part)) emission.uncertain()
   const result = validator.finish()
   if (!result.valid) throw sceneAdmissionError(result.diagnostics, true)
-  if (content) assertDrawnContent(content, tallyFragments(parts))
+  if (content) assertDrawnContent(content, tallyDrawnParts<Fragment>(parts, part => part.kind === 'group' ? { identity: part.identity, owner: part.owner, interactive: part.interactive, children: part.children } : { leaf: part.node }))
   let nodeCount = 0, characters = -1, preparedText = true, hasChunks = false
   for (const part of parts) {
     nodeCount += part.nodeCount

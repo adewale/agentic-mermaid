@@ -111,18 +111,8 @@ export const WARNING_CATALOG: Readonly<Record<WarningCode, WarningDescription>> 
     guideNote:
       'Agentic Mermaid hit an internal defect, not caused by the source; `defaultRender` is `succeeds-unchecked` when an ordinary render still produces output that the failed consistency checks cannot vouch for, or `fails` when rendering throws — do not rewrite the diagram to work around it; report it with the source',
     what: 'Agentic Mermaid hit an internal defect while drawing this source; the failure is not caused by the source.',
-    triggers: 'A failed internal consistency check — a lowered Scene that disagrees with its own derivation, a broken layout-pass contract, or no layout candidate that keeps every authored element and stays on the canvas — or a runtime error such as a <code>TypeError</code> inside the engine. A layout that is drawable but fails certification is <code>LAYOUT_UNCERTIFIED</code> instead. <code>defaultRender</code> says whether an ordinary render still produces output: <code>succeeds-unchecked</code> when it does, but the extra consistency checks verify runs failed, so its layout evidence cannot be trusted; <code>fails</code> when rendering throws.',
-    fix: 'Do not rewrite the diagram to work around it. Report it with the source and the warning’s <code>reason</code>; layout is deterministic, so the source reproduces it exactly. A typed edit to a diagram that already had this defect is still accepted.',
-    origins: ['engine'],
-  },
-  DRAWN_CONTENT_MISMATCH: {
-    summary:
-      "Agentic Mermaid drew this source without part of its layout's content: a node, container, relation, arrowhead or label is drawn other than exactly once, or without its text. An internal defect, not caused by the source; the render that drew it throws. The payload's `findings` name each difference. Do not rewrite the diagram to work around it; report it with the source.",
-    guideNote:
-      "the drawing does not show its layout's content exactly once (a lost, duplicated or swapped node, relation, arrowhead or label); an internal defect, not caused by the source — report it with the source and `findings`",
-    what: 'the drawing Agentic Mermaid painted does not show its layout’s content: a listed node, container, relation, arrowhead or label is missing, drawn twice, or drawn with another part’s text.',
-    triggers: 'A painter that omits, duplicates or swaps a part the layout holds. Each render compares the parts it paints with its layout’s content list by identity, endpoints, arrowheads and text, and refuses the drawing on any difference. Paint the author hid (an invisible link, <code>stroke:none</code>, an arrowhead turned off) is content the layout marks alike, so it does not fire this.',
-    fix: 'Do not rewrite the diagram to work around it. Report it with the source and the warning’s <code>findings</code>; layout is deterministic, so the source reproduces it exactly.',
+    triggers: 'A failed internal consistency check — a lowered Scene that disagrees with its own derivation, a broken layout-pass contract, or no layout candidate that keeps every authored element and stays on the canvas, or a drawing that does not show its layout’s content exactly once (a lost, duplicated or swapped node, relation, arrowhead or label; the payload’s <code>findings</code> names each difference) — or a runtime error such as a <code>TypeError</code> inside the engine. A layout that is drawable but fails certification is <code>LAYOUT_UNCERTIFIED</code> instead. <code>defaultRender</code> says whether an ordinary render still produces output: <code>succeeds-unchecked</code> when it does, but the extra consistency checks verify runs failed, so its layout evidence cannot be trusted; <code>fails</code> when rendering throws.',
+    fix: 'Do not rewrite the diagram to work around it. Report it with the source and the warning’s <code>reason</code> (and <code>findings</code>, when present); layout is deterministic, so the source reproduces it exactly. A typed edit to a diagram that already had this defect is still accepted.',
     origins: ['engine'],
   },
   NODE_OVERLAP: {

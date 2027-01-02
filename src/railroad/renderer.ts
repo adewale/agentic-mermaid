@@ -1,4 +1,5 @@
 import { inkOnNodeFill } from '../color-resolver.ts'
+import { generatedIds } from '../shared/generated-identity.ts'
 import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { sceneLowering, type DrawingDocument, type DrawingFactory } from '../scene/drawing.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
@@ -14,7 +15,7 @@ export function lowerRailroadDrawing<T>(marks: DrawingFactory<T>, { positioned: 
   const tracksByRule = new Map<string, PositionedRailroad['tracks']>(), labelsByRule = new Map<string, PositionedRailroad['labels']>()
   for (const track of chart.tracks) { const siblings = tracksByRule.get(track.ruleId) ?? []; siblings.push(track); tracksByRule.set(track.ruleId, siblings) }
   for (const label of chart.labels) { const siblings = labelsByRule.get(label.ruleId) ?? []; siblings.push(label); labelsByRule.set(label.ruleId, siblings) }
-  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style)))
+  if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style, generatedIds(chart.rules.map(rule => rule.id)))))
   for (const rule of chart.rules) {
     const children: T[] = []
     children.push(marks.text({ id: `label:${rule.id}`, role: 'label', owner: { id: rule.id, role: 'group' }, text: rule.name.text, block: rule.name,

@@ -267,18 +267,26 @@ original refusal stands. The extra layouts run only on a render that already
 refuses, and never replace what it draws.
 
 Every render also checks that the drawing shows its layout's content exactly
-once: each node, container and label the layout's projection lists, each
-relation with its endpoints and, where the family model states them, its
-arrowheads, and each shown text, compared by identity, count and text (never
-by geometry). The painter tallies what it writes as it writes it (Scene
-lowering, the direct drawing, or Basalt's staged graph writer), so no second
-walk runs. A difference is an engine defect, not a certificate result: the
-render throws `DrawnContentError` (code `DRAWN_CONTENT_MISMATCH`, with a
-`findings` list), and verify reports the structural error
-`DRAWN_CONTENT_MISMATCH`. Paint the author hid (`~~~`, `stroke:none`, a
-relation drawn without an arrowhead) is listed as hidden or unstated, so it is
-never a difference. Gantt, Pie, Quadrant, XYChart, Timeline and Radar, whose
-layout ids do not name drawn parts, and external families have no content list.
+once: each node, container and label its family's content list holds (by
+public identity), each note, member, attribute and field with its text, each
+relation with its endpoints, its arrowheads (an unstated head is a
+difference) and a path, and each shown text whole, as its label parser reads
+it, compared by identity, count and text (never by geometry). A relation's
+label counts only where the drawing paints it under that relation, and an
+item counts as drawn only with a mark of its own beside its text. The charts
+(Gantt, Pie, Quadrant, XYChart, Radar) list each text they show and count
+their data marks; Timeline keys its periods and events. The painter tallies
+what it writes as it writes it (Scene lowering, the direct drawing, or
+Basalt's staged graph writer), so no second walk runs. A difference is an
+engine defect, not a certificate result: the render throws
+`DrawnContentError` with a `findings` list; every render surface reports it
+as `INTERNAL_ERROR` with those `findings`, and verify reports
+`INTERNAL_ERROR` with them and its `defaultRender`. Paint the author hid
+(`~~~`, `stroke:none`, a relation drawn without an arrowhead) is listed as
+hidden or without a head, so it is never a difference; a hover tooltip
+(`interactive`) is not content. `render --format
+layout` draws nothing and is not checked; external families have no content
+list.
 
 The family registry is the operation authority. Use `am capabilities --json`
 for the current roster and field schemas, or call `describeOps(family)` and
