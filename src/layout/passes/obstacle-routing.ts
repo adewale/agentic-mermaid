@@ -683,7 +683,7 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
     chargeWork?.(edges.length)
     return trial(rest)
   }
-  const routeLength = (route: Point[]) => route.reduce((sum, point, index) => index ? sum + Math.abs(point.x - route[index - 1]!.x) + Math.abs(point.y - route[index - 1]!.y) : 0, 0)
+  const routeLength = (route: readonly Point[]) => route.reduce((sum, point, index) => index ? sum + Math.abs(point.x - route[index - 1]!.x) + Math.abs(point.y - route[index - 1]!.y) : 0, 0)
   const returns: Array<{ edge: Edge; source: Node; target: Node; crossings: number }> = []
   let repairs = 0
   for (const edge of edges) {
