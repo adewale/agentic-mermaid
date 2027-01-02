@@ -584,7 +584,8 @@ read **Breaking changes** before upgrading.
   (`radar-beta title T`) is read as two lines by the drawing too.
   Authored text shaped like the internal marker of a reference is text:
   `title xﬂ¤41¶ßy` in Quadrant, Radar, Class, Requirement and the other
-  families that read references was drawn `xAy`, and `pﬂ¤a¶ßq` in a Class
+  families that read references was drawn `xAy` (Timeline accessibility
+  text, which still drew it so, follows below), and `pﬂ¤a¶ßq` in a Class
   relation label was a line break. A Class note reads its references with
   the one reader and holds the text it shows: `note for A "Qcaf&eacute;Q"`
   was drawn `QcaféQ` but written `Qcaf&amp;eacute;Q`, and a note holding a
@@ -648,8 +649,8 @@ read **Breaking changes** before upgrading.
   is laid out before its parser admits the source, so a source both calls
   refuse fails with the SVG call's error. Parsed diagrams are laid out as
   before.
-  Authored text shaped like Mermaid's own entity marker is text in every
-  family: `xﬂ°°65¶ßy` was drawn `xAy` in State, Sequence, Pie, Journey,
+  Authored text shaped like Mermaid's own entity marker is text in labels
+  and titles: `xﬂ°°65¶ßy` was drawn `xAy` in State, Sequence, Pie, Journey,
   Timeline, XYChart, Kanban, C4 and Gantt tasks, `x#65;y` in Mindmap,
   Treemap and Ishikawa, and as written elsewhere; a Sequence message holding
   it was drawn differently from its written source, and two Pie labels
@@ -684,6 +685,41 @@ read **Breaking changes** before upgrading.
   threw a RangeError from the render and from verify (batch verify
   reported `INTERNAL_ERROR`); each is drawn as written. 0 of the 656 real
   diagrams change on any surface.
+  Accessibility text is read once, as written, by its family's reader.
+  Timeline `accTitle` and `accDescr` (line and block) are read by the
+  reader of its title and events: `accTitle: xﬂ¤41¶ßy` was shown `xAy`,
+  `x#64258;¤3c.73.76.67¶ßy` `x<svgy`, `accTitle: x#35;65;y` `xAy`, and
+  `caf&eacute;` as written while a title showed `café`; the writer wrote
+  `x&#35;y` as `x#amp;#35;y` (read back `x&#y`) and `R&amp;D` as
+  `R#amp;amp;D` (read back `R&amp;D`). Each now shows as the reader reads
+  it, and its written source reads back the same. In every other family
+  the accessible title and description read the value as written, once:
+  `accTitle: a&#10;b` lost `b` (the reference became a line break before
+  the directive was read), and `x&#35;59;y` showed `x;y`. State, Kanban,
+  Sankey, Architecture and Packet drawings still read the text after such a
+  reference as a statement of their own (Sankey refuses the diagram). Kanban reads and
+  writes its accessibility comments as Mindmap does (`R&amp;D` was written
+  `R#amp;amp;D`). Journey, Treemap and Timeline write a line break in a
+  title and white space at the edges of a value as references (Journey
+  wrote `a&#10;b` as `a<br>b`, and the others dropped an edge `&#x2003;`).
+  A State label holds its references as written, as the drawing reads
+  them; an edit wrote `A --> B : R&amp;D` as `R&amp#59;D`, which draws
+  `R&amp;D` (pinned Mermaid ends the label at the raw `;`), and
+  `q&amp;#64258;z` as `q&amp#59;#64258;z`. Where a `;` would end the
+  label, a reference is written as the entity codes of what it spells
+  (`R#amp;D`, `a #lt; b`), which both draw as parsed. A line break a
+  Sequence reference spells (`&#10;`, `&#13;`) is a line break in its
+  field: `A->>B: q&#10;z` was read as a message `q` and a statement `z`, so
+  its drawing failed and its written source, two lines, was one Mermaid
+  rejects; a message, note, name, block label or title holding one is now
+  written `q<br>z`, and `accTitle: a&#10;b` is one title. A `\` a Sequence
+  reference spells starts no `\n` line break (`q&#92;nz` drew two lines).
+  A typed Class relation label is the text it shows: a `\n` or `<br>` in it
+  is text, as in a typed note (`q\nz` was drawn as two lines, and
+  `q \nz` and `q<br>z` were refused), and is written with its `\` or `<`
+  as a reference. A Class note holds a `\n` its drawing reads as a line
+  break as `<br>`: `note for A "q\nz"` was written `q&#92;nz`, which draws
+  `q\nz`.
 
 - **Drawing is faster.** Building and writing the drawn marks costs less:
   mark fields are set directly, identity attributes are read with fixed

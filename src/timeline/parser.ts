@@ -2,8 +2,7 @@ import { parserObservationActive, observeParserStatement, observeParserMutation 
 import type { TimelineDiagram, TimelineSection, TimelinePeriod, TimelineEvent } from './types.ts'
 import { syntaxError } from '../shared/syntax-error.ts'
 import type { MermaidSourceAccessibility } from '../mermaid-source.ts'
-import { readTimelineText, timelineLexicalLines } from './text.ts'
-import { toEntityMarkers } from '../shared/mermaid-entities.ts'
+import { readTimelineText, timelineLexicalLines, timelineLexicalText } from './text.ts'
 import {
   accessibilityFields,
   requireClosedAccessibility,
@@ -56,7 +55,8 @@ export function readTimelineStatements(lines: string[], accessibility: MermaidSo
 
 /**
  * Parse a Mermaid timeline diagram.
- * Expects the first line to be "timeline".
+ * Expects the first line to be "timeline". `accessibility` holds values as
+ * written, read as the lines' text is; a directive in the lines wins.
  */
 export function parseTimelineDiagram(
   lines: string[],
@@ -68,9 +68,10 @@ export function parseTimelineDiagram(
   lines = scanned.familyLines
   const diagram: TimelineDiagram = {
     sections: [],
-    // The scanned values come from the lexical lines, marked once already.
+    // The scanned values come from the lexical lines, marked once already;
+    // a value given apart from them is as written, and marked as they are.
     ...accessibilityFields(Object.fromEntries([
-      ...Object.entries(accessibility).filter(([key]) => (scanned.accessibility as Record<string, string | undefined>)[key] === undefined).map(([key, value]) => [key, value === undefined ? undefined : toEntityMarkers(value)] as const),
+      ...Object.entries(accessibility).filter(([key]) => (scanned.accessibility as Record<string, string | undefined>)[key] === undefined).map(([key, value]) => [key, value === undefined ? undefined : timelineLexicalText(value)] as const),
       ...Object.entries(scanned.accessibility),
     ].filter((entry): entry is [string, string] => entry[1] !== undefined)
       .map(([key, value]) => [key, readTimelineText(value, 'accessibility')]))),

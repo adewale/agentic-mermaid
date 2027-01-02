@@ -275,9 +275,12 @@ export function parseClassBody(lines: string[], source?: string): ClassBody | nu
           // Decoded physical line breaks cannot be emitted inside a quoted
           // Class note. Keep authored source rather than expose an unsafe edit.
           // A note holds the text the drawing shows: its references read by
-          // the one reader, once (classTextLabel's drawing reading).
+          // the one reader, once (classTextLabel's drawing reading). Its line
+          // break is held as `<br>`, as add_note takes one; a `\n` the
+          // drawing reads as a break is held so, and a text one is written
+          // with its `\` as a reference.
           {
-            const { label: text, labelContent: textContent } = classTextLabel(toCharacterReferenceMarkers(value.text), false, true, true)
+            const { label: text, labelContent: textContent } = classTextLabel(toCharacterReferenceMarkers(value.text.replace(/\\n/g, '<br>')), false, true, true)
             if (/[\r\n]/.test(text)) return false
             if (value.reference) upsert(value.reference.id, undefined, value.reference.generic)
             body.notes.push({ text, for: value.reference?.id, ...(textContent ? { textContent } : {}) })

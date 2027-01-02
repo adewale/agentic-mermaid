@@ -728,6 +728,8 @@ describe('a layout call parses its source only to read it', () => {
     ['classDiagram\n  class A {\n    +f(a&#35;60;b) int\n  }', 'f(a#60;b)'],
     // However far the code's `;` is from the `#`.
     [`classDiagram\n  class A {\n    +x&#35;${'a'.repeat(48)};z\n  }`, `x#${'a'.repeat(48)};z`],
+    // A backslash a Sequence reference spells starts no `\n` line break.
+    ...['A->>B: q&#92;nz', 'Note over A: q&#92;nz', 'participant A as q&#92;nz'].map(field => [`sequenceDiagram\n  ${field}`, 'q\\nz']),
   ])('%j draws its reference as content', (source, text) => {
     const svg = renderMermaidSVGWithReceipt(source).svg
     const texts = (drawn: string) => [...drawn.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
@@ -737,6 +739,35 @@ describe('a layout call parses its source only to read it', () => {
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
     expect(texts(renderMermaidSVGWithReceipt(parsed.value).svg)).toEqual(texts(svg))
     expect(texts(renderMermaidSVGWithReceipt(serializeMermaid(parsed.value)).svg)).toEqual(texts(svg))
+  })
+
+  // An accessibility value is read once, by its family's one reader, as
+  // written: a reference is content (a line break it spells stays in the
+  // value), marker-shaped text is text, and a code a reference spells is no
+  // code. The accessible title and description show it so from the source,
+  // the typed parse and the written source alike.
+  it.each<[string, string]>([
+    ...[
+      ['x\uFB02\u00A441\u00B6\u00DFy', 'x\uFB02\u00A441\u00B6\u00DFy'], ['x#64258;\u00A43c.73.76.67\u00B6\u00DFy', 'x\uFB02\u00A43c.73.76.67\u00B6\u00DFy'],
+      ['x\uFB02\u00A4110000\u00B6\u00DFy', 'x\uFB02\u00A4110000\u00B6\u00DFy'], ['x#35;65;y', 'x#65;y'], ['x&#35;y', 'x#y'], ['caf&eacute; R&amp;D', 'caf\u00E9 R&D'],
+      ['&#x2003;x&#x2003;', '\u2003x\u2003'],
+    ].map(([value, shown]): [string, string] => [`timeline\n  accTitle: ${value}\n  accDescr {\n    ${value}\n  }\n  2025 : e`, shown!]),
+    ...['flowchart LR\n  A', 'sequenceDiagram\n  A->>B: m', 'pie\n  "a" : 1', 'gitGraph\n  commit', 'mindmap\n  root', 'kanban\n  Todo'].flatMap(family => [
+      ['a&#10;b', 'a\nb'], ['x&#35;59;y', 'x#59;y'], ['x&amp;#59;y', 'x&;y'], ['&#x2003;x&#x2003;', '\u2003x\u2003'], ['R&amp;D', 'R&D'],
+    ].map(([value, shown]): [string, string] => [family.replace('\n', `\n  accTitle: ${value}\n  accDescr: ${value}\n`), shown!])),
+    ...['journey\n  section s\n    t: 5: Me', 'treemap-beta\n  "a": 1'].flatMap(family => [['a&#10;b', 'a\nb'], ['&#x2003;x&#x2003;', '\u2003x\u2003'], ['R&amp;D', 'R&D']]
+      .map(([value, shown]): [string, string] => [family.replace('\n', `\n  accTitle: ${value}\n  accDescr: ${value}\n`), shown!])),
+  ])('%j shows its accessibility text as content', (source, shown) => {
+    const accessible = (svg: string) => [...svg.matchAll(/<(title|desc)\b[^>]*>([\s\S]*?)<\/\1>/g)].map(match => decodeXML(match[2]!))
+    expect(accessible(renderMermaidSVGWithReceipt(source).svg)).toEqual([shown, shown])
+    const parsed = parseMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(accessible(renderMermaidSVGWithReceipt(parsed.value).svg)).toEqual([shown, shown])
+    const written = serializeMermaid(parsed.value)
+    expect(accessible(renderMermaidSVGWithReceipt(written).svg)).toEqual([shown, shown])
+    const reread = parseMermaid(written)
+    if (!reread.ok) throw new Error(JSON.stringify(reread.error))
+    expect(reread.value.body).toEqual(parsed.value.body)
   })
 
   // A reference in the body is content to the family's one reader, so where
@@ -945,6 +976,19 @@ describe('written source reads back to the same body', () => {
     ['block marker-shaped text', 'block-beta\n  A["x\uFB02\u00B0\u00B065\u00B6\u00DFy"]', body => body.root.children[0].label],
     // A marker-shaped point past U+10FFFF is text too, and nothing throws.
     ['class note code before marker-shaped text', 'classDiagram\n  class A\n  note "#64258;\u00A4110000\u00B6\u00DF"', body => body.notes[0].text],
+    // A State label holds its references as written, and the drawing reads
+    // them; where a `;` would end the text, one is written as the entity
+    // codes of what it spells, which draw the same.
+    ...['R&amp;D', 'a &lt; b', 'q&amp;#64258;z', 'R&#38;D', 'caf&eacute;'].map((label): [string, string, (body: any) => unknown] => [`state transition label ${label}`, `stateDiagram-v2\n  A --> B : ${label}`, () => undefined]),
+    // Timeline reads and writes an accessibility value by its text's rule.
+    ...['R&amp;D', 'x&#35;y', 'x#35;65;y', 'caf&eacute;', '&#x2003;x&#x2003;', 'x\uFB02\u00A441\u00B6\u00DFy'].map((value): [string, string, (body: any) => unknown] => [`timeline accessibility ${value}`, `timeline\n  accTitle: ${value}\n  accDescr {\n    ${value}\n    two\n  }\n  2025 : e`, body => [body.accessibilityTitle, body.accessibilityDescription]]),
+    ['timeline title and event edge spaces', 'timeline\n  title &#x2003;T&#32;\n  2025 : &#32;e&#x2003;', body => [body.title, body.sections[0].periods[0].events[0].text]],
+    // A line break or a backslash a Sequence reference spells is text in
+    // its field, never the end of its statement or the start of a `\n`.
+    ['sequence line-break references', 'sequenceDiagram\n  participant A as a&#10;b\n  participant B as c&#13;&#10;d\n  loop e&#x0A;f\n    A->>B: q&#10;z\n  end\n  Note over A: g&#13;h', body => body],
+    // A Class note holds its line break as `<br>`, and a `\n` the drawing
+    // reads as one too; a text `\n` is written with its `\` as a reference.
+    ['class note escaped line break', 'classDiagram\n  class A\n  note for A "q \\n z"', body => body.notes[0].text],
     // Authored marker-shaped text is text, in the written source too.
     ['sequence marker-shaped text', 'sequenceDiagram\n  A->>B: x\uFB02\u00B0\u00B065\u00B6\u00DFy', body => body.messages[0].text],
   ]
@@ -985,6 +1029,48 @@ describe('written source reads back to the same body', () => {
     try {
       for (const output of written) expect({ output, accepted: await upstream.accepts(output) }).toEqual({ output, accepted: true })
     } finally { upstream.close() }
+  })
+
+  // Pinned Mermaid reads a Sequence line break a reference spells as text:
+  // the writer keeps it in its statement.
+  it('a Sequence line break a reference spells is written in a form pinned Mermaid reads', async () => {
+    const written: string[] = []
+    for (const field of ['A->>B: q&#10;z', 'Note over A: q&#13;&#10;z', 'participant A as q&#10;z', 'loop q&#10;z\n    A->>B: m\n  end', 'title q&#10;z\n  A->>B: m']) {
+      const parsed = parseMermaid(`sequenceDiagram\n  ${field}`)
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+      written.push(serializeMermaid(parsed.value))
+    }
+    const upstream = startUpstreamMermaid()
+    try {
+      for (const output of written) expect({ output, accepted: await upstream.accepts(output) }).toEqual({ output, accepted: true })
+    } finally { upstream.close() }
+  })
+
+  // A typed Class relation label is the text it shows: a `\n` or `<br>` in
+  // it is text, as in a typed note, and is written so it reads back so.
+  it('a typed Class relation label reads back as typed', () => {
+    for (const label of ['q\\nz', 'q \\nz', 'q<br>z', 'q<BR/>z']) {
+      const result = applyOps({ source: 'classDiagram\n  class A\n  class B', ops: [{ kind: 'add_relation', from: 'A', to: 'B', relKind: 'association', label }] })
+      if (!result.ok) throw new Error(JSON.stringify(result))
+      const reread = parseMermaid(result.source)
+      if (!reread.ok || reread.value.body.kind !== 'class') throw new Error(result.source)
+      expect({ label, read: reread.value.body.relations[0]!.label }).toEqual({ label, read: label })
+      const drawn = [...renderMermaidSVGWithReceipt(result.source).svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!))
+      expect(drawn).toContain(label)
+    }
+  })
+
+  // An edit writes a State transition label's references so that it draws
+  // as parsed: the `;` of `&amp;` is no separator to ours, but would end the
+  // label, or spell other text, if written raw or escaped alone.
+  it('an edit keeps what a State transition label with references draws', () => {
+    for (const label of ['R&amp;D', 'a &lt; b', 'q&amp;#64258;z', 'caf&eacute;']) {
+      const source = `stateDiagram-v2\n  A --> B : ${label}`
+      const result = applyOps({ source, ops: [{ kind: 'add_state', id: 'Z' }] })
+      if (!result.ok) throw new Error(JSON.stringify(result))
+      expect({ label, drawn: renderMermaidASCIIWithReceipt(result.source).text }).toEqual({ label, drawn: renderMermaidASCIIWithReceipt(`${source}\n  Z`).text })
+      expect(verifyMermaid(result.source).warnings).toEqual([])
+    }
   })
 
   // A writer writes a character its field would read as syntax (a line

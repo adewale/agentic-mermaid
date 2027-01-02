@@ -478,8 +478,8 @@ test('Agentic metadata owns preprocessing, while moved ordinary comments remain 
       if (parsed.value.kind === 'mindmap') expect(parseMindmap(written).accessibilityTitle).toBe(title)
     }
   }
-  for (const bare of ['block\nA["A"]', 'sankey-beta\nA,B,1', 'mindmap\n root((Root))', 'ishikawa\nEffect\n Cause']) {
-    for (const [field, expected] of [['&amp;', '&'], ['&amp;amp;', '&amp;'], ['&#35;44;', ','], ['&lt;br&gt;', '<br>'], ['#amp;amp#59;', '&amp;']] as const) {
+  for (const bare of ['block\nA["A"]', 'sankey-beta\nA,B,1', 'mindmap\n root((Root))', 'ishikawa\nEffect\n Cause', 'kanban\n  Todo']) {
+    for (const [field, expected] of [['&amp;', '&'], ['&amp;amp;', '&amp;'], ['&#35;44;', '#44;'], ['&lt;br&gt;', '<br>'], ['#amp;amp#59;', '&amp;']] as const) {
       const source = '%% agentic-mermaid accTitle: ' + JSON.stringify(field) + '\n' + bare
       const parsed = parseMermaid(source)
       if (!parsed.ok) throw new Error('Expected authored Agentic field')

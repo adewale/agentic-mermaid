@@ -16,7 +16,7 @@ import { mergeConfigSource, configDirective } from './shared/pinned-mermaid-conf
 import { pinnedMermaidDiagramType } from './shared/pinned-mermaid-diagram-type.ts'
 import { scanStateComments } from './state/source-comments.ts'
 import { TREEVIEW_BOX_CHARACTERS } from './treeview/box-characters.ts'
-import { readAuthoredGrammarAccessibility, readGrammarAccessibility } from './shared/grammar-text.ts'
+import { readAuthoredGrammarAccessibility } from './shared/grammar-text.ts'
 import { DeferredDependencyError } from './layout/certification-error.ts'
 import { detectInstalledFamilyDescriptorFromFirstLine, detectInstalledFamilyFromFirstLine, installedFamilyStatementEnds, type RegisteredFamilyResolver } from './shared/family-router.ts'
 import type { FamilyDescriptor } from './agent/families.ts'
@@ -480,6 +480,9 @@ export interface NormalizedMermaidSource {
   initDirectives: MermaidSourceInitDirective[]
   comments: MermaidSourceComment[]
   accessibility: MermaidSourceAccessibility
+  /** The accessibility values as written, where `accessibility` holds them
+   * read (the render view), for a family that reads its own. */
+  authoredAccessibility?: MermaidSourceAccessibility
 }
 
 const COMMENT_LINE_REGEX = /^\s*%%(?!\{)\s*(.*)\r?$/
@@ -724,14 +727,7 @@ function normalizeSource(
   // above, which also controls canonical text for spanning statements.
   const accessibilityScan = family && isOwnedFamily(family) && accessibilityLines === physicalLines && !/acc(?:Title|Descr)/i.test(processed.body)
     ? { accessibility: {}, familyLines: physicalLines }
-    : scanAccessibilityDirectives(
-        accessibilityLines,
-        familyDirectiveEnds(family, accessibilityLines, statementEnds),
-        // Ordinary fields already passed global XML cleanup. Grammar JSON fields
-        // own their transport references and decode them after classification.
-        // TreeView's writer spells box-drawing characters as entity codes.
-        view === 'render' ? directive => (directive.form === 'grammar' ? readAuthoredGrammarAccessibility : readGrammarAccessibility)({ title: directive.value }, family?.id === 'treeview' ? TREEVIEW_BOX_CHARACTERS : '').title! : undefined,
-      )
+    : scanAccessibilityDirectives(accessibilityLines, familyDirectiveEnds(family, accessibilityLines, statementEnds))
   const envelope = sourceEnvelopeMetadata(semanticText, accessibilityScan.accessibility, family)
   const sharesAuthoredGrammar = semanticText === cleanup.lineText
   if (sharesAuthoredGrammar && semanticText !== text) {
@@ -758,6 +754,14 @@ function normalizeSource(
       ? accessibilityScan.familyLines.map(line => line.trimStart()).filter(line => line.trim().length > 0 && !COMMENT_LINE_REGEX.test(line))
       : unedited ? processed.lines.slice() : toMermaidLines(familyBody)
   const authored = sharesAuthoredGrammar ? undefined : normalizeSource(text, baseConfig, 'authored', cleanup, family)
+  // The drawing reads each accessibility value as written, once: its
+  // references are content, never the end of its directive, and none is read
+  // again as an entity code (readGrammarAccessibilityText). TreeView's writer
+  // spells box-drawing characters as entity codes.
+  const authoredAccessibility = authored?.accessibility ?? envelope.accessibility
+  const accessibility = view === 'render'
+    ? readAuthoredGrammarAccessibility(authoredAccessibility, family?.id === 'treeview' ? TREEVIEW_BOX_CHARACTERS : '')
+    : envelope.accessibility
 
   return {
     originalText: text,
@@ -782,7 +786,8 @@ function normalizeSource(
     ...(envelope.wrapperSource !== undefined ? { wrapperSource: envelope.wrapperSource } : {}),
     initDirectives: envelope.initDirectives,
     comments: envelope.comments,
-    accessibility: envelope.accessibility,
+    accessibility,
+    ...(view === 'render' ? { authoredAccessibility } : {}),
   }
 }
 

@@ -17,7 +17,7 @@ export const TIMELINE_SVG_HOOKS = {
     appearance: { family: { ...resolveTimelineRequestAppearance(ctx.renderOptions) } },
   }),
   layout: ctx => layoutResult(layoutTimelineDiagram(
-    withFrontmatterTitle(parseTimelineDiagram(authoredFamilySource(ctx.source).familyLines, ctx.source.accessibility), ctx.source.frontmatter),
+    withFrontmatterTitle(parseTimelineDiagram(authoredFamilySource(ctx.source).familyLines, ctx.source.authoredAccessibility ?? ctx.source.accessibility), ctx.source.frontmatter),
     ctx.renderOptions,
     ctx.styleFace,
   )),

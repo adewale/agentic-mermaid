@@ -31,7 +31,7 @@ const ENTITY_CODE_RE = /#\w+;/g
  * name group is `''` for the empty one. */
 export const ENTITY_MARKER_RE = /ﬂ°°(\d+)¶ß|ﬂ°(\w*)¶ß/g
 
-import { characterReferenceAt } from './character-references.ts'
+import { characterReferenceAt, XML_NAMED_ENTITIES } from './character-references.ts'
 
 /**
  * Upstream's first `encodeEntities` step, per physical line: strip the last
@@ -130,11 +130,15 @@ const WORD_RE = /\w/
  * for a value that holds each reference as written and that reader, each
  * reference is written as one: as it stands, or, where `;` is reserved, as
  * the numeric references of what it spells, whose `;` ends a `#N;` code
- * the prepass reads before any grammar. Either way a plain `&` that the
- * characters written after it would turn into a reference (`&` before a `\`
- * written `#92;`) is written `#amp;`.
+ * the prepass reads before any grammar. `'held-xml'` is `'held'` for a
+ * reader that reads only XML's references (numeric ones and XML's five
+ * names), and entity codes before them: any other name (`&eacute;`) is text
+ * to it, written as text, and where `;` is reserved a reference is written
+ * as the entity codes of what it spells (`&amp;` as `#amp;`). Either
+ * way a plain `&` that the characters written after it would turn into a
+ * reference (`&` before a `\` written `#92;`) is written `#amp;`.
  */
-export function encodeMermaidEntities(text: string, reserved = '', references: boolean | 'held' = false): string {
+export function encodeMermaidEntities(text: string, reserved = '', references: boolean | 'held' | 'held-xml' = false): string {
   const reservedSet = new Set(reserved)
   for (const character of reservedSet) {
     const code = character.codePointAt(0)!
@@ -143,10 +147,12 @@ export function encodeMermaidEntities(text: string, reserved = '', references: b
     }
   }
   const characters = [...text]
-  // A plain `&`: one that starts no reference in the text.
+  // A plain `&`: one that starts no reference in the text, as its reader reads.
   const plainAmpersand = new Set<number>()
   for (let index = 0; index < characters.length; index++) {
-    if (characters[index] === '&' && characterReferenceAt(characters.slice(index, index + 40).join(''), 0) === undefined) plainAmpersand.add(index)
+    if (characters[index] !== '&') continue
+    const reference = characterReferenceAt(characters.slice(index, index + 40).join(''), 0)
+    if (reference === undefined || references === 'held-xml' && characters[index + 1] !== '#' && !XML_NAMED_ENTITIES.has(characters.slice(index + 1, index + reference.end - 1).join(''))) plainAmpersand.add(index)
   }
   const literal = (index: number): string | undefined => {
     const character = characters[index]
@@ -173,12 +179,14 @@ export function encodeMermaidEntities(text: string, reserved = '', references: b
   const ampersands: number[] = []
   for (let index = 0; index < characters.length; index++) {
     const character = characters[index]!
-    const held = references === 'held' && character === '&' && !reservedSet.has('&') && !plainAmpersand.has(index)
+    const held = (references === 'held' || references === 'held-xml') && character === '&' && !reservedSet.has('&') && !plainAmpersand.has(index)
       ? characterReferenceAt(characters.slice(index, index + 40).join(''), 0)
       : undefined
     if (held) {
       const spelling = characters.slice(index, index + held.end).join('')
-      pieces.push(!reservedSet.has(';') || /^&#(?:\d+|[xX][0-9a-fA-F]+);$/.test(spelling) ? spelling : [...held.value].map(point => `&#${point.codePointAt(0)!};`).join(''))
+      pieces.push(!reservedSet.has(';') ? spelling
+        : references === 'held-xml' ? [...held.value].map(entityFor).join('')
+          : /^&#(?:\d+|[xX][0-9a-fA-F]+);$/.test(spelling) ? spelling : [...held.value].map(point => `&#${point.codePointAt(0)!};`).join(''))
       index += held.end - 1
     } else if (reservedSet.has(character)) pieces.push(entityFor(character))
     else if (character === '#' && startsEntityCode(index)) pieces.push(entityFor('#'))
@@ -205,6 +213,6 @@ export function encodeMermaidEntities(text: string, reserved = '', references: b
 /** Re-emit a parsed text payload without turning its entity tokens into
  * literal codes. Grammar-reserved characters between tokens still need the
  * strict writer. Callers must validate the authored-value snapshot first. */
-export function encodeMermaidAuthoredEntities(text: string, reserved = '', references: false | 'held' = false): string {
+export function encodeMermaidAuthoredEntities(text: string, reserved = '', references: false | 'held' | 'held-xml' = false): string {
   return text.split(/(#\w+;)/g).map((part, index) => index % 2 ? part : encodeMermaidEntities(part, reserved, references)).join('')
 }

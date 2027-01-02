@@ -169,7 +169,7 @@ export function parseStateBody(lines: string[]): StateBody | null {
   const labelPieces = new Map<StateNode, readonly string[]>()
   const labelState = (node: StateNode, pieces: readonly string[]): void => {
     labelPieces.set(node, pieces)
-    const { text, content } = readStateLabel(pieces)
+    const { text, content } = readStateLabel(pieces, true)
     node.label = text
     if (content) node.labelContent = content
     else delete node.labelContent
@@ -193,7 +193,7 @@ export function parseStateBody(lines: string[]): StateBody | null {
     labelState(node, [...(labelPieces.get(node) ?? []), piece])
   }
   const pushNote = (scope: ParseScope, target: string, side: 'left' | 'right', authored: string): void => {
-    const { text, content } = readStateText(authored)
+    const { text, content } = readStateText(authored, true)
     notes.push({ target, side, text, ...(content ? { textContent: content } : {}) })
     // A note on an undeclared state declares it (mirrors the render parser).
     if (!compositeIds.has(target) && !scope.byId.has(target)) {
@@ -225,7 +225,7 @@ export function parseStateBody(lines: string[]): StateBody | null {
     if (floating) {
       if (floatingIds.has(floating.id)) return null
       floatingIds.add(floating.id)
-      const { text, content } = readStateText(floating.text)
+      const { text, content } = readStateText(floating.text, true)
       if (!validFloatingNoteText(text).ok) return null
       const scope = identities.scopeOf(statement)
       floatingNotes.push({ id: floating.id, text, ...(content ? { textContent: content } : {}), ...(scope ? { scope } : {}) })
@@ -385,7 +385,7 @@ export function parseStateBody(lines: string[]): StateBody | null {
     const tr = matchTransitionLine(line)
     if (tr) {
       const { from, to } = tr
-      const label = tr.label ? readStateText(tr.label) : undefined
+      const label = tr.label ? readStateText(tr.label, true) : undefined
       if (!isEndpointId(from) || !isEndpointId(to)) return null
       // A `[*]` or history endpoint is no state, so its class stays on the
       // transition: `[*]:::c --> A` is its only Mermaid spelling. Mermaid's

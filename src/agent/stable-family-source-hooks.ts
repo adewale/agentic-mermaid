@@ -465,7 +465,7 @@ function sourceAdapter<K extends StableBody['kind']>(
 export const PACKET_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('packet', parsePacketBody, renderPacket, verifyPacket)
 export const PACKET_SOURCE_HOOKS = PACKET_SOURCE_ADAPTER.operations
 
-export const KANBAN_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('kanban', lines => parseKanbanBody(lines), renderKanban, verifyKanban, (text, source) => parseKanbanBody(text, source ?? normalizeMermaidSource(text)))
+export const KANBAN_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('kanban', lines => parseKanbanBody(lines), renderKanban, verifyKanban, (text, source) => parseKanbanBody(text, source ?? normalizeMermaidSource(text)), true)
 export const KANBAN_SOURCE_HOOKS = KANBAN_SOURCE_ADAPTER.operations
 
 export const REQUIREMENT_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('requirement', lines => parseRequirementBody(lines.slice(1)), renderRequirement, verifyRequirement, (text, source, accessibility) => parseRequirementBody(source ? preservedMermaidFamilyText(source, 'authored') : cleanupMermaidSource(text).authoredPayloadText, accessibility))

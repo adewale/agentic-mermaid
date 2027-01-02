@@ -26,7 +26,7 @@ import { ok, err, DEFAULT_LABEL_CHAR_CAP } from './types.ts'
 import { indexedIdAllocator, labelOverflowCollector, resolveInsertIndex, setOptionalField } from './body-utils.ts'
 import { readOr } from '../shared/statement-reader.ts'
 import { encodeMermaidEntities, toEntityMarkers } from '../shared/mermaid-entities.ts'
-import { readAuthoredGrammarAccessibility, writeGrammarText } from '../shared/grammar-text.ts'
+import { readAuthoredGrammarAccessibility, writeGrammarAccessibilityText } from '../shared/grammar-text.ts'
 import { prepareDisplayText, resolveLabelContent, writeDisplayText, type LabelContent } from '../shared/display-text.ts'
 import {
   walkJourneyLines, normalizeJourneyText, normalizeJourneyActor,
@@ -39,8 +39,8 @@ export type JourneyBodyParse =
   | { ok: true; body: JourneyBody }
   | { ok: false; issue: JourneyParseIssue }
 
-function formatJourneyInline(value: string): string {
-  return writeGrammarText(value.split(/\r?\n/).map(part => part.trim()).join('<br>'), ':;,%{}\\')
+function formatJourneyInline(value: string, lineBreaks: 'reference' | 'block' = 'reference'): string {
+  return writeGrammarAccessibilityText(value, ':;,%{}\\', lineBreaks)
 }
 
 function serializeJourneyLabel(value: string, content?: LabelContent): string {
@@ -114,7 +114,7 @@ export function renderJourney(body: JourneyBody): string {
     if (body.accessibilityDescription.includes('\n')) {
       lines.push('  accDescr {')
       for (const line of body.accessibilityDescription.split(/\r?\n/)) {
-        lines.push(`    ${formatJourneyInline(line.trim())}`)
+        lines.push(`    ${formatJourneyInline(line, 'block')}`)
       }
       lines.push('  }')
     } else {

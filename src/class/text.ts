@@ -64,8 +64,12 @@ const sameReading = (a: Plan, b: Plan): boolean => a.lines.length === b.lines.le
  * reads back as itself, a control as its reference (the writers' one rule),
  * and the white space the reader trims from either edge as references. */
 function writeShownClassText(text: string, reserved: string): string {
+  // A `<br>` tag and a `\n` are line breaks to the reader: the `<` and the
+  // `\` of text ones are written as references (writeReferenceText's rule).
   return writeControlReferences(encodeMermaidEntities(text, reserved, true)
-    .replace(/^[^\S\r\n]+|[^\S\r\n]+$/g, run => [...run].map(character => `&#${character.codePointAt(0)!};`).join('')))
+    .replace(/^[^\S\r\n]+|[^\S\r\n]+$/g, run => [...run].map(character => `&#${character.codePointAt(0)!};`).join(''))
+    .replace(/<(?=br\s*\/?>)/gi, '&#60;')
+    .replace(/\\(?=n)/g, '&#92;'))
 }
 
 /** Encode only the grammar layer, retaining the family's existing authored

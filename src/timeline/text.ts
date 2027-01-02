@@ -10,7 +10,14 @@ export type TimelineTextRole = 'title' | 'section' | 'period' | 'event' | 'acces
  * reads as text. Expand their display value only after the statement and
  * its fields have been identified. */
 export function timelineLexicalLines(lines: readonly string[]): string[] {
-  return lines.map(line => toEntityMarkers(toCharacterReferenceMarkers(line.trimStart())))
+  return lines.map(line => timelineLexicalText(line.trimStart()))
+}
+
+/** Text as written, with its references and entity codes held as markers,
+ * as timelineLexicalLines holds a line's: an accessibility value given
+ * apart from the lines is read as the lines' own are. */
+export function timelineLexicalText(text: string): string {
+  return toEntityMarkers(toCharacterReferenceMarkers(text))
 }
 
 /** A break ends one line and starts the next: the spaces an author leaves
@@ -48,5 +55,7 @@ export function writeTimelineText(value: string, role: TimelineTextRole): string
   if (role === 'period' && /^(?:timeline\b|title(?:\s|$)|section(?:\s|$)|acc(?:Title|Descr)(?:\s|$|[:{]))/i.test(text)) {
     text = `#${text.codePointAt(0)!};${text.slice(1)}`
   }
-  return writeControlReferences(text)
+  // The reader trims each field: white space at its edges is written as the
+  // entity codes it reads as content.
+  return writeControlReferences(text.replace(/^\s+|\s+$/g, run => [...run].map(character => `#${character.codePointAt(0)!};`).join('')))
 }
