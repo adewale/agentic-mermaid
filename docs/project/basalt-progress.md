@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 2 January 2027, about 07:05 UTC, by the integrator (owner's
+Updated 2 January 2027, about 08:00 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -110,6 +110,14 @@ the remaining lanes merge and the gates are measured again on the final head.
   diagrams identical in SVG, ASCII, typed body, written source and verify; link
   safety, call orders, layouts and Code Mode unchanged. Small generated-input
   gaps left for a follow-up are listed at the end of round 105.
+- **Merged 2 January 2027, about 08:00 UTC (`basalt/one-admission-3`; suite
+  22,572 tests: 95 failed under load average about 10, all in CLI and
+  process-spawning files, and those 17 files pass on rerun (390 of 390); digest
+  unchanged):** options, `%%{init}%%`/`%%{initialize}%%` and frontmatter count
+  depth from where the configuration sits and write paths with one formatter;
+  a directive is refused at the same level as options. CI machine 2: 417,516
+  ladder calls and 24,000 deep generated configs, 0 wrong; 657 real diagrams
+  identical.
 - **Merged 2 January 2027, about 07:05 UTC (`basalt/one-admission-2`; fix of
   decision 116's merge after CI machine 2's check; suite 22,575 tests, 0 fail;
   digest unchanged; initial lazy gzip 8,044 B):** options and init directives

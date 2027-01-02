@@ -7,6 +7,8 @@ import { boundedUtf8ByteLength } from './utf8.ts'
 import { JSON_CONFIG_ADMISSION_LIMITS } from './json-config-limits.ts'
 import {
   captureJsonConfig,
+  formatJsonConfigPath,
+  jsonConfigDepthProblem,
   type JsonConfigAdmissionOptions,
   type JsonConfigAdmissionProblem,
   validateJsonConfigAdmission,
@@ -16,7 +18,9 @@ export { JSON_CONFIG_ADMISSION_LIMITS, limitJsonConfigDiagnostics } from './json
 export {
   admittedJsonConfigTotals,
   captureJsonConfig,
+  formatJsonConfigPath,
   isForbiddenJsonConfigKey,
+  jsonConfigDepthProblem,
   thrownReason,
   validateJsonConfigAdmission,
   type JsonAdmissionTotals,
@@ -25,16 +29,6 @@ export {
   type JsonConfigAdmissionProblemCode,
   type JsonConfigCapture,
 } from './json-config-walk.ts'
-
-export function formatJsonConfigAdmissionPath(path: readonly (string | number)[]): string {
-  let result = '$'
-  for (const part of path) {
-    if (typeof part === 'number') result += `[${part}]`
-    else if (/^[A-Za-z_$][\w$]*$/.test(part)) result += `.${part}`
-    else result += `[${JSON.stringify(part)}]`
-  }
-  return result
-}
 
 export class JsonConfigAdmissionError extends TypeError {
   readonly context: string
@@ -46,7 +40,7 @@ export class JsonConfigAdmissionError extends TypeError {
     problems: readonly JsonConfigAdmissionProblem[],
   ) {
     super(`${context} failed JSON/config admission: ${problems.map(problem =>
-      `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`).join('; ')}`)
+      `${formatJsonConfigPath(problem.path)} ${problem.message}`).join('; ')}`)
     this.context = context
     this.problems = problems
     this.name = 'JsonConfigAdmissionError'
@@ -58,7 +52,7 @@ export function assertJsonConfigAdmission(
   context: string,
   options: JsonConfigAdmissionOptions = {},
 ): void {
-  const problems = validateJsonConfigAdmission(value, [], options)
+  const problems = validateJsonConfigAdmission(value, options)
   if (problems.length > 0) throw new JsonConfigAdmissionError(context, problems)
 }
 
@@ -91,7 +85,7 @@ export function admitJsonConfig<T>(value: T, context: string): JsonConfigAdmitte
 export function assertJsonConfigSourceTextAdmission(
   value: string,
   context: string,
-  options: { readonly trackFlowDepth?: boolean } = {},
+  options: { readonly trackFlowDepth?: boolean; readonly at?: readonly (string | number)[] } = {},
 ): void {
   const limits = JSON_CONFIG_ADMISSION_LIMITS
   const problems: JsonConfigAdmissionProblem[] = []
@@ -109,11 +103,13 @@ export function assertJsonConfigSourceTextAdmission(
 
   if (problems.length === 0 && options.trackFlowDepth) {
     // Each open container's field in its parent (a key, or an array index),
-    // so a refusal names the container as the value's admission would. The
-    // root is depth 0: a container deeper than the limit is refused, as the
-    // value's admission refuses it, and one at the limit is left to it.
+    // so a refusal names the container as the value's admission would. Depth
+    // is the admission's (jsonConfigDepthProblem), counted from where the
+    // text sits (`at`): a container too deep is refused here, before a parser
+    // recurses into it, and a plain value is left to the value's admission.
+    const at = options.at ?? []
     const openings: ('{' | '[')[] = []
-    const path: (string | number)[] = []
+    const path: (string | number)[] = [...at]
     const indexes: number[] = []
     let key: string | undefined
     let token = ''
@@ -146,8 +142,9 @@ export function assertJsonConfigSourceTextAdmission(
         openings.push(char)
         indexes.push(0)
         key = undefined
-        if (openings.length - 1 > limits.maxDepth) {
-          problems.push({ code: 'JSON_DEPTH_LIMIT', path, message: `exceeds maximum nesting depth ${limits.maxDepth}` })
+        const tooDeep = jsonConfigDepthProblem(at.length + openings.length - 1, path)
+        if (tooDeep) {
+          problems.push(tooDeep)
           break
         }
         continue
