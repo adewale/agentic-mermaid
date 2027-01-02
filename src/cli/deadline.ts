@@ -56,6 +56,12 @@ const STOP_GRACE_MS = 2000
  * publish. */
 const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
+/** The stop signal a child ended by: its terminating signal, or the status
+ * 128+n a runtime reports for one. A SIGKILL or any other end is none. */
+function stopSignalOf(code: number | null, signal: NodeJS.Signals | null): NodeJS.Signals | undefined {
+  return FORWARDED_SIGNALS.find(stop => stop === signal || code === 128 + constants.signals[stop])
+}
+
 /** Descriptors the arguments name by path (`/dev/fd/N`, `/proc/self/fd/N`,
  * as a shell's `<(…)` and `>(…)` give). The child inherits each at the same
  * number, so the path names the same file there; Bun's spawn closes every
@@ -124,9 +130,12 @@ const processHost: DeadlineHost = {
  * while publishing its --output finishes, so the report matches the file),
  * or the RENDER_TIMEOUT failure with exit 124 when the deadline stopped it
  * (its --output untouched; a sibling a killed child left is removed). A stop
- * signal this process receives is passed to the child, and this process ends
- * after it, by the same signal if the child did. With --json a child that
- * ends without output is reported as an INTERNAL failure envelope. */
+ * signal this process receives is passed to the child, even after the
+ * deadline; once the child has ended and its report is written, this process
+ * ends by the caller's signal, or by the stop signal the child ended by (a
+ * group's signal can end the child before this process handles its own).
+ * With --json a child that ends without output is reported as an INTERNAL
+ * failure envelope. */
 export function runCliWithDeadline(argv: readonly string[], command: string, timeoutMs: number, json: boolean, host: DeadlineHost = processHost, output?: string): Promise<number> {
   const standalone = typeof __AM_STANDALONE__ !== 'undefined' && __AM_STANDALONE__
   // Compiled Bun programs reexecute themselves; script runs pass their entry.
@@ -134,7 +143,15 @@ export function runCliWithDeadline(argv: readonly string[], command: string, tim
   return new Promise(resolve => {
     let stopped: 'deadline' | NodeJS.Signals | undefined
     let raise: NodeJS.Signals | undefined
-    const forward = (signal: NodeJS.Signals) => stop(signal)
+    // The caller's first stop signal decides how this process ends, whenever
+    // it comes: after the deadline it still reaches the child (which may be
+    // holding its write), and this process ends by it.
+    let caller: NodeJS.Signals | undefined
+    const forward = (signal: NodeJS.Signals) => {
+      caller ??= signal
+      if (stopped === 'deadline') { if (outcome.pending) child?.kill(signal) }
+      else stop(signal)
+    }
     const listen = (on: boolean) => { for (const signal of FORWARDED_SIGNALS) host.signals?.[on ? 'on' : 'off'](signal, forward) }
     // The child's close (or its start failure, or a child that does not end
     // after it is killed) decides what this process writes; later events
@@ -161,6 +178,7 @@ export function runCliWithDeadline(argv: readonly string[], command: string, tim
     const timeoutMessage = `am ${command} exceeded its ${timeoutMs / 1000}s deadline and was stopped; raise --timeout, or pass --timeout 0 for no limit`
     const finishTimeout = () => {
       if (!outcome.pending) return
+      raise = caller
       host.stderr.write(`Error: RENDER_TIMEOUT: ${timeoutMessage}\n`)
       outcome.finish({ stdout: [], code: EXIT_TIMEOUT, failure: timeoutMessage })
     }
@@ -197,7 +215,7 @@ export function runCliWithDeadline(argv: readonly string[], command: string, tim
         child!.kill('SIGKILL')
         graces.push(host.setTimeout(() => {
           if (stopped === 'deadline') return finishTimeout()
-          raise = stopped as NodeJS.Signals
+          raise = caller ?? stopped as NodeJS.Signals
           outcome.finish({ stdout: [], code: 128 + (constants.signals[raise] ?? 0), failure: stoppedBy(raise) })
         }, STOP_GRACE_MS))
       }, STOP_GRACE_MS))
@@ -209,15 +227,20 @@ export function runCliWithDeadline(argv: readonly string[], command: string, tim
     spawned.once('close', (code, signal) => {
       // A child that ended by a signal may have left a sibling of its output.
       if (signal && output && spawned.pid !== undefined) removeAbandonedSiblings(output, spawned.pid)
-      if (code === null && stopped === 'deadline') return finishTimeout()
-      if (code === null && signal && stopped && stopped !== 'deadline') {
-        // Ended after the caller's signal (by it, or killed at the grace):
-        // this process ends by that signal too.
-        raise = stopped
+      // A child that ended by a stop signal (or with its status) was stopped
+      // by the caller, whether or not this process has handled its own copy
+      // of a signal sent to the whole group yet; a child killed after the
+      // caller's signal was too. This process ends by the caller's signal,
+      // after the child's report.
+      const ended = stopSignalOf(code, signal)
+      if (ended || (code === null && caller && stopped !== 'deadline')) {
+        raise = caller ?? ended!
         return outcome.finish({ stdout, code: 128 + (constants.signals[raise] ?? 0), failure: stoppedBy(raise) })
       }
+      if (code === null && stopped === 'deadline') return finishTimeout()
+      raise = caller
       const status = code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : EXIT_INTERNAL)
-      outcome.finish({ stdout, code: status, failure: status === 0 ? undefined : `am ${command} ended with status ${status} and wrote no result` })
+      outcome.finish({ stdout, code: raise ? 128 + (constants.signals[raise] ?? 0) : status, failure: status === 0 ? undefined : `am ${command} ended with status ${status} and wrote no result` })
     })
   })
 }

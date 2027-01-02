@@ -8,6 +8,7 @@
 import { afterAll, beforeAll, describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { constants } from 'node:os'
 import { chmodSync, chownSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -222,6 +223,72 @@ describe('--timeout deadline', () => {
     expect({ status: await result, raised, report: JSON.parse(out.join('')) }).toEqual({
       status: 143, raised: ['SIGTERM'],
       report: { ok: false, error: { code: 'INTERNAL', message: "am render was stopped by the caller's SIGTERM and wrote no result" } },
+    })
+  })
+
+  /** A supervised child and a host whose stop-signal listeners the test
+   * fires itself: `onKill` says what the child does with each signal sent. */
+  function signalledSupervisor(onKill: (signal: NodeJS.Signals, child: EventEmitter & { stdout: EventEmitter }) => void) {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), kill: (signal: NodeJS.Signals) => { onKill(signal, child); return true } })
+    const timers: Array<() => void> = [], out: string[] = [], raised: NodeJS.Signals[] = []
+    const listeners = new Map<NodeJS.Signals, (signal: NodeJS.Signals) => void>()
+    const host: DeadlineHost = {
+      spawn: () => child,
+      setTimeout: callback => { timers.push(callback); return timers.length - 1 }, clearTimeout: () => {},
+      stdout: { write: (data, callback) => { out.push(String(data)); callback?.() } }, stderr: { write: data => out.push(data) },
+      signals: { on: (signal, listener) => listeners.set(signal, listener), off: signal => listeners.delete(signal), raise: signal => raised.push(signal) },
+    }
+    // A signal this process's handler has not run for when its listener is
+    // removed is lost, as a runtime loses it.
+    const deliver = (signal: NodeJS.Signals) => listeners.get(signal)?.(signal)
+    return { child, timers, out, raised, host, deliver }
+  }
+
+  // A signal sent to the process group reaches the child and this process;
+  // either may be handled first. Whichever order, and whether the child
+  // reports its death by the signal or as status 128+n, this process ends by
+  // that signal. Before, a child's close handled first left no stop recorded
+  // and the command exited 128+n, so a shell loop ran on.
+  test.each((['SIGINT', 'SIGTERM', 'SIGHUP'] as const).flatMap(signal => (['the child first', 'this process first'] as const).flatMap(order =>
+    (['by the signal', 'with status 128+n'] as const).map(end => [signal, order, end] as const))))('a group %s handled %s, the child ending %s, ends this process by it', async (signal, order, end) => {
+    const status = 128 + constants.signals[signal]
+    const close = (child: EventEmitter) => queueMicrotask(() => end === 'by the signal' ? child.emit('close', null, signal) : child.emit('close', status, null))
+    const run = signalledSupervisor((sent, child) => { if (sent === signal) close(child) })
+    const result = runCliWithDeadline(['render', 'x.mmd'], 'render', 60_000, false, run.host)
+    if (order === 'the child first') { close(run.child); await Bun.sleep(0); run.deliver(signal) }
+    else { run.deliver(signal) }
+    expect({ status: await result, raised: run.raised }).toEqual({ status, raised: [signal] })
+  })
+
+  test('a child killed without the caller\'s signal keeps its status and ends nothing here', async () => {
+    const run = signalledSupervisor(() => {})
+    const result = runCliWithDeadline(['render', 'x.mmd'], 'render', 60_000, false, run.host)
+    run.child.emit('close', null, 'SIGKILL')
+    expect({ status: await result, raised: run.raised }).toEqual({ status: 137, raised: [] })
+  })
+
+  // The caller's signal after the deadline still decides the exit: a child
+  // holding its write finishes and reports it, or is killed at the grace and
+  // the command reports the timeout; either way this process then ends by
+  // the caller's signal. Before, the signal was dropped (exit 0, or 124).
+  test.each([
+    ['finishes its write', { ok: true }],
+    ['is killed at the grace', { ok: false, error: { code: 'RENDER_TIMEOUT', message: expect.stringContaining('deadline') } }],
+  ] as const)('a caller\'s signal after the deadline, while the child %s, ends this process by it', async (outcome, report) => {
+    const run = signalledSupervisor((sent, child) => {
+      if (sent === 'SIGKILL') queueMicrotask(() => child.emit('close', null, 'SIGKILL'))
+      else if (sent === 'SIGINT' && outcome === 'finishes its write') {
+        child.stdout.emit('data', Buffer.from('{"ok":true}\n'))
+        queueMicrotask(() => child.emit('close', null, 'SIGINT'))
+      }
+    })
+    const result = runCliWithDeadline(['render', 'x.mmd', '--json'], 'render', 1_000, true, run.host)
+    run.timers[0]!() // the deadline
+    run.deliver('SIGINT')
+    await Bun.sleep(0)
+    if (outcome === 'is killed at the grace') run.timers[1]!()
+    expect({ status: await result, raised: run.raised, report: JSON.parse(run.out.filter(line => line.startsWith('{')).join('')) }).toEqual({
+      status: outcome === 'finishes its write' ? 130 : 124, raised: ['SIGINT'], report,
     })
   })
 
@@ -499,6 +566,23 @@ describe('--output publication', () => {
     const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
     while (alive(child) && Date.now() < deadline) await Bun.sleep(10)
     expect({ child: alive(child), destination: readFileSync(output, 'utf8'), entries: readdirSync(dir) }).toEqual({ child: false, destination: 'previous output\n', entries: ['out.svg'] })
+  }, 60_000)
+
+  // The same through real processes, in the order a group signal can be
+  // handled: the child ends by SIGINT before this process has any signal of
+  // its own, so the command ends by SIGINT too and a shell stops.
+  test.skipIf(process.platform !== 'linux')('a child ended by SIGINT during layout ends the command by SIGINT', async () => {
+    const file = temp.file('layout-child-signalled.mmd', `flowchart TD\n${Array.from({ length: 200 }, (_, index) => `  n${index} --> n${index + 1}`).join('\n')}\n`)
+    const command = Bun.spawn([process.execPath, AM_ENTRY, 'render', file], { stdout: 'ignore', stderr: 'ignore' })
+    const deadline = Date.now() + 20_000
+    let child = Number.NaN
+    while (!Number.isInteger(child) && command.exitCode === null && Date.now() < deadline) {
+      child = Number.parseInt(readFileSync(`/proc/${command.pid}/task/${command.pid}/children`, 'utf8'), 10)
+      await Bun.sleep(5)
+    }
+    process.kill(child, 'SIGINT')
+    await command.exited
+    expect({ status: command.exitCode, signal: command.signalCode }).toEqual({ status: null, signal: 'SIGINT' })
   }, 60_000)
 
   // A deadline that falls while the child is held in its write: the child

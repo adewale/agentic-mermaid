@@ -114,13 +114,15 @@ let heldUntilExit = false
 function holdUntilExit(): void {
   if (heldUntilExit) return
   heldUntilExit = true
+  // The deadline's signal is held and dropped; a stop signal that comes
+  // after it still ends the process.
   let received: NodeJS.Signals | undefined
-  const held = (signal: NodeJS.Signals) => { received ??= signal }
+  const held = (signal: NodeJS.Signals) => { if (signal !== DEADLINE_STOP_SIGNAL) received ??= signal }
   const signals = [...STOP_SIGNALS, DEADLINE_STOP_SIGNAL] as const
   for (const signal of signals) process.on(signal, held)
   process.once('beforeExit', () => setImmediate(() => {
     for (const signal of signals) process.off(signal, held)
-    if (received && received !== DEADLINE_STOP_SIGNAL && process.listenerCount(received) === 0) process.kill(process.pid, received)
+    if (received && process.listenerCount(received) === 0) process.kill(process.pid, received)
   }))
 }
 

@@ -66,7 +66,9 @@ sent to the command (to `am`, or to its process group) while it lays out stops
 it with FILE untouched; once FILE is being written, the write finishes, the
 command reports it (`--json` says `ok: true` for the settled FILE) and then
 ends by that signal, so a shell loop around it stops as it would for a command
-stopped in layout (`--watch` stops after the write). The command does not exit while any part of it can
+stopped in layout (`--watch` stops after the write). The caller's signal
+decides the exit even when it comes after the `--timeout` deadline: the report
+says whether FILE was written, then the command ends by the signal. The command does not exit while any part of it can
 still write FILE. SIGKILL cannot wait: one sent during the write can leave a
 hidden `.am-<pid>-<hex>.tmp` beside FILE (the old FILE is intact), which is
 safe to delete; a SIGKILL to `am` itself leaves the layout running to its end.

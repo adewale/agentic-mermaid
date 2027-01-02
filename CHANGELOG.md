@@ -1092,6 +1092,10 @@ read **Breaking changes** before upgrading.
   the file or replacing it after the command exited (SIGKILL still can leave
   the sibling). A command the caller's signal stopped before it wrote a
   result says so with `--json` (it said "ended with status 137"). The
+  command ends by the caller's signal in every case: when a signal sent to
+  the process group ended the deadline child first, or when the signal came
+  after the `--timeout` deadline, it exited with a status instead (130, 0
+  or 124), and a shell loop ran on. The
   `--timeout` deadline stops the layout, then kills it 2 s later; `RENDER_TIMEOUT` now always means the file
   was left as it was. `/dev/fd/N` input and output paths (a shell's `<(…)`
   and `>(…)`) failed with ENOENT on Bun and the standalone binary, whose
