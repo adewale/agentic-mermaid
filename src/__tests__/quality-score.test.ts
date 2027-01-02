@@ -1,8 +1,9 @@
-// The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips, captions and covered text (eval/quality/score.ts), its certification verdicts (eval/quality/certification.ts) and its terminal jogs (eval/quality/terminal.ts).
+// The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips, captions and covered text (eval/quality/score.ts), its hubs (eval/quality/hubs.ts), its certification verdicts (eval/quality/certification.ts) and its terminal jogs (eval/quality/terminal.ts).
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { certificationApi, certificationVerdict, type Certificate } from '../../eval/quality/certification.ts'
-import { ambiguousCaptions, authoredOrderReversed, bentArrowheads, detachedCaptions, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, siblingRowSplit, underGroupTitle } from '../../eval/quality/score.ts'
+import { obscuredHubs, readHub, sourceHubs } from '../../eval/quality/hubs.ts'
+import { ambiguousCaptions, authoredOrderReversed, bentArrowheads, detachedCaptions, flowchartGraph, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, siblingRowSplit, underGroupTitle } from '../../eval/quality/score.ts'
 import { needlessJogs } from '../../eval/quality/terminal.ts'
 import type { TerminalDocument } from '../ascii/terminal-document.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
@@ -183,6 +184,51 @@ test('a route under or against a group title is counted', () => {
     const layout = { kind, nodes, groups: [lane('A', 0), lane('B', 100)], edges: route(path as unknown as number[][]) } as unknown as RenderedLayout
     expect([name, underGroupTitle(layout, painting)]).toEqual([name, expected])
   }
+})
+
+// A hub is read from the source: mermaid-rs-renderer#29's Forseti Client and
+// Baldr API carry 11 and 10 of its 16 links. It shows up when its links run
+// from it to their other ends as a fan: at cc929b409 (and 57b65a485) we sent
+// the links against the flow round the outside of the drawing, so neither
+// read as a hub, while Mermaid 13 and Pele drew each link as its own lane.
+// H below stands for such a hub, drawn as a fan, with one link looping round
+// the outside as rs-29's did, with three links merged into one stem (the
+// review read a two-way split as a hub, three or more in one stem as not),
+// and with its neighbours scattered far across the drawing.
+test('a hub of the source is obscured when a link loops round, links merge at it, or its neighbours scatter', () => {
+  const H = { id: 'H', x: 0, y: 90, w: 60, h: 40 }
+  const leaf = (id: string, y: number) => ({ id, x: 110, y, w: 60, h: 30 })
+  const nodes = [H, leaf('A', 0), leaf('B', 60), leaf('C', 130), leaf('D', 190)]
+  const lane = (id: string, y: number, port: number) => ({ from: id, to: 'H', path: [[110, y + 15], [85, y + 15], [85, port], [60, port]] })
+  const stem = (id: string, y: number) => lane(id, y, 110)
+  const fan = [lane('A', 0, 96), lane('B', 60, 104), lane('C', 130, 116), lane('D', 190, 124)]
+  const around = { from: 'D', to: 'H', path: [[170, 205], [190, 205], [190, 240], [-20, 240], [-20, 110], [0, 110]] }
+  const far = [H, ...['A', 'B', 'C', 'D'].map((id, i) => ({ id, x: i % 2 ? 900 : -840, y: i < 2 ? 0 : 600, w: 60, h: 30 })), ...Array.from({ length: 20 }, (_, i) => ({ id: `n${i}`, x: -800 + 80 * i, y: 300 + 40 * (i % 3), w: 60, h: 30 }))]
+  const straight = far.slice(1, 5).map(n => ({ from: n.id, to: 'H', path: [[n.x + 30, n.y + 15], [30, 110]] }))
+  const hub = { id: 'H', links: 4 }
+  for (const [name, drawing, obscured] of [
+    ['a fan of lanes', { nodes, edges: fan }, false],
+    ['a link looping round the outside', { nodes, edges: [...fan.slice(0, 3), around] }, true],
+    ['two links in one stem', { nodes, edges: [fan[0], fan[1], stem('C', 130), stem('D', 190)] }, false],
+    ['three links in one stem', { nodes, edges: [fan[0], stem('B', 60), stem('C', 130), stem('D', 190)] }, true],
+    ['neighbours scattered across the drawing', { nodes: far, edges: straight }, true],
+  ] as const) expect([name, readHub(drawing as never, hub)?.obscured]).toEqual([name, obscured])
+
+  // Which node is a hub is the source's: the same drawing judges H only
+  // where the source gives it four links against a median of one, and routes
+  // the source does not have make no node a hub.
+  const drawn = { kind: 'flowchart', nodes, groups: [], edges: [...fan.slice(0, 3), around] } as unknown as RenderedLayout
+  for (const [name, source, hubs, count] of [
+    ['H with four links', 'flowchart LR\n  A --> H\n  B --> H\n  C --> H\n  D --> H\n', ['H'], 1],
+    ['H with three', 'flowchart LR\n  A --> H\n  B --> H\n  C --> H\n  D --> A\n', [], 0],
+    ['four links, as many as the median node', 'flowchart LR\n  A --> H & B & C & D\n  B --> H & C & D\n  C --> H & D\n  D --> H\n', [], 0],
+    ['H with four links through `~~~` and a self-loop', 'flowchart LR\n  A --> H\n  B --> H\n  C --> H\n  D ~~~ H\n  H --> H\n', [], 0],
+  ] as const) {
+    const graph = flowchartGraph(source)!
+    expect([name, sourceHubs(graph).map(h => h.id), obscuredHubs(drawn, graph)]).toEqual([name, [...hubs], count])
+  }
+  const rs29 = flowchartGraph(readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-rs-renderer-29.mmd', import.meta.url), 'utf8'))!
+  expect(sourceHubs(rs29)).toEqual([{ id: 'Forseti', links: 11 }, { id: 'Baldr', links: 10 }])
 })
 
 // labelInkOverlaps judges only the ink the painting's covered-text findings

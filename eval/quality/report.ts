@@ -11,7 +11,7 @@
 // over other text or over another subject's mark (any family), or a
 // placement defect (siblings split across ranks, flow drawn along the wrong
 // axis, a subgraph drawn against its authored direction, a route under a
-// group title). It renders each diagram in the terminal too and lists its
+// group title, a hub of the source that does not read as one). It renders each diagram in the terminal too and lists its
 // terminal findings (eval/quality/terminal.ts: a caption over a route's turn,
 // a route that jogs where it could run straight),
 // and lists each diagram whose SVG, ASCII or Unicode certification is not

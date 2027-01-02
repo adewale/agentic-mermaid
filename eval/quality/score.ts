@@ -13,6 +13,7 @@ import { edgeSelectorIndices } from '../../src/shared/edge-selectors.ts'
 import { parseMermaid } from '../../src/parser.ts'
 import type { MermaidGraph, PositionedEdge, PositionedNode } from '../../src/types.ts'
 import { textCollisions, type Painting } from '../shared/painted-text.ts'
+import { obscuredHubs } from './hubs.ts'
 
 /** Misleading-route classes, caption conflicts and hidden label text: each
  * makes a reader believe something false or lose content
@@ -21,9 +22,10 @@ export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 's
 /** Placement defects: every route and label is still truthful, but the
  * drawing is harder to read than its structure allows (a subgraph drawn
  * against its authored direction, a cycle broken at another link than the
- * author's link back, a route underlining a group's title).
+ * author's link back, a route underlining a group's title, a hub of the
+ * source drawn so that it does not read as one, eval/quality/hubs.ts).
  * Ranked after crossings and before bends. */
-export const PLACEMENT = ['siblingRowSplit', 'directionMismatch', 'authoredOrderReversed', 'groupDirection', 'underGroupTitle', 'sprawl'] as const
+export const PLACEMENT = ['siblingRowSplit', 'directionMismatch', 'authoredOrderReversed', 'groupDirection', 'underGroupTitle', 'obscuredHubs', 'sprawl'] as const
 export const FINDINGS = [...MISLEADING, ...PLACEMENT] as const
 export type Finding = typeof FINDINGS[number]
 
@@ -830,6 +832,7 @@ export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
     authoredOrderReversed: authoredOrderReversed(layout, input.source),
     groupDirection: groupDirection(layout, input.source),
     underGroupTitle: underGroupTitle(layout, input.painting),
+    obscuredHubs: obscuredHubs(layout, layout.kind === 'flowchart' || layout.kind === 'state' ? flowchartGraph(input.source ?? '') : undefined),
     crossings: q.edgeCrossings,
     bends: q.routeGeometry?.bends ?? 0,
     area: Math.round(q.routeGeometry?.area ?? 0),
