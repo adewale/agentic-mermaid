@@ -92,7 +92,12 @@ export function unsafeGraphContacts(graph: AsciiGraph): Set<AsciiEdge> {
   const contacts = new Map<Endpoint, Map<string, Map<string, AsciiEdge[]>>>()
   const selected = new Set<AsciiEdge>()
   for (const edge of graph.edges) {
-    if (edge.style === 'invisible') continue
+    if (edge.style === 'invisible') {
+      // A hidden self relationship draws no route, but its caption sits
+      // where the loop would be, which only the loop allocation gives it.
+      if (edge.text && graphEndpointOf(edge, true) === graphEndpointOf(edge, false)) selected.add(edge)
+      continue
+    }
     const from = graphEndpointOf(edge, true), to = graphEndpointOf(edge, false)
     // A frame has no node-centre contact, and a self relationship needs two
     // distinct physical contacts on the same envelope.
@@ -161,7 +166,7 @@ export function reserveGraphEdgeCapacity(graph: AsciiGraph, measure: () => Reado
   }
   const holds = (endpoint: Endpoint, face: Direction): boolean => !!seated.get(endpoint)?.has(face)
   for (const edge of graph.edges) {
-    if (edge.style === 'invisible' || !selected.has(edge)) continue
+    if (!selected.has(edge)) continue
     const from = graphEndpointOf(edge, true), to = graphEndpointOf(edge, false), a = boundsOf(from), b = boundsOf(to)
     const separatedX = a.right < b.x || b.right < a.x, separatedY = a.bottom < b.y || b.bottom < a.y
     const dx = Math.abs(a.x + a.right - b.x - b.right), dy = Math.abs(a.y + a.bottom - b.y - b.bottom)

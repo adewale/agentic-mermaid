@@ -15,6 +15,7 @@ import { terminalShapeCue } from './shapes/corners.ts'
 import { BLOCK_SHAPES } from '../block/shapes.ts'
 import { allocateChannelledBoxRoutes, bipartiteBuses, BOX_ROUTE_APPROACH_DISTANCE, boxFaceSizes, type BusChoice, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, type BoxRelation } from './class-like-layout.ts'
 import { frontmatterTitle, type MermaidFrontmatterMap } from '../mermaid-source.ts'
+import { graphMarkerInk } from '../shared/edge-ink.ts'
 
 interface BlockCell extends Cell {
   block: Block
@@ -29,6 +30,8 @@ export function renderBlockTerminal(lines: string[] | string, config: AsciiConfi
 }
 
 function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMode: ColorMode | undefined, theme: AsciiTheme | undefined, frontmatter: MermaidFrontmatterMap, targetWidth: number | undefined, choose: BusChoice): TerminalArtifact {
+  // An end draws its marker only where the SVG's marker paint puts colour down.
+  const heads = graphMarkerInk(config.edgeStroke)
   const model = parseBlockDiagram(lines),
     width = targetWidth ?? config.targetWidth ?? config.maxWidth,
     cols = model.root.columns && model.root.columns > 0 ? model.root.columns : Math.max(1, model.root.children?.length ?? 1)
@@ -126,7 +129,7 @@ function renderBlockCells(lines: string[] | string, config: AsciiConfig, colorMo
       ['end', route.target, edge.arrowTypeEnd],
     ] as const) {
       const meaning = type === 'arrow_point' ? 'arrow' as const : type === 'arrow_circle' ? 'circle' as const : type === 'arrow_cross' ? 'cross' as const : undefined,
-        marker = meaning ? terminalEdgeMarker(meaning, oppositeTerminalSide(port.side), config.useAscii) : undefined
+        marker = meaning && heads ? terminalEdgeMarker(meaning, oppositeTerminalSide(port.side), config.useAscii) : undefined
       doc.expectMarkers(owner, end, marker ? [marker] : [])
       if (marker) doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
       else joins.push({ owner, port })

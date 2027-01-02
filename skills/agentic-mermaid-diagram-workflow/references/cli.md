@@ -4,7 +4,7 @@ Agentic Mermaid outputs SVG, PNG, ASCII, Unicode, and JSON layout through the CL
 
 <!-- complete: cli-verbs -->
 ```text
-am render <file|-> --format svg|ascii|unicode|layout
+am render <file|-> --format svg|ascii|unicode|layout [--output FILE | -o FILE]
 am render <file> --format png --output file.png [--fit-width PX|--fit-height PX] [--min-label-px PX]
 am preview <file|-> [--output preview.html] [--open] [--json] [--security strict]  # strict standalone HTML
 am verify <file|->            structured JSON warnings (exit 3 if not ok)
@@ -22,7 +22,7 @@ am render-markdown <file.md> [--ascii]  render fenced Mermaid blocks
 am llms-txt                   agent discovery digest
 am init-agent [--dir .] [--force]  write AGENTS.md, root skills/ bundle, and .mcp.json sample
 am --agent-instructions       canonical agent guide
-am <cmd> --help               per-command help
+am <cmd> --help               per-command help (-h too)
 ```
 
 `am verify` always emits JSON: the compact verify payload by default, the full
@@ -48,11 +48,39 @@ am mutate seq.mmd --op '{"kind":"add_message","from":"A","to":"B","text":"Hi"}'
 Per-file commands suit one-shot and interactive work. For many diagrams, see
 [Many diagrams: one batch process](#many-diagrams-one-batch-process).
 
-Exit codes: 0 ok, 2 arg/parse/mutation error or a render the input refuses (`am render a b` exits 2 when any input fails, 4 when every failure is `INTERNAL_ERROR`), 3 verify failed, 4 internal (an `INTERNAL_ERROR` render, or a verify whose errors are all `INTERNAL_ERROR`), 124 the command exceeded `--timeout` and was stopped (`RENDER_TIMEOUT`).
+Exit codes: 0 ok, 2 arg/parse/mutation error, a render the input refuses (`am render a b` exits 2 when any input fails, 4 when every failure is `INTERNAL_ERROR`), or an output file that cannot be written (`OUTPUT_WRITE_FAILED`), 3 verify failed, 4 internal (an `INTERNAL_ERROR` render, or a verify whose errors are all `INTERNAL_ERROR`), 124 the command exceeded `--timeout` and was stopped (`RENDER_TIMEOUT`).
+
+`--output FILE` (short form `-o FILE`) writes the render or preview artifact to
+FILE; it takes one input. An existing FILE is replaced whole: the artifact is
+written beside it and renamed over it, so a failed write leaves the old file as
+it was and two runs writing one path each leave a complete file. The
+replacement is a new file carrying the old one's owner, group and mode.
+Extended attributes and ACLs (and labels such as SELinux contexts) are not
+carried; where they matter, write to a new path or to stdout and copy the
+bytes. A file a rename would change in meaning (a hard link, a device), or
+whose owner or group the caller cannot give a new file, is written in place. A
+write the environment refuses (missing directory, permissions, a full disk)
+fails with `OUTPUT_WRITE_FAILED`, exit 2; `--json` carries `details.path` and
+the system's `details.reason` (for example `ENOSPC`). SIGINT, SIGTERM or SIGHUP
+sent to the command (to `am`, or to its process group) while it lays out stops
+it with FILE untouched; once FILE is being written, the write finishes, the
+command reports it (`--json` says `ok: true` for the settled FILE) and then
+ends by that signal, so a shell loop around it stops as it would for a command
+stopped in layout (`--watch` stops after the write). The caller's signal
+decides the exit even when it comes after the `--timeout` deadline: the report
+says whether FILE was written, then the command ends by the signal. The command does not exit while any part of it can
+still write FILE. SIGKILL cannot wait: one sent during the write can leave a
+hidden `.am-<pid>-<hex>.tmp` beside FILE (the old FILE is intact), which is
+safe to delete; a SIGKILL to `am` itself leaves the layout running to its end.
+Input and output paths a shell gives for `<(…)` and `>(…)` (`/dev/fd/N`) work
+as any other path.
 
 Commands that lay out a diagram (`render`, `verify`, `mutate`, `describe`,
 `preview`, `render-markdown`) stop after 120 s by default; pass `--timeout
-<seconds>` to change it or `--timeout 0` for no limit. `--watch` and `batch` take
+<seconds>` to change it or `--timeout 0` for no limit. At the deadline the
+layout is stopped, then killed if it has not ended 2 s later: exit 124
+`RENDER_TIMEOUT` means FILE was left as it was, and a write that finished
+inside those 2 s is reported as the success it is. `--watch` and `batch` take
 no deadline.
 
 PNG emits `BELOW_READABLE_SIZE` when the smallest measurable configured text

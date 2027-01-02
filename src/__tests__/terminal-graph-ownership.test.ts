@@ -5,6 +5,7 @@ import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf, type TerminalDocument, type TerminalRegion } from '../ascii/terminal-document.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 import { FLOWCHART_V11_SHAPES } from '../flowchart-shapes.ts'
+import { renderMermaidSVG } from '../index.ts'
 
 const strokePorts: Record<string, number> = {
   '─': 10, '━': 10, '═': 10, '┄': 10, '┈': 10, '╌': 10, '-': 10, '=': 10, '.': 10,
@@ -614,6 +615,117 @@ for (const useAscii of [false, true]) {
     }
   })
 }
+
+/** Whether an edge's line, its end marker and its caption are drawn, read
+ * from the written SVG: the edge element's stroke paint and width, the paint
+ * and units of the marker it names, and its label text. */
+function svgEdgeInk(svg: string, id: string, caption: string): { line: boolean; markers: boolean; caption: boolean } {
+  const attribute = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
+  const paints = (value: string | undefined) => value !== undefined && !/^(?:none|transparent|#[\da-f]{3}0|#[\da-f]{6}00)$/i.test(value)
+  const edge = [...svg.matchAll(/<(?:polyline|path)\s[^>]*>/g)].map(match => match[0]).find(tag => attribute(tag, 'data-role') === 'edge' && attribute(tag, 'data-id') === id.replace('>', '&gt;'))
+  const width = Number.parseFloat(edge === undefined ? '' : attribute(edge, 'stroke-width') ?? '1')
+  const markerId = edge === undefined ? undefined : attribute(edge, 'marker-end')?.match(/^url\(#(.+)\)$/)?.[1]
+  const marker = markerId === undefined ? undefined : svg.match(new RegExp(`<marker id="${markerId}"[^>]*>\\s*<[a-z]+\\s[^>]*>`))?.[0]
+  const fixed = marker !== undefined && attribute(marker, 'markerUnits') === 'userSpaceOnUse'
+  return {
+    line: edge !== undefined && paints(attribute(edge, 'stroke')) && width > 0,
+    markers: marker !== undefined && (paints(attribute(marker.slice(marker.lastIndexOf('<')), 'fill')) || paints(attribute(marker.slice(marker.lastIndexOf('<')), 'stroke'))) && (fixed || width > 0),
+    caption: new RegExp(`<g class="edge-label"[^>]*>[\\s\\S]*?>${caption}</text>`).test(svg),
+  }
+}
+
+/** The same three decisions read from the terminal's owned cells. */
+function terminalEdgeInk(document: TerminalDocument, id: string, caption: string): { line: boolean; markers: boolean; caption: boolean } {
+  const owned = [...document.entries()].filter(([, , cell]) => cell.glyph.trim() && cell.owners.some(owner => owner.kind === 'edge' && owner.id === id))
+  const region = document.regions().find(item => item.kind === 'edge' && item.id === id)
+  return {
+    line: owned.some(([, , cell]) => cell.kind === 'stroke'),
+    markers: owned.some(([, , cell]) => cell.kind === 'marker'),
+    caption: region?.projectedText?.includes(caption) ?? false,
+  }
+}
+
+// A link whose SVG hides its line or marker draws neither in the terminal,
+// and a hidden link's caption is drawn on both. Expected values are stated
+// here and checked against both surfaces.
+const hiddenInkCases: Array<[string, string, string, { line: boolean; markers: boolean; caption: boolean }]> = [
+  ['an invisible link', 'A[Alpha] ~~~|CAPTION| B[Beta]', 'A->B', { line: false, markers: false, caption: true }],
+  ['an invisible link with a stroke colour', 'A[Alpha] ~~~|CAPTION| B[Beta]\nlinkStyle 0 stroke:red', 'A->B', { line: false, markers: false, caption: true }],
+  ['an invisible link in a chain', 'A[Alpha] ~~~|CAPTION| B[Beta] --> C[Gamma]', 'A->B', { line: false, markers: false, caption: true }],
+  ['the visible link after it', 'A[Alpha] ~~~|CAPTION| B[Beta] -->|NEXT| C[Gamma]', 'B->C', { line: true, markers: true, caption: true }],
+  ['stroke none', 'A[Alpha] -->|CAPTION| B[Beta]\nlinkStyle 0 stroke:none', 'A->B', { line: false, markers: false, caption: true }],
+  ['stroke transparent', 'A[Alpha] -->|CAPTION| B[Beta]\nlinkStyle 0 stroke:transparent', 'A->B', { line: false, markers: false, caption: true }],
+  ['stroke width zero', 'A[Alpha] -->|CAPTION| B[Beta]\nlinkStyle 0 stroke-width:0', 'A->B', { line: false, markers: true, caption: true }],
+  ['a plain arrow', 'A[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: true, markers: true, caption: true }],
+  ['a transparent theme line colour (the arrow colour is not the line\'s)', '%%{init: {"themeVariables":{"lineColor":"transparent"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: false, markers: true, caption: true }],
+  ['a transparent theme arrow colour beside a visible line', '%%{init: {"themeVariables":{"arrowheadColor":"transparent"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: true, markers: false, caption: true }],
+  ['a transparent theme arrow colour, in a state diagram', '%%{init: {"themeVariables":{"arrowheadColor":"transparent"}}}%%\nSTATE\nA --> B : CAPTION', 'A->B', { line: true, markers: false, caption: true }],
+  ['a hidden state self-transition beside a note', '%%{init: {"themeVariables":{"lineColor":"transparent","arrowheadColor":"transparent"}}}%%\nSTATE\nA --> A : CAPTION\nnote right of A : hello', 'A->A', { line: false, markers: false, caption: true }],
+  ['transparent theme line and arrow colours', '%%{init: {"themeVariables":{"lineColor":"transparent","arrowheadColor":"#0000"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: false, markers: false, caption: true }],
+  ['a zero-alpha theme line colour, under a linkStyle colour', '%%{init: {"themeVariables":{"lineColor":"#0000"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta] -->|NEXT| C[Gamma]\nlinkStyle 1 stroke:red', 'B->C', { line: true, markers: true, caption: true }],
+  ...([
+    ['an invisible link', 'A ~~~|CAPTION| B', { line: false, markers: false, caption: true }],
+    ['stroke none', 'A -->|CAPTION| B\nlinkStyle 0 stroke:none', { line: false, markers: false, caption: true }],
+    ['stroke width zero', 'A -->|CAPTION| B\nlinkStyle 0 stroke-width:0', { line: false, markers: true, caption: true }],
+    ['a plain arrow', 'A -->|CAPTION| B', { line: true, markers: true, caption: true }],
+  ] as const).map(([name, link, ink]) => [`lanes: ${name}`, `---\nconfig:\n  layout: swimlane\n---\nFLOW\nsubgraph L1\nA[Alpha]\nend\nsubgraph L2\nB[Beta]\nend\n${link}`, 'A->B', ink] as [string, string, string, { line: boolean; markers: boolean; caption: boolean }]),
+]
+for (const useAscii of [false, true]) for (const direction of ['LR', 'TD'] as const) {
+  test.each(hiddenInkCases)(`${direction}: %s draws the line, marker and caption the SVG draws (${useAscii ? 'ASCII' : 'Unicode'})`, (_name, body, id, expected) => {
+    const source = body.includes('FLOW') ? body.replace('FLOW', `flowchart ${direction}`)
+      : body.includes('STATE') ? body.replace('STATE', `stateDiagram-v2\ndirection ${direction}`) : `flowchart ${direction}\n${body}`
+    const caption = id === 'B->C' ? 'NEXT' : 'CAPTION'
+    const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', certify: true })
+    expect({ svg: svgEdgeInk(renderMermaidSVG(source), id, caption), terminal: terminalEdgeInk(terminalDocumentOf(rendered)!, id, caption) }).toEqual({ svg: expected, terminal: expected })
+    expect(rendered.receipt.layoutCertification?.status).toBe('passed')
+  })
+}
+
+// Every family's arrowheads take the theme's arrow colour (Use Case, Event
+// Modeling and Ishikawa heads take the line colour until one is set), else a
+// relationship's own colour, and the terminal draws a head only where the
+// SVG's head puts colour down. Read from the SVG: the ink of every marker a
+// link names (its stroke, or a fill other than the page); from the terminal:
+// marker cells owned by a link.
+function svgHeadInk(svg: string): boolean {
+  const attribute = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
+  const page = svg.match(/--bg:([^;"]+)/)?.[1]
+  const paints = (value: string | undefined) => value !== undefined && !/^(?:none|transparent|#[\da-f]{3}0|#[\da-f]{6}00)$/i.test(value)
+  const named = new Set([...svg.matchAll(/marker-(?:start|end)="url\(#([^)]+)\)"/g)].map(match => match[1]!))
+  return [...named].some(id => {
+    const shape = svg.match(new RegExp(`<marker id="${id}"[^>]*>\\s*(<[a-z]+\\s[^>]*>)`))?.[1] ?? ''
+    const fill = attribute(shape, 'fill')
+    return paints(attribute(shape, 'stroke')) || (paints(fill) && fill !== page)
+  })
+}
+const terminalHeadInk = (document: TerminalDocument) => [...document.entries()].some(([, , cell]) => cell.kind === 'marker' && cell.owners.some(owner => owner.kind === 'edge'))
+const familyHeadSources: Array<[string, string, boolean]> = [
+  ['use case', 'usecase-beta\nactor Customer\nCustomer --> Checkout\nCheckout ..> : include Browse', true],
+  ['event modeling', 'eventmodeling\ntf 01 ui CartUI\ntf 02 cmd AddItem\ntf 03 evt ItemAdded', true],
+  ['class', 'classDiagram\nA --> B\nC <|-- D', false],
+  ['sequence', 'sequenceDiagram\nA->>B: hi\nB-->>A: back', false],
+  ['requirement', 'requirementDiagram\nrequirement r {\nid: 1\n}\nelement e {\ntype: x\n}\ne - satisfies -> r', false],
+  ['block', 'block-beta\na b\na --> b', false],
+  ['architecture', 'architecture-beta\nservice a(server)[A]\nservice b(server)[B]\na:R --> L:b', false],
+  ['C4', 'C4Context\nPerson(a, "A")\nSystem(b, "B")\nRel(a, b, "uses")', false],
+  // Ishikawa's terminal is a tree with no head; its SVG spine head follows
+  // the same rule as Use Case and Event Modeling.
+  ['Ishikawa', 'ishikawa\n  Slow release\n  Process\n    Manual checks', true],
+]
+const familyHeadCases: Array<[string, string, boolean]> = [
+  ...familyHeadSources.flatMap(([family, body, lineHeads]): Array<[string, string, boolean]> => [
+    [`${family}, transparent arrowheadColor`, `%%{init: {"themeVariables":{"arrowheadColor":"transparent"}}}%%\n${body}`, false],
+    [`${family}, transparent lineColor`, `%%{init: {"themeVariables":{"lineColor":"transparent"}}}%%\n${body}`, !lineHeads],
+  ]),
+  ['use case, a relationship stroked transparent', 'usecase-beta\nactor Customer\nCustomer e1@--> Checkout\nstyle e1 stroke:transparent', false],
+  ['C4, a relationship lined transparent', 'C4Context\nPerson(a, "A")\nSystem(b, "B")\nRel(a, b, "uses")\nUpdateRelStyle(a, b, $lineColor="transparent")', false],
+]
+test.each(familyHeadCases)('%s: the terminal draws the heads the SVG draws', (_name, source, heads) => {
+  for (const useAscii of [false, true]) {
+    const document = terminalDocumentOf(renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' }))!
+    expect({ useAscii, svg: svgHeadInk(renderMermaidSVG(source)), terminal: terminalHeadInk(document) }).toEqual({ useAscii, svg: heads, terminal: heads })
+  }
+})
 
 /** The terminal database: rounded ends with a full rim directly inside the
  * top and bottom borders, its label between the rims, and every link

@@ -13,6 +13,7 @@ import { displayText } from '../../multiline-utils.ts'
 import { prepareDisplayText, resolveLabelContent } from '../../shared/display-text.ts'
 import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from '../../shared/edge-label-geometry.ts'
 import { arrowheadDirection } from '../../shared/relation-direction.ts'
+import { graphEdgeStroke } from '../../shared/edge-ink.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { FLOWCHART_DOTTED_DASH, type ResolvedRenderStyle } from '../../styles.ts'
 import { edgeMarker, type ConnectorMarkers } from './markers.ts'
@@ -57,7 +58,8 @@ function paintConnector<T>(edges: ConnectorSource<T>, occurrence: ConnectorOccur
   const labelPlan = edge.label ? prepareDisplayText(resolveLabelContent(edge.label, edge.labelContent)) : undefined
   const classNames = edge.classNames?.map(name => name.replace(/[^A-Za-z0-9_-]/g, '')).filter(Boolean) ?? []
   const direction = edge.source === edge.target ? 'self' : arrowheadDirection(edge.hasArrowStart, edge.hasArrowEnd)
-  const visible = edge.style !== 'invisible'
+  // The stroke every surface reads its ink decisions from (graphEdgeInk).
+  const stroke = graphEdgeStroke(edge, style), visible = stroke !== undefined
   const commands = visible ? graphEdgePathCommands({ points, style: edge.style, inlineStyle: edge.inlineStyle, curve: edge.curve,
     hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }, style) : undefined
   const end = visible && edge.hasArrowEnd ? edgeMarker(markers, edge, reference, 'end', style) : undefined
@@ -70,9 +72,8 @@ function paintConnector<T>(edges: ConnectorSource<T>, occurrence: ConnectorOccur
     accessibleLabel: labelPlan ? displayText(labelPlan, 'literal') : undefined,
     curve: edge.curve || undefined, animation: edge.animate ? edge.animation ?? 'slow' : undefined,
     geometry: commands ? { kind: 'path', commands } : { kind: 'polyline', points },
-    stroke: visible ? {
-      color: edge.inlineStyle?.stroke ?? style.edgeStrokeColor ?? 'var(--_line)',
-      width: edge.inlineStyle?.['stroke-width'] ?? String(edge.style === 'thick' ? style.lineWidth * 2 : style.lineWidth),
+    stroke: stroke ? {
+      ...stroke,
       dash: edge.style === 'dotted' ? `${FLOWCHART_DOTTED_DASH.dash} ${FLOWCHART_DOTTED_DASH.gap}` : edge.animate ? '8 4' : undefined,
     } : undefined,
     markers: visible ? { start, end } : undefined,

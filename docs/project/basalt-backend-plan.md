@@ -2953,6 +2953,21 @@ the authored text of statements an edit does not touch, as MCP `mutate` and `am 
 640 unrelated edits on real diagrams keep every untouched line); untouched statements are judged against
 how they read before the edit. Strict canonical output stays available (`am format`).
 
+**Decision 119** (2 January 2027, owner, on the rs-29 comparison with Mermaid 13 and Pele: "Fix the real
+problem. Our rendering is ugly and obscures the intent of the author. It's too hard to identify the
+important nodes in our diagram."). Candidate selection is unchanged (the first certified candidate
+stays); the layout itself is fixed. Lane `basalt/back-lanes` (from the route fix): links against the
+flow route between the layers of their ends instead of looping round the outside, and each link keeps
+its own slot and arrowhead up to the node instead of merging into a bus (integrator's plug-in answer,
+replacing the earlier bus choice).
+
+**Decision 120** (2 January 2027, owner: "We should improve our quality tools so that we make sure that
+hubs in the source code show up in the rendered diagram so that we preserve author intent. That may mean
+reviewing existing diagrams."). Lane `basalt/hub-finding`: a hub is read from the source alone, and the
+quality finding `obscuredHubs` flags a hub whose drawing hides it (a detour, three or more links merged
+into one stem, or scattered links), calibrated against a blind review of 64 hubs drawn by three
+renderers. At a hub, a merge of three or more links is this finding rather than an exempt bus.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

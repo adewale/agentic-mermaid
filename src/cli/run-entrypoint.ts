@@ -1,4 +1,5 @@
 import { preflightCli } from './preflight.ts'
+import { flagValue } from './args.ts'
 import { CLI_DEADLINE_CHILD_ENV, runCliWithDeadline } from './deadline.ts'
 
 /** Route the package-name binary's registry command to the existing MCP CLI. */
@@ -16,7 +17,7 @@ export async function runAmCli(argv: string[]): Promise<number> {
   // Layout cannot be interrupted in-process: a command with a deadline runs
   // in a child this process terminates when the deadline passes.
   if (prepared.deadlineMs !== undefined && !process.env[CLI_DEADLINE_CHILD_ENV]) {
-    return runCliWithDeadline(argv, prepared.args.command, prepared.deadlineMs, prepared.json)
+    return runCliWithDeadline(argv, prepared.args.command, prepared.deadlineMs, prepared.json, undefined, flagValue(prepared.args, 'output'))
   }
   const { runPreparedCli } = await import('./index.ts')
   return runPreparedCli(prepared)

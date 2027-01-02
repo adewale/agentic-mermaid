@@ -1,4 +1,5 @@
 import { inkOnNodeFill } from '../../../color-resolver.ts'
+import { markerSuffix } from '../../../graph-connectors.ts'
 import { generatedIds } from '../../../shared/generated-identity.ts'
 import { noteOutline } from '../../../note-outline.ts'
 import { escapeAttr } from '../../../multiline-utils.ts'
@@ -6,6 +7,7 @@ import type { DrawingDocument, DrawingFactory } from '../../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor } from '../../../scene/ir.ts'
 import { serializeMarkerResources, tipAnchoredArrow } from '../../../scene/marker-resources.ts'
 import { LABEL_PILL_PADDING, labelHaloExtension } from '../../../shared/edge-label-geometry.ts'
+import { lineArrowheadPaint } from '../../../shared/edge-ink.ts'
 import { preparePixelText } from '../../../shared/prepared-text.ts'
 import { drawingDocument, drawingDocumentOpen } from '../../../shared/scene-document.ts'
 import { groupTitleStartX } from '../../../shared/group-title.ts'
@@ -21,21 +23,33 @@ export function drawUsecase<T>(marks: DrawingFactory<T>, { positioned: chart, co
     body = chart.body,
     parts: T[] = [drawingDocumentOpen(marks, chart, colors, resolved.renderOptions.transparent ?? false)]
   const ink = style.nodeTextColor ?? 'var(--_text)',
-    line = style.edgeStrokeColor ?? 'var(--_line)'
-  const arrow = tipAnchoredArrow('usecase-arrow', { width: 8, height: 6 }, 'end', { fill: line, stroke: 'none' }, 'userSpaceOnUse')
-  const open = tipAnchoredArrow('usecase-dependency', { width: 9, height: 7 }, 'end', { fill: 'none', stroke: line, strokeWidth: '1' }, 'userSpaceOnUse')
-  const triangle = { ...tipAnchoredArrow('usecase-generalization', { width: 11, height: 10 }, 'end', { fill: 'var(--bg)', stroke: line, strokeWidth: '1' }, 'userSpaceOnUse'), shape: 'triangle' as const }
-  const reverse = tipAnchoredArrow('usecase-back-arrow', { width: 8, height: 6 }, 'start', { fill: line, stroke: 'none' }, 'userSpaceOnUse')
-  // A circle or cross lies wholly outside the node it touches, its near edge
-  // at the endpoint like the arrows' tips: the nodes are painted over the
-  // routes, so one centred on the endpoint showed half (a half cross read as
-  // an arrowhead). The end anchor is the shape's far side along the route
-  // and the start anchor its near side; the circle's fill covers the route.
-  const endMarker = (id: string, shape: 'circle' | 'cross', geometry: Geometry, paint: MarkerDescriptor['paint']) =>
-    (['start', 'end'] as const).map(endpoint => ({ id: `${id}${endpoint === 'start' ? '-start' : ''}`, shape, size: { width: 8, height: 8 }, ref: { x: endpoint === 'start' ? 0.5 : 7.5, y: 4 }, orient: 'auto', units: 'userSpaceOnUse', geometry, paint }) satisfies MarkerDescriptor)
-  const [circleStart, circleEnd] = endMarker('usecase-circle', 'circle', { kind: 'circle', cx: 4, cy: 4, r: 3 }, { fill: 'var(--bg)', stroke: line, strokeWidth: '1' })
-  const [crossStart, crossEnd] = endMarker('usecase-cross', 'cross', { kind: 'path', d: 'M1 1L7 7M7 1L1 7' }, { fill: 'none', stroke: line, strokeWidth: '1' })
-  const markers = [arrow, reverse, open, triangle, circleStart!, circleEnd!, crossStart!, crossEnd!]
+    line = style.edgeStrokeColor ?? 'var(--_line)',
+    head = style.edgeStrokeColor ?? lineArrowheadPaint(colors)
+  // The end markers of one colour: the heads' own (the theme's arrow colour
+  // once one is set, else the line's), or a relationship's authored stroke.
+  const markerSet = (paint: string, suffix: string) => {
+    const arrow = tipAnchoredArrow(`usecase-arrow${suffix}`, { width: 8, height: 6 }, 'end', { fill: paint, stroke: 'none' }, 'userSpaceOnUse')
+    const open = tipAnchoredArrow(`usecase-dependency${suffix}`, { width: 9, height: 7 }, 'end', { fill: 'none', stroke: paint, strokeWidth: '1' }, 'userSpaceOnUse')
+    const triangle = { ...tipAnchoredArrow(`usecase-generalization${suffix}`, { width: 11, height: 10 }, 'end', { fill: 'var(--bg)', stroke: paint, strokeWidth: '1' }, 'userSpaceOnUse'), shape: 'triangle' as const }
+    const reverse = tipAnchoredArrow(`usecase-back-arrow${suffix}`, { width: 8, height: 6 }, 'start', { fill: paint, stroke: 'none' }, 'userSpaceOnUse')
+    // A circle or cross lies wholly outside the node it touches, its near
+    // edge at the endpoint like the arrows' tips: the nodes are painted over
+    // the routes, so one centred on the endpoint showed half (a half cross
+    // read as an arrowhead). The end anchor is the shape's far side along
+    // the route and the start anchor its near side; the circle's fill covers
+    // the route.
+    const endMarker = (id: string, shape: 'circle' | 'cross', geometry: Geometry, markerPaint: MarkerDescriptor['paint']) =>
+      (['start', 'end'] as const).map(endpoint => ({ id: `${id}${endpoint === 'start' ? '-start' : ''}${suffix}`, shape, size: { width: 8, height: 8 }, ref: { x: endpoint === 'start' ? 0.5 : 7.5, y: 4 }, orient: 'auto', units: 'userSpaceOnUse', geometry, paint: markerPaint }) satisfies MarkerDescriptor)
+    const [circleStart, circleEnd] = endMarker('usecase-circle', 'circle', { kind: 'circle', cx: 4, cy: 4, r: 3 }, { fill: 'var(--bg)', stroke: paint, strokeWidth: '1' })
+    const [crossStart, crossEnd] = endMarker('usecase-cross', 'cross', { kind: 'path', d: 'M1 1L7 7M7 1L1 7' }, { fill: 'none', stroke: paint, strokeWidth: '1' })
+    return { arrow, reverse, open, triangle, circleStart: circleStart!, circleEnd: circleEnd!, crossStart: crossStart!, crossEnd: crossEnd! }
+  }
+  const markerSets = new Map([[head, markerSet(head, '')]])
+  for (const edge of chart.edges) {
+    const stroke = edge.inlineStyle?.stroke
+    if (stroke !== undefined && !markerSets.has(stroke)) markerSets.set(stroke, markerSet(stroke, `-${markerSuffix(stroke)}`))
+  }
+  const markers = [...markerSets.values()].flatMap(set => [set.arrow, set.reverse, set.open, set.triangle, set.circleStart, set.circleEnd, set.crossStart, set.crossEnd])
   parts.push(marks.definitions({ id: 'defs', markerResources: markers }, `<defs>${serializeMarkerResources(markers)}</defs>`))
   if (chart.title) parts.push(marks.text(diagramTitleFields(chart.title, style, generatedIds([...chart.nodes, ...chart.groups, ...chart.edges].flatMap(item => item.id ?? [])))))
   const nodesById = new Map(body.nodes.map(node => [node.id, node])),
@@ -114,6 +128,7 @@ export function drawUsecase<T>(marks: DrawingFactory<T>, { positioned: chart, co
     const relation = edgesById.get(edge.id!),
       owner = { id: edge.id!, role: 'edge' as const },
       actorAttachments = chart.actorAttachments.get(edge.id!),
+      { arrow, reverse, open, triangle, circleStart, circleEnd, crossStart, crossEnd } = markerSets.get(edge.inlineStyle?.stroke ?? head)!,
       marker = relation?.type === 'generalization' ? triangle : relation?.type === 'include' || relation?.type === 'extend' ? open : arrow
     const start = edge.hasArrowStart ? (edge.startMarker === 'circle' ? circleStart : edge.startMarker === 'cross' ? crossStart : reverse) : undefined
     const end = edge.hasArrowEnd ? (edge.endMarker === 'circle' ? circleEnd : edge.endMarker === 'cross' ? crossEnd : marker) : undefined
