@@ -15,6 +15,7 @@ import type { SourceEditPreservation } from '../agent/source-projection.ts'
 import { spawnSync } from 'node:child_process'
 import { existsSync, fstatSync, mkdtempSync, readFileSync, statSync, watch, writeFileSync, type Stats } from 'node:fs'
 import { tmpdir } from 'node:os'
+import tty from 'node:tty'
 import { basename, dirname, join, resolve } from 'node:path'
 import { detectColorMode } from '../ascii/ansi.ts'
 import type { ColorMode } from '../ascii/types.ts'
@@ -99,16 +100,23 @@ function preflightCliRenderableSource(source: string): ParsedDiagram {
   return drawable.value
 }
 
+/** Asks fd 0 directly: creating process.stdin makes a piped fd 0 non-blocking
+ * under Node, and readFileSync(0) then fails with EAGAIN when the writer has
+ * not finished. */
+function stdinIsTerminal(): boolean {
+  return tty.isatty(0)
+}
+
 function readSourceArg(arg: string | undefined): string {
   if (!arg || arg === '-') {
     // Loop 9 M5: TTY-stdin guard. When stdin is an interactive TTY (no
     // pipe), the read blocks forever waiting for the user to paste + Ctrl-D
     // — confusing UX. Fail fast with a clear hint.
-    if (process.stdin.isTTY) throw new CliArgumentError('needs a file argument or piped stdin')
+    if (stdinIsTerminal()) throw new CliArgumentError('needs a file argument or piped stdin')
     try {
       return readFileSync(0).toString('utf8')
-    } catch {
-      return ''
+    } catch (error) {
+      throw new CliArgumentError(`could not read stdin: ${(error as NodeJS.ErrnoException).code ?? String(error)}`)
     }
   }
   if (!existsSync(arg)) throw new CliArgumentError(`File not found: ${arg}`)
@@ -562,6 +570,8 @@ function cmdRenderWatch(file: string, format: string, args: ParsedArgs, json: bo
   // Capture the baseline before reading the first frame. Otherwise an edit
   // during rendering or at the readiness message can become the baseline.
   const handle = watchPathForChanges(file, emit)
+  // Watching writes only for its reader: once stdout's reader is gone, stop.
+  if (!outFile) process.stdout.on('error', error => { if ((error as NodeJS.ErrnoException).code === 'EPIPE') handle.close() })
   try {
     emit()
     process.stderr.write(`watching ${file} (Ctrl-C to stop)…\n`)
@@ -1583,7 +1593,7 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
 }
 
 async function cmdBatch(): Promise<number> {
-  if (process.stdin.isTTY) throw new CliArgumentError('needs JSONL requests piped on stdin')
+  if (stdinIsTerminal()) throw new CliArgumentError('needs JSONL requests piped on stdin')
   const { streamJsonlBatch } = await import('./jsonl.ts')
   await streamJsonlBatch(process.stdin, process.stdout, runBatchLine)
   // Per-line failures don't abort; input/output transport failures do.

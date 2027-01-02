@@ -7536,3 +7536,29 @@ the SVG. Seven proposals; five kept after merging duplicates, all fixed in `6c84
 `accTitle`/`accDescr` are not on the one-pass reader and are written so `R&amp;D` reads back `R&amp;amp;D`;
 a State transition label `R&amp;D` is written `R&amp#59;D` on any edit. Assigned to
 `basalt/reference-reading-4`.
+
+## Round 111 (1 January 2027, about 22:00-22:20 UTC)
+
+Target: pre-merge `basalt/cli-exit-drain` `e4b4f19ec` against `6dddf5b2e`: a failing command's answer
+drains before exit (`process.exitCode`), and stdin is tested with `tty.isatty(0)` so the published Node `am`
+reads a slow pipe. Four proposals, all kept, all fixed in `0b0720ace`.
+
+### R111-1. Important (introduced). An early-closing reader made `am` exit 1 with a broken-pipe trace
+- **Where:** `src/cli/run-entrypoint.ts`.
+- **Claim:** with output drained instead of cut by `process.exit`, `am render big.mmd | head` now met
+  EPIPE on stdout and crashed with status 1, losing the command's own exit code.
+- **Response:** Fixed in `0b0720ace`: EPIPE and `ERR_STREAM_DESTROYED` on stdout are ignored; the
+  command keeps its exit code. CI machine 2 then found `am render --watch | head` never ended (the crash had
+  been its only exit); fixed in `3af9b1894`: watch writing to stdout closes its watcher once its reader is
+  gone. CI machine 2: 495 early-close runs and 12 watch cases on Node, Bun and the binary pass.
+
+### R111-2. Important. The published Node entry was untested
+- **Response:** Fixed in `0b0720ace`: a Node build of `am-bin.ts` runs the rows (whole failing answer,
+  early reader keeps its exit code, slow pipe read whole); each fix reverted turns its own rows red.
+
+### R111-3. Minor. Two terminal checks
+- **Response:** Fixed in `0b0720ace`: one `stdinIsTerminal()` used by `readSourceArg` and `cmdBatch`.
+
+### R111-4. Minor. The slow-pipe row did not pause long enough to prove the fix
+- **Response:** Fixed in `0b0720ace`: the pipe pauses 1.5 s with `--timeout 0`, and the row checks the
+  summary content.

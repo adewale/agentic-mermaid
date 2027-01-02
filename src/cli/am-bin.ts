@@ -8,4 +8,4 @@ import module from 'node:module'
 
 module.enableCompileCache?.()
 const { runAmCli } = await import('./run-entrypoint.ts')
-const code = await runAmCli(process.argv.slice(2)); if (code !== 0) process.exit(code)
+const code = await runAmCli(process.argv.slice(2)); process.exitCode = code

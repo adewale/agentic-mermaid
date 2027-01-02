@@ -5,10 +5,11 @@
 // needed: a flag read as a switch but parsed as taking a value swallowed the
 // file) and keep the help text in step with it.
 
-import { describe, test, expect } from 'bun:test'
+import { afterAll, beforeAll, describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { linkSync, readFileSync, statSync } from 'node:fs'
+import { linkSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BOOLEAN_FLAGS, COMMAND_FLAGS, COMMAND_HELP, COMMAND_POSITIONALS, FLAG_SPECS, flagEnabled, flagValue, GLOBAL_USAGE, parseArgs, runCli } from '../cli/index.ts'
 import { parseFlagsBlock } from './helpers/cli-flag-parsing.ts'
@@ -139,7 +140,7 @@ describe('command-specific flag validity', () => {
 describe('--timeout deadline', () => {
   const am = (args: string[], input?: string, env?: NodeJS.ProcessEnv) => {
     const started = Date.now()
-    const result = spawnSync(process.execPath, [join(import.meta.dir, '..', '..', 'bin', 'am.ts'), ...args], { input, encoding: 'utf8', timeout: 30_000, env })
+    const result = spawnSync(process.execPath, [join(import.meta.dir, '..', '..', 'bin', 'am.ts'), ...args], { input, encoding: 'utf8', timeout: 30_000, env, maxBuffer: 16 * 1024 * 1024 })
     return { status: result.status, stdout: result.stdout, stderr: result.stderr, elapsed: Date.now() - started }
   }
 
@@ -153,6 +154,12 @@ describe('--timeout deadline', () => {
     })
     expect(result.stderr).toContain('RENDER_TIMEOUT')
     expect(result.elapsed).toBeLessThan(5_000)
+  }, 30_000)
+
+  test('a failing command under Bun writes its whole answer before it exits', () => {
+    const file = temp.file('long-unknown-bun.mmd', `foo ${'x'.repeat(300_000)}\n`)
+    const result = am(['verify', file, '--timeout', '0'])
+    expect({ status: result.status, stdout: JSON.parse(result.stdout) }).toMatchObject({ status: 3, stdout: { ok: false, error: { code: 'UNKNOWN_HEADER' } } })
   }, 30_000)
 
   test('the supervised command reads piped stdin and keeps its own exit status', () => {
@@ -262,4 +269,52 @@ describe('command help', () => {
     expect(help('capabilities')).toContain('editPolicy')
     expect(help('init-agent')).toContain('skills/agentic-mermaid-diagram-workflow/SKILL.md')
   })
+})
+
+// The published `am` is src/cli/am-bin.ts built for Node; Bun's bin/am.ts
+// shares runAmCli but not the Node stdio behaviour these rows pin.
+const shell = (script: string) => spawnSync('bash', ['-c', script], { encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 })
+describe.skipIf(process.platform === 'win32' || Bun.which('node') === null)('published Node entry', () => {
+  let out = ''
+  let entry = ''
+  beforeAll(async () => {
+    out = mkdtempSync(join(tmpdir(), 'am-node-'))
+    const built = await Bun.build({ entrypoints: [join(import.meta.dir, '..', 'cli', 'am-bin.ts')], target: 'node', outdir: out, format: 'esm', splitting: true })
+    if (!built.success) throw new AggregateError(built.logs, 'Node build of am-bin failed')
+    entry = JSON.stringify(join(out, 'am-bin.js'))
+  }, 60_000)
+  afterAll(() => rmSync(out, { recursive: true, force: true }))
+
+  test.each([[''], ['--timeout 0']])('a failing command writes its whole answer before it exits (%p)', extra => {
+    // Over the pipe buffer: exiting before stdout drained cut this answer short.
+    const file = JSON.stringify(temp.file('long-unknown.mmd', `foo ${'x'.repeat(300_000)}\n`))
+    const result = shell(`node ${entry} verify ${file} ${extra}`)
+    expect({ status: result.status, stdout: JSON.parse(result.stdout) }).toMatchObject({ status: 3, stdout: { ok: false, error: { code: 'UNKNOWN_HEADER' } } })
+  }, 60_000)
+
+  test.each([[''], ['--timeout 0']])('a reader that closes early leaves the command its own exit status (%p)', extra => {
+    const file = JSON.stringify(temp.file('long-unknown-early.mmd', `foo ${'x'.repeat(300_000)}\n`))
+    const result = shell(`node ${entry} verify ${file} ${extra} | head -c 10 >/dev/null; echo "\${PIPESTATUS[0]}"`)
+    expect({ status: result.stdout.trim(), stderr: result.stderr }).toEqual({ status: '3', stderr: '' })
+  }, 60_000)
+
+  test('watch stops once its reader is gone', async () => {
+    // Ignoring a closed reader must not leave a watcher rendering to nobody.
+    const file = temp.file('watched.mmd', 'flowchart LR\n  A --> B\n')
+    const proc = Bun.spawn(['bash', '-c', `node ${entry} render ${JSON.stringify(file)} --watch 2>/dev/null | head -c 20 >/dev/null; echo "\${PIPESTATUS[0]}"`], { stdout: 'pipe' })
+    for (let change = 0; change < 3; change++) {
+      await Bun.sleep(1_500)
+      writeFileSync(file, `flowchart LR\n  A --> B${change}\n`)
+    }
+    const ended = await Promise.race([proc.exited.then(() => true), Bun.sleep(5_000).then(() => false)])
+    if (!ended) proc.kill()
+    expect({ ended, status: (await new Response(proc.stdout).text()).trim() }).toEqual({ ended: true, status: '0' })
+  }, 60_000)
+
+  test('a pipe whose writer pauses is read whole', () => {
+    // Creating process.stdin made a piped fd 0 non-blocking, so a read that
+    // met the pause read nothing and the diagram was reported empty.
+    const result = shell(`(printf 'flowchart LR\\n'; sleep 1.5; printf '  A --> B\\n') | node ${entry} verify --timeout 0`)
+    expect({ status: result.status, stdout: JSON.parse(result.stdout) }).toMatchObject({ status: 0, stdout: { ok: true, family: 'flowchart', summary: expect.stringContaining('A -> B') } })
+  }, 60_000)
 })

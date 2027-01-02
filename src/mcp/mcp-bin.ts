@@ -6,4 +6,4 @@ import module from 'node:module'
 
 module.enableCompileCache?.()
 const { runMcpCli } = await import('./mcp-cli.ts')
-const code = await runMcpCli(process.argv.slice(2)); if (code !== 0) process.exit(code)
+const code = await runMcpCli(process.argv.slice(2)); process.exitCode = code

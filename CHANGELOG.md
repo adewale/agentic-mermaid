@@ -1082,6 +1082,24 @@ read **Breaking changes** before upgrading.
   reference say so, and the CLI reference's CI recipe renders with a prefix
   derived from each file's path.
 
+- **The published `am` reads piped input that arrives slowly.** Under Node,
+  a diagram piped from a command that had not finished writing (`am parse
+  a.mmd | am serialize`, `(sleep 1; cat a.mmd) | am verify`) was read as an
+  empty diagram: checking whether stdin was a terminal made the pipe
+  non-blocking, the read failed, and the failure was reported as `EMPTY`. The
+  check now asks the file descriptor directly, and a read that fails is
+  reported as an argument error naming the cause instead of as an empty
+  diagram.
+
+- **A failing `am` or `agentic-mermaid-mcp` command writes its whole answer.**
+  A command that failed with an answer larger than the pipe buffer (about
+  64-128 KB) exited before its output drained, so the JSON on stdout was cut
+  short and could not be read; the exit code was right. The process now sets
+  its exit code and ends when its output is written. A reader that closes
+  early (`am render big.mmd | head`) no longer crashes `am` with a broken-pipe
+  trace and status 1: the command keeps its own exit code, and `am render
+  --watch` stops once its reader is gone.
+
 - **Class relationships keep both markers apart in every look.** The gap
   between Class layers is now at least the two drawn markers, as the look
   scales them, plus one visible shaft, and an explicit `layerSpacing` smaller
