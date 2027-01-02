@@ -210,6 +210,7 @@ test('a hub of the source is obscured when a link loops round, links merge at it
     ['a fan of lanes', { nodes, edges: fan }, false],
     ['a link looping round the outside', { nodes, edges: [...fan.slice(0, 3), around] }, true],
     ['two links in one stem', { nodes, edges: [fan[0], fan[1], stem('C', 130), stem('D', 190)] }, false],
+    ['two separate two-way stems', { nodes, edges: [lane('A', 0, 100), lane('B', 60, 100), lane('C', 130, 120), lane('D', 190, 120)] }, false],
     ['three links in one stem', { nodes, edges: [fan[0], stem('B', 60), stem('C', 130), stem('D', 190)] }, true],
     ['neighbours scattered across the drawing', { nodes: far, edges: straight }, true],
   ] as const) expect([name, readHub(drawing as never, hub)?.obscured]).toEqual([name, obscured])

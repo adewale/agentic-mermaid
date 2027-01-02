@@ -95,6 +95,7 @@ function drawingUnit(drawing: HubDrawing): number {
   return Math.sqrt((x1 - x0) * (y1 - y0) / drawing.nodes.length)
 }
 
+/** `merged` is the largest number of the hub's links that leave it through one stem. */
 export interface HubReading { hub: string; links: number; detours: number; merged: number; medianLength: number; obscured: boolean }
 
 /** How a drawing shows one hub, reading each of its drawn links from the
@@ -120,11 +121,13 @@ export function readHub(drawing: HubDrawing, hub: Hub): HubReading | undefined {
     if ((drawn - boxGap(own, other)) / unit > DETOUR_UNITS) detours++
   }
   if (!routes.length || !(unit > 0)) return undefined
-  const merged = routes.filter((route, i) => {
+  // The largest number of links in one stem: a link's stem and every other
+  // link running along it. Two separate two-way splits are two stems of two.
+  const merged = Math.max(...routes.map((route, i) => {
     const stem = Math.min(STEM, length(route) / 2)
     const samples = [0.25, 0.5, 0.75, 1].map(f => at(route, stem * f))
-    return routes.some((other, j) => j !== i && samples.every(q => pathGap(q, other) < STEM_SHARE))
-  }).length
+    return 1 + routes.filter((other, j) => j !== i && samples.every(q => pathGap(q, other) < STEM_SHARE)).length
+  }))
   const medianLength = middle(lengths)
   return { hub: hub.id, links: routes.length, detours, merged, medianLength, obscured: detours > 0 || merged >= MERGED_LINKS || medianLength > FAR_UNITS }
 }
