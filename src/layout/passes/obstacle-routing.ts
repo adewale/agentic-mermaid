@@ -1,4 +1,4 @@
-import type { MermaidGraph, Point, PositionedEdge, PositionedNode, PositionedGroup } from '../../types.ts'
+import type { MermaidGraph, Point, PositionedEdge, PositionedNode, PositionedGroup, PortSide } from '../../types.ts'
 import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
 import { routeBehindOwnEnd, routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { recertifyReroutedEdge, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
@@ -6,16 +6,19 @@ import { layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
 import { seatCaption } from '../label-seat.ts'
 import { resolveRenderStyle } from '../../styles.ts'
 import { routeBreaksHeader } from '../../graph-group-header.ts'
-import { doglegBetween, hookedElbow, routeClearOfNodes, segmentClearOfNodes } from './shared.ts'
+import { doglegBetween, hookedElbow, routeClearOfNodes, segmentClearOfNodes, segmentClearOfGeometryNodes } from './shared.ts'
 import { PORT_TOLERANCE, terminalHookLength, simpleOrthogonal, type LabelMetricsStyle } from '../route-geometry.ts'
 import { pointOnRoutingBoundary, shapeRoutingProfile, type ShapeRoutingInput } from '../../shape-outline.ts'
 import { isOutwardShapeApproach } from '../../shape-clipping.ts'
 import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
 import { TITLE_ARRIVAL_GAP } from '../graph-measurement.ts'
 import { compactnessFindings, type CompactnessGroup } from '../compactness.ts'
-import { labelRectangle } from '../../shared/edge-label-geometry.ts'
+import { labelRectangle, VISIBLE_SHAFT } from '../../shared/edge-label-geometry.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
 import { chargeComparisons } from '../../shared/ink-index.ts'
+import { curvedFaceBand } from '../curved-face-band.ts'
+import { ROUTE_BORDER_CLEARANCE } from '../../route-clearance.ts'
+import { graphEdgeTerminalClearance } from '../../graph-connectors.ts'
 
 const DEFAULT_STYLE: LabelMetricsStyle = resolveRenderStyle({})
 
@@ -605,7 +608,7 @@ export interface InwardApproachRead<Node, Edge, Group> {
   readonly chargeWork?: (operations: number) => void
   id(node: Node): string
   shape(node: Node): ShapeRoutingInput
-  edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'style' | 'hasArrowStart' | 'hasArrowEnd' | 'label'>
+  edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'style' | 'hasArrowStart' | 'hasArrowEnd' | 'label' | 'inlineStyle' | 'endMarker'>
   points(edge: Edge): readonly Point[]
   label(edge: Edge): Point | undefined
   pointsReference(points: readonly Point[]): object
@@ -684,7 +687,7 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
     return trial(rest)
   }
   const routeLength = (route: readonly Point[]) => route.reduce((sum, point, index) => index ? sum + Math.abs(point.x - route[index - 1]!.x) + Math.abs(point.y - route[index - 1]!.y) : 0, 0)
-  const returns: Array<{ edge: Edge; source: Node; target: Node; crossings: number }> = []
+  const returns: Array<{ edge: Edge; source: Node; target: Node; crossings: number; alternate?: PortSide }> = []
   let repairs = 0
   for (const edge of edges) {
     if (read.edge(edge).source === read.edge(edge).target || read.edge(edge).style === 'invisible' || read.points(edge).length < 2 || read.skip(edge)) continue
@@ -824,7 +827,21 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
       // A wrapped end's caption may meet no more captions on the new route
       // than on the old: parted from them, it would leave its route.
       if (repaired && wrapOnly && read.edge(edge).label && captionClashes(edge, repaired) > captionClashes(edge, points)) repaired = undefined
-      if (!repaired) continue
+      if (!repaired) {
+        // A wrapped arrival may have no useful seat on the fixed pitch:
+        // the only opening beside a card can lie between two samples. If
+        // the source lies wholly beyond a perpendicular face, consider a
+        // joint departure and arrival there, after its peers settle.
+        if (!start && wrapOnly && before?.crossings && !invalid && !faults && points.length > 4
+          && source !== undefined && !read.edge(edge).hasArrowStart && read.edge(edge).hasArrowEnd) {
+          const a = read.shape(source), b = read.shape(node)
+          const alternate = normals[own].x
+            ? a.y + a.height < b.y ? 'N' : a.y > b.y + b.height ? 'S' : undefined
+            : a.x + a.width < b.x ? 'W' : a.x > b.x + b.width ? 'E' : undefined
+          if (alternate) returns.push({ edge, source, target: node, crossings: before.crossings, alternate })
+        }
+        continue
+      }
       // A wrapped arrival may still cross other routes after it takes a
       // free seat. Keep the same seat, and try a shorter, two-bend return
       // from the matching port on an unmarked source (mermaid-rs-renderer#29).
@@ -843,10 +860,12 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
   // Changing a departure while seating arrivals can force a later peer
   // into a longer detour. Only revisit a wrapped return once all seats
   // have settled, and only when its crossing count still holds (#29).
-  for (const { edge, source, target, crossings } of returns) {
-    const points = read.points(edge), end = points.at(-1)!, side = nearestSide(target, end)
+  for (const { edge, source, target, crossings, alternate } of returns) {
+    const points = read.points(edge), side = alternate ?? nearestSide(target, points.at(-1)!)
     const from = shapeRoutingProfile(read.shape(source)).sides[side].preferred
     const along = normals[side].x === 0 ? 'y' : 'x', sign = normals[side][along]
+    const end = alternate ? openArrival(read, edge, from, target, side, along, sign, incident.get(read.id(target)) ?? []) : points.at(-1)!
+    if (!end) continue
     const lane = sign * Math.max(sign * end[along] + read.hook(edge, 'end'), sign * from[along] + read.hook(edge, 'start'))
     const route = [from, { ...from, [along]: lane }, { ...end, [along]: lane }, end]
     const peers = incident.get(read.id(source)) ?? []
@@ -858,14 +877,71 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
     if (read.farFaults(edge, route[1]!, from, source) || routeBehindOwnEnd(route, read.shape(source), read.shape(target))
       || read.ownBorder(route, source, target) || read.invalid(edge, route, source, target) || seatFaults(edge, route, source, target)
       || !read.clearNodes(route, local.nodesNear(route), new Set([read.id(source), read.id(target)])) || !routeClearsTitleBandsGeometry(route, read)) continue
+    if (alternate) {
+      const others = new Set([read.id(source), read.id(target)])
+      const obstacles = { nodes, id: read.id, box: read.shape }
+      if (route.some((b, i) => i && !segmentClearOfGeometryNodes(route[i - 1]!, b, obstacles, others, ROUTE_BORDER_CLEARANCE, chargeWork))) continue
+    }
     const current = local.baseline(edge, points)
     if (current.crossings !== crossings) continue
-    const found = local.findings(current, route, crossings - 1)
+    const found = local.findings(current, route, alternate ? 0 : crossings - 1)
     if (!found || found.titles > current.titles || found.captions > current.captions) continue
     if (read.edge(edge).label && captionClashes(edge, route) > captionClashes(edge, points)) continue
     read.publish(edge, route, source, target)
+    if (alternate) { read.moved('wrapped'); repairs++ }
   }
   return repairs
+}
+
+/**
+ * Project obstacles along the new arrival shaft onto its curved face's
+ * angular band. When the middle is blocked, propose the midpoint of the
+ * widest remaining interval. Only one complete route goes to the usual
+ * endpoint, crossing and caption checks.
+ */
+function openArrival<Node, Edge, Group>(read: InwardApproachRead<Node, Edge, Group>, edge: Edge, from: Point, target: Node, side: PortSide, along: 'x' | 'y', sign: number, peers: readonly Edge[]): Point | undefined {
+  const body = read.shape(target), band = curvedFaceBand(body, side), data = read.edge(edge)
+  if (!band || data.inlineStyle?.['stroke-width'] || data.endMarker && data.endMarker !== 'arrow') return
+  const profile = shapeRoutingProfile(body), middle = profile.sides[side].preferred
+  const cross = along === 'x' ? 'y' : 'x', span = along === 'x' ? 'width' : 'height', width = along === 'x' ? 'height' : 'width'
+  // Measure depth outwards from the front of the target. A seat off the
+  // centreline can only start farther back and turn no farther out.
+  const near = -body[span] / 2, far = Math.max(read.hook(edge, 'end'), sign * (from[along] - middle[along]) + read.hook(edge, 'start'))
+  const pen = (read.style.lineWidth ?? 1) * (data.style === 'thick' ? 1 : 0.5)
+  // Terminal clearance also leaves a visible straight shaft before the
+  // glyph. That part needs only the shaft clearance, not the head's.
+  const head = graphEdgeTerminalClearance(data, read.style).end - VISIBLE_SHAFT
+  const blocked: { lo: number; hi: number }[] = []
+  read.chargeWork?.(read.nodes.length + peers.length)
+  for (const node of read.nodes) {
+    if (read.id(node) === data.source || node === target) continue
+    const box = read.shape(node), border = (read.style.nodeLineWidth ?? 1) / 2
+    const front = sign * (box[along] - middle[along]), back = front + sign * box[span]
+    const lo = Math.min(front, back), hi = Math.max(front, back)
+    const pad = Math.max(ROUTE_BORDER_CLEARANCE, border + pen, lo <= head + border ? head + border : 0)
+    if (lo > far + pad || hi < near - pad || box[cross] - pad >= band[1] || box[cross] + box[width] + pad <= band[0]) continue
+    if (box.inlineStyle?.['stroke-width']) return
+    blocked.push({ lo: box[cross] - pad, hi: box[cross] + box[width] + pad })
+  }
+  if (!blocked.some(gap => gap.lo <= middle[cross] && middle[cross] <= gap.hi)) return
+  // Include peers just across the midline too: on a narrow face they
+  // can still lie within one slot of the chosen seat.
+  for (const peer of peers) {
+    if (peer === edge || read.edge(peer).style === 'invisible') continue
+    const points = read.points(peer)
+    for (const p of [read.edge(peer).source === data.target && points[0], read.edge(peer).target === data.target && points.at(-1)]) {
+      if (p && sign * (p[along] - middle[along]) >= near - MIN_ARRIVAL_SLOT_PITCH) blocked.push({ lo: p[cross] - MIN_ARRIVAL_SLOT_PITCH, hi: p[cross] + MIN_ARRIVAL_SLOT_PITCH })
+    }
+  }
+  blocked.push({ lo: band[1], hi: band[1] })
+  chargeComparisons(blocked, (a, b) => a.lo - b.lo, () => read.chargeWork?.(1))
+  let left = band[0], best = 0, at = 0
+  for (const { lo, hi } of blocked) {
+    if (lo - left > best) { best = lo - left; at = (lo + left) / 2 }
+    left = Math.max(left, hi)
+    if (left >= band[1]) break
+  }
+  return best > 0 ? pointOnRoutingBoundary(profile.boundary, side, at) ?? undefined : undefined
 }
 
 /** The outlines whose faces curve, where an end can meet a face too steeply. */
