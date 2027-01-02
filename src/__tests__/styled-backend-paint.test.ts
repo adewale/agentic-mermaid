@@ -563,6 +563,28 @@ describe('arrowheads over their own line', () => {
   })
 })
 
+test('a sketched arrow cannot move over an endpoint that its nominal tip enters', () => {
+  const { scene } = familyScene('flowchart', 'flowchart LR\nA --> B((B))', { style: 'hand-drawn' })
+  const draw = sketchEvidenceRendererOf(RoughBackend)!
+  for (const inset of [0, 1e-10, 1]) {
+    const parts = scene.parts.map(part => {
+      if (part.kind !== 'group' || part.identity?.id !== 'B') return part
+      return marks.group({ ...part, children: part.children.map(child => {
+        const n = child.node
+        if (n.kind !== 'shape' || n.geometry.kind !== 'circle') return child
+        const node = marks.shape({ id: n.id, role: n.role, identity: false, owner: n.owner, paint: n.paint,
+          geometry: { ...n.geometry, cx: n.geometry.cx - inset } })
+        return { ...child, node }
+      }) })
+    })
+    const { svg } = draw({ ...scene, parts }, { seed: 7, style: { stroke: 'jittered', fill: 'solid' } })
+    const marker = svg.indexOf('marker-end="url('), target = svg.indexOf('data-id="B"')
+    expect(marker).toBeGreaterThan(0)
+    expect(target).toBeGreaterThan(0)
+    expect(marker > target).toBe(inset === 0)
+  }
+})
+
 // The arrow may move past its own sketch only. An unrelated obstacle
 // between the line and its node must stay on top and block certification.
 test('a sketched arrow keeps its paint order behind intervening artwork', () => {
