@@ -80,8 +80,8 @@ and ≤ 2 bends/edge for the whole simple battery):
 | `edgeCrossings` | visible proper incidences per logical edge pair/location; subdivision, shared nodes and hidden shafts use the shared production predicate | Purchase 1997 (strongest factor) |
 | `labelConflicts` | padded label/label, label/node and label/visible-route conflict pairs | Kakoulis–Tollis readability; breaks crossing ties before bend and port preferences |
 | `totalBends`, `maxBendsPerEdge` | visible interior vertices excluding declared bundle-owned convergence | Purchase 1997 |
-| `portEndpointRate` | fraction of edge ends exactly on a canonical port | yFiles port candidates |
-| `portAnchoredEdgeRate` | fraction of edges with ≥ 1 port end | static-glue policy |
+| `portEndpointRate` | fraction of edge ends anchored: on a canonical port, or on their own slot of a face other ends share (`endAnchored`, the route-contract rule) | yFiles port candidates |
+| `portAnchoredEdgeRate` | fraction of edges with ≥ 1 anchored end | static-glue policy |
 
 Crossing measurement is shared by route proposals, final ranking, intermediate pass budgets and
 public quality; the independent outline oracle remains separate from clipping.

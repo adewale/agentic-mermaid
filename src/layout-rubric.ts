@@ -22,7 +22,7 @@ import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGr
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT } from './route-finishing.ts'
 import { shapeRoutingProfile, type ShapeRoutingInput } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
-import { hasFacetAttachments } from './layout/route-geometry.ts'
+import { endAnchored, hasFacetAttachments } from './layout/route-geometry.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { CAPTION_BESIDE_GAP, edgeStrokeWidth, labelHaloExtension } from './shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from './styles.ts'
@@ -206,30 +206,43 @@ export function portEndpointRate(positioned: Pick<PositionedGraph, 'nodes' | 'ed
   return counts.measured === 0 ? 1 : counts.attached / counts.measured
 }
 
-/** Same roster and endpoint accounting over genuine shape/route inputs. */
+/** Same roster and endpoint accounting over genuine shape/route inputs. An
+ * end counts as attached when it is anchored (endAnchored): on its port, or
+ * on its own slot of a face other visible ends on the node share. */
 export function portGeometryCounts<Node, Edge>(nodes: readonly Node[], edges: readonly Edge[], id: (node: Node) => string, shape: (node: Node) => ShapeRoutingInput, metadata: (edge: Edge) => Pick<PositionedEdge, 'source' | 'target' | 'style'>, points: (edge: Edge) => readonly Point[], visibleOnly = false): { measured: number; attached: number } {
   const nodeMap = new Map(nodes.map(node => [id(node), node]))
+  // Preserve the original public evaluator's observable sampling order.
+  // Metadata getters can change the route, and scoring the first point can
+  // replace the last: select both endpoints of every edge before measuring.
+  const sampled: Array<{ at: number; source: string; first: Point | undefined; target: string; last: Point | undefined; visible: boolean }> = []
+  edges.forEach((edge, at) => {
+    const value = metadata(edge)
+    if (visibleOnly && value.style === 'invisible') return
+    const source = value.source, route = points(edge), first = route[0], target = value.target, last = points(edge).at(-1)
+    sampled.push({ at, source, first, target, last, visible: value.style !== 'invisible' && source !== target && route.length >= 2 })
+  })
+  const ends = new Map<string, Array<{ at: number; point: Point }>>()
+  for (const end of sampled) if (end.visible) for (const [name, point] of [[end.source, end.first!], [end.target, end.last!]] as const) {
+    const list = ends.get(name)
+    if (list) list.push({ at: end.at, point })
+    else ends.set(name, [{ at: end.at, point }])
+  }
   let measured = 0, attached = 0
-  const measure = (name: string, point: Point | undefined) => {
+  const measure = (name: string, point: Point | undefined, at: number) => {
     const node = nodeMap.get(name)
     if (node === undefined) return
-    measured++; attached += portAttachment(shape(node), point)
+    measured++
+    attached += portAttachment(shape(node), point, (ends.get(name) ?? []).flatMap(end => end.at === at ? [] : [end.point]))
   }
-  for (const edge of edges) {
-    const value = metadata(edge)
-    if (visibleOnly && value.style === 'invisible') continue
-    // Preserve the original public evaluator's observable sampling order.
-    // Metadata getters can change the route, and scoring the first point can
-    // replace the last: select both endpoints before either measurement.
-    const source = value.source, first = points(edge)[0], target = value.target, last = points(edge).at(-1)
-    measure(source, first); measure(target, last)
-  }
+  for (const end of sampled) { measure(end.source, end.first, end.at); measure(end.target, end.last, end.at) }
   return { measured, attached }
 }
 
-/** Current designated-port predicate, shared by maintained end counts. */
-export function portAttachment(node: ShapeRoutingInput, point: Point | undefined): number {
-  return Number(!!point && onDesignatedPort(node, point))
+/** Whether an end is anchored (endAnchored over the designated-port
+ * predicate), shared by maintained end counts: `others` are the node's other
+ * visible link ends. */
+export function portAttachment(node: ShapeRoutingInput, point: Point | undefined, others: Iterable<Point> = []): number {
+  return Number(!!point && endAnchored(node, point, others, onDesignatedPort))
 }
 
 function pointToSegmentDistance(p: Point, a: Point, b: Point): number {
@@ -549,6 +562,18 @@ export function assessLayoutRead<Node, Edge>(read: LayoutRubricRead<Node, Edge>,
   const warningId = read.warnings()
   const nested = read.nested()
 
+  // Every visible link end on each node, for the anchoring rule: an end is
+  // anchored on its port, or on its own slot of a face others share.
+  const endsOn = new Map<string, Array<{ edge: Edge; point: Point }>>()
+  for (const e of read.edges) {
+    const points = read.points(e)
+    if (read.edge(e).style === 'invisible' || read.edge(e).source === read.edge(e).target || points.length < 2) continue
+    for (const [node, point] of [[read.edge(e).source, points[0]!], [read.edge(e).target, points.at(-1)!]] as const) {
+      const list = endsOn.get(node)
+      if (list) list.push({ edge: e, point })
+      else endsOn.set(node, [{ edge: e, point }])
+    }
+  }
   for (const e of read.edges) {
     const id = `${read.edge(e).source}->${read.edge(e).target}`, target = warningId(e)
     const bends = Math.max(0, read.points(e).length - 2)
@@ -602,8 +627,9 @@ export function assessLayoutRead<Node, Edge>(read: LayoutRubricRead<Node, Edge>,
     }
     const srcNode = nodeMap.get(read.edge(e).source)
     const tgtNode = nodeMap.get(read.edge(e).target)
-    const onPort = (node: Node | undefined, pt: Point | undefined) => node !== undefined && pt ? onDesignatedPort(read.shape(node), pt) : false
-    if (onPort(srcNode, read.points(e)[0]!) || onPort(tgtNode, read.points(e)[read.points(e).length - 1]!)) portAnchoredEdges++
+    const anchored = (node: Node | undefined, pt: Point | undefined) => node !== undefined && pt
+      ? endAnchored(read.shape(node), pt, (endsOn.get(read.id(node)) ?? []).flatMap(end => end.edge === e ? [] : [end.point]), onDesignatedPort) : false
+    if (anchored(srcNode, read.points(e)[0]!) || anchored(tgtNode, read.points(e)[read.points(e).length - 1]!)) portAnchoredEdges++
 
     if (read.edge(e).label && read.label(e) && read.points(e).length >= 2) {
       // Layout retains the text the renderer actually draws. The explicit

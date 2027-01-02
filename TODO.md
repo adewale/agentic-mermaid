@@ -380,6 +380,23 @@ gone from code and current docs. Dated documents may keep old words.
   the relaxation is re-derived for a form certification accepts) and
   `src/__tests__/junction-contraction.test.ts` expects certification to pass.
 
+- [ ] **TRANS-25 — Two rules for an anchored end** (`todo`, #651).
+  The rubric's port counts (`portGeometryCounts`, `portAnchoredEdgeRate` in
+  `src/layout-rubric.ts`) count an end as attached when it is anchored
+  (`endAnchored` in `src/layout/route-geometry.ts`): on its port, or on its
+  own slot of a face other ends share, the rule route contracts use. Basalt's
+  maintained route counters (`src/basalt/graph/route/counters.ts`), which the
+  port-lane admission and the route-contract stage budget read, still count
+  only ends on a port. Moving the counters alone makes the contract stage's
+  port budget refuse the whole stage on real input (flowchart.md #97,
+  beautiful-mermaid-52); refusing each move that unanchors an end instead
+  makes 7 real diagrams worse and loses 3 certifications. Done when the
+  route-contract stage and the port-lane admission use `endAnchored` with no
+  stage refused on real input and without those regressions, the counters
+  pass the node's other ends to `portAttachment`, `portAttachment` loses its
+  default, and the recount in `src/__tests__/helpers/route-counts.ts` uses
+  `portGeometryCounts` again.
+
 - [ ] **TRANS-21 — Scene marks hold two paint conventions** (`todo`, #651).
   Marks drawn by a built-in producer's direct writer and by Basalt's graph
   writer hold their fills and strokes resolved through the document's colour

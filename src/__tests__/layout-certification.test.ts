@@ -363,7 +363,9 @@ describe('bounded final layout certification', () => {
     ])
     expect(canonical).toBe(asymmetric)
     expect(canonical.certification?.preference).toMatchObject({ reason: 'nonCanonicalEndpointRate', selectedScore: { edgeCrossings: 2, totalBends: 4, peerBarycenterDelta: 10 } })
-    expect(canonical.certification?.preference.selectedScore.nonCanonicalEndpointRate).toBeCloseTo(1 / 6, 12)
+    // A's end on the port and E's on its own slot of the face A shares are
+    // both anchored; the offset candidate's lone off-port end is not.
+    expect(canonical.certification?.preference.selectedScore.nonCanonicalEndpointRate).toBe(0)
     const balanced = certifyLayoutCandidates(graph, style, [
       { strategy: 'compact-asymmetric', produce: () => asymmetric }, { strategy: 'larger-symmetric', produce: () => symmetric },
     ])
