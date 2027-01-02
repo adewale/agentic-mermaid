@@ -3703,8 +3703,11 @@ describe('port-lane reserved-header admission', () => {
   it('rejects a moved node footprint entering a header even when its new shaft stays outside the band', () => {
     const { nodes, edges } = stairs(), before = structuredClone({ nodes, edges })
     alignPortLanes(nodes, edges, [g(110, 120, 20, 5)], 'LR', resolveRenderStyle())
-    expect(nodes).toEqual(before.nodes)
-    expect(edges).toEqual(before.edges)
+    // T may not slide into the band; S aligns to T instead, clear of it.
+    expect(nodes.find(node => node.id === 'T')).toEqual(before.nodes.find(node => node.id === 'T'))
+    const s = nodes.find(node => node.id === 'S')!
+    expect(s.y).toBe(0)
+    expect(s.y + s.height <= 120 || s.x + s.width <= 110).toBe(true)
   })
 
   for (const child of [false, true]) it(`rejects a stretched incident hop through a ${child ? 'nested' : 'direct'} header`, () => {

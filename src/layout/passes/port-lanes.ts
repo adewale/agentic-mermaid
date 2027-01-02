@@ -313,9 +313,12 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
   collect(access.groups)
   const inGroup = (node: Node) => flatGroups.some(at => { const group = access.group(at), n = shape(node); return n.x >= group.x - 0.5 && n.y >= group.y - 0.5 && n.x + n.width <= group.x + group.width + 0.5 && n.y + n.height <= group.y + group.height + 0.5 })
   /** A slide to (nx, ny) carries the node into the frame of a group it was
-   *  clear of; a frame it already overlapped (its own) does not count. */
+   *  clear of; a frame it already overlapped (its own) does not count. A
+   *  frame with no inside, and a concurrency region (inside its composite's
+   *  frame, which answers for it), is left to the header admission. */
   const entersFrame = (node: Node, nx: number, ny: number): boolean => flatGroups.some(at => {
     const group = access.group(at), n = shape(node)
+    if (group.concurrencyRegion || !(group.width > 0 && group.height > 0)) return false
     return overlaps(nx, ny, n.width, n.height, group.x, group.y, group.width, group.height) && !overlaps(n.x, n.y, n.width, n.height, group.x, group.y, group.width, group.height)
   })
 
