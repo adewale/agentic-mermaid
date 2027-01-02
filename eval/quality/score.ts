@@ -816,7 +816,7 @@ function textOverlaps(painting: Painting | undefined): { textOverText: number; t
 export function lostContent(input: ScoreInput): string[] {
   if (input.svg === undefined || input.source === undefined) return []
   const parsed = parseRegisteredMermaid(input.source)
-  const expected = parsed.ok ? expectedContent(parsed.value.body) : undefined
+  const expected = parsed.ok ? expectedContent(parsed.value.body, input.source) : undefined
   return expected ? contentFindings(expected, input.svg) : []
 }
 

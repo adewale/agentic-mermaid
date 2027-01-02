@@ -422,3 +422,10 @@ test.each([
   expect(lose(svg)).not.toBe(svg)
   expect([drawn!.lostContent, lost!.lostContent > 0, misleadingCount(lost!) > misleadingCount(drawn!)]).toEqual([0, true, true])
 })
+
+// A label's character references are read once, as the engine reads them:
+// a label drawn as written is not lost content.
+test('a drawing that shows its escaped labels scores no lost content', () => {
+  const source = 'flowchart LR\n  A["#quot;hi#quot;"] --> B["a &amp; b &lt;c&gt;"]'
+  expect(score(layoutMermaidWithReceipt(source).layout, { svg: renderMermaidSVG(source), source })!.lostContent).toBe(0)
+})

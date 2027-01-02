@@ -33,7 +33,11 @@ import { join } from 'node:path'
 import { detectRegisteredFamilyFromFirstLine } from '../../src/agent/families.ts'
 import type { RenderOptions } from '../../src/types.ts'
 import { mermaidFirstLine } from '../../src/mermaid-source-wrapper.ts'
-import { comparedText } from '../../src/scene/drawn-content.ts'
+import { comparedText, type DrawnText } from '../../src/scene/drawn-content.ts'
+import { positionResolvedFamily } from '../../src/positioning.ts'
+import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../../src/render-contract.ts'
+import { positionedDrawnContent } from '../../src/scene/positioned.ts'
+import { withRequestLocalCaches } from '../../src/shared/request-local.ts'
 
 type Api = typeof import('../../src/agent/index.ts')
 type ParsedDiagram = Extract<ReturnType<Api['parseRegisteredMermaid']>, { ok: true }>['value']
@@ -51,7 +55,7 @@ export function familyOf(diagram: { id: string; family?: string; source: string 
 /** What the model says must be drawn: identities and relations, and, where
  * the model states them, each relation's arrowheads (parallel to `edges`)
  * and each identity's label text. */
-export interface ExpectedContent { ids: string[]; edges: Array<[string, string]>; heads?: Array<readonly [start: boolean, end: boolean]>; texts?: Map<string, string> }
+export interface ExpectedContent { ids: string[]; edges: Array<[string, string]>; heads?: Array<readonly [start: boolean, end: boolean]>; texts?: Map<string, Readonly<{ label: string; shown: readonly DrawnText[] }>> }
 
 const decode = (value: string) => value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, '&')
@@ -89,6 +93,18 @@ export function drawnContent(svg: string): { ids: Map<string, number>; edges: Ar
   return { ids, edges, heads, texts }
 }
 
+/** The texts the engine's content list holds for each item of `source`'s
+ * layout (src/scene/drawn-content.ts), or undefined when it lists none. */
+function listedTexts(source: string): Map<string, readonly DrawnText[]> | undefined {
+  try {
+    return withRequestLocalCaches(() => {
+      const request = resolveRenderRequestForExecution(source, { embedFontImport: false }, 'svg')
+      const list = positionedDrawnContent(request, positionResolvedFamily(resolvedRenderExecutionPlanOf(request).family.id, request))
+      return list && new Map(list.items.map(item => [item.id, item.texts ?? []]))
+    })
+  } catch { return undefined }
+}
+
 type Graph = { nodes: Map<string, unknown>; edges: Array<{ source: string; target: string; style?: string }>; subgraphs: Array<{ id: string; children: unknown[] }> }
 type StateNode = { id: string; states?: StateNode[]; transitions?: Array<{ from: string; to: string }>; regions?: Array<{ states: StateNode[]; transitions: Array<{ from: string; to: string }> }> }
 /** Stands for a note: not an authored identity, so it compares as `*`. */
@@ -99,8 +115,8 @@ type Block = { id: string; type?: string; children?: Block[] }
  * (`~~~`) place nodes and are not drawn, so they are not expected. State's
  * `[*]` pseudo-states are not authored identities. Block `space` cells are
  * layout gaps, not drawn blocks. */
-export function expectedContent(body: Body): ExpectedContent | undefined {
-  const ids: string[] = [], edges: Array<[string, string]> = [], heads: Array<readonly [boolean, boolean]> = [], texts = new Map<string, string>()
+export function expectedContent(body: Body, source?: string): ExpectedContent | undefined {
+  const ids: string[] = [], edges: Array<[string, string]> = [], heads: Array<readonly [boolean, boolean]> = [], texts: NonNullable<ExpectedContent['texts']> = new Map()
   switch (body.kind) {
     case 'flowchart': case 'agentflow': case 'swimlane': {
       const graph = (body as unknown as { graph: Graph }).graph
@@ -128,7 +144,11 @@ export function expectedContent(body: Body): ExpectedContent | undefined {
         if (from === to && (hiddenIn.has(e.source) || hiddenIn.has(e.target))) continue
         edges.push([from, to]); heads.push([!!e.hasArrowStart, !!e.hasArrowEnd])
       }
-      for (const [id, node] of graph.nodes as Map<string, { label?: string }>) if (!hiddenIn.has(id) && node.label) texts.set(id, node.label)
+      // Each label as the engine lists it from the source (its character
+      // references and formatting read once, by its label parser); the
+      // model's own label where there is no source.
+      const listed = source === undefined ? undefined : listedTexts(source)
+      for (const [id, node] of graph.nodes as Map<string, { label?: string }>) if (!hiddenIn.has(id) && node.label) texts.set(id, { label: node.label, shown: listed?.get(id) ?? [node.label] })
       break
     }
     case 'state': {
@@ -217,9 +237,9 @@ export function contentFindings(expected: ExpectedContent, svg: string): string[
     for (const [edge, n] of marked) if (n > 0) findings.push(`relation ${edge} not drawn ×${n}`)
   }
   // Label text, in the identity's own group (compared as the engine compares it).
-  for (const [id, text] of expected.texts ?? []) {
-    const want = comparedText(text)
-    if (want && drawn.ids.get(id) === 1 && !comparedText((drawn.texts.get(id) ?? []).join('')).includes(want)) findings.push(`${id} does not show its text "${text}"`)
+  for (const [id, { label, shown }] of expected.texts ?? []) {
+    const drawnText = comparedText((drawn.texts.get(id) ?? []).join(''), 'literal')
+    if (drawn.ids.get(id) === 1 && shown.some(text => !drawnText.includes(comparedText(text)))) findings.push(`${id} does not show its text "${label}"`)
   }
   return findings
 }
@@ -277,7 +297,7 @@ export function g1aSources(api: Api, diagram: { id: string; family: string; sour
   const parsed = api.parseRegisteredMermaid(diagram.source)
   const skipped: Skipped[] = []
   if (!parsed.ok) return { sources: [{ ...diagram }], skipped: [{ id: diagram.id, reason: `typed parse refused (${parsed.error.map(e => e.message).join('; ').slice(0, 120)}): content and variants not checked` }] }
-  const expected = expectedContent(parsed.value.body)
+  const expected = expectedContent(parsed.value.body, diagram.source)
   if (!expected) return { sources: [{ ...diagram }], skipped: [{ id: diagram.id, reason: `no content model for body ${parsed.value.body.kind}: content and variants not checked` }] }
   const sources: G1aSource[] = [{ id: diagram.id, family: diagram.family, source: diagram.source, expected }]
   for (const { name, op } of variantOps(parsed.value.body, expected)) {
@@ -290,7 +310,7 @@ export function g1aSources(api: Api, diagram: { id: string; family: string; sour
     const text = preserved.ok ? preserved.value.source : canonical?.ok ? api.serializeMermaid(canonical.value) : undefined
     if (text === undefined) { skipped.push({ id, reason: `edit refused: ${(canonical && !canonical.ok ? canonical.error : !preserved.ok ? preserved.error : undefined)?.message.slice(0, 160)}` }); continue }
     const reread = api.parseRegisteredMermaid(text)
-    const next = reread.ok ? expectedContent(reread.value.body) : undefined
+    const next = reread.ok ? expectedContent(reread.value.body, text) : undefined
     const added = op.kind === 'add_edge' || op.kind === 'add_transition' || op.kind === 'add_relation' || op.kind === 'add_relationship'
     const want = added ? { ids: expected.ids, edges: expected.edges.length + 1 } : { ids: [...expected.ids, ISOLATED], edges: expected.edges.length }
     if (!next || next.edges.length !== want.edges || [...next.ids].sort().join('\n') !== [...want.ids].sort().join('\n')) {
