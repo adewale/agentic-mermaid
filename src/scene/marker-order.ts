@@ -1,4 +1,5 @@
 import { opaqueFillValue } from '../theme.ts'
+import { formatSvgNumber } from '../shared/svg-number.ts'
 import { createInkIndex } from '../shared/ink-index.ts'
 import { inflateRectangle, rectanglesOverlap, type Rectangle } from '../shared/rectangle.ts'
 import { connectorMarkerPaintRegions, geometryBounds, nodePaintBounds, paintedStrokeExtent, visitTypedPathSegments, type ConnectorMarkerPaintRegion } from './bounds.ts'
@@ -29,6 +30,10 @@ function attached(doc: SceneDoc, edge: ConnectorMark, body: ShapeMark, end: Conn
     || bottom!.x !== 0 || bottom!.y !== marker.size.height) return false
   const tip = end.anchor, prev = route.points.at(-2), site = edge.endpoints.end?.point
   if (!prev || !site || site.x !== tip.x || site.y !== tip.y) return false
+  // Keep exactly the heading and tip the SVG writes, even on a very short
+  // terminal segment that could collapse when the writer normalizes it.
+  const unchanged = (n: number) => Number.isFinite(n) && Number(formatSvgNumber(n)) === n
+  if (![tip.x, tip.y, prev.x, prev.y].every(unchanged)) return false
   const dx = Math.sign(tip.x - prev.x), dy = Math.sign(tip.y - prev.y)
   if (Math.abs(dx) + Math.abs(dy) !== 1) return false
   const tangent = edge.route.contours[0]?.endTangent
@@ -36,10 +41,15 @@ function attached(doc: SceneDoc, edge: ConnectorMark, body: ShapeMark, end: Conn
   let nx = -dx, ny = -dy
   const g = body.geometry
   if (g.kind === 'circle') {
+    // Recompute the near intersection of the terminal line and the crisp
+    // circle. Require the exact written coordinate, with no penetration band.
+    if (!(g.r > 0) || ![g.cx, g.cy, g.r].every(unchanged)) return false
+    const offset = dx ? tip.y - g.cy : tip.x - g.cx
+    const reach = Math.sqrt(g.r * g.r - offset * offset)
+    const contact = dx ? g.cx - dx * reach : g.cy - dy * reach
+    if (!Number.isFinite(contact) || Number(formatSvgNumber(contact)) !== (dx ? tip.x : tip.y)) return false
     nx = (tip.x - g.cx) / g.r
     ny = (tip.y - g.cy) / g.r
-    // The routes are written to nine decimal places.
-    if (!(g.r > 0) || Math.abs(Math.hypot(tip.x - g.cx, tip.y - g.cy) - g.r) > 1e-9) return false
   } else if (g.kind === 'rect' || g.kind === 'compound') {
     if (g.kind === 'compound' && g.children.length > 64) return false
     const box = geometryBounds(g)
@@ -120,6 +130,8 @@ export function markerDestinations(doc: SceneDoc, leaves: ReadonlyMap<string, re
             charge()
             if (!end.bounds) return
             ink.push({ index, bounds: end.bounds })
+            // Inflate only the blocker search. Rounding may reject a move,
+            // never justify an otherwise unproved contact.
             if (markers.length === 1) candidates.push({ index, edge: node, end, bounds: inflateRectangle(end.bounds, 1e-6) })
           }
           // The transparent carrier and twin have no other visible ink.
