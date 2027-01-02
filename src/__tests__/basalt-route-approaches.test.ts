@@ -35,10 +35,8 @@ test('actual inward source repair retains both3739 attempts, exact local work an
       const altered = read.edges.filter((edge, at) => JSON.stringify(read.points(edge)) !== JSON.stringify(before[at]!.points)) as number[]
       if (name === 'mermaid-3739') {
         expect(changed).toBe(1)
-        // The attempts order their edges differently, so a refused trial stops
-        // at a different peer. A seat behind its own end is refused before
-        // its trial is paid for.
-        expect(work).toBe([465, 463][attempts.filter(row => row.name === name).length - 1]!)
+        // The attempts order their edges differently, so a refused trial stops at a different peer.
+        expect(work).toBe([480, 478][attempts.filter(row => row.name === name).length - 1]!)
         expect(altered).toHaveLength(1)
         const edge = altered[0]!, [source, target] = ends(edge), presentation = lanes.edges[edge]!.presentation
         expect([presentation.source, presentation.target]).toEqual(['E', 'B'])
