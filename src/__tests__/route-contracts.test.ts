@@ -18,7 +18,7 @@ import { layoutParsed as layoutGraphSync, parseMermaid } from './helpers/parsed-
 import { auditRouteContracts, hasBundleRouteExemption, classifyRoutes, diamondFacetPorts, findLabelSlot, findRouteHitches, laneContextFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairMarkerTerminals, separateEdgeLabelPills } from '../route-contracts.ts'
 import { applyRouteContracts, closeRouteContracts, directLaneBlockers, repairLabelsOnSharedTrunks, seatClippedGraphCaptions, straightLaneFor } from './helpers/positioned-route-contracts.ts'
 import { seatCaption } from '../layout/label-seat.ts'
-import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from '../layout-rubric.ts'
+import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRouteReadability, measureRubricMetrics, onShapeOutline } from '../layout-rubric.ts'
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
@@ -1068,17 +1068,26 @@ describe('route contracts — MFA/login regression (issue #25 acceptance criteri
     }
   })
 
-  it('mermaid-rs-renderer#29 keeps the labelled return to Forseti clear when the database blocks the centre of the circle', () => {
+  // In Status Dashboard the database blocks all the regularly spaced north
+  // ports, but there is room for the return between its left edge and the
+  // steepest allowed approach to the circle. A line grazing the database
+  // would lose the crossings while still reading as a link to that card.
+  it.each([
+    { look: 'default', style: undefined },
+    { look: 'Status Dashboard', style: 'status-dashboard' },
+  ])('mermaid-rs-renderer#29 keeps the labelled return to Forseti clear of the database in $look', ({ style }) => {
     const source = fixtureSource('mermaid-rs-renderer-29.mmd')
     const graph = parseMermaid(source)
-    const layout = layoutGraphSync(graph, { layerSpacing: 20 })
+    const options = { layerSpacing: 20, style }
+    const layout = layoutGraphSync(graph, options)
     const back = layout.edges.findIndex(edge => edge.source === 'User' && edge.target === 'Forseti')
     expect(back).toBeGreaterThanOrEqual(0)
     expect(countEdgeCrossings(layout.edges, new Set([back]))).toBe(0)
     expect(countEdgeCrossings(layout.edges)).toBeLessThanOrEqual(1)
+    expect(measureRouteReadability(layout)).toMatchObject({ borderRuns: 0, routeContacts: 0, terminalShafts: 0 })
     expect(layout.certification?.status).toBe('passed')
     expect(hardViolations(assessLayout(graph, layout))).toEqual([])
-    expect(renderMermaidSVG(source, { layerSpacing: 20, layoutSafety: 'strict' })).toContain('5. Enter master password and confirm sync')
+    expect(renderMermaidSVG(source, { ...options, layoutSafety: 'strict' })).toContain('5. Enter master password and confirm sync')
   })
 
   it('unlabeled reciprocal pairs straighten into two parallel lanes', () => {
