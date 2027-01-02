@@ -6,6 +6,7 @@ import {
   installRequestFamilyReader,
   RenderConfigError,
   REQUEST_DATA_MAX_CHARS,
+  throwRenderOptionsRefusal,
 } from './render-options-snapshot.ts'
 export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
@@ -1444,6 +1445,7 @@ function admitRenderOptionsData(
 function admitRenderOptionsInput(untrusted: RenderOptions): AdmittedRenderOptions {
   const prior = CAPTURED_OPTIONS.get(untrusted)
   if (prior) return prior
+  throwRenderOptionsRefusal(untrusted)
   let onConfigDiagnostic: unknown
   let certify: unknown
   const admitted = admitRenderOptionsData(untrusted, {
@@ -2000,9 +2002,11 @@ export function resolveAppearance(input: ResolveAppearanceInput): ResolvedAppear
   // canonical record in the resolved request for receipts and downstream code.
   const { style: _unresolvedStyle, ...canonicalEffective } = effective
   // The source's configuration is admitted at its own root and kept, so the
-  // options that carry it, a family's request and the receipts reuse it
-  // rather than count it one level deeper than its author wrote it.
+  // options that carry it, a family's request (its options, and config it
+  // copies from its context's source) and the receipts reuse it rather than
+  // count it deeper than its author wrote it.
   const mermaidConfig = admitRequestData(source.config, 'Mermaid configuration')
+  const admittedSource: NormalizedMermaidSource = mermaidConfig === source.config ? source : { ...source, config: mermaidConfig }
   const baseRenderOptions: RenderOptions = {
     ...canonicalEffective,
     ...(style ? { style } : {}),
@@ -2012,7 +2016,7 @@ export function resolveAppearance(input: ResolveAppearanceInput): ResolvedAppear
   const baseColors = { ...resolveDiagramColors(baseRenderOptions, mermaidConfig, font) }
   const normalized = applyFamilyRequestNormalization(
     family,
-    source,
+    admittedSource,
     baseRenderOptions,
     baseColors,
     style,

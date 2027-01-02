@@ -76,12 +76,13 @@ export interface JsonConfigAdmissionOptions {
    * executable render options). */
   readonly take?: (key: string, value: unknown) => boolean
   /** Data the engine composes from parts it already admitted (a family's
-   * request, a receipt). Each kept copy such data holds passed the depth
-   * limit at its own root, the caller's value's root, so the levels it is
-   * composed under are not charged to it; its values and text are. A
-   * caller's value is never composed: a kept copy it holds is charged at
-   * its place, as a full walk charges it. The recorded depth is the true
-   * one either way, so a caller who embeds composed data is charged it. */
+   * request, built from its admitted options and source). Each kept copy
+   * such data holds passed the depth limit at its own root, the caller's
+   * value's root, so the levels it is composed under are not charged to it;
+   * its values and text are. A caller's value is never composed: a kept copy
+   * it holds is charged at its place, as a full walk charges it. The
+   * recorded depth is the true one either way, so a caller who embeds
+   * composed data is charged it. */
   readonly composed?: boolean
 }
 

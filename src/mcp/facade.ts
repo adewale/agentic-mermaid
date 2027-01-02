@@ -15,7 +15,7 @@ import { ParsedDiagramFamilyMismatchError, RenderCapabilityError } from '../rend
 import { projectKnownRenderErrorDiagnostic, projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { withVerifyKeeping } from '../output-cache.ts'
-import { admitEntryRenderOptions } from '../render-options-snapshot.ts'
+import { admitEntryRenderOptions, refusedRenderOptions, RenderConfigError } from '../render-options-snapshot.ts'
 import { captureJsonConfig, formatJsonConfigAdmissionPath } from '../shared/json-config-admission.ts'
 import { VerifyOptionsError } from '../agent/verify-options.ts'
 import type { CodeModeHostPolicy } from '../render-host-policy.ts'
@@ -527,8 +527,10 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
         // verify finished: it keeps nothing.
         // Verify options cross by the admission walk, as render options do:
         // their render options by the render's own rule, the rest as JSON
-        // data, so a Map or function is refused rather than dropped. A
-        // config callback is wrapped as a render's is.
+        // data, so a Map or function is not dropped. Render options the rule
+        // refuses reach verify as that refusal, which it reports as it
+        // reports the caller's own (RENDER_FAILED, config). A config
+        // callback is wrapped as a render's is.
         const configDiagnostics: unknown[] = []
         let configCallback: unknown
         const verifyOptions = opts === undefined ? undefined : hostCall(() => {
@@ -540,7 +542,14 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
             throw new VerifyOptionsError('options', `verify options ${problems.map(problem => `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`).join('; ')}`)
           }
           if (renderOptions === undefined) return copy as Record<string, unknown>
-          const { onConfigDiagnostic, ...data } = admitEntryRenderOptions(renderOptions as object) as Record<string, unknown>
+          let admitted: Record<string, unknown>
+          try {
+            admitted = admitEntryRenderOptions(renderOptions as object) as Record<string, unknown>
+          } catch (error) {
+            if (!(error instanceof RenderConfigError)) throw error
+            return { ...(copy as Record<string, unknown>), renderOptions: refusedRenderOptions(error) }
+          }
+          const { onConfigDiagnostic, ...data } = admitted
           configCallback = onConfigDiagnostic
           const admittedRenderOptions = configCallback === undefined ? data : { ...data, onConfigDiagnostic: (diagnostic: unknown) => configDiagnostics.push(diagnostic) }
           return { ...(copy as Record<string, unknown>), renderOptions: admittedRenderOptions }

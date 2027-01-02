@@ -101,6 +101,24 @@ export function admitRenderOptionsCopy(
   return { copy, problems: messages }
 }
 
+const REFUSED_OPTIONS = new WeakMap<object, { readonly error: unknown }>()
+
+/** Options a boundary in front of an entry admitted by this rule and found
+ * refused (Code Mode's membrane, which cannot hand the caller's object on):
+ * a token whose admission throws that refusal, so the entry reports it as it
+ * reports the caller's own options (verify: RENDER_FAILED, config). */
+export function refusedRenderOptions(error: unknown): RenderOptions {
+  const token = Object.freeze({})
+  REFUSED_OPTIONS.set(token, { error })
+  return token
+}
+
+/** Throw the refusal `options` stands for, if it is a refusal token. */
+export function throwRenderOptionsRefusal(options: unknown): void {
+  const refusal = typeof options === 'object' && options !== null ? REFUSED_OPTIONS.get(options) : undefined
+  if (refusal) throw refusal.error
+}
+
 /** A render entry's options, admitted once as its caller gave them: the
  * kept data copy the render then reads, with the executable fields (the
  * shared ones and the entry's own, such as a terminal's
@@ -109,6 +127,7 @@ export function admitRenderOptionsCopy(
  * throwing getter or a non-object is one refusal on every surface. Full
  * option-schema validation remains owned by the canonical contract. */
 export function admitEntryRenderOptions<T extends object>(options: T, entryExecutable: readonly string[] = []): Readonly<T> {
+  throwRenderOptionsRefusal(options)
   const executable: Record<string, unknown> = {}
   const admitted = admitRenderOptionsCopy(options, {
     keep: true,
