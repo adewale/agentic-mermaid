@@ -5,11 +5,12 @@
 // one is found. One producer per family; Flowchart, State, Swimlane and
 // Agentflow take theirs from their rows (basalt/graph/route-content.ts).
 import type { FamilyPositionedView } from '../agent/family-registry.ts'
-import { classNoteId, classPartIds } from '../basalt/families/class/part-ids.ts'
+import { classNoteId, classPartIds, classRelationshipKeys } from '../basalt/families/class/part-ids.ts'
+import { erPartIds, erRelationshipKeys } from '../basalt/families/er/part-ids.ts'
 import type { PreparedDisplayText } from '../shared/display-text-reading.ts'
 import { type LabelContent, resolveLabelContent } from '../shared/display-text.ts'
 import { gitBranchIds } from '../gitgraph/branch-ids.ts'
-import { noteSceneIds } from '../sequence/note-ids.ts'
+import { messageSceneIds, noteSceneIds } from '../sequence/note-ids.ts'
 import { radarCurveDrawn } from '../radar/types.ts'
 import { type PixelTextBlock, pixelTextLine } from '../shared/prepared-text.ts'
 import type { DrawnContentItem, DrawnContentList, DrawnContentRelation, DrawnText } from './drawn-content.ts'
@@ -33,7 +34,7 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
     namespaces: readonly Group[]
     notes: readonly Readonly<{ for?: string; textBlock?: Block }>[]
   }>, view) => {
-    const part = classPartIds(model.classes.map(cls => cls.id), model.namespaces.map(ns => ns.id))
+    const part = classPartIds(model.classes.map(cls => cls.id), model.namespaces.map(ns => ns.id)), keys = classRelationshipKeys(model.relationships)
     const notes = model.notes.map((note, at) => ({ id: classNoteId(part, at), note }))
     return {
       items: [
@@ -43,8 +44,8 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
         ...notes.map(({ id, note }) => ({ id, texts: blocks(note.textBlock) })),
       ],
       relations: [
-        ...model.relationships.map(rel => ({
-          from: rel.from, to: rel.to, start: rel.markerAt === 'from' || rel.markerAt === 'both', end: rel.markerAt === 'to' || rel.markerAt === 'both',
+        ...model.relationships.map((rel, at) => ({
+          id: part(`rel:${keys[at]}`), from: rel.from, to: rel.to, start: rel.markerAt === 'from' || rel.markerAt === 'both', end: rel.markerAt === 'to' || rel.markerAt === 'both',
           texts: blocks(rel.labelBlock, rel.fromCardinalityBlock, rel.toCardinalityBlock),
         })),
         // A note for a class is joined to it by a leader.
@@ -56,13 +57,16 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
     entities: readonly Readonly<{ id: string; attributes: readonly unknown[]; labelBlock: Block; emptyAttributeBlock?: Block; attributeBlocks: readonly Readonly<{ type: Block; name: Block; keys?: Block; comment?: Block }>[] }>[]
     relationships: readonly Readonly<{ entity1: string; entity2: string; labelBlock?: Block }>[]
     groups: readonly Group[]
-  }>) => ({
-    items: [
-      ...model.entities.map(entity => ({ id: entity.id, texts: blocks(entity.labelBlock, ...entity.attributes.length ? entity.attributeBlocks.flatMap(row => [row.keys, row.type, row.name, row.comment]) : [entity.emptyAttributeBlock]) })),
-      ...model.groups.map(group => ({ id: group.id, texts: groupTexts(group) })),
-    ],
-    relations: model.relationships.map(rel => ({ from: rel.entity1, to: rel.entity2, ...none, texts: blocks(rel.labelBlock) })),
-  }),
+  }>) => {
+    const part = erPartIds(model.entities.map(entity => entity.id), model.groups.map(group => group.id)), keys = erRelationshipKeys(model.relationships)
+    return {
+      items: [
+        ...model.entities.map(entity => ({ id: entity.id, texts: blocks(entity.labelBlock, ...entity.attributes.length ? entity.attributeBlocks.flatMap(row => [row.keys, row.type, row.name, row.comment]) : [entity.emptyAttributeBlock]) })),
+        ...model.groups.map(group => ({ id: group.id, texts: groupTexts(group) })),
+      ],
+      relations: model.relationships.map((rel, at) => ({ id: part(`rel:${keys[at]}`), from: rel.entity1, to: rel.entity2, ...none, texts: blocks(rel.labelBlock) })),
+    }
+  },
   requirement: (model: Readonly<{
     nodes: readonly Readonly<{ id: string; header: Block; rows: readonly Readonly<{ block: Block }>[] }>[]
     edges: readonly Readonly<{ type: string; src: string; dst: string; label?: Block }>[]
@@ -272,21 +276,21 @@ type XYAxis = Readonly<{ ticks: readonly Readonly<{ block?: Block }>[]; title?: 
 
 type SequenceModel = Readonly<{
   actors: readonly Readonly<{ id: string; external?: boolean; labelPosition: Readonly<{ block: Block }>; menuBlock?: Block }>[]
-  messages: readonly Readonly<{ from: string; to: string; label: string; labelPosition?: Readonly<{ block: Block }>; startHead: string; endHead: string }>[]
+  messages: readonly Readonly<{ id?: string; from: string; to: string; label: string; labelPosition?: Readonly<{ block: Block }>; startHead: string; endHead: string }>[]
   notes: readonly Parameters<typeof noteSceneIds>[0][number][]
 }>
 /** A Sequence or ZenUML layout: each actor with its name and link menu, each
  * note, and each message between actors. An external endpoint (a ZenUML
  * caller outside the diagram) is not drawn. */
 function sequenceList(model: SequenceModel): DrawnContentList {
-  const notes = noteSceneIds(model.notes)
+  const notes = noteSceneIds(model.notes), messages = messageSceneIds(model.messages)
   return {
     items: [
       ...model.actors.filter(actor => !actor.external).map(actor => ({ id: actor.id, texts: blocks(actor.labelPosition.block, actor.menuBlock) })),
       ...model.notes.map((note, at) => ({ id: notes[at]!, texts: note.block ? blocks(note.block) : [note.text] })),
     ],
-    relations: model.messages.map(message => ({
-      from: message.from, to: message.to, start: message.startHead !== 'none', end: message.endHead !== 'none', texts: message.label ? blocks(message.labelPosition?.block) : [],
+    relations: model.messages.map((message, at) => ({
+      id: messages[at]!, from: message.from, to: message.to, start: message.startHead !== 'none', end: message.endHead !== 'none', texts: message.label ? blocks(message.labelPosition?.block) : [],
     })),
   }
 }

@@ -1,4 +1,4 @@
-import { noteSceneIds } from './note-ids.ts'
+import { messageSceneIds, noteSceneIds } from './note-ids.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
 import { noteOutline } from '../note-outline.ts'
@@ -253,13 +253,8 @@ export function lowerSequenceDrawing<T>(
   }
 
   // 4. Messages (horizontal arrows with labels)
-  const messageOccurrence = new Map<string, number>()
-  for (const message of diagram.messages) {
-    const pairKey = `${message.from}->${message.to}`
-    const k = messageOccurrence.get(pairKey) ?? 0
-    messageOccurrence.set(pairKey, k + 1)
-    parts.push(renderMessage(marks, message, style, message.id ?? `message:${pairKey}#${k}`, inkAt, markerResources))
-  }
+  const messageIds = messageSceneIds(diagram.messages)
+  diagram.messages.forEach((message, at) => parts.push(renderMessage(marks, message, style, messageIds[at]!, inkAt, markerResources)))
 
   // 5. Notes
   diagram.notes.forEach((note, index) => parts.push(renderNote(marks, note, style, colors, noteIds[index]!)))

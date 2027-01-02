@@ -20,7 +20,6 @@ import { prepareDisplayText, resolveLabelContent } from '../../../shared/display
 import { graphClassNames } from '../../../shared/graph-classes.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { arrowheadDirection } from '../../../shared/relation-direction.ts'
-import { escapeClassRelationshipKeyPart } from '../../../shared/relationship-key.ts'
 import { mergeStyleProps } from '../../../shared/style-props.ts'
 import { buildAccessibilityAttrs } from '../../../shared/svg-a11y.ts'
 import { sanitizeDisplayLines } from '../../../shared/text-controls.ts'
@@ -28,7 +27,7 @@ import { diagramTitleFields, type ResolvedRenderStyle, STROKE_WIDTHS } from '../
 import { buildShadowDefs, buildStyleBlock, type DiagramColors, svgOpenTag } from '../../../theme.ts'
 import type { Point, RenderContext } from '../../../types.ts'
 import { type ClassModel, type ClassRelationText, roleText } from './model.ts'
-import { classNoteId, classPartIds } from './part-ids.ts'
+import { classNoteId, classPartIds, classRelationshipKeys } from './part-ids.ts'
 import { boxOf, type ClassPlacement, type ClassRoute, pointOf, routePoints } from './place.ts'
 
 const MEMBER_FONT_SIZE = 11
@@ -67,12 +66,7 @@ function highlightRuns(block: PixelTextBlock, spans: readonly HighlightRun[]): P
   return plain ? { spans } : {}
 }
 
-const pairKey = (rel: Relationship): string => `${escapeClassRelationshipKeyPart(rel.from)}->${escapeClassRelationshipKeyPart(rel.to)}`
 /** Each relationship's `from->to#k` key in diagram order. */
-function relationshipKeys(rels: readonly Relationship[]): string[] {
-  const seen = new Map<string, number>()
-  return rels.map(rel => { const key = pairKey(rel), k = seen.get(key) ?? 0; seen.set(key, k + 1); return `${key}#${k}` })
-}
 const direction = (rel: Relationship): ConnectorDirection => rel.from === rel.to ? 'self' : arrowheadDirection(rel.markerAt === 'from' || rel.markerAt === 'both', rel.markerAt === 'to' || rel.markerAt === 'both')
 const endpoints = (rel: Relationship) => ({ from: rel.from, to: rel.to, start: { owner: { id: rel.from, role: 'class-box' as const } }, end: { owner: { id: rel.to, role: 'class-box' as const } } })
 function endMarkers(rel: Relationship, resources: readonly MarkerDescriptor[]): { start?: MarkerDescriptor; end?: MarkerDescriptor } {
@@ -105,7 +99,7 @@ export function drawBasaltClass<T>(marks: DrawingFactory<T>, placement: ClassPla
   if (placement.title) parts.push(marks.text(diagramTitleFields(placement.title, style, part)))
 
   for (const frame of placement.frames) parts.push(drawFrame(marks, part, placement, frame))
-  const keys = relationshipKeys(diagram.relationships)
+  const keys = classRelationshipKeys(diagram.relationships)
   diagram.relationships.forEach((rel, index) => parts.push(drawRelationship(marks, rel, routePoints(slab, placement.routes[index]!.path), pointOf(slab, placement.routes[index]!.label), style, part(`rel:${keys[index]}`), resources)))
   for (const card of placement.cards) parts.push(drawCard(marks, part, placement, card, options.security !== 'strict', colors))
   diagram.relationships.forEach((rel, index) => {

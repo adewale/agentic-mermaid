@@ -16,8 +16,6 @@ import { topRoundedRectPath } from '../../../scene/rounded-rect-paths.ts'
 import { hashId } from '../../../scene/seed.ts'
 import { type InternalStyleFace, resolveRoleStyle } from '../../../scene/style-registry.ts'
 import { prepareDisplayText, resolveLabelContent } from '../../../shared/display-text.ts'
-import { generatedIds } from '../../../shared/generated-identity.ts'
-import { escapeRelationshipKeyPart } from '../../../shared/relationship-key.ts'
 import { buildAccessibilityAttrs } from '../../../shared/svg-a11y.ts'
 import { sanitizeDisplayLines } from '../../../shared/text-controls.ts'
 import { diagramTitleFields, FONT_SIZES, FONT_WEIGHTS, resolveRenderStyle, type ResolvedRenderStyle, STROKE_WIDTHS } from '../../../styles.ts'
@@ -25,6 +23,7 @@ import { buildShadowDefs, buildStyleBlock, type DiagramColors, svgOpenTag } from
 import type { Point, RenderContext } from '../../../types.ts'
 import { erRelationshipMidpoint as midpoint, erRelationshipBlock } from './labels.ts'
 import { ER_STYLE } from './model.ts'
+import { erPartIds, erRelationshipKeys } from './part-ids.ts'
 import { erAttributeBlocks, erCommentColumnWidth, erEmptyAttributeBlock, erGroupBlock, erHeaderBlock } from './place.ts'
 
 /** What the drawing reads from the request besides the layout. */
@@ -33,7 +32,7 @@ export type ErPaintContext = Omit<RenderContext<PositionedErDiagram>, 'positione
 /** Font sizes specific to ER diagrams (weights belong to the prepared
  * attribute blocks). */
 /** The id of one of the drawing's parts, distinct from every authored name. */
-type PartIds = ReturnType<typeof generatedIds>
+type PartIds = ReturnType<typeof erPartIds>
 
 const ER_FONT = {
   attrSize: 11,
@@ -89,9 +88,8 @@ export function drawBasaltEr<T>(
       `<desc id="${descId}">${escapeXml(diagram.accessibilityDescription)}</desc>`))
   }
 
-  // Part ids are generated beside the authored names, which keep theirs: an
-  // entity named `entity-rect:A` and entity A's box each have their own id.
-  const part: PartIds = generatedIds([...diagram.entities.map(entity => entity.id), ...diagram.groups.map(group => group.id)])
+  const part: PartIds = erPartIds(diagram.entities.map(entity => entity.id), diagram.groups.map(group => group.id))
+  const keys = erRelationshipKeys(diagram.relationships)
 
   // The diagram's frontmatter title, in the band layout reserved above.
   if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style, part)))
@@ -100,15 +98,9 @@ export function drawBasaltEr<T>(
   for (const group of diagram.groups) parts.push(renderErGroup(marks, part, group, style, colors))
 
   // 1. Relationship lines
-  const lineOccurrence = new Map<string, number>()
   const groupIds = new Set(diagram.groups.map(group => group.id))
   const endpointOwner = (id: string): SceneOwner => ({ id, role: groupIds.has(id) ? 'group' : 'entity' })
-  for (const rel of diagram.relationships) {
-    const pairKey = relationshipPairKey(rel)
-    const k = lineOccurrence.get(pairKey) ?? 0
-    lineOccurrence.set(pairKey, k + 1)
-    parts.push(renderRelationshipLine(marks, part, rel, style, resolved.styleFace, part(`rel:${pairKey}#${k}`), endpointOwner))
-  }
+  diagram.relationships.forEach((rel, at) => parts.push(renderRelationshipLine(marks, part, rel, style, resolved.styleFace, part(`rel:${keys[at]}`), endpointOwner)))
 
   // 2. Entity boxes
   for (const entity of diagram.entities) {
@@ -116,32 +108,14 @@ export function drawBasaltEr<T>(
   }
 
   // 3. Cardinality markers at relationship endpoints
-  const cardOccurrence = new Map<string, number>()
-  for (const rel of diagram.relationships) {
-    const pairKey = relationshipPairKey(rel)
-    const k = cardOccurrence.get(pairKey) ?? 0
-    cardOccurrence.set(pairKey, k + 1)
-    parts.push(...renderCardinality(marks, part, rel, style, part(`card:${pairKey}#${k}`), part(`rel:${pairKey}#${k}`)))
-  }
+  diagram.relationships.forEach((rel, at) => parts.push(...renderCardinality(marks, part, rel, style, part(`card:${keys[at]}`), part(`rel:${keys[at]}`))))
 
   // 4. Relationship labels, on the centres the layout separated.
-  const labelOccurrence = new Map<string, number>()
-  for (const rel of diagram.relationships) {
-    const pairKey = relationshipPairKey(rel)
-    const k = labelOccurrence.get(pairKey) ?? 0
-    labelOccurrence.set(pairKey, k + 1)
-    parts.push(...renderRelationshipLabel(marks, part, rel, style, resolved.styleFace, part(`rel-label:${pairKey}#${k}`), part(`rel:${pairKey}#${k}`), finalErCaption(rel.label, rel.points.length, rel.finalLabelPosition)))
-  }
+  diagram.relationships.forEach((rel, at) => parts.push(...renderRelationshipLabel(marks, part, rel, style, resolved.styleFace, part(`rel-label:${keys[at]}`), part(`rel:${keys[at]}`), finalErCaption(rel.label, rel.points.length, rel.finalLabelPosition))))
 
   parts.push(marks.documentClose())
 
   return { family: 'er', width: diagram.width, height: diagram.height, colors, transparent, parts }
-}
-
-/** `A-B`, with each name's own delimiters percent-escaped (`%` too), so
- * `"A-B"`/`C` and `A`/`"B-C"` never share a key and plain names keep theirs. */
-function relationshipPairKey(rel: PositionedErRelationship): string {
-  return `${escapeRelationshipKeyPart(rel.entity1)}-${escapeRelationshipKeyPart(rel.entity2)}`
 }
 
 function renderErGroup<T>(marks: DrawingFactory<T>, part: PartIds, group: PositionedErGroup, style: ResolvedRenderStyle, colors: DiagramColors): T {

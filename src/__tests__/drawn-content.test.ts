@@ -154,7 +154,13 @@ describe('a Scene that does not draw its layout is refused', () => {
   test.each([['On', 'Online'], ['if a<b then c>d', 'if ad'], ['?', '!']])('a label %p painted as %p', (listed, painted) =>
     refusedScene(`flowchart LR\n  A["${listed}"] --> B[Other]`, parts => rewrite(parts, node => shows(node, listed) ? painting(node, painted) : node)))
   // Parallel relations are told apart by their ids.
-  test('parallel relations that trade labels', () => refusedScene('flowchart LR\n  A -->|x| B\n  A -->|y| B', parts =>
+  test.each([
+    ['Flowchart', 'flowchart LR\n  A -->|x| B\n  A -->|y| B'],
+    ['Sequence', 'sequenceDiagram\n  A->>B: x\n  A->>B: y'],
+    ['Class', 'classDiagram\n  A --> B : x\n  A --> B : y'],
+    ['ER', 'erDiagram\n  A ||--o{ B : x\n  A ||--o{ B : y'],
+    ['ZenUML', 'zenuml\n  A->B: x\n  A->B: y'],
+  ])('%s parallel relations that trade labels', (_family, source) => refusedScene(source, parts =>
     rewrite(parts, node => shows(node, 'x') ? painting(node, 'y') : shows(node, 'y') ? painting(node, 'x') : node)))
   // A note's leader and a call from outside a ZenUML diagram (the relation
   // with the end named here), dropped or drawn twice.
