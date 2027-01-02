@@ -1058,8 +1058,9 @@ read **Breaking changes** before upgrading.
   colours), draws such a link as hidden (with only its arrowheads where the
   SVG keeps them), and places its caption where the layout put it, clear of
   any arrowhead. Opacity, `display` and `visibility` are not read: a link they
-  hide is drawn whole in both. Over the 656 real diagrams, SVG, ASCII and
-  Unicode output is unchanged.
+  hide is drawn whole in both. Flowcharts laid out in lanes
+  (`layout: swimlane`) take the same decisions. Over the 656 real diagrams,
+  SVG, ASCII and Unicode output is unchanged.
 
 - **`am render` and `am preview` replace an `--output` file whole or not at
   all, and report a refused write as the caller's.** The file was truncated and

@@ -660,6 +660,12 @@ const hiddenInkCases: Array<[string, string, string, { line: boolean; markers: b
   ['a transparent theme line colour (the arrow colour is not the line\'s)', '%%{init: {"themeVariables":{"lineColor":"transparent"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: false, markers: true, caption: true }],
   ['transparent theme line and arrow colours', '%%{init: {"themeVariables":{"lineColor":"transparent","arrowheadColor":"#0000"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: false, markers: false, caption: true }],
   ['a zero-alpha theme line colour, under a linkStyle colour', '%%{init: {"themeVariables":{"lineColor":"#0000"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta] -->|NEXT| C[Gamma]\nlinkStyle 1 stroke:red', 'B->C', { line: true, markers: true, caption: true }],
+  ...([
+    ['an invisible link', 'A ~~~|CAPTION| B', { line: false, markers: false, caption: true }],
+    ['stroke none', 'A -->|CAPTION| B\nlinkStyle 0 stroke:none', { line: false, markers: false, caption: true }],
+    ['stroke width zero', 'A -->|CAPTION| B\nlinkStyle 0 stroke-width:0', { line: false, markers: true, caption: true }],
+    ['a plain arrow', 'A -->|CAPTION| B', { line: true, markers: true, caption: true }],
+  ] as const).map(([name, link, ink]) => [`lanes: ${name}`, `---\nconfig:\n  layout: swimlane\n---\nFLOW\nsubgraph L1\nA[Alpha]\nend\nsubgraph L2\nB[Beta]\nend\n${link}`, 'A->B', ink] as [string, string, string, { line: boolean; markers: boolean; caption: boolean }]),
 ]
 for (const useAscii of [false, true]) for (const direction of ['LR', 'TD'] as const) {
   test.each(hiddenInkCases)(`${direction}: %s draws the line, marker and caption the SVG draws (${useAscii ? 'ASCII' : 'Unicode'})`, (_name, body, id, expected) => {
