@@ -660,6 +660,7 @@ const hiddenInkCases: Array<[string, string, string, { line: boolean; markers: b
   ['a transparent theme line colour (the arrow colour is not the line\'s)', '%%{init: {"themeVariables":{"lineColor":"transparent"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: false, markers: true, caption: true }],
   ['a transparent theme arrow colour beside a visible line', '%%{init: {"themeVariables":{"arrowheadColor":"transparent"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: true, markers: false, caption: true }],
   ['a transparent theme arrow colour, in a state diagram', '%%{init: {"themeVariables":{"arrowheadColor":"transparent"}}}%%\nSTATE\nA --> B : CAPTION', 'A->B', { line: true, markers: false, caption: true }],
+  ['a hidden state self-transition beside a note', '%%{init: {"themeVariables":{"lineColor":"transparent","arrowheadColor":"transparent"}}}%%\nSTATE\nA --> A : CAPTION\nnote right of A : hello', 'A->A', { line: false, markers: false, caption: true }],
   ['transparent theme line and arrow colours', '%%{init: {"themeVariables":{"lineColor":"transparent","arrowheadColor":"#0000"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: false, markers: false, caption: true }],
   ['a zero-alpha theme line colour, under a linkStyle colour', '%%{init: {"themeVariables":{"lineColor":"#0000"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta] -->|NEXT| C[Gamma]\nlinkStyle 1 stroke:red', 'B->C', { line: true, markers: true, caption: true }],
   ...([
