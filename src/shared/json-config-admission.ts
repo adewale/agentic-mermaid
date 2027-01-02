@@ -108,10 +108,20 @@ export function assertJsonConfigSourceTextAdmission(
   }
 
   if (problems.length === 0 && options.trackFlowDepth) {
-    const openings: string[] = []
+    // Each open container's field in its parent (a key, or an array index),
+    // so a refusal names the container as the value's admission would. The
+    // root is depth 0: a container deeper than the limit is refused, as the
+    // value's admission refuses it, and one at the limit is left to it.
+    const openings: ('{' | '[')[] = []
+    const path: (string | number)[] = []
+    const indexes: number[] = []
+    let key: string | undefined
+    let token = ''
+    let word = ''
     let quote: '"' | "'" | undefined
     let escaped = false
     let comment = false
+    const endWord = (): void => { if (word) { token = word; word = '' } }
     for (let index = 0; index < value.length; index++) {
       const char = value[index]!
       if (comment) {
@@ -119,24 +129,39 @@ export function assertJsonConfigSourceTextAdmission(
         continue
       }
       if (quote) {
-        if (quote === '"' && escaped) { escaped = false; continue }
+        if (quote === '"' && escaped) { escaped = false; token += char; continue }
         if (quote === '"' && char === '\\') { escaped = true; continue }
-        if (quote === "'" && char === "'" && value[index + 1] === "'") { index++; continue }
+        if (quote === "'" && char === "'" && value[index + 1] === "'") { index++; token += "'"; continue }
         if (char === quote) quote = undefined
+        else token += char
         continue
       }
-      if (char === '"' || char === "'") { quote = char; continue }
-      if (char === '#') { comment = true; continue }
+      if (char === '"' || char === "'") { quote = char; token = ''; word = ''; continue }
+      if (char === '#') { endWord(); comment = true; continue }
+      if (char === ':') { endWord(); if (openings.at(-1) === '{') key = token; continue }
+      if (char === ',') { endWord(); if (openings.at(-1) === '[') indexes[indexes.length - 1]!++; else key = undefined; continue }
       if (char === '{' || char === '[') {
+        endWord()
+        if (openings.length > 0) path.push(openings.at(-1) === '[' ? indexes.at(-1)! : key ?? '')
         openings.push(char)
-        if (openings.length > limits.maxDepth) {
-          problems.push({
-            code: 'JSON_DEPTH_LIMIT', path: [],
-            message: `exceeds maximum nesting depth ${limits.maxDepth}`,
-          })
+        indexes.push(0)
+        key = undefined
+        if (openings.length - 1 > limits.maxDepth) {
+          problems.push({ code: 'JSON_DEPTH_LIMIT', path, message: `exceeds maximum nesting depth ${limits.maxDepth}` })
           break
         }
-      } else if (char === '}' || char === ']') openings.pop()
+        continue
+      }
+      if (char === '}' || char === ']') {
+        endWord()
+        if (openings.length > 1) path.pop()
+        openings.pop()
+        indexes.pop()
+        key = undefined
+        continue
+      }
+      if (char === ' ' || char === '\t' || char === '\n' || char === '\r') endWord()
+      else word += char
     }
   }
 

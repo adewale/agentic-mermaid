@@ -1,8 +1,22 @@
 import { describe, expect, test } from 'bun:test'
-import { type ExternalFamilyId, parseRegisteredMermaid, registerFamily } from '../agent/index.ts'
+import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
+import { BUILTIN_FAMILY_METADATA } from '../agent/family-registry.ts'
+import { type ExternalFamilyId, parseRegisteredMermaid, registerFamily, verifyMermaid } from '../agent/index.ts'
+import { renderMermaidPNG, renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { ok } from '../agent/types.ts'
 import { renderMermaidSVGAsync } from '../browser-lazy.ts'
-import { getStyle, registerStyle, renderMermaidSVG, type RenderOptions, type StyleSpec, validateSerializableRenderOptions } from '../index.ts'
+import {
+  getStyle,
+  registerStyle,
+  renderMermaidASCII,
+  renderMermaidASCIIWithReceipt,
+  renderMermaidSVG,
+  type RenderOptions,
+  type StyleSpec,
+  validateSerializableRenderOptions,
+} from '../index.ts'
+import { executeInSandbox } from '../mcp/sandbox.ts'
+import { resolveRenderRequest } from '../render-contract.ts'
 import { createUpstreamZenUMLRenderer } from '../zenuml/index.ts'
 import {
   formatJsonConfigAdmissionPath,
@@ -239,4 +253,152 @@ describe('shared JSON/config admission budget', () => {
     expect(renderMermaidSVG(source, new Options())).not.toBe(renderMermaidSVG(source, {}))
   })
 
+  // What admission copies keeps the order the caller wrote: a record's
+  // fields, nested records and arrays of mixed items alike.
+  test('every admitted copy keeps the caller\'s field order', () => {
+    const ordered = { A: 'x', B: { label: 'y' }, C: 'z', D: { label: 'w' }, E: [1, { a: 1 }, 'q', [2, { b: 2 }], 3] }
+    const family = extensionDescriptor('admission-order', 'admissionOrderDiagram')
+    const unregister = registerFamily({
+      ...family,
+      capabilityEvidence: family.capabilityEvidence.map(claim => claim.capability === 'parse' || claim.capability === 'source-preservation' ? { ...claim, state: 'native' } : claim),
+      parse: context => ok({ kind: 'extension', family: family.id as ExternalFamilyId, source: context.opaqueSource, data: ordered }),
+    })
+    const original = getFamily('flowchart')!
+    const restore = replaceFamilyForTest('flowchart', { ...original, normalizeRequest: () => ({ familyConfig: ordered }) })
+    const spec: StyleSpec = { name: 'look:admission-order', colors: { accent: '#ff0000' }, font: 'Inter' }
+    const dispose = registerStyle(spec)
+    try {
+      const parsed = parseRegisteredMermaid('admissionOrderDiagram\n  payload')
+      const request = resolveRenderRequest('flowchart LR\n  A --> B', { mermaidConfig: { themeVariables: ordered } as RenderOptions['mermaidConfig'] }, 'svg')
+      expect({
+        copy: JSON.stringify(snapshotJsonConfigAdmission(ordered, 'test')),
+        'render options': JSON.stringify((request.renderOptions.mermaidConfig as { themeVariables?: unknown }).themeVariables),
+        'normalizer familyConfig': JSON.stringify(request.familyConfig),
+        'extension body.data': JSON.stringify(parsed.ok ? (parsed.value.body as { data?: unknown }).data : parsed.error),
+        // The fields the caller wrote; the registry adds its format version.
+        style: Object.keys(getStyle(spec.name!) ?? {}).filter(field => field in spec).join(','),
+      }).toEqual({
+        copy: JSON.stringify(ordered),
+        'render options': JSON.stringify(ordered),
+        'normalizer familyConfig': JSON.stringify(ordered),
+        'extension body.data': JSON.stringify(ordered),
+        style: 'name,colors,font',
+      })
+    } finally {
+      dispose()
+      restore()
+      unregister()
+    }
+  })
+
+  // Every entry that takes render options, or source with an init
+  // directive, gives one answer; `verify` reports it as the render's.
+  const chain = (levels: number): unknown => {
+    let value: unknown = '#ff0000'
+    for (let level = 0; level < levels; level++) value = { a: value }
+    return value
+  }
+  const refusal = (error: unknown): string => `refused: ${(error as Error).message.replace(/^Invalid RenderOptions: /, '')}`
+  const renderEntries = async (source: string, options: unknown): Promise<Record<string, string>> => {
+    const run = async (render: () => unknown): Promise<string> => {
+      try { await render(); return 'drew' } catch (error) { return refusal(error) }
+    }
+    const opts = options as RenderOptions
+    const failed = verifyMermaid(source, { renderOptions: opts }).warnings
+      .map(warning => warning as { code: string; reason?: string; origin?: string })
+      .find(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR')
+    return {
+      svg: await run(() => renderMermaidSVG(source, opts)),
+      async: await run(() => renderMermaidSVGAsync(source, opts)),
+      ascii: await run(() => renderMermaidASCII(source, opts)),
+      'ascii receipt': await run(() => renderMermaidASCIIWithReceipt(source, opts)),
+      png: await run(() => renderMermaidPNG(source, opts)),
+      'png receipt': await run(() => renderMermaidPNGWithReceipt(source, opts)),
+      verify: failed ? `refused: ${failed.reason?.replace(/^Invalid RenderOptions: /, '')} (${failed.code}, ${failed.origin})` : 'drew',
+    }
+  }
+  const everyEntry = (problem: string | undefined): Record<string, string> => {
+    const answer = problem === undefined ? 'drew' : `refused: ${problem}`
+    return { svg: answer, async: answer, ascii: answer, 'ascii receipt': answer, png: answer, 'png receipt': answer, verify: problem === undefined ? answer : `${answer} (RENDER_FAILED, config)` }
+  }
+
+  // An entry that reads its own options before the render contract (the
+  // terminal's, the PNG's output fields) reads the admitted copy.
+  test('every render entry admits the options object by the render\'s walk', async () => {
+    const ROOTS: Array<[name: string, options: unknown, problem: string]> = [
+      ['null', null, 'render options must be a plain JSON object'],
+      ['a throwing getter', { get padding(): number { throw new Error('boom') } }, 'render option "padding" could not be read: boom'],
+      ['a null mermaidConfig', { mermaidConfig: null }, 'render option "mermaidConfig" must be omitted instead of null'],
+    ]
+    for (const [name, options, problem] of ROOTS) {
+      expect([name, validateSerializableRenderOptions(options), await renderEntries('flowchart LR\n  A --> B', options)])
+        .toEqual([name, [problem], everyEntry(problem)])
+    }
+  })
+
+  // The depth budget is the caller's value's: levels an entry adds around
+  // it (a family's request, a receipt) are not charged to it.
+  test('options and init directives are refused one level past the depth limit on every entry', async () => {
+    const LIMIT = JSON_CONFIG_ADMISSION_LIMITS.maxDepth
+    // A colour `depth` levels below the options' root, or the init value's.
+    const deepOptions = (depth: number): RenderOptions => ({ mermaidConfig: { themeVariables: { x: chain(depth - 3) } } as RenderOptions['mermaidConfig'] })
+    const deepInit = (depth: number): string => `%%{init: ${JSON.stringify({ themeVariables: { x: chain(depth - 2) } })}}%%\n`
+    // Every built-in family: a family's request may carry the configuration
+    // (its options, or config it copies), each one level further down.
+    for (const { id } of BUILTIN_FAMILY_METADATA) {
+      const example = getFamily(id)!.example
+      // What each entry gives the family's example without deep settings
+      // (a family without a terminal drawing refuses ASCII either way).
+      const plain = await renderEntries(example, {})
+      for (const depth of [LIMIT, LIMIT + 1]) {
+        const problem = depth > LIMIT ? `render option "mermaidConfig.themeVariables.x${'.a'.repeat(depth - 3)}" exceeds maximum nesting depth ${LIMIT}` : undefined
+        expect([id, depth, validateSerializableRenderOptions(deepOptions(depth)), await renderEntries(example, deepOptions(depth))])
+          .toEqual([id, depth, problem ? [problem] : [], problem ? everyEntry(problem) : plain])
+        const init = depth > LIMIT ? `Mermaid init directive failed JSON/config admission: $.themeVariables.x${'.a'.repeat(depth - 2)} exceeds maximum nesting depth ${LIMIT}` : undefined
+        expect([id, 'init', depth, await renderEntries(deepInit(depth) + example, {})]).toEqual([id, 'init', depth, init ? everyEntry(init) : plain])
+      }
+    }
+  }, 300_000)
+
+  // Code Mode's options cross into the host by the render's own admission,
+  // not a JSON clone that turns a Map into {} and drops a function.
+  test('Code Mode refuses the options the render refuses', async () => {
+    const render = (options: string, call = 'renderMermaidSVG') => `return mermaid.${call}('flowchart LR\\n  A --> B', ${options}).length > 0`
+    const ROWS: Array<[code: string, answer: unknown]> = [
+      [render(`{ mermaidConfig: { theme: 'dark' } }`), true],
+      [render(`{ mermaidConfig: { themeVariables: new Map() } }`), 'Invalid RenderOptions: render option "mermaidConfig.themeVariables" must be a plain JSON object'],
+      [render(`{ mermaidConfig: { themeVariables: new Map() } }`, 'renderMermaidASCII'), 'Invalid RenderOptions: render option "mermaidConfig.themeVariables" must be a plain JSON object'],
+      [render(`{ mermaidConfig: { theme: () => 'dark' } }`), 'Invalid RenderOptions: render option "mermaidConfig.theme" must be a JSON value, not function'],
+      [render(`{ get padding() { throw new Error('boom') } }`), 'Invalid RenderOptions: render option "padding" could not be read: boom'],
+    ]
+    for (const [code, answer] of ROWS) {
+      const result = await executeInSandbox(code)
+      expect([code, result.ok ? result.value : result.error]).toEqual([code, answer])
+    }
+  })
+
+  // Verify reports render options it refuses as the render's refusal
+  // (RENDER_FAILED, config); Code Mode's verify returns that same result.
+  test('Code Mode verify returns the library\'s verify result for the options it refuses', async () => {
+    const source = 'flowchart LR\n  A --> B'
+    class Theme {}
+    const ROWS: Array<[sandbox: string, host: unknown, reason: string | undefined]> = [
+      ['{ padding: 8 }', { padding: 8 }, undefined],
+      ['{ mermaidConfig: { themeVariables: new Map() } }', { mermaidConfig: { themeVariables: new Map() } }, 'render option "mermaidConfig.themeVariables" must be a plain JSON object'],
+      ['{ mermaidConfig: { x: new (class Theme {})() } }', { mermaidConfig: { x: new Theme() } }, 'render option "mermaidConfig.x" must be a plain JSON object'],
+      ['{ mermaidConfig: { theme: () => 1 } }', { mermaidConfig: { theme: () => 1 } }, 'render option "mermaidConfig.theme" must be a JSON value, not function'],
+      ['{ padding: NaN }', { padding: NaN }, 'render option "padding" must be a finite number'],
+      ['{ mermaidConfig: null }', { mermaidConfig: null }, 'render option "mermaidConfig" must be omitted instead of null'],
+      [`{ mermaidConfig: { themeVariables: { x: ${JSON.stringify(chain(JSON_CONFIG_ADMISSION_LIMITS.maxDepth - 2))} } } }`, { mermaidConfig: { themeVariables: { x: chain(JSON_CONFIG_ADMISSION_LIMITS.maxDepth - 2) } } },
+        `render option "mermaidConfig.themeVariables.x${'.a'.repeat(JSON_CONFIG_ADMISSION_LIMITS.maxDepth - 2)}" exceeds maximum nesting depth ${JSON_CONFIG_ADMISSION_LIMITS.maxDepth}`],
+    ]
+    const failures = (warnings: readonly { code: string; reason?: string; origin?: string }[]) =>
+      warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR').map(warning => `${warning.code}/${warning.origin}: ${warning.reason}`)
+    for (const [sandbox, host, reason] of ROWS) {
+      const result = await executeInSandbox(`const r = mermaid.verifyMermaid(${JSON.stringify(source)}, { renderOptions: ${sandbox} }); return [r.ok, r.warnings.filter(w => w.code === 'RENDER_FAILED' || w.code === 'INTERNAL_ERROR').map(w => w.code + '/' + w.origin + ': ' + w.reason)]`)
+      const library = verifyMermaid(source, { renderOptions: host as RenderOptions })
+      const expected = reason === undefined ? [true, []] : [false, [`RENDER_FAILED/config: Invalid RenderOptions: ${reason}`]]
+      expect([sandbox, [library.ok, failures(library.warnings as never)], result.ok ? result.value : result.error]).toEqual([sandbox, expected, expected])
+    }
+  })
 })

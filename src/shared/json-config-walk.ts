@@ -21,7 +21,6 @@
  */
 
 import { boundedUtf8ByteLength } from './utf8.ts'
-import { isPlainRecord } from './plain-data.ts'
 
 import { JSON_CONFIG_ADMISSION_LIMITS } from './json-config-limits.ts'
 
@@ -76,6 +75,15 @@ export interface JsonConfigAdmissionOptions {
    * checks it: returning true takes the field out of the data (the
    * executable render options). */
   readonly take?: (key: string, value: unknown) => boolean
+  /** Data the engine composes from parts it already admitted (a family's
+   * request, built from its admitted options and source). Each kept copy
+   * such data holds passed the depth limit at its own root, the caller's
+   * value's root, so the levels it is composed under are not charged to it;
+   * its values and text are. A caller's value is never composed: a kept copy
+   * it holds is charged at its place, as a full walk charges it. The
+   * recorded depth is the true one either way, so a caller who embeds
+   * composed data is charged it. */
+  readonly composed?: boolean
 }
 
 export function isForbiddenJsonConfigKey(key: string): boolean {
@@ -131,14 +139,15 @@ function nonJsonValueMessage(value: unknown): string {
   return `must be a JSON value, not ${typeof value}`
 }
 
-/** A module namespace (`import * as settings`): its exports are its own
- * enumerable fields. Its prototype is null by the language; Bun gives it an
- * object holding `__esModule` whose own prototype is null. It is known by
- * that prototype and its fixed, non-writable `Module` tag on a non-extensible
- * object, so a class instance, Map or Date given the tag is still refused. */
-function isModuleNamespace(value: object): boolean {
-  const tag = Reflect.getOwnPropertyDescriptor(value, Symbol.toStringTag)
-  if (tag === undefined || tag.value !== 'Module' || tag.writable !== false || tag.configurable !== false || Object.isExtensible(value)) return false
+/** A record: an object whose prototype is null or has none of its own. That
+ * is an object literal of any realm (a Code Mode sandbox's, a worker's, this
+ * one's) and a module namespace (`import * as settings`, whose prototype is
+ * null, or in Bun an object holding `__esModule` whose prototype is null). A
+ * class instance, Map, Date or Error has a prototype with one of its own, so
+ * it is refused, whatever realm made it and whatever tag it carries. Only its
+ * own fields are read, so nothing on its prototype is part of the data. */
+function isJsonRecord(value: object): boolean {
+  if (Array.isArray(value)) return false
   const proto = Object.getPrototypeOf(value) as object | null
   return proto === null || Object.getPrototypeOf(proto) === null
 }
@@ -148,8 +157,9 @@ function isModuleNamespace(value: object): boolean {
  * is described rather than read. */
 export function thrownReason(thrown: unknown): string {
   try {
-    if (thrown instanceof Error) {
-      const message: unknown = thrown.message
+    // An Error of any realm (a Code Mode sandbox's too) is its message.
+    if (thrown instanceof Error || Object.prototype.toString.call(thrown) === '[object Error]') {
+      const message: unknown = (thrown as Error).message
       if (typeof message === 'string') return message
     }
     if (typeof thrown === 'string') return thrown
@@ -163,10 +173,11 @@ export function thrownReason(thrown: unknown): string {
 
 /**
  * The one admission walk, under the shared budget. Without `copying` it
- * only reports; with it, it also builds the copy, each value placed as it
- * was read. A container's fields are all read, in order, before any of its
- * children is walked; its plain values are admitted as they are read, and
- * each object it holds is walked after, depth first.
+ * only reports; with it, it also builds the copy, each value in the slot
+ * made for it as it was read, so the copy keeps the caller's field order. A
+ * container's fields are all read, in order, before any of its children is
+ * walked; its plain values are admitted as they are read, and each object it
+ * holds is walked after, depth first.
  */
 function walkJsonConfig(
   value: unknown,
@@ -188,6 +199,7 @@ function walkJsonConfig(
   let stopped = false
   const keep = options.keep === true
   const anyRoot = options.anyRoot === true
+  const composed = options.composed === true
   // A fresh, prototype-free descriptor, so an ambient Object.prototype.get or
   // set cannot turn a slot of the copy into an accessor.
   const slot: PropertyDescriptor = Object.create(null)
@@ -201,6 +213,15 @@ function walkJsonConfig(
     }
     slot.value = placed
     Object.defineProperty(parent, key, slot)
+  }
+  // An object read into a record is walked after the record's other fields,
+  // so its slot is made when it is read, keeping the record's key order, and
+  // filled when it opens. The slot is then the record's own, so assignment
+  // cannot reach a setter.
+  const fill = (parent: object | undefined, key: string | number, placed: unknown): void => {
+    if (!parent) return
+    if (typeof key === 'string') (parent as Record<string, unknown>)[key] = placed
+    else place(parent, key, placed)
   }
   // A value's path is built only when a problem names it.
   const pathOf = (within: Path | undefined, key: string | number): Path => within === undefined ? initialPath : [...within, key]
@@ -263,6 +284,7 @@ function walkJsonConfig(
     parent: object | undefined,
   ): void => {
     if ((typeof child === 'object' && child !== null) || (depth === 0 && anyRoot && typeof child === 'function')) {
+      if (typeof key === 'string') place(parent, key, undefined)
       stack.push({ kind: 'visit', value: child, within, key, depth, parent })
       return
     }
@@ -286,7 +308,7 @@ function walkJsonConfig(
   /** Open a container about to be walked: place its copy, and push its exit
    * frame, under the frames of the objects it holds. */
   const open = (frame: VisitFrame, exit: ExitFrame, copy: object | undefined): number => {
-    place(frame.parent, frame.key, copy)
+    fill(frame.parent, frame.key, copy)
     active.add(frame.value)
     exit.copy = copy
     stack.push(exit)
@@ -341,7 +363,7 @@ function walkJsonConfig(
   const visitRecord = (frame: VisitFrame, current: object, path: Path, exit: ExitFrame): boolean => {
     let keys: string[]
     try {
-      if (!(frame.depth === 0 && anyRoot) && !isPlainRecord(current) && !isModuleNamespace(current)) {
+      if (!(frame.depth === 0 && anyRoot) && !isJsonRecord(current)) {
         addProblem('JSON_NON_PLAIN_OBJECT', path, 'must be a plain JSON object')
         return false
       }
@@ -403,12 +425,12 @@ function walkJsonConfig(
     if (admitted && nodes + admitted.nodes <= limits.maxNodes
       && textCharacters + admitted.textCharacters <= maxTextCharacters
       && textBytes + admitted.textBytes <= limits.maxAggregateTextBytes
-      && frame.depth + admitted.depth <= limits.maxDepth) {
+      && (composed || frame.depth + admitted.depth <= limits.maxDepth)) {
       nodes += admitted.nodes
       textCharacters += admitted.textCharacters
       textBytes += admitted.textBytes
       if (frame.depth + admitted.depth > deepest) deepest = frame.depth + admitted.depth
-      place(frame.parent, frame.key, current)
+      fill(frame.parent, frame.key, current)
       continue
     }
 
