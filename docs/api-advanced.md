@@ -253,6 +253,20 @@ all of them), and names the fields whose defaults draw; when none does, the
 original refusal stands. The extra layouts run only on a render that already
 refuses, and never replace what it draws.
 
+Every render also checks that the drawing shows its layout's content exactly
+once: each node, container and label the layout's projection lists, each
+relation with its endpoints and, where the family model states them, its
+arrowheads, and each shown text, compared by identity, count and text (never
+by geometry). The painter tallies what it writes as it writes it (Scene
+lowering, the direct drawing, or Basalt's staged graph writer), so no second
+walk runs. A difference is an engine defect, not a certificate result: the
+render throws `DrawnContentError` (code `DRAWN_CONTENT_MISMATCH`, with a
+`findings` list), and verify reports the structural error
+`DRAWN_CONTENT_MISMATCH`. Paint the author hid (`~~~`, `stroke:none`, a
+relation drawn without an arrowhead) is listed as hidden or unstated, so it is
+never a difference. Gantt, Pie, Quadrant, XYChart, Timeline and Radar, whose
+layout ids do not name drawn parts, and external families have no content list.
+
 The family registry is the operation authority. Use `am capabilities --json`
 for the current roster and field schemas, or call `describeOps(family)` and
 `opSignatures(family)` at runtime. The generated SDK declaration projects the

@@ -16,6 +16,7 @@ import { projectSvgCss, transformSvgCssValues, type SvgCssProjection } from '../
 import { formatSvgNumbers } from '../svg-postprocess.ts'
 import { SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
 import { conditionalPaint, type PaintExtrema } from './paint-viewport.ts'
+import { assertDrawnContent, createDrawnContentTally, type DrawnContentList, type DrawnContentTally, type DrawnIdentity } from './drawn-content.ts'
 
 interface FragmentData {
   readonly nodeCount: number
@@ -30,6 +31,8 @@ interface GroupFragment extends FragmentData {
   readonly matrix: ReturnType<typeof transformMatrix> | undefined
   readonly own: NonNullable<DirectPaintEntry['ancestors']>[number]
   readonly owner: DirectPaintEntry['owner']
+  /** The shell's semantic identity, which drawn content counts. */
+  readonly identity: DrawnIdentity | undefined
   readonly conditional: boolean
   readonly opacity: number
 }
@@ -263,6 +266,19 @@ function paintExtrema(header: PaintInspectionHeader, parts: readonly Fragment[])
   return { x0, y0, x1, y1 }
 }
 
+/** The drawing's content, tallied over the fragments it is written from. */
+function tallyFragments(parts: readonly Fragment[], tally: DrawnContentTally = createDrawnContentTally()): DrawnContentTally {
+  const visit = (children: readonly Fragment[], owner: DirectPaintEntry['owner']): void => {
+    for (const fragment of children) {
+      if (fragment.kind === 'leaf') { tally.leaf(fragment.node, owner); continue }
+      tally.group(fragment.identity)
+      visit(fragment.children, fragment.identity ? { id: fragment.identity.id, role: fragment.identity.role } : owner)
+    }
+  }
+  visit(parts, undefined)
+  return tally
+}
+
 /** Emit leaves immediately and retain group handles until inspection.
  *
  * The output contract of the shared direct writer (owner decision 17). A
@@ -297,8 +313,8 @@ function paintExtrema(header: PaintInspectionHeader, parts: readonly Fragment[])
  * this writer that leaves the public output failing the full security walk,
  * the document envelope or an XML parser (renderer-security.test.ts), or any
  * output or refusal that differs from full validation on the real corpus. */
-export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style?: StyleSpec, owned?: boolean, certified?: true, crossChecks?: boolean): Required<DirectDrawing>
-export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style: StyleSpec | undefined, owned: boolean, certified: boolean, crossChecks?: boolean): DirectDrawing
+export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style?: StyleSpec, owned?: boolean, certified?: true, crossChecks?: boolean, content?: DrawnContentList): Required<DirectDrawing>
+export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style: StyleSpec | undefined, owned: boolean, certified: boolean, crossChecks?: boolean, content?: DrawnContentList): DirectDrawing
 export function drawDirect(
   producer: DrawingProducer,
   context: RenderContext<PositionedDiagram>,
@@ -307,6 +323,8 @@ export function drawDirect(
   owned = false,
   certified = true,
   crossChecks = false,
+  /** The layout's content, which the drawing must show (drawn-content.ts). */
+  content?: DrawnContentList,
 ): DirectDrawing {
   const header = drawingHeaderFields(family, context.positioned.width, context.positioned.height, context.colors, context.resolved.renderOptions.transparent ?? false)
   const emission = createDirectPaintEmission(MAX_OCCLUSION_OPERATIONS, owned)
@@ -413,7 +431,7 @@ export function drawDirect(
         svg = fragments.join(shell.join)
         validator.serialization(svg)
       }
-      return ownFragment({ kind: 'group', svg, children: privateGroups ? children : Object.freeze(children), matrix, own, owner: capturedShell?.owner,
+      return ownFragment({ kind: 'group', svg, children: privateGroups ? children : Object.freeze(children), matrix, own, owner: capturedShell?.owner, identity: shell.identity,
         conditional: !capturedShell || shell.visibility === 'conditional', opacity: sceneGroupOpacity(capturedShell?.paint?.opacity),
         nodeCount, depth, prepared: !/<\s*text/i.test(shell.open + shell.close) && prepared })
     },
@@ -430,6 +448,7 @@ export function drawDirect(
   for (const part of parts) if (!ownedFragments.has(part)) emission.uncertain()
   const result = validator.finish()
   if (!result.valid) throw sceneAdmissionError(result.diagnostics, true)
+  if (content) assertDrawnContent(content, tallyFragments(parts))
   let nodeCount = 0, characters = -1, preparedText = true, hasChunks = false
   for (const part of parts) {
     nodeCount += part.nodeCount

@@ -4,6 +4,7 @@
 // its children. One walk then appends the strings in draw order, gives each
 // mark its key, owner and ancestors, and joins the painted envelopes that size
 // the viewBox, so the root tag is written last.
+import { assertDrawnContent, createDrawnContentTally, type DrawnIdentity } from '../../scene/drawn-content.ts'
 import { toFinite } from '../../agent/types.ts'
 import { renderMultilineText } from '../../multiline-utils.ts'
 import type { OutputSecurityDiagnostic } from '../../output-security.ts'
@@ -51,7 +52,7 @@ import { createReadPaintRecorder } from './paint-recorder.ts'
 import { compoundRead, connectorPathRead, connectorRead, iconPathRead, pathRead, pointsRead, scalarRead } from './read-records.ts'
 import { visitSemanticPathRefs } from './semantic-path.ts'
 import { edgeLabelGroupTag, iconGroupTag, imageGroupTag, nodeGroupTag, stateNoteGroupTag, subgraphGroupTag } from './group-tags.ts'
-import { keptDrawing, lowerRouteRectangleDrawing, partNames, prepareRouteDrawing, requestAppearance, routeDrawingReads, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
+import { keptDrawing, lowerRouteRectangleDrawing, partNames, prepareRouteDrawing, requestAppearance, routeDrawingContent, routeDrawingReads, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
 
 type Point = Readonly<{ x: number; y: number }>
 type PieceKind = 'command' | 'number' | 'separator'
@@ -65,6 +66,10 @@ export interface Mark {
   readonly owner?: SceneOwner
   /** A connector's public identity, its owner outside any group. */
   readonly identity?: SceneOwner
+  /** A connector's ends, which drawn content reads. */
+  readonly ends?: Readonly<{ from: string; to: string }>
+  /** A text's source text, which drawn content reads. */
+  readonly shown?: string
   /** One element per line; empty for the document's open and close. */
   readonly svg: string
   readonly elements: number
@@ -95,6 +100,8 @@ export interface Group {
   readonly open: string
   /** The ancestor its children's paint names. */
   readonly own: SceneOwner
+  /** Its semantic identity, which drawn content counts; a caption's names its relation's ends. */
+  readonly identity?: DrawnIdentity
   /** Children and the closing tag follow on the same line. */
   readonly inline: boolean
   readonly children: readonly { readonly node: Token; readonly indent: number }[]
@@ -286,13 +293,13 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const matrix = node.transform && directPaintOccurrenceMatrix(undefined, () => node.transform)
     const ownBounds = measured && matrix && (matrix[1] !== 0 || matrix[2] !== 0) && node.paint.vectorEffect !== 'non-scaling-stroke' ? nodePaintBounds({ ...node, transform: undefined }, undefined, documentFont) : undefined
     const unmeasured = hidden ? undefined : unmeasuredTextLine(node, documentFont)
-    return { group: false, kind: 'text', id: partId(fields.id, fields.role), role: fields.role, ...(owner ? { owner } : {}), svg, elements: 1, text: true, hidden, ...(bounds ? { bounds } : {}),
+    return { group: false, kind: 'text', id: partId(fields.id, fields.role), role: fields.role, ...(owner ? { owner } : {}), shown: fields.text, svg, elements: 1, text: true, hidden, ...(bounds ? { bounds } : {}),
       reads: { kind: 'text', paint }, costs: { text: block.text }, ...(unmeasured ? { unmeasured } : {}),
       ...(matrix ? { matrix, ...(ownBounds ? { ownBounds } : {}) } : {}) }
   }
   const document = (id: string, role: SceneRole): Mark => ({ group: false, kind: 'document', id, role, svg: '', elements: 0, text: false, hidden: true, reads: DOCUMENT })
-  const group = (open: string, publicId: string | undefined, diagnosticId: string, role: SceneRole, children: Group['children'], inline = false): Group =>
-    ({ group: true, open, own: { id: publicId ?? diagnosticId, role }, inline, children })
+  const group = (open: string, publicId: string | undefined, diagnosticId: string, role: SceneRole, children: Group['children'], inline = false, identity?: DrawnIdentity): Group =>
+    ({ group: true, open, own: { id: publicId ?? diagnosticId, role }, inline, children, ...(identity ? { identity } : {}) })
 
   /** A path of one closed literal programme: its tokens are both the written
    * `d` and what the checker replays. */
@@ -370,7 +377,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   /** A connector's stroke as this document writes it, with the defaults the
    * Scene's connector takes for a paint that names none. */
   const writtenStroke = (color: string, width: string, dash: string | undefined): ConnectorStroke => ({ color: colour(color), width, ...(dash === undefined ? {} : { dash: { array: dash } }), lineCap: 'butt', lineJoin: 'miter', miterLimit: 4, nonScaling: false })
-  type Connector = Readonly<Pick<Mark, 'id' | 'costs' | 'identity' | 'svg' | 'hidden' | 'gaps' | 'markerStart' | 'markerEnd'>> & Readonly<{
+  type Connector = Readonly<Pick<Mark, 'id' | 'costs' | 'identity' | 'ends' | 'svg' | 'hidden' | 'gaps' | 'markerStart' | 'markerEnd'>> & Readonly<{
     painted: Painted; node?: ConnectorMark; route: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>; at: readonly Point[]; oriented: boolean; singleCubic?: () => Rectangle | undefined }>
   /** A written connector as one mark. Its envelope, which the viewBox joins
    * on every render, reads its written route, stroke and markers (`painted`).
@@ -384,7 +391,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const joins = route.kind === 'path' || at.length !== 2, anchors = { starts: [at[0]!], ends: [at.at(-1)!] }
     const bounds = mark.hidden ? undefined : connectorPaintReadBounds(mark.painted, { bounds: () => route.bounds(), hasJoins: () => joins, anchors: () => anchors, midpoints: () => [], singleCubic: singleCubic ?? (() => undefined) }, undefined)
     const regions = !node || mark.hidden || !oriented ? [] : connectorMarkerPaintRegions(node, WORLD)
-    return { id: mark.id, identity: mark.identity, svg: mark.svg, hidden: mark.hidden, gaps: mark.gaps, costs: mark.costs, markerStart: mark.markerStart, markerEnd: mark.markerEnd,
+    return { id: mark.id, identity: mark.identity, ends: mark.ends, svg: mark.svg, hidden: mark.hidden, gaps: mark.gaps, costs: mark.costs, markerStart: mark.markerStart, markerEnd: mark.markerEnd,
       group: false, kind: 'connector', role: 'edge', elements: 1, text: false, ...(bounds ? { bounds } : {}), route,
       ...(node ? { reads: connectorRead(node.lineStyle, node.endpoints, node.stroke, node.markers, { geometry: route, closed: false }, joins, regions) } : {}) }
   }
@@ -455,7 +462,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
         + attribute('data-relationship', 'flowchart-edge') + attribute('data-direction', r.direction) + attribute('data-id', r.publicId) + attribute('data-role', 'edge') + attribute('data-from', r.from) + attribute('data-to', r.to)
         + attribute('role', accessibility.role) + attribute('aria-roledescription', accessibility.roleDescription) + attribute('aria-label', accessibility.label)} />`
     }
-    return connectorMark({ id: r.id, identity: { id: r.publicId, role: 'edge' }, svg, hidden: invisible, ...(gaps.length ? { gaps } : {}), costs: { ...(label ? { text: label } : {}), samples, contours: declared, anchored },
+    return connectorMark({ id: r.id, identity: { id: r.publicId, role: 'edge' }, ends: { from: r.from, to: r.to }, svg, hidden: invisible, ...(gaps.length ? { gaps } : {}), costs: { ...(label ? { text: label } : {}), samples, contours: declared, anchored },
       ...(resources?.start ? { markerStart: resources.start } : {}), ...(resources?.end ? { markerEnd: resources.end } : {}),
       painted, ...(node ? { node } : {}), route: read, at, oriented,
       singleCubic: () => only?.kind === 'cubic' ? ribbonCubicPointBounds(at[0]!, only.control1, only.control2, only.end, Number.parseFloat(String(painted.stroke.width)) / 2) : undefined })
@@ -500,10 +507,10 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     documentClose: () => document('svg-close', 'chrome'),
     shape: fields => shape(fields as ShapeFields),
     text: fields => text(fields),
-    graphNodeGroup: r => group(nodeGroupTag(r, r.role), r.publicId, r.id, 'node', r.children),
-    graphSubgraphGroup: r => group(subgraphGroupTag(r, 'group'), r.publicId, r.id, 'group', r.children),
-    graphEdgeLabelGroup: r => group(edgeLabelGroupTag(r), undefined, r.id, 'edge-label', r.children),
-    graphStateNoteGroup: r => group(stateNoteGroupTag(r, 'note'), r.publicId, r.id, 'note', r.children),
+    graphNodeGroup: r => group(nodeGroupTag(r, r.role), r.publicId, r.id, 'node', r.children, false, { id: r.publicId, role: r.role }),
+    graphSubgraphGroup: r => group(subgraphGroupTag(r, 'group'), r.publicId, r.id, 'group', r.children, false, { id: r.publicId, role: 'group' }),
+    graphEdgeLabelGroup: r => group(edgeLabelGroupTag(r), undefined, r.id, 'edge-label', r.children, false, { id: r.id, role: 'edge-label', from: r.from, to: r.to }),
+    graphStateNoteGroup: r => group(stateNoteGroupTag(r, 'note'), r.publicId, r.id, 'note', r.children, false, { id: r.publicId, role: 'note' }),
     graphHeaderBand: band,
     graphConnector: refuse, connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse,
   }
@@ -529,25 +536,28 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const defs = definitions
 
   // The one walk: bytes in draw order, and each mark's paint record.
-  const recorder = createReadPaintRecorder(header), chunks: SvgDocumentChunk[] = []
+  const recorder = createReadPaintRecorder(header), chunks: SvgDocumentChunk[] = [], content = createDrawnContentTally()
   const gaps: Array<Readonly<{ id: string; message: string }>> = [], unmeasured: UnmeasuredPaintText[] = []
   let plain = '', elements = 0, occurrences = 0, depth = 0, deepest = 0
   // The canvas joined with every painted envelope.
   let x0 = 0, y0 = 0, x1 = header.width, y1 = header.height, enclosed = true
-  const visit = (node: Token, key: string, indent: number, ancestors: readonly SceneOwner[], inline = false): void => {
+  // `owner` is the nearest identity's, which owns a text that names none.
+  const visit = (node: Token, key: string, indent: number, ancestors: readonly SceneOwner[], owner: SceneOwner | undefined, inline = false): void => {
     const pad = inline ? '' : '\n' + ' '.repeat(indent)
     if (node.group) {
       plain += pad + node.open
       elements += 2
       deepest = Math.max(deepest, ++depth)
-      const inner = [...ancestors, node.own], children = node.children
-      for (let at = 0; at < children.length; at++) visit(children[at]!.node, `${key}.${at}`, indent + children[at]!.indent, inner, node.inline)
+      content.group(node.identity)
+      const inner = [...ancestors, node.own], children = node.children, own = node.identity ? { id: node.identity.id, role: node.identity.role } : owner
+      for (let at = 0; at < children.length; at++) visit(children[at]!.node, `${key}.${at}`, indent + children[at]!.indent, inner, own, node.inline)
       depth--
       plain += (node.inline ? '' : pad) + '</g>'
       return
     }
     occurrences++
     elements += node.elements
+    content.leaf({ kind: node.kind, identity: node.identity && { ...node.identity, ...node.ends }, owner: node.owner, text: node.shown, markers: { start: node.markerStart, end: node.markerEnd }, lineStyle: node.kind === 'connector' && node.hidden ? 'invisible' : undefined }, owner)
     if (node.gaps) for (const message of node.gaps) gaps.push({ id: node.id, message })
     if (node.unmeasured) unmeasured.push({ id: node.id, ...node.unmeasured })
     const has = !node.hidden && measured(node.bounds)
@@ -560,7 +570,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   }
   const backdrop = request.appearance.styled && request.appearance.style !== undefined && !recipe.transparent
   if (backdrop) plain += `\n<rect${attribute('width', recipe.width) + attribute('height', recipe.height) + attribute('fill', colour('var(--bg)')) + attribute('data-backdrop', 'page')} />`
-  for (let at = 0; at < parts.length; at++) visit(parts[at]!, `scene.${at}`, 0, NO_ANCESTORS)
+  for (let at = 0; at < parts.length; at++) visit(parts[at]!, `scene.${at}`, 0, NO_ANCESTORS, undefined)
+  assertDrawnContent(routeDrawingContent(data.drawing), content)
   chunks.push({ kind: 'plain', value: plain + '\n</svg>' })
   const paint = asked ? writtenPaint() : undefined
 

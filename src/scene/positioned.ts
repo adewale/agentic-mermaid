@@ -8,6 +8,7 @@ import type { PositionedErDiagram } from '../er/types.ts'
 import type { ResolvedRenderRequest } from '../render-contract.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { retainedFamilyProjection } from '../positioning.ts'
+import { assertDrawnContent, layoutContentList, tallySceneContent, type DrawnContentList } from './drawn-content.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { certificationAsked } from '../shared/certification-ask.ts'
 import { keepsLateCertificate } from '../shared/late-certificate.ts'
@@ -60,7 +61,26 @@ export function retainedPositionedScene(request: ResolvedRenderRequest, layout: 
   return scene
 }
 
-/** Lower and admit the Scene of a positioned artifact, keeping nothing. */
+const drawnContents = new WeakMap<FamilyLayoutResult, DrawnContentList | null>()
+/** The content list a built-in family's own painter must draw: the
+ * projection the final family check certified, else the layout projected
+ * now. It is taken once per layout, at its first drawing, inside the call
+ * that laid it out: the projection is the layout JSON a caller holds and may
+ * edit before a late read draws it again (review R72-5). Undefined for an
+ * extension or a replaced producer, whose identities are its own. */
+export function positionedDrawnContent(request: ResolvedRenderRequest, layout: FamilyLayoutResult): DrawnContentList | undefined {
+  const family = resolvedRenderExecutionPlanOf(request).family
+  if (!isOwnedFamily(family) || !isOriginalSceneLowering(family.lowerScene)) return undefined
+  let content = drawnContents.get(layout)
+  if (content === undefined) {
+    const view = retainedFamilyProjection(layout) ?? family.projectPositioned?.({ positioned: layout.positioned, options: {} })
+    drawnContents.set(layout, content = (view && layoutContentList(family.id, view, layout.positioned)) ?? null)
+  }
+  return content ?? undefined
+}
+
+/** Lower and admit the Scene of a positioned artifact, keeping nothing. It
+ * is refused unless it draws its layout's content (drawn-content.ts). */
 function lowerPositionedScene(request: ResolvedRenderRequest, layout: FamilyLayoutResult): SceneDoc {
   const plan = resolvedRenderExecutionPlanOf(request)
   if (!plan.family.lowerScene) throw new Error(`Resolved ${request.output} family has no Scene lowering`)
@@ -72,8 +92,11 @@ function lowerPositionedScene(request: ResolvedRenderRequest, layout: FamilyLayo
     // owning boundary. Replaced/inherited hooks retain external-data copying.
     return isOwnedFamily(plan.family) && isOriginalSceneLowering(plan.family.lowerScene) ? finalizeOwnedScene(scene) : scene
   }
-  return withTextMeasurementExecution(plan.textMeasurement, () => admitFamilyScene(plan.family,
+  const scene = withTextMeasurementExecution(plan.textMeasurement, () => admitFamilyScene(plan.family,
     !assertions && !plan.family.id.startsWith('family:') ? withDeferredTerminalProjections(lower) : lower(), assertions))
+  const content = positionedDrawnContent(request, layout)
+  if (content) assertDrawnContent(content, tallySceneContent(scene.parts))
+  return scene
 }
 
 /** The direct producer a request draws a positioned artifact with, or why it
@@ -103,7 +126,7 @@ function positionedDirectProducer(request: ResolvedRenderRequest, layout: Family
 function drawPositionedDirect(request: ResolvedRenderRequest, layout: FamilyLayoutResult, { producer, plan }: { producer: NonNullable<ReturnType<typeof directDrawingOf>>; plan: ReturnType<typeof resolvedRenderExecutionPlanOf> }, certified: boolean): DirectDrawing {
   const colors = graphicalOutputColors(request)
   return withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(producer,
-    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family), certified, sceneAssertionsEnabled(request)))
+    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family), certified, sceneAssertionsEnabled(request), positionedDrawnContent(request, layout)))
 }
 
 /** Direct crisp work has no Scene document/group tree: the drawing, kept per

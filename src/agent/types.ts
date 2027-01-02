@@ -1812,7 +1812,7 @@ export type WarningTier = 'structural' | 'geometric' | 'lint'
  * (Mermaid config, theme, render options), or Agentic Mermaid itself. */
 export type WarningOrigin = 'source' | 'config' | 'engine'
 
-export type Tier1WarningCode = 'EMPTY_DIAGRAM' | 'EDGE_MISANCHORED' | 'OFF_CANVAS' | 'GROUP_BREACH' | 'UNKNOWN_SHAPE' | 'LABEL_OVERFLOW' | 'UNRESOLVABLE_SCHEDULE' | 'RENDER_FAILED' | 'INTERNAL_ERROR'
+export type Tier1WarningCode = 'EMPTY_DIAGRAM' | 'EDGE_MISANCHORED' | 'OFF_CANVAS' | 'GROUP_BREACH' | 'UNKNOWN_SHAPE' | 'LABEL_OVERFLOW' | 'UNRESOLVABLE_SCHEDULE' | 'RENDER_FAILED' | 'INTERNAL_ERROR' | 'DRAWN_CONTENT_MISMATCH'
 export type Tier2WarningCode = 'NODE_OVERLAP' | 'CONTENT_OCCLUDED' | 'LAYOUT_LIMIT_EXCEEDED' | 'LAYOUT_UNCERTIFIED' | 'ROUTE_SELF_CROSS' | 'ROUTE_HITCH' | 'ROUTE_UNEXPLAINED_BEND' | 'ROUTE_LABEL_ON_SHARED_TRUNK' | 'ROUTE_SELF_LOOP_OCCUPANCY' | 'ROUTE_CONTAINER_MISANCHOR' | 'ROUTE_SHAPE_MISANCHOR' | 'ROUTE_STALE_AFTER_NODE_MOVE'
 /**
  * Tier 3 (advisory lint). Family-specific quality hints for common agent
@@ -1877,6 +1877,14 @@ export type LayoutWarning =
    * cannot be trusted) or throws (`fails`).
    */
   | { code: 'INTERNAL_ERROR'; reason: string; defaultRender: 'fails' | 'succeeds-unchecked' }
+  /**
+   * The drawing does not show its layout's content: a node, container,
+   * relation, arrowhead or label is drawn a different number of times than
+   * once, or without its text (src/scene/drawn-content.ts). An internal
+   * defect, like INTERNAL_ERROR: the render that drew it throws.
+   * `findings` names each difference.
+   */
+  | { code: 'DRAWN_CONTENT_MISMATCH'; findings: string[]; message: string }
   | { code: 'NODE_OVERLAP'; a: NodeId; b: NodeId; areaPx: number }
   /** Final measured paint hides authored text or an interaction marker. */
   | { code: 'CONTENT_OCCLUDED'; target: string; feature: 'label' | 'marker'; line?: number; message: string }
@@ -2005,6 +2013,7 @@ export const WARNING_SEVERITY: Record<WarningCode, WarningSeverity> = {
   UNRESOLVABLE_SCHEDULE: 'error',
   RENDER_FAILED: 'error',
   INTERNAL_ERROR: 'error',
+  DRAWN_CONTENT_MISMATCH: 'error',
   [BRAND_CONSTRAINT_WARNING_POLICY.error.code]: BRAND_CONSTRAINT_WARNING_POLICY.error.severity,
   EDGE_MISANCHORED: 'error',
   OFF_CANVAS: 'error',
@@ -2051,6 +2060,7 @@ export const WARNING_TIER: Record<WarningCode, WarningTier> = {
   UNRESOLVABLE_SCHEDULE: 'structural',
   RENDER_FAILED: 'structural',
   INTERNAL_ERROR: 'structural',
+  DRAWN_CONTENT_MISMATCH: 'structural',
   [BRAND_CONSTRAINT_WARNING_POLICY.error.code]: BRAND_CONSTRAINT_WARNING_POLICY.error.tier,
   EDGE_MISANCHORED: 'structural',
   OFF_CANVAS: 'structural',

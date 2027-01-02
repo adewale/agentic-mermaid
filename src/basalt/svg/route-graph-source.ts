@@ -19,6 +19,7 @@ import type { RenderOptions, ResolvedFamilyRenderContext } from '../../types.ts'
 import type { CommonDocumentRecipe, DrawingFactory, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata } from '../../scene/drawing.ts'
 import { type RouteDrawingInputs } from '../graph/route/model.ts'
 import { type RouteTitle } from '../graph/route/title.ts'
+import type { DrawnContentList } from '../../scene/drawn-content.ts'
 export interface RouteRectangleDrawing {
   source: RouteDrawingRows
   header: CommonDocumentRecipe
@@ -199,4 +200,19 @@ export function lowerRouteRectangleDrawing<T>(marks: BasaltMarks<T>, factories: 
   for (const note of input.notes) parts.push(paintStateNote(marks, notes, note.reference, style, notes.connection(note.reference)))
   parts.push(marks.documentClose())
   return parts
+}
+
+/** The content a drawing of these rows must show (drawn-content.ts): the
+ * fields the graph projection reads of them (`routeProjectionRead`), with the
+ * arrowheads each edge's presentation states. */
+export function routeDrawingContent(rows: Pick<RouteDrawingRows, 'nodes' | 'groups' | 'edges'>): DrawnContentList {
+  return {
+    items: [
+      ...rows.nodes.map(({ source: { id, label } }) => label ? { id, text: label } : { id }),
+      ...rows.groups.map(({ source: { id, label } }) => label ? { id, text: label } : { id }),
+    ],
+    relations: rows.edges.map(({ presentation: { source, target, label, style, hasArrowStart, hasArrowEnd } }) => ({
+      from: source, to: target, ...(label ? { text: label } : {}), ...(style === 'invisible' ? { hidden: true } : {}), start: !!hasArrowStart, end: !!hasArrowEnd,
+    })),
+  }
 }

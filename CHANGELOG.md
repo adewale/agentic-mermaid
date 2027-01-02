@@ -148,6 +148,26 @@ read **Breaking changes** before upgrading.
 
 ### Added
 
+- **Every render checks that it draws its layout's content, exactly once.**
+  Each node, container and label the layout lists, each relation with its
+  endpoints and stated arrowheads, and each shown text must appear in the
+  painted drawing once, under its identity; nothing extra may claim a relation.
+  The SVG, PNG, sketch looks, receipts, the resolved Scene and `verifyMermaid`
+  all check it where the drawing is produced (Scene lowering, the direct
+  drawing, and the staged Flowchart/State/Swimlane/Agentflow writer). A
+  difference is an engine defect: the render throws `DrawnContentError`
+  (code `DRAWN_CONTENT_MISMATCH`) rather than return a drawing with a passed
+  certificate, `verifyMermaid` reports the structural error
+  `DRAWN_CONTENT_MISMATCH` with its `findings`, and `am render`/`am verify`
+  exit with the internal status. Before, a drawing with every part removed,
+  a dropped edge, a dropped arrowhead or two swapped labels passed paint
+  certification and verify. Paint the author hid (`~~~`, `stroke:none`, a
+  relation without an arrowhead) is not a difference. All 657 real diagrams
+  draw unchanged (the SVG bytes are identical). Gantt, Pie, Quadrant,
+  XYChart, Timeline and Radar, whose layout ids do not name drawn parts, and
+  external families are not checked; Sequence notes and blocks, Sankey node
+  text, and arrowheads outside Flowchart, State, Swimlane, Agentflow, Class
+  and Sequence are not compared.
 - The `certify: true` render option computes the paint certificate during the
   render, so reading `receipt.layoutCertification` draws nothing again. It is
   accepted by SVG, PNG, layout and terminal renders, the async browser entries

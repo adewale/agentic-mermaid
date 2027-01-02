@@ -37,6 +37,7 @@ import { MindmapParseError } from '../mindmap/parser.ts'
 import { QuadrantStyleColorError } from '../quadrant/point-style.ts'
 import { PngArtifactBackgroundError, PngRasterBudgetError, PngRasterizerError } from '../png-contract.ts'
 import { ParsedDiagramFamilyMismatchError, RenderCapabilityError, RenderConfigError } from '../render-contract.ts'
+import { DrawnContentError } from '../scene/drawn-content.ts'
 import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
 import { SceneValidationError } from '../scene/scene-validation-core.ts'
 import { StyleSpecError } from '../scene/style-registry.ts'
@@ -57,6 +58,7 @@ const ORIGINS: ReadonlyArray<readonly [ErrorClass, WarningOrigin]> = [
   // renderErrorOrigin, below.
   [LayoutPassContractError, 'engine'],
   [BasaltInvariantError, 'engine'],
+  [DrawnContentError, 'engine'],
   [ErRouteGeometryError, 'engine'],
   [FamilyConformanceError, 'engine'],
   [HtmlEntityTableNotLoadedError, 'engine'],

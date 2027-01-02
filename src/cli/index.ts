@@ -672,11 +672,11 @@ function cmdVerify(args: ParsedArgs): number {
   return r.ok ? EXIT_OK : verifyFailureExit(r.warnings)
 }
 
-/** A verify failure whose every error is INTERNAL_ERROR is an engine defect,
- * not the diagram's, so it exits with the internal status. */
+/** A verify failure whose every error is an engine defect (INTERNAL_ERROR,
+ * DRAWN_CONTENT_MISMATCH), not the diagram's, exits with the internal status. */
 function verifyFailureExit(warnings: readonly LayoutWarning[]): number {
   const errors = warnings.filter(warning => WARNING_SEVERITY[warning.code] === 'error')
-  return errors.length > 0 && errors.every(warning => warning.code === 'INTERNAL_ERROR') ? EXIT_INTERNAL : EXIT_VERIFY_FAILED
+  return errors.length > 0 && errors.every(warning => warning.code === 'INTERNAL_ERROR' || warning.code === 'DRAWN_CONTENT_MISMATCH') ? EXIT_INTERNAL : EXIT_VERIFY_FAILED
 }
 
 function cmdParse(args: ParsedArgs): number {

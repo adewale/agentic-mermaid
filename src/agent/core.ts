@@ -2,6 +2,7 @@ export { ResolvedSceneError, type ResolvedSceneFeature } from '../scene/resolved
 export { renderResolvedScene, renderResolvedSceneWithReceipt, type RenderedResolvedScene } from '../resolved-scene.ts'
 export { RESOLVED_SCENE_VERSION, type ResolvedScene } from '../scene/resolved-types.ts'
 export { PaintLayoutCertificationError, type PaintLayoutCertification } from '../scene/paint-certification.ts'
+export { DrawnContentError } from '../scene/drawn-content.ts'
 import { hasRetainedPaintCertification, retainedPaintCertification, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
 import { withLazyReceiptCertification } from '../shared/receipt-certification.ts'
 // ============================================================================

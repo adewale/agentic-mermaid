@@ -240,7 +240,7 @@ export function applyOps(input: ApplyOpsInput): OpEnvelope {
  * be published when emptiness is its only blocking diagnostic and its emitted
  * source actually renders. Empty scaffolds below a grammar floor still fail.
  * An edit is not blamed for an engine defect it did not introduce: when every
- * blocking finding is an INTERNAL_ERROR the pre-edit diagram (`before`)
+ * blocking finding is an engine defect (INTERNAL_ERROR, DRAWN_CONTENT_MISMATCH) the pre-edit diagram (`before`)
  * already had, with the same reason and the same ordinary-render outcome, the
  * edit is accepted and its verification keeps reporting the defect. */
 export function verifyMutationResult(diagram: ParsedDiagram, before?: ParsedDiagram): { accepted: boolean; verification: VerifyResult } {
@@ -248,8 +248,8 @@ export function verifyMutationResult(diagram: ParsedDiagram, before?: ParsedDiag
   if (verification.checks?.sourceLoss === 'detected') return { accepted: false, verification }
   if (verification.ok) return { accepted: true, verification }
   const blocking = verification.warnings.filter(warning => WARNING_SEVERITY[warning.code] === 'error')
-  if (before && blocking.length > 0 && blocking.every(warning => warning.code === 'INTERNAL_ERROR')) {
-    const defect = (warning: LayoutWarning) => warning.code === 'INTERNAL_ERROR' ? `${warning.defaultRender}\u0000${warning.reason}` : undefined
+  if (before && blocking.length > 0 && blocking.every(warning => warning.code === 'INTERNAL_ERROR' || warning.code === 'DRAWN_CONTENT_MISMATCH')) {
+    const defect = (warning: LayoutWarning) => warning.code === 'INTERNAL_ERROR' ? `${warning.defaultRender}\u0000${warning.reason}` : warning.code === 'DRAWN_CONTENT_MISMATCH' ? `${warning.code}\u0000${warning.message}` : undefined
     const prior = new Set(verifyMermaid(before).warnings.map(defect).filter(key => key !== undefined))
     if (blocking.every(warning => prior.has(defect(warning)!))) return { accepted: true, verification }
   }

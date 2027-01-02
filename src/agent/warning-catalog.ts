@@ -115,6 +115,16 @@ export const WARNING_CATALOG: Readonly<Record<WarningCode, WarningDescription>> 
     fix: 'Do not rewrite the diagram to work around it. Report it with the source and the warning’s <code>reason</code>; layout is deterministic, so the source reproduces it exactly. A typed edit to a diagram that already had this defect is still accepted.',
     origins: ['engine'],
   },
+  DRAWN_CONTENT_MISMATCH: {
+    summary:
+      "Agentic Mermaid drew this source without part of its layout's content: a node, container, relation, arrowhead or label is drawn other than exactly once, or without its text. An internal defect, not caused by the source; the render that drew it throws. The payload's `findings` name each difference. Do not rewrite the diagram to work around it; report it with the source.",
+    guideNote:
+      "the drawing does not show its layout's content exactly once (a lost, duplicated or swapped node, relation, arrowhead or label); an internal defect, not caused by the source — report it with the source and `findings`",
+    what: 'the drawing Agentic Mermaid painted does not show its layout’s content: a listed node, container, relation, arrowhead or label is missing, drawn twice, or drawn with another part’s text.',
+    triggers: 'A painter that omits, duplicates or swaps a part the layout holds. Each render compares the parts it paints with its layout’s content list by identity, endpoints, arrowheads and text, and refuses the drawing on any difference. Paint the author hid (an invisible link, <code>stroke:none</code>, an arrowhead turned off) is content the layout marks alike, so it does not fire this.',
+    fix: 'Do not rewrite the diagram to work around it. Report it with the source and the warning’s <code>findings</code>; layout is deterministic, so the source reproduces it exactly.',
+    origins: ['engine'],
+  },
   NODE_OVERLAP: {
     summary: 'Two laid-out node bounding boxes intersect',
     what: 'two nodes’ boxes intersect in the final layout; the warning reports the pair and the overlap area in pixels.',

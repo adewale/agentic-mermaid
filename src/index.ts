@@ -1,5 +1,6 @@
 export { ResolvedSceneError, type ResolvedSceneFeature } from './scene/resolved-error.ts'
 export { PaintLayoutCertificationError, type PaintLayoutCertification } from './scene/paint-certification.ts'
+export { DrawnContentError } from './scene/drawn-content.ts'
 // ============================================================================
 // Agentic Mermaid — public API (published as agentic-mermaid)
 //
