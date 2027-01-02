@@ -7562,3 +7562,36 @@ reads a slow pipe. Four proposals, all kept, all fixed in `0b0720ace`.
 ### R111-4. Minor. The slow-pipe row did not pause long enough to prove the fix
 - **Response:** Fixed in `0b0720ace`: the pipe pauses 1.5 s with `--timeout 0`, and the row checks the
   summary content.
+
+## Round 112 (1 January 2027, about 22:40 UTC)
+
+Target: pre-merge `basalt/one-admission` `941d80356` against `6dddf5b2e`: decision 116's one admission
+walk. Both reviewers judged sound: output identical for 351 corpus diagrams x 4 option sets, cold and warm;
+each Proxy field read once by render, verify and validate; every value refusal kept; admission about 0% of
+render time. Seven proposals, five kept after merging duplicates, all fixed in `a73662cdc` and `896753aea`.
+
+### R112-1. Important (introduced). A second admission walk still took caller settings
+- **Where:** `snapshotDeclarativeStyleValue` (`src/shared/declarative-style.ts`), used by the async render
+  entry, `registerStyle`, the resolved async style and ZenUML style.
+- **Claim:** sync and async disagreed where the base agreed (a namespace drew sync and was refused async; a
+  class instance the reverse; a throwing getter reported sync, raw async); ZenUML could keep the caller's
+  object uncopied.
+- **Response:** Fixed in `a73662cdc`: the old walk is deleted and every surface uses the one walk; the
+  admission table (11 inputs x 8 surfaces) fails in 24 cells at `941d80356`. `896753aea` moved the walk to
+  its own leaf module (initial gzip 8,548 -> 8,010 B).
+
+### R112-2. Minor (introduced). Render refused class-instance options the base drew
+- **Response:** Fixed in `a73662cdc`: at the root any object's own enumerable fields are the options;
+  nested values keep the value refusals; the CHANGELOG and `docs/api-advanced.md` say so.
+
+### R112-3. Minor (introduced). A family normalizer's bad result was blamed on the caller
+- **Response:** Fixed in `a73662cdc`: a `TypeError` with origin `engine` and `INTERNAL_ERROR`, as before;
+  the docs sentence now limits `FAMILY_DESCRIPTOR_CONTRACT` to `body.data`.
+
+### R112-4. Minor (introduced). Any object faking a `Module` tag passed as a namespace
+- **Response:** Fixed in `a73662cdc`: a namespace's prototype must be null or have a null prototype; a
+  tagged class instance, Map or Date is refused below the root.
+
+### R112-5. Minor. Each kept copy was recorded in two registries
+- **Response:** Fixed in `a73662cdc`: one record (`ADMITTED_COPIES`, kept copies only); `brandSnapshot`
+  deleted; digest unchanged.

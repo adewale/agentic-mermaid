@@ -412,15 +412,6 @@ read **Breaking changes** before upgrading.
   0), and bounds the process with an outer `timeout`; batch render still
   refuses PNG and batch takes no `--timeout`. CLI behaviour is unchanged.
 
-- **JSON admission reads only own data.** `validateSerializableRenderOptions`
-  and the configuration checks now apply the rule a registered family's parse
-  data already had: a value with a getter, a symbol key, a non-enumerable
-  property or a custom array property is reported instead of being read
-  through. JSON, parsed frontmatter and directives are unaffected. A render
-  and `verifyMermaid` still read `RenderOptions` once, into the copy the render
-  draws from, so a `mermaidConfig` such as a compiled module's exports object
-  renders and verifies as its plain data does.
-
 - **A Flowchart, Class or Gantt link target in double quotes is read as
   Mermaid 12.2.0 reads it: as written, with no escapes.** `click A href
   "a\\b"` links to `a\\b` (two backslashes) in the drawing, the actions
@@ -1043,6 +1034,65 @@ read **Breaking changes** before upgrading.
   as in MCP `verify`.
 
 ### Fixed
+
+- **`validateSerializableRenderOptions` accepts the settings rendering draws:
+  module namespaces, compiled-module settings and computed settings.** Render
+  options (through the sync and async entries), Style specs given to
+  `registerStyle`, the ZenUML backend's style, a registered family's parse data
+  and its request normalizer's result are admitted by one rule, and validation
+  runs the render's own admission: each own enumerable field is read once, a
+  getter included, into a frozen copy that everything later reads. A
+  non-enumerable or symbol-keyed property (a compiled module's `__esModule`, an
+  `import * as` namespace's `Symbol.toStringTag`) is not part of the data, and a
+  field whose value is `undefined` is absent; before, validation and a family's
+  parse data refused them while the render drew them, and the async entry
+  refused a namespace inside `mermaidConfig`. The options object itself may be
+  any object, as the render already read it: a class instance, an object with
+  defaults on its prototype or a function gives its own enumerable fields, and
+  validation now accepts it too. Below it, a value is still refused for what it
+  is: a class instance, `Map` or `Date` (also one given a `Module` tag), a
+  function, a cycle, a sparse array, a non-finite number, or data over the size
+  limits. A getter that throws is reported as the field that could not be read,
+  on the async entry as on the sync one. An array is read by its length and
+  indices once, so named properties on it are ignored.
+
+- **Every render entry gives one answer for the same options.** Options or an
+  `%%{init}%%` directive nested to the last permitted level (64) draw on every
+  entry and in every family. One level deeper, options are refused with a
+  `RenderConfigError` and a directive with a `JsonConfigAdmissionError`, each
+  naming the first value too deep (a directive's path is its own, such as
+  `$.init.themeVariables.x…`, where it was `$`). Depth is counted one way, from
+  the field that holds the configuration (`mermaidConfig` in the options,
+  `init` or `initialize` in the directive, `config` in frontmatter), so the
+  same configuration is refused at the same level from each; before, a
+  directive took one level more than the options. Paths are written one way:
+  `.key` for a key an identifier spells and `["key"]` for any other (an option
+  was written `.a:b`). `validateSerializableRenderOptions`
+  gives the options' problem and `verifyMermaid` reports either as
+  `RENDER_FAILED` with origin `config`. Before, a Flowchart, Class, State or
+  C4 render refused them one level early and blamed the engine
+  (`verifyMermaid` said `INTERNAL_ERROR`), because the depth was counted from
+  the family's request around the configuration rather than from the
+  caller's value. The copy keeps the order the fields were written in (an
+  object field was moved after the plain ones, so `getStyle()` returned
+  `name, font, colors` for `name, colors, font`). The ASCII/Unicode and PNG
+  entries admit the options object as the SVG entry does, so a throwing
+  getter or `null` is a `RenderConfigError` naming the field, not a raw
+  error. `verifyMermaid` validates its render options as the render does, so
+  `mermaidConfig: null` is `RENDER_FAILED` (`must be omitted instead of
+  null`), not `INTERNAL_ERROR`. Code Mode admits render and verify options
+  by the same walk before they cross into the host, so a `Map` or function
+  inside them is refused rather than turned into `{}` or dropped; its render
+  calls throw the render's `RenderConfigError`, and its `verifyMermaid`
+  returns the library's result for the same options (`ok: false`,
+  `RENDER_FAILED`, origin `config`). A style the style registry refuses is
+  reported by validation in the registry's words, as the render reports it
+  (`render option "style" is invalid: Invalid style spec: unknown field
+  "accent"`, where it said `render option "style.accent" is not allowed`). A
+  registered family's request normalizer that throws, or returns render
+  options that are not an object or that add a problem the caller's options
+  did not have, is an engine error (`INTERNAL_ERROR`), not the author's
+  configuration or source.
 
 - **A batch verify line reports the code `am verify` reports for the same
   source.** Source that does not parse, or whose header names no family this

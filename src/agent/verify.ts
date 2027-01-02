@@ -20,7 +20,7 @@ import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts
 import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
-import { admitRenderOptions, captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution, type AdmittedRenderOptionsView } from '../render-contract.ts'
+import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution, type AdmittedRenderOptionsView } from '../render-contract.ts'
 import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf, drawsCheckedScene } from '../scene/assertions.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
@@ -266,13 +266,15 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
     return finalize([{ code: 'RENDER_FAILED', reason: `${diagnostic.code}: ${diagnostic.message}`, origin: 'source' }], emptyRenderedLayout(parsed.value.kind), opts, false)
   }
   // Verify reads the render options the render reads. The caller's object is
-  // admitted once, here, as the render's first step admits it; every check
-  // below and the render itself read that copy. Options the render refuses
-  // at admission are its refusal: nothing is drawn, and nothing reads them.
+  // admitted and validated once, here, as the render's first step admits and
+  // validates it; every check below and the render itself read that copy.
+  // Options the render refuses there (a non-JSON value, `mermaidConfig:
+  // null`, a style the registry refuses) are its refusal: nothing is drawn,
+  // and nothing reads them.
   let refusedOptions: { error: unknown } | undefined
   let admittedOptions: AdmittedRenderOptionsView | undefined
   if (opts.renderOptions !== undefined) {
-    try { opts = { ...opts, renderOptions: admittedOptions = admitRenderOptions(opts.renderOptions) } }
+    try { opts = { ...opts, renderOptions: admittedOptions = captureRenderOptions(opts.renderOptions) as AdmittedRenderOptionsView } }
     catch (error) { refusedOptions = { error }; opts = { ...opts, renderOptions: undefined } }
   }
   const positioned = memoizedVerificationArtifact(parsed.value, opts, typeof input === 'string' ? input : undefined, shared, refusedOptions)
