@@ -3,13 +3,14 @@ import { type PortLaneAccess, type PortLaneRead } from './port-access.ts'
 import type { DiamondFacet, Direction, Point } from '../../types.ts'
 import { shiftRoute, shiftTerminalRun } from '../route-values.ts'
 import { countEdgeCrossings, portGeometryCounts } from '../../layout-rubric.ts'
-import { segmentThroughShape } from '../../shape-footprint-crossing.ts'
+import { routeSegmentThroughNode, segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { diamondFacetPorts, invalidEndpointApproaches, labelRectangle, PORT_EXACT, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag } from '../geometry.ts'
 import { isCardinalDiamond, flowForwardish } from './shared.ts'
 import { symmetricFanoutGeometry } from './fanout.ts'
 import { indistinctGeometryPairs } from '../route-marker-clearance.ts'
+import { ROUTE_BORDER_CLEARANCE } from '../../route-clearance.ts'
 import { type TerminalAssignment } from '../terminal-assignment.ts'
 import { shapeOutline } from '../../shape-outline.ts'
 import { shapePaintBounds, unionSceneBounds } from '../../scene/bounds.ts'
@@ -83,7 +84,12 @@ export function portLaneGeometryInkClear<Node, Edge, Group>(after: PortLaneRead<
         if (!support) return false
         const box = card(node)
         if (!finiteBox(box)) return false
-        if (data.source !== after.id(node) && data.target !== after.id(node)) for (const shaft of support.shafts) if (!work() || boxesMeet(box, shaft)) return false
+        // An own end is met only by the route's segment at its port: moving
+        // the node or the route may put no other segment behind it.
+        const ownSource = data.source === after.id(node), ownTarget = data.target === after.id(node)
+        if (ownSource || ownTarget) {
+          if (routeSegmentThroughNode(points, after.shape(node), ownSource, ownTarget) > 0 && routeSegmentThroughNode(before.points(edge), before.shape(node), ownSource, ownTarget) === 0) return false
+        } else for (const shaft of support.shafts) if (!work() || boxesMeet(box, shaft)) return false
         for (const marker of support.markers) {
           const owner = marker.position === 'start' ? data.source : data.target
           if (owner !== after.id(node) && (!work() || !finiteBox(marker.bounds) || boxesMeet(box, marker.bounds))) return false
@@ -735,11 +741,17 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
       // upper target snaps to x=W.x, the lower to x=E.x), keeping both edges
       // port-to-port straight (sourcePort W/E, targetPort N for TD). Mirrored
       // for BT by the entrySide = N/S choice. Horizontal flow keeps the facets.
+      // A shaft straight down from a vertex runs along the side of the
+      // diamond's bounds and reads as leaving along its face (route
+      // clearance: mermaid#4458's M->F and M->K), so each edge leaves the
+      // flow-side facet the route clearance inside its vertex.
+      const flowTip = sign > 0 ? srcPorts.S : srcPorts.N
+      const inside = (vertex: Point): Point => {
+        const t = ROUTE_BORDER_CLEARANCE / Math.abs(flowTip.x - vertex.x)
+        return { x: vertex.x + t * (flowTip.x - vertex.x), y: vertex.y + t * (flowTip.y - vertex.y) }
+      }
       const cardinalLanes: Lane[] | null = (!isHorizontal && assignment[0] && assignment[1])
-        ? [
-          { edge: assignment[0]![0], src: { x: srcPorts.W.x, y: srcPorts.W.y }, cross: srcPorts.W[cross] },
-          { edge: assignment[1]![0], src: { x: srcPorts.E.x, y: srcPorts.E.y }, cross: srcPorts.E[cross] },
-        ]
+        ? [srcPorts.W, srcPorts.E].map((vertex, at) => { const src = inside(vertex); return { edge: assignment[at]![0], src, cross: src[cross] } })
         : null
 
       // Targets snapped onto a lane set must not collide with each other.

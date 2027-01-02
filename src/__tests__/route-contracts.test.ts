@@ -6,7 +6,7 @@ import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { passRollbacks } from './helpers/pass-rollbacks.ts'
 import { bendCount, steepArrivals, setRoutePoints } from '../layout/route-geometry.ts'
-import { hasDirectLaneBlocker } from '../layout/route-lanes.ts'
+import { hasDirectLaneBlocker, routeThroughNodeGeometry } from '../layout/route-lanes.ts'
 import { forwardLinkFlags } from '../layout/forward-links.ts'
 import { routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { buildRoutePortHints, turnedSubgraphs } from '../basalt/graph/place/setup.ts'
@@ -22,9 +22,10 @@ import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countPara
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
-import { layoutMermaid, parseRegisteredMermaid as agentParse, verifyMermaid } from '../agent/index.ts'
+import { layoutMermaid, layoutMermaidWithReceipt, parseRegisteredMermaid as agentParse, verifyMermaid } from '../agent/index.ts'
 import { graphGeometryWarnings } from '../agent/verify.ts'
-import type { AnyPort, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from '../types.ts'
+import { measureQuality } from '../agent/quality.ts'
+import type { AnyPort, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, RenderOptions } from '../types.ts'
 import { EDGE_FORMS, renderEdgeLine } from './helpers/edge-vocabulary.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
@@ -4542,6 +4543,69 @@ it('an overflowing terminal displacement cannot bypass marker separation', () =>
   const candidate = [edge.points[0]!, { x: 0, y: 0 }, ...edge.points.slice(1)]
   const peer: PositionedEdge = { ...edge, source: 'C', target: 'D', points: [{ x: -9.5e307, y: 0 }, { x: -9e307, y: 0 }] }
   expect(routeCandidateMarkerBlocker(edge, candidate, [edge, peer], { ...resolveRenderStyle(), lineWidth: 1e306, edgeBendRadius: 0 })).toEqual(expect.objectContaining({ kind: 'port' }))
+})
+
+// A route meets its own end node only with its segment at the port. Four
+// real diagrams left a node and ran back behind it, each LAYOUT_UNCERTIFIED
+// in every candidate: lukilabs/beautiful-mermaid#25's E->H stepped off its
+// diamond's lower-right facet and jogged back under it (the route contracts'
+// Z, whose lane proofs leave both ends out); mermaid#3739's E->B and
+// mermaid-rs-renderer#29's Ke2->Baldr were re-seated on a hitch that ran back
+// across their source (the inward-approach repair); frankenmermaid#16's
+// Recording was moved by port-lane alignment over its own feedback riser.
+// Each is now certified, and no segment but a port segment enters its own
+// end's outline (sampled per pixel against the drawn diamond, circle or box).
+it.each<[string, RenderOptions]>([
+  ['beautiful-mermaid-25', {}],
+  ['mermaid-3739', { style: 'accessible-high-contrast' }],
+  ['mermaid-rs-renderer-29', { style: 'accessible-high-contrast' }],
+  ['frankenmermaid-16', { style: 'status-dashboard', nodeSpacing: 20 }],
+])('%s: no route runs behind its own end node', (name, options) => {
+  const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')
+  expect(verifyMermaid(source, { renderOptions: options }).warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED')).toEqual([])
+  const layout = layoutMermaidWithReceipt(source, options).layout, nodes = new Map(layout.nodes.map(node => [node.id, node]))
+  const behind: string[] = []
+  for (const edge of layout.edges) for (const [id, start] of [[edge.from, true], [edge.to, false]] as const) {
+    const node = nodes.get(id)
+    if (!node) continue
+    const cx = node.x + node.w / 2, cy = node.y + node.h / 2
+    const within = (x: number, y: number) => node.shape === 'diamond' ? Math.abs(x - cx) / (node.w / 2) + Math.abs(y - cy) / (node.h / 2) < 1 - 1e-3
+      : node.shape === 'circle' ? Math.hypot(x - cx, y - cy) < Math.min(node.w, node.h) / 2 - 0.5
+      : x > node.x + 0.5 && x < node.x + node.w - 0.5 && y > node.y + 0.5 && y < node.y + node.h - 0.5
+    for (let i = 1; i < edge.path.length; i++) {
+      if (i === (start ? 1 : edge.path.length - 1) || edge.from === edge.to && (i === 1 || i === edge.path.length - 1)) continue
+      const [ax, ay] = edge.path[i - 1]!, [bx, by] = edge.path[i]!, steps = Math.ceil(Math.hypot(bx - ax, by - ay))
+      for (let k = 0; k <= steps; k++) if (within(ax + (bx - ax) * k / steps, ay + (by - ay) * k / steps)) { behind.push(`${edge.id} segment ${i} in ${id}`); break }
+    }
+  }
+  expect(behind).toEqual([])
+})
+
+// A too-steep end's seat answers for its own node, and for the far end's node
+// only where the route did not already run behind it: that run is the far
+// end's seat to replace. mermaid#5060 with layerSpacing 20: C --> D's source
+// seat was refused because the route still ran behind D, which D's own seat
+// then replaced, and C --> D crossed its sibling twice instead.
+it.each<[string, number]>([
+  ['accessible-high-contrast', 5],
+  ['publication-figure', 4],
+  ['status-dashboard', 5],
+])('mermaid-5060 in %s with layerSpacing 20: seating C --> D\'s source does not wait on D', (look, crossings) => {
+  const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-5060.mmd', import.meta.url), 'utf8')
+  const layout = layoutMermaidWithReceipt(source, { style: [look], layerSpacing: 20 }).layout
+  expect(measureQuality(layout).edgeCrossings).toBe(crossings)
+})
+
+// The route contracts repair a route the certificate counts through a node
+// (read.throughNode): its own ends too, but for the segment at each port. A
+// is the box (0,0)-(60,40), B the box (200,0)-(260,40).
+it.each<[string, Point[], boolean]>([
+  ['a straight route between its ends', [{ x: 60, y: 20 }, { x: 200, y: 20 }], false],
+  ['a middle segment back inside its own source', [{ x: 60, y: 20 }, { x: 80, y: 20 }, { x: 80, y: 30 }, { x: 30, y: 30 }, { x: 30, y: 60 }, { x: 230, y: 60 }, { x: 230, y: 40 }], true],
+  ['a middle segment inside its own target before its port', [{ x: 60, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 30 }, { x: 240, y: 30 }, { x: 240, y: 60 }, { x: 180, y: 60 }, { x: 180, y: 20 }, { x: 200, y: 20 }], true],
+])('throughNode: %s', (_, points, expected) => {
+  const nodes = [{ id: 'A', x: 0, y: 0, width: 60, height: 40, shape: 'rectangle' as const }, { id: 'B', x: 200, y: 0, width: 60, height: 40, shape: 'rectangle' as const }]
+  expect(routeThroughNodeGeometry({ nodes, id: node => node.id, shape: node => node, edge: () => ({ source: 'A', target: 'B', style: 'solid' as const, hasArrowStart: false, hasArrowEnd: true }), points: () => points }, 0)).toBe(expected)
 })
 
 // lukilabs/beautiful-mermaid#25: peer equalization widened K after routing, so

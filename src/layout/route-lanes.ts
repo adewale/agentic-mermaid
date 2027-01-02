@@ -1,4 +1,4 @@
-import { segmentThroughShape } from '../shape-footprint-crossing.ts'
+import { routeSegmentThroughNode, segmentThroughShape } from '../shape-footprint-crossing.ts'
 import type { PortLaneRead } from './passes/port-access.ts'
 import type { TerminalAssignment } from './terminal-assignment.ts'
 import type { RouteClass } from '../types.ts'
@@ -549,11 +549,12 @@ export function countGeometryRouteCrossings<Node, Edge, Group>(read: LaneProofRe
   return count
 }
 
+/** Whether a route runs through a node as the certificate counts it
+ * (routeSegmentThroughNode): any node but its own ends, and its own ends but
+ * for the segment that meets each at its port. */
 export function routeThroughNodeGeometry<Node, Edge>(read: Pick<LaneProofRead<Node, Edge, never>, 'nodes' | 'id' | 'shape' | 'edge' | 'points'>, edge: Edge): boolean {
-  for (const node of read.nodes) {
-    if (read.id(node) === read.edge(edge).source || read.id(node) === read.edge(edge).target) continue
-    if (routeThroughShape(read.points(edge), read.shape(node))) return true
-  }
+  const { source, target } = read.edge(edge)
+  for (const node of read.nodes) if (routeSegmentThroughNode(read.points(edge), read.shape(node), read.id(node) === source, read.id(node) === target) > 0) return true
   return false
 }
 
@@ -928,10 +929,12 @@ export function routeAddsCrossings(points: readonly Point[], edge: PositionedEdg
 }
 
 /**
- * Whether a route runs through a node as drawn: the rubric's edgeThroughNode,
- * so what a pass repairs and an audit reports is what the certificate counts.
- * A route over the empty corner of a diamond's box runs through nothing. Use
- * routeEntersNodeBox to keep a new route clear of the whole box.
+ * Whether a route runs through a node it does not end at, as drawn: the
+ * rubric's edgeThroughNode for such a node, so what a pass repairs and an
+ * audit reports is what the certificate counts. A route's own ends are
+ * routeSegmentThroughNode's. A route over the empty corner of a diamond's box
+ * runs through nothing. Use routeEntersNodeBox to keep a new route clear of
+ * the whole box.
  */
 export function routeThroughShape(points: readonly Point[], node: ShapeRoutingInput): boolean {
   return points.some((point, index) => index > 0 && segmentThroughShape(points[index - 1]!, point, node))

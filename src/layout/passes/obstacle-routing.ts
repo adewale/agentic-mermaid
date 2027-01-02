@@ -1,6 +1,6 @@
 import type { MermaidGraph, Point, PositionedEdge, PositionedNode, PositionedGroup } from '../../types.ts'
 import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
-import { routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../shape-footprint-crossing.ts'
+import { routeBehindOwnEnd, routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { recertifyReroutedEdge, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import { layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
 import { seatCaption } from '../label-seat.ts'
@@ -746,6 +746,9 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
       // Every count is of pairs with this route; a trial re-measures only
       // the routes beside the runs it changes (localTrialScope).
       const before = steepOnly ? local.baseline(edge, points) : undefined
+      // The far end's node, unless the route already runs behind it.
+      const farNode = start ? target : source, farShape = farNode === undefined ? undefined : read.shape(farNode)
+      const farHeld = farShape !== undefined && routeBehindOwnEnd(points, start ? undefined : farShape, start ? farShape : undefined) ? undefined : farShape
       const others = new Set([start ? read.edge(edge).target : read.edge(edge).source])
       let repaired: Point[] | undefined
       // The end's own point re-entered square is kept whenever it works;
@@ -784,6 +787,13 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
             const near = local.nodesNear(route)
             if (!read.clearNodes(tail.slice(1), near, others)) continue
             if (near.some(other => read.id(other) !== read.edge(edge).source && read.id(other) !== read.edge(edge).target && route.some((point, index) => index > 0 && segmentThroughShape(route[index - 1]!, point, read.shape(other))))) continue
+            // Nor behind its own ends: only the segment at each port meets
+            // one. The end being seated answers for its own node, and for
+            // the far end's node when the route did not already run behind
+            // it. A route that did is the far end's to mend: its own seat
+            // (mermaid#5060's C --> D, whose source seat kept the old run
+            // behind D that D's seat then replaced), else certification.
+            if (routeBehindOwnEnd(route, start ? read.shape(node) : farHeld, start ? farHeld : read.shape(node))) continue
             if (!routeClearsTitleBandsGeometry(route, read)) continue
             // No seat may run the route along its own ends' borders or wrap
             // it round its own card (the audit's edge-along-own-border).

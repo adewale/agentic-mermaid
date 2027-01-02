@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import type { ParallelTracks } from '../layout/rank-reservations.ts'
-import type { Point, PositionedGraph, RouteClass } from '../types.ts'
+import type { Point, PositionedGraph, RenderOptions, RouteClass } from '../types.ts'
 import { keepRouteGroupEndsOffCorners } from '../basalt/graph/route/extract.ts'
 import { type RouteStorage } from '../basalt/graph/route/model.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { segmentEntersBox } from '../shared/frame-containment.ts'
-import { withPlacedRoutes } from './helpers/placed-routes.ts'
+import { graphLayout, withPlacedRoutes } from './helpers/placed-routes.ts'
 import { shapeRoutingProfile } from '../shape-outline.ts'
 
 /** The source's first candidate as Basalt places it, with direct routes
@@ -23,7 +23,6 @@ function routeSource(source: string, visit?: (state: RouteStorage, tracks?: Para
  * their boxes and points before use. */
 async function positionedRecords(source: string): Promise<PositionedGraph> {
   await import('../index.ts')
-  const { graphLayout } = await import('./helpers/placed-routes.ts')
   return graphLayout(source).layout.positioned
 }
 
@@ -217,10 +216,10 @@ test('official port-lane case shrinks current routes and rolls back body, activi
     expect(old).toEqual([{ x: 87.234375, y: 219.421875 }, { x: 87.234375, y: 255.046875 }, { x: 70.4296875, y: 255.046875 }, { x: 70.4296875, y: 335.734375 }])
     const frame = state.checkpoint(), result = alignRoutePorts(state)
     // Frozen082 source, measured with its independent rubric implementation.
-    expect(result).toEqual({ before: { bends: 8, straight: 1, portRate: 0.6, crossings: 0 }, after: { bends: 4, straight: 3, portRate: 0.8, crossings: 0 } })
-    expect(state.pathPoints(state.edges[first]!.path)).toEqual([{ x: 63.6015625, y: 172.1640625 }, { x: 63.6015625, y: 335.734375 }])
-    expect(state.pathPoints(state.edges[second]!.path)).toEqual([{ x: 158.1171875, y: 172.1640625 }, { x: 158.1171875, y: 335.734375 }])
-    for (const [id, x] of [['C', 33.171875], ['D', 19.2890625], ['E', 125.2890625]] as const) expect(state.box(state.nodes.find(node => state.placement.nodes[node.placed]!.id === id)!.box).x).toBe(x)
+    expect(result).toEqual({ before: { bends: 8, straight: 1, portRate: 0.6, crossings: 0 }, after: { bends: 4, straight: 3, portRate: 0.6, crossings: 0 } })
+    expect(state.pathPoints(state.edges[first]!.path)).toEqual([{ x: 67.6015625, y: 176.1640625 }, { x: 67.6015625, y: 335.734375 }])
+    expect(state.pathPoints(state.edges[second]!.path)).toEqual([{ x: 154.1171875, y: 176.1640625 }, { x: 154.1171875, y: 335.734375 }])
+    for (const [id, x] of [['C', 37.171875], ['D', 23.2890625], ['E', 121.2890625]] as const) expect(state.box(state.nodes.find(node => state.placement.nodes[node.placed]!.id === id)!.box).x).toBe(x)
     expect(state.edges.map(edge => edge.path)).toEqual(paths)
     expect(state.geometry.points.active[start]).toBe(0)
     const current = Array.from({ length: state.geometry.points.length }, (_, at) => Number(state.geometry.points.active[at] === 1 && state.geometry.points.role[at] === 'route')).reduce((a, b) => a + b, 0)
@@ -501,17 +500,17 @@ test('official flowchart83 constructs the actual four-route bus and restores tri
     expect(state.ownsLayoutInputs()).toBe(true)
     alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state); honorRouteRanks(state)
     const before = state.geometry.snapshot(), beforeMetrics = state.preContractMetrics, ranges = state.edges.map(edge => ({ path: edge.path, start: state.geometry.paths.pointStart[edge.path]!, count: state.geometry.paths.pointCount[edge.path]! })), frame = state.checkpoint()
-    expect(ranges.map(row => row.count)).toEqual([2, 4, 6, 2])
+    expect(ranges.map(row => row.count)).toEqual([2, 6, 4, 2])
     expect(beforeMetrics).toEqual({ bends: 6, straight: 2 })
     expect([...bundleRoutePaths(state)]).toEqual([0, 1, 2, 3])
     expect(state.preContractMetrics).toEqual({ bends: 0, straight: 0 })
     expect(state.edges.map((_, at) => state.isBundled(at) && state.hasConstructedBundle(at))).toEqual([true, true, true, true])
-    expect(state.pathPoints(state.edges[0]!.path)).toEqual([{ x: 70, y: 77.65625 }, { x: 70, y: 101.28125 }, { x: 70, y: 101.28125 }, { x: 70, y: 125.65625 }])
-    expect(state.pathPoints(state.edges[2]!.path)).toEqual([{ x: 158, y: 76.90625 }, { x: 158, y: 101.28125 }, { x: 70, y: 101.28125 }, { x: 70, y: 125.65625 }])
+    expect(state.pathPoints(state.edges[0]!.path)).toEqual([{ x: 70, y: 76.90625 }, { x: 70, y: 101.28125 }, { x: 70, y: 101.28125 }, { x: 70, y: 124.90625 }])
+    expect(state.pathPoints(state.edges[2]!.path)).toEqual([{ x: 158, y: 77.65625 }, { x: 158, y: 101.28125 }, { x: 70, y: 101.28125 }, { x: 70, y: 124.90625 }])
     for (const { start, count } of ranges.filter(row => row.count !== 4)) expect(Array.from({ length: count }, (_, at) => state.geometry.points.active[start + at])).toEqual(Array.from({ length: count }, () => 0))
     expect(state.edges.map(edge => edge.path)).toEqual(ranges.map(row => row.path))
     expect(clipRouteShapes(state)).toEqual({ before: { portRate: 1, endpointApproaches: 0 }, after: { portRate: 1, endpointApproaches: 0 } })
-    expect(state.pathPoints(state.edges[0]!.path)).toEqual([{ x: 70, y: 77.65625 }, { x: 70, y: 101.28125 }, { x: 70, y: 125.65625 }])
+    expect(state.pathPoints(state.edges[0]!.path)).toEqual([{ x: 70, y: 76.90625 }, { x: 70, y: 101.28125 }, { x: 70, y: 124.90625 }])
     expect(state.edges.map((_, at) => state.hasConstructedBundle(at))).toEqual([true, true, true, true])
     expect(state.preContractMetrics).toEqual({ bends: 0, straight: 0 })
     state.rollback(frame)
@@ -521,6 +520,35 @@ test('official flowchart83 constructs the actual four-route bus and restores tri
     expect(state.edges.map((_, at) => state.hasConstructedBundle(at))).toEqual([false, false, false, false])
     expect(state.preContractMetrics).toEqual(beforeMetrics)
   })
+})
+
+// A bus's hubs seat each far node once, so their members into it share one
+// terminal. In risograph official flowchart.md#83's A and C differ in width:
+// B --> C took C's centre 0.016 px beside the end A --> C took under A, the
+// arrowheads could not share, B's half of the bus was refused, and A --> D's
+// trunk ran back along B --> C's own route. In chalkboard A's half is refused,
+// so B --> C keeps C's centre, where the route contracts seat A --> C too.
+test.each<[string, RenderOptions, boolean[]]>([
+  ['default', {}, [true, true, true, true]],
+  ['risograph', { style: ['risograph'] }, [true, true, true, true]],
+  ['chalkboard', { style: ['chalkboard'] }, [true, true, false, false]],
+])('official flowchart83 in %s: the bus members into one node share its terminal', async (_, options, bundled) => {
+  const { withRouteStageObserver } = await import('../basalt/graph/route/observation.ts')
+  const source = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#83')!.source
+  let seen: { bundled: boolean[]; ends: Point[]; centres: number[] } | undefined
+  withRouteStageObserver((pass, state) => {
+    if (pass !== 'bundleEdgePaths') return
+    const at = (from: string, to: string) => state.edges.findIndex(edge => edge.presentation.source === from && edge.presentation.target === to)
+    const order = [at('B', 'C'), at('B', 'D'), at('A', 'C'), at('A', 'D')]
+    const centre = (id: string) => { const box = state.box(state.nodes.find(node => state.placement.nodes[node.placed]!.id === id)!.box); return box.x + box.width / 2 }
+    seen = { bundled: order.map(edge => state.isBundled(edge)), ends: order.map(edge => state.pathPoints(state.edges[edge]!.path).at(-1)!), centres: [centre('C'), centre('A')] }
+  }, () => graphLayout(source, options))
+  expect(seen!.bundled).toEqual(bundled)
+  const [bc, bd, ac, ad] = seen!.ends
+  // Both halves bundled: one terminal per far node. Only B's: B --> C ends
+  // at C's own centre, not at the lane of A's refused trunk.
+  if (bundled[2]) expect([ac, ad]).toEqual([bc, bd])
+  else expect(bc!.x).toBe(seen!.centres[0]!)
 })
 
 test('actual endpoint-approach contributions follow path/body edits, invisible exclusion and lazy nested rollback', async () => {

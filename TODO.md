@@ -441,11 +441,10 @@ gone from code and current docs. Dated documents may keep old words.
   `pipelines.ts` only). Remove all of it when the gates stop using that
   checkout.
 
-  Two tests mark Basalt
-  defects the public render had already drawn at 5ba757a3d as `failing`:
+  One test marks a Basalt
+  defect the public render had already drawn at 5ba757a3d as `failing`:
   `property-edge-distinctness` (mermaid-ascii-56 LR and RL, strict
-  high-contrast: a caption 24.1px off its lane) and `flowchart-v11-shapes`
-  (a wide hub's first answer settles 5px clear of its own run). `layout-equivalence`, which compares
+  high-contrast: a caption 24.1px off its lane). `layout-equivalence`, which compares
   the public layout with a committed baseline, catches route-stage losses that
   G1a does not: with `alignRouteLayers` and `centerRoutePeers` removed, G1a
   passes and it fails.

@@ -694,16 +694,16 @@
   },
   "AP": {
     "title": "duplicate pair into a shared hub — nested, non-crossing lanes",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":249,"h":194}},
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":248,"h":182}},
     "nodes": [
-      {"id":"A","x":40,"y":52,"w":60,"h":37,"shape":"rectangle","label":"a"},
-      {"id":"B","x":40,"y":117,"w":60,"h":37,"shape":"rectangle","label":"b"},
-      {"id":"C","x":149,"y":85,"w":60,"h":37,"shape":"rectangle","label":"c"}
+      {"id":"A","x":52,"y":105,"w":60,"h":37,"shape":"rectangle","label":"a"},
+      {"id":"B","x":52,"y":40,"w":60,"h":37,"shape":"rectangle","label":"b"},
+      {"id":"C","x":148,"y":90,"w":60,"h":37,"shape":"rectangle","label":"c"}
     ],
     "edges": [
-      {"id":"A->C","from":"A","to":"C","path":[[100,64],[129,64],[129,90],[149,90]]},
-      {"id":"A->C#1","from":"A","to":"C","path":[[100,77],[116,77],[116,103],[149,103]]},
-      {"id":"B->C","from":"B","to":"C","path":[[100,136],[136,136],[136,117],[149,117]]}
+      {"id":"A->C","from":"A","to":"C","path":[[112,117],[136,117],[136,108],[148,108]]},
+      {"id":"A->C#1","from":"A","to":"C","path":[[112,130],[130,130],[130,121],[148,121]]},
+      {"id":"B->C","from":"B","to":"C","path":[[112,58],[128,58],[128,95],[148,95]]}
     ],
     "groups": []
   },

@@ -305,9 +305,29 @@ export function bundleGeometry<Node, Edge, Group>(access: BundleGeometryAccess<N
   }
   /** The hub's lane when the member's own face can take it, so a member
    * aligned with the hub joins the trunk straight; else the member's centre. */
-  const memberLane = (node: Node, hubLane: number, axis: 'x' | 'y'): number => {
+  const hubLaneInto = (node: Node, hubLane: number, axis: 'x' | 'y'): number => {
     const [lo, hi] = lanes(node)
     return hubLane >= lo && hubLane <= hi ? hubLane : access.shape(node)[axis] + (axis === 'x' ? access.shape(node).width : access.shape(node).height) / 2
+  }
+  /** A bus's hubs each seat their member into a far node by that rule; where
+   * two of those seats fall beside each other, every hub takes the one a hub
+   * runs straight into, so their ends share one terminal. A hub whose own
+   * members were refused draws no trunk and seats nothing. Official
+   * flowchart.md#83 in risograph: `A` and `C` differ in width, so `B --> C`
+   * took `C`'s centre 0.016 px beside the end `A --> C` took under `A`; no
+   * arrowhead may sit beside another, so `B`'s half of the bus was refused
+   * and `A --> D`'s trunk ran back along `B --> C`'s own route. */
+  const refused = new Set<Node>()
+  const memberLane = (node: Node, hubLane: number, hubs: readonly Node[], axis: 'x' | 'y'): number => {
+    const own = hubLaneInto(node, hubLane, axis)
+    let straight: number | undefined
+    for (const hub of hubs) {
+      if (refused.has(hub)) continue
+      const centre = access.shape(hub)[axis] + (axis === 'x' ? access.shape(hub).width : access.shape(hub).height) / 2
+      const seat = hubLaneInto(node, centre, axis)
+      if (seat === centre && Math.abs(seat - own) < MIN_ARRIVAL_SLOT_PITCH && (straight === undefined || seat < straight)) straight = seat
+    }
+    return straight ?? own
   }
   /** The outermost member, when its two ends share a lane across the flow
    * that lies beyond the hub's port on its own side: it can run straight on
@@ -559,7 +579,7 @@ export function bundleGeometry<Node, Edge, Group>(access: BundleGeometryAccess<N
 
         for (const { edge, node: target } of members) {
           const entryX = isLR ? access.shape(target).x : access.shape(target).x + access.shape(target).width
-          const entryY = memberLane(target, exitY, 'y')
+          const entryY = memberLane(target, exitY, hubs, 'y')
           candidates.set(edge, [
             { x: exitX, y: exitY },
             { x: junctionX, y: exitY },
@@ -579,7 +599,7 @@ export function bundleGeometry<Node, Edge, Group>(access: BundleGeometryAccess<N
         junctionY = adjustJunctionForGroups(junctionY, srcCX, srcCY, access, direction)
 
         for (const { edge, node: target } of members) {
-          const entryX = memberLane(target, exitX, 'x')
+          const entryX = memberLane(target, exitX, hubs, 'x')
           const entryY = isBT ? access.shape(target).y + access.shape(target).height : access.shape(target).y
           candidates.set(edge, [
             { x: exitX, y: exitY },
@@ -610,6 +630,7 @@ export function bundleGeometry<Node, Edge, Group>(access: BundleGeometryAccess<N
       }
       members = clear
     }
+    if (!forward.some(edge => processed.has(edge))) refused.add(source)
   }
 
   // --- Fan-in: group edges by shared target (skip already-bundled edges) ---
@@ -641,6 +662,7 @@ export function bundleGeometry<Node, Edge, Group>(access: BundleGeometryAccess<N
     if (forward.length >= 2) fanIns.set(targetId, forward)
   }
   const fanInBuses = buses(fanIns, 'target')
+  refused.clear()
 
   for (const [targetId, forward] of fanIns) {
     const target = nodeMap.get(targetId)!
@@ -669,7 +691,7 @@ export function bundleGeometry<Node, Edge, Group>(access: BundleGeometryAccess<N
 
         for (const { edge, node: src } of members) {
           const exitX = isLR ? access.shape(src).x + access.shape(src).width : access.shape(src).x
-          const exitY = memberLane(src, entryY, 'y')
+          const exitY = memberLane(src, entryY, hubs, 'y')
           candidates.set(edge, [
             { x: exitX, y: exitY },
             { x: junctionX, y: exitY },
@@ -689,7 +711,7 @@ export function bundleGeometry<Node, Edge, Group>(access: BundleGeometryAccess<N
         junctionY = adjustJunctionForGroups(junctionY, tgtCX, tgtCY, access, direction)
 
         for (const { edge, node: src } of members) {
-          const exitX = memberLane(src, entryX, 'x')
+          const exitX = memberLane(src, entryX, hubs, 'x')
           const exitY = isBT ? access.shape(src).y : access.shape(src).y + access.shape(src).height
           candidates.set(edge, [
             { x: exitX, y: exitY },
@@ -720,6 +742,7 @@ export function bundleGeometry<Node, Edge, Group>(access: BundleGeometryAccess<N
       }
       members = clear
     }
+    if (!forward.some(edge => processed.has(edge))) refused.add(target)
   }
 
   return processed
