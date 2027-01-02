@@ -312,6 +312,12 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
   const collect = (groups: readonly Group[]) => { for (const group of groups) { flatGroups.push(group); collect(access.children(group)) } }
   collect(access.groups)
   const inGroup = (node: Node) => flatGroups.some(at => { const group = access.group(at), n = shape(node); return n.x >= group.x - 0.5 && n.y >= group.y - 0.5 && n.x + n.width <= group.x + group.width + 0.5 && n.y + n.height <= group.y + group.height + 0.5 })
+  /** A slide to (nx, ny) carries the node into the frame of a group it was
+   *  clear of; a frame it already overlapped (its own) does not count. */
+  const entersFrame = (node: Node, nx: number, ny: number): boolean => flatGroups.some(at => {
+    const group = access.group(at), n = shape(node)
+    return overlaps(nx, ny, n.width, n.height, group.x, group.y, group.width, group.height) && !overlaps(n.x, n.y, n.width, n.height, group.x, group.y, group.width, group.height)
+  })
 
   const overlaps = (ax: number, ay: number, aw: number, ah: number,
     bx: number, by: number, bw: number, bh: number) =>
@@ -427,6 +433,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
     }
     const nx = isHorizontal ? shape(node).x : shape(node).x + delta
     const ny = isHorizontal ? shape(node).y + delta : shape(node).y
+    if (entersFrame(node, nx, ny)) return false
     for (const other of nodesNear(nx - MARGIN, ny - MARGIN, nx + shape(node).width + MARGIN, ny + shape(node).height + MARGIN)) {
       if (other === node) continue
       if (overlaps(nx - MARGIN, ny - MARGIN, shape(node).width + 2 * MARGIN, shape(node).height + 2 * MARGIN,
@@ -527,6 +534,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
   const hubMoveSafe = (node: Node, delta: number, incidentIds: ReadonlySet<string>): boolean => {
     const nx = isHorizontal ? shape(node).x : shape(node).x + delta
     const ny = isHorizontal ? shape(node).y + delta : shape(node).y
+    if (entersFrame(node, nx, ny)) return false
     for (const other of nodesNear(nx - MARGIN, ny - MARGIN, nx + shape(node).width + MARGIN, ny + shape(node).height + MARGIN)) {
       if (other === node) continue
       if (overlaps(nx - MARGIN, ny - MARGIN, shape(node).width + 2 * MARGIN, shape(node).height + 2 * MARGIN,
@@ -594,6 +602,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
     for (const node of chain) {
       const nx = isHorizontal ? shape(node).x : shape(node).x + delta
       const ny = isHorizontal ? shape(node).y + delta : shape(node).y
+      if (entersFrame(node, nx, ny)) return false
       for (const other of nodesNear(nx - MARGIN, ny - MARGIN, nx + shape(node).width + MARGIN, ny + shape(node).height + MARGIN)) {
         if (ids.has(id(other))) continue
         if (overlaps(nx - MARGIN, ny - MARGIN, shape(node).width + 2 * MARGIN, shape(node).height + 2 * MARGIN,
