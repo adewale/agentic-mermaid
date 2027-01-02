@@ -402,8 +402,9 @@ export function quoteGitGraphString(value: string): string {
     .replace(/style/g, 'sty\\le')
     .replace(/classDef/g, 'class\\Def')
   // Last, so nothing above escapes it: a control no escape spells, as the
-  // reference the reader reads back.
-  return `"${writeControlReferences(escaped)}"`
+  // reference the reader reads back. Mermaid's STRING holds a line or
+  // paragraph separator raw, and reads no reference, so it stays raw.
+  return `"${writeControlReferences(escaped, false)}"`
 }
 
 const quote = quoteGitGraphString

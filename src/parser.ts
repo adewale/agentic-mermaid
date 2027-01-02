@@ -1275,7 +1275,7 @@ function parseStateDiagram(lines: string[]): MermaidGraph {
     }
     const declaredId = matchStateDeclarationLine(line)
     if (declaredId !== null) {
-      if (!compositeStateIds.has(declaredId)) registerStateNode(graph, compositeStack, { id: declaredId, label: declaredId, shape: 'rounded' })
+      if (!compositeStateIds.has(declaredId)) registerStateNode(graph, compositeStack, { id: declaredId, label: stateName(declaredId), shape: 'rounded' })
       continue
     }
 

@@ -277,7 +277,7 @@ function genericQuoteEnd(line: string, start: number, limit: number): number | u
   return closingQuote(line, start, line[start - 1]!, limit)
 }
 
-function indexStatementBounds(line: string, textArrowLabelRanges: readonly FlowchartTextRange[], lexed: { flowchart: FlowchartScan } | { quoted: Uint8Array }): StatementBoundsIndex {
+function indexStatementBounds(line: string, textArrowLabelRanges: readonly FlowchartTextRange[], lexed: { flowchart: FlowchartScan } | { quoted: Uint8Array }, statementSemicolons?: StatementSemicolons): StatementBoundsIndex {
   const flowchart = 'flowchart' in lexed ? lexed.flowchart : undefined
   let prefixEnd = -1
   let inlineNamespace = false
@@ -293,6 +293,8 @@ function indexStatementBounds(line: string, textArrowLabelRanges: readonly Flowc
     prefixEnd = line.indexOf('}')
   }
   const separators: number[] = [prefixEnd]
+  // A family that says where its `;` ends a statement is read by its rule.
+  if (statementSemicolons) separators.push(...statementSemicolons(line).filter(index => index > prefixEnd))
   if (flowchart) separators.push(...flowchart.separators.filter(index => index > prefixEnd))
   let textArrowRangeIndex = 0
   const stack: string[] = []
@@ -300,7 +302,7 @@ function indexStatementBounds(line: string, textArrowLabelRanges: readonly Flowc
   // A reference is content (decision 110): the `;` that ends one separates
   // no statement.
   const referenceEnds = 'quoted' in lexed && line.includes('&') ? new Set(characterReferences(line).map(reference => reference.end - 1)) : undefined
-  for (let index = 0; 'quoted' in lexed && index < line.length; index++) {
+  for (let index = 0; 'quoted' in lexed && !statementSemicolons && index < line.length; index++) {
     const char = line[index]!
     if (lexed.quoted[index]) continue
     if (char === '|' && stack.length === 0) {
@@ -497,7 +499,14 @@ function mapStatementSpans(locations: Map<string, SourceLocation>, lineStarts: r
  * `readableCanonical`, the canonical text with accessibility directives
  * blanked as the builders read it, and on authored lines with
  * `preserved.accessibilityDirectives` blanked the same way. */
-export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, statementGroups?: StatementGroups, readableCanonical?: string): SourceMap {
+/** The offsets of the `;` that end a statement on a physical line, by a
+ * family's own rule (Gantt ends one only after task data or a directive's
+ * value; Ishikawa reads every `;` as text). */
+export type StatementSemicolons = (line: string) => readonly number[]
+
+/** `statementSemicolons`: where the family's `;` ends a statement; without
+ * it, any `;` outside brackets, quotes and references does. */
+export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, statementGroups?: StatementGroups, readableCanonical?: string, statementSemicolons?: StatementSemicolons): SourceMap {
   authoredSourceBySourceMap.set(sourceMap, authoredSource)
   const authored = authoredSourceMapSpans.get(sourceMap)
   const lineStarts = sourceLineStarts(authoredSource)
@@ -547,7 +556,7 @@ export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: stri
         }
       : {
           textArrowLabelRanges,
-          statementBounds: indexStatementBounds(line.text, textArrowLabelRanges, { quoted: quoted! }),
+          statementBounds: indexStatementBounds(line.text, textArrowLabelRanges, { quoted: quoted! }, statementSemicolons),
           enclosingDelimiters: indexEnclosingDelimiters(line.text, quoted!),
           quoteEnd: (start, limit) => genericQuoteEnd(line.text, start, limit),
         }

@@ -20,6 +20,9 @@ import type { ExtractedLabel, FamilyOperations, FamilySourceMapContext } from '.
 import { parseIshikawaBody, renderIshikawa, verifyIshikawa } from './ishikawa-body.ts'
 import { parseKanbanBody, renderKanban, verifyKanban } from './kanban-body.ts'
 import { parsePacketBody, renderPacket, verifyPacket } from './packet-body.ts'
+import { packetLabelText } from '../packet/parser.ts'
+import { decodeCharacterReferences } from '../shared/character-references.ts'
+import { displayText } from '../multiline-utils.ts'
 import { parseRequirementBody, renderRequirement, verifyRequirement } from './requirement-body.ts'
 import { recordAuthoredSourceMapSpans, recordSourceMapEnds } from './source-map-spans.ts'
 import { parseTreemapBody, renderTreemap, verifyTreemap } from './treemap-body.ts'
@@ -89,10 +92,11 @@ export function stableFamilyCount(body: StableBody): { nodes: number; edges: num
 export function stableFamilyFacts(body: StableBody): string[] {
   const facts: string[] = []
   const text = (value: unknown) => JSON.stringify(value)
-  if ('title' in body && body.title !== undefined) facts.push(`title ${text(body.title)}`)
+  // A Packet title and field label are stated as drawn, each reference read.
+  if ('title' in body && body.title !== undefined) facts.push(`title ${text(body.kind === 'packet' ? decodeCharacterReferences(body.title, true) : body.title)}`)
   switch (body.kind) {
     case 'packet':
-      body.fields.forEach((field, index) => facts.push(`field#${index} ${field.start}-${field.end} : ${text(field.label)}`))
+      body.fields.forEach((field, index) => facts.push(`field#${index} ${field.start}-${field.end} : ${text(displayText(packetLabelText(field.label)))}`))
       break
     case 'kanban':
       body.columns.forEach((column, index) => {

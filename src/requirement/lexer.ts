@@ -164,10 +164,15 @@ export function tokenize(src: string, onComment?: (start: number, end: number) =
       p = lineBreak(p)
       return true
     }
-    if (isWord(c)) {
+    // A character reference is content (owner decision 110): one held as a
+    // marker (`ﬂ¤41¶ß`, character-references.ts) may start unquoted text,
+    // as the character it names would; pinned Mermaid's lexer rejects it,
+    // and verify reports it (requirement_reference_start).
+    const reference = c === 0xfb02 && src.charCodeAt(p + 1) === 0xa4 && src.charCodeAt(p + 2) !== 0xb6
+    if (isWord(c) || reference) {
       let q = p + 1
-      while (q < n && isWord(src.charCodeAt(q))) q++
-      if (q - p <= LONGEST_KEYWORD) {
+      while (!reference && q < n && isWord(src.charCodeAt(q))) q++
+      if (!reference && q - p <= LONGEST_KEYWORD) {
         const keyword = KEYWORDS.get(src.slice(p, q).toLowerCase())
         if (keyword !== undefined) {
           if (keyword === T.STYLE || keyword === T.CLASSDEF || keyword === T.CLASS) {

@@ -1,5 +1,5 @@
 import { MIDLINE_ACCESSIBILITY_MESSAGE, midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
-import { characterReferences, decodeCharacterReferences, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
+import { characterReferences, decodeCharacterReferences, REFERENCE_OR_CODE_RE, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
 import { classInterfaceSide, createClassInterfaceAllocator } from '../class/interface-occurrences.ts'
 
 // ============================================================================
@@ -36,7 +36,7 @@ import { classInterfaceSide, createClassInterfaceAllocator } from '../class/inte
 import { appendClassName } from '../shared/graph-classes.ts'
 import type { ClassStatementNode } from '../class/parser.ts'
 import type { ClassMember } from '../class/types.ts'
-import { CLASS_LINK_TEXT_AFTER_QUOTE, classCommentRejections, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassDrawing, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, shownAuthoredRelationText, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
+import { CLASS_LINK_TEXT_AFTER_QUOTE, classCommentRejections, classNameSpellingProblem, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassDrawing, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, shownAuthoredRelationText, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
 import { classTextLabel, hasClassDirectionToken, memberToString, showClassText, writeClassText } from '../class/text.ts'
 import { toMermaidLines } from '../mermaid-source-wrapper.ts'
 import { parseAccessibilityDirective, scanAccessibilityDirectives, statementEndAt, withAccessibilityFields } from '../shared/accessibility-directives.ts'
@@ -167,6 +167,8 @@ export function parseClassBody(lines: string[], source?: string): ClassBody | nu
   // control reads as the reference it is written back as.
   const tree = readClassStatements(lines.map(line => writeControlReferences(line)))
   if (tree.diagnostics.length > 0) return null
+  // A name spelled two ways that read the same is refused by the drawing too.
+  if (classNameSpellingProblem(lines)) return null
   const body: ClassBody = { kind: 'class', classes: [], relations: [], notes: [] }
   let preservesStatements = false
   const classMap = new Map<string, ClassNode>()
@@ -713,8 +715,11 @@ function validateClassMembers(members: readonly string[]): MutationError | undef
     }
     // Mermaid's class database reads a member with a `)` after its first
     // character as a method and fails on one its method pattern cannot split.
-    const trimmed = decoded.trim()
-    if (!(trimmed.startsWith('<<') && trimmed.endsWith('>>')) && trimmed.indexOf(')') > 0 && !/([#+~-])?(.+)\((.*)\)([\s$*])?(.*)([$*])?/.test(decoded)) {
+    // A reference or entity code is one unit of text there, never a `)`
+    // (owner decision 110), so the test reads each as a letter.
+    const syntax = member.replace(REFERENCE_OR_CODE_RE, 'x')
+    const trimmed = syntax.trim()
+    if (!(trimmed.startsWith('<<') && trimmed.endsWith('>>')) && trimmed.indexOf(')') > 0 && !/([#+~-])?(.+)\((.*)\)([\s$*])?(.*)([$*])?/.test(syntax)) {
       return { code: 'INVALID_OP', message: `Class member ${JSON.stringify(member)} holds \`)\` without a method name and \`(\` before it, which Mermaid 12.2.0's class database fails on` }
     }
     // A brace keeps a member out of a class block, and Mermaid's inline
@@ -1269,6 +1274,13 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_direction_identity', line: header + 1 + node.source.line,
         message: 'A greedy Mermaid direction token consumes this identity even inside backticks. Our reading and source are retained; typed editing is unavailable.',
       })
+      // A bare name holding a character reference: ours reads the reference
+      // as one unit of the name; pinned Mermaid rejects it. The writer
+      // writes the name in backticks, which Mermaid reads.
+      if (identities.some(id => characterReferences(id).length > 0 && bareNameOccurs(node.text, id))) warnings.push({
+        code: 'UNSUPPORTED_SYNTAX', syntax: 'class_name_reference', line: header + 1 + node.source.line,
+        message: 'A class name holds a character reference outside backticks, which pinned Mermaid rejects. Ours reads the reference as part of the name; canonical output writes the name in backticks.',
+      })
       for (const id of identities) if (id.startsWith('"')) warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_id', line: header + 1 + node.source.line,
         message: `Class id ${JSON.stringify(id)} starts with a double quote, which pinned Mermaid treats as syntax even inside backticks. Its source and rendering are preserved, but typed editing is unavailable.`,
@@ -1639,4 +1651,10 @@ function writeClassLinkText(text: string): string {
 /** A member's source text as the drawing holds it: marked. */
 function shownMember(text: string): ClassMember | undefined {
   return parseClassMember(toCharacterReferenceMarkers(text))?.member
+}
+
+/** Whether `text` names `id` outside backticks. */
+function bareNameOccurs(text: string, id: string): boolean {
+  for (let at = text.indexOf(id); at >= 0; at = text.indexOf(id, at + 1)) if (text[at - 1] !== '`' || text[at + id.length] !== '`') return true
+  return false
 }

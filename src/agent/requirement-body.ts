@@ -1,7 +1,7 @@
 export { REQUIREMENT_OP_SCHEMAS, REQUIREMENT_OP_KINDS } from '../requirement/ops.ts'
-import { writeReferenceText } from '../shared/character-references.ts'
+import { characterReferenceAt, writeReferenceText } from '../shared/character-references.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
-import { parseRequirementDiagram, type RequirementStyleDirective } from '../requirement/parser.ts'
+import { contentTokens, parseRequirementDiagram, type RequirementStyleDirective } from '../requirement/parser.ts'
 import { RequirementType, Relationships, RiskLevel, VerifyType } from '../requirement/db.ts'
 import type { RequirementBody, RequirementMutationOp, Requirement, RequirementElement } from '../requirement/types.ts'
 import type { Accessibility, LayoutWarning, MutationError, Result, VerifyOptions } from './types.ts'
@@ -128,6 +128,15 @@ export function requirementUnsupportedSyntaxWarnings(source: string, authoredLin
     })
     const problem = requirementStyleProblem(body, styles)
     if (problem) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'requirement_style_token', message: problem })
+    // Unquoted text that starts with a character reference: ours reads it
+    // as the text it shows; pinned Mermaid's lexer rejects it.
+    const tokens = contentTokens(payload)
+    tokens.types.forEach((type, k) => {
+      const start = tokens.starts[k]!
+      if (type === T.unqString && characterReferenceAt(payload, start)) {
+        warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'requirement_reference_start', line: payload.slice(0, start).split(/\r\n?|\n/).length, message: 'Requirement unquoted text starts with a character reference, which pinned Mermaid rejects; canonical output quotes it.' })
+      }
+    })
     return warnings
   } catch {
     return []

@@ -379,9 +379,7 @@ gone from code and current docs. Dated documents may keep old words.
   shows `R&D`; Mermaid's pre-parser shows `R&&D`). The drawings of the
   families not named above still read the `'xml-entity'` decoded view
   (`cleanupMermaidSource`'s `text`), so a reference there can act as the
-  syntax it spells. A `#` a reference spells still begins an entity code in
-  a Class relation label, a Sequence message and a Journey task: each
-  refuses `x&#35;59;y`, whose meaning (`x#59;y`) is clear. Measured
+  syntax it spells. Measured
   before Kanban moved: 115 of 354 structural
   positions in the family examples (Architecture 28, Flowchart 17, State 17,
   Sequence 9, Sankey 9, Packet 8, Pie 7, Kanban 6, ZenUML 6, Swimlane 6,

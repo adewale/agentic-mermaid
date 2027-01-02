@@ -530,6 +530,30 @@ describe('built-in requirement', () => {
 // `__test_req__` and `*italicized text* **bold text**` literally. Requirement
 // names and field values display their markdown emphasis, in SVG layout and
 // terminal output; an underscore inside a word stays literal.
+// Unquoted text that starts with a character reference is read as the text
+// it shows, its leading space kept, and written quoted; Mermaid's lexer
+// rejects it, and verify reports it.
+test('requirement unquoted text may start with a character reference', async () => {
+  const source = 'requirementDiagram\n  requirement &#32;r {\n    id: &#32;1\n    text: &#32;x\n  }\n  element Caf&eacute; {\n    type: &amp;sim\n  }\n  Caf&eacute; - satisfies -> &#32;r'
+  const parsed = parse(source)
+  const body = parsed.ok ? asRequirement(parsed.value)?.body : undefined
+  if (!body) throw new Error(JSON.stringify(parsed))
+  expect(body.requirements.map(node => [node.name, node.requirementId, node.text])).toEqual([[' r', ' 1', ' x']])
+  expect(body.elements.map(node => [node.name, node.type])).toEqual([['Café', '&sim']])
+  expect(body.relations.map(relation => [relation.src, relation.dst])).toEqual([['Café', ' r']])
+  expect(renderMermaidASCII(source)).toContain('Text:  x')
+  expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX').map(warning => (warning as { line?: number }).line)).toEqual([2, 3, 4, 7, 9])
+  const written = serializeMermaid(parsed.ok ? parsed.value : (undefined as never))
+  const reread = parse(written)
+  expect(reread.ok && asRequirement(reread.value)?.body).toEqual(body)
+  const upstream = startUpstreamMermaid()
+  try {
+    expect(await upstream.publicAccepts(written)).toBe(true)
+  } finally {
+    upstream.close()
+  }
+})
+
 test('requirement names and fields display their markdown emphasis', () => {
   const source = 'requirementDiagram\n\nrequirement "__test_req__" {\n    id: 1\n    text: "*italicized text* **bold text**"\n    risk: high\n    verifymethod: test\n}\nelement test_entity {\n    type: simulation\n}\ntest_entity - satisfies -> "__test_req__"'
   const layout = layoutRequirementDiagram(readRequirementDiagram(source))

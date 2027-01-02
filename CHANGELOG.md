@@ -581,8 +581,8 @@ read **Breaking changes** before upgrading.
   the one reader and holds the text it shows: `note for A "Qcaf&eacute;Q"`
   was drawn `QcaféQ` but written `Qcaf&amp;eacute;Q`, and a note holding a
   control (`q&#27;z`) was written with a raw escape its render refused. A
-  note target holding a reference (`note for A&#66; "x"`) is refused, as a
-  relation end is, where it attached to class `AB`. verify compares the text
+  note target holding a reference (`note for A&#66; "x"`) names the class
+  `A&#66;` (below), where it attached to class `AB`. verify compares the text
   a Class label, member, relation label or cardinality and a Block label
   shows, not its spelling: `A --> B : uses &lt;T&gt;` reported
   `CONTENT_DROPPED_ON_ROUNDTRIP` for the writer's `&#60;T&#62;`, and every
@@ -773,6 +773,43 @@ read **Breaking changes** before upgrading.
   statement or label in the source map. The SVG `<title>` and `<desc>`
   are written by the drawn-text writer, which leaves `"` and `'` as they
   are.
+  A reference is one unit of a Class name (`A&amp;B --> C`,
+  `class Caf&eacute;`): the class is typed, shown `A&B`, editable, and
+  written in backticks, where every surface refused it. Its identity is its spelling, so `A&#66;` beside `AB` is a class
+  of its own; one name spelled by two references that read the same is
+  refused by every surface, and verify reports a bare one (`class_name_reference`), which Mermaid
+  rejects. A backtick name shows its reference read (`` `I&#65;` `` drew
+  `Iﬂ¤41¶ß`). Unquoted Requirement text may start with a reference
+  (`text: &#32;x` is ` x`, written `" x"`), where it was a lexical error;
+  verify reports it (`requirement_reference_start`). A line-break reference
+  in a statement read on the header line is its content
+  (`pie title R&#38;D&#10;x` is a title of two lines, as on a line of its
+  own), where admission refused it. Facts write a backslash as `\\`, so a
+  text `\n` (`q&#92;nr`, fact `q\\nr`) is told apart from a line break
+  (`q\nr`), and state a Pie title as drawn.
+  A declared State name shows its references read, as one named in a
+  transition does: `state A&amp;B`, a bare `A&amp;B` and the written form
+  of `note right of &#65;` drew `A&amp;B` and `&#65;`. An entity code is one
+  unit of a State name (`A#59;B` is the state `A;B`; it was split at its
+  `;`). Facts state accessibility text as the drawing reads it in every
+  family (Kanban, Treemap, Sankey, Block, Ishikawa, TreeView, Mindmap,
+  Timeline and Journey read `x&#35;59;y` twice, `x;y`; Architecture stated
+  it as written), Radar's drawing reads an entity code there as every
+  family does, and facts state Architecture and Packet text as drawn and
+  show a control as the drawing does (`?`), never raw. Writers write a line
+  or paragraph separator (`&#8232;`, `&#8233;`) as its reference or code,
+  which Mermaid reads as a line's end when raw (a GitGraph string keeps it
+  raw, as Mermaid's string holds it and reads no reference), and the
+  Sequence writer a
+  control in a block label (`loop a&#7;b`). The Mindmap writer keeps white
+  space beside a line break (`root["q &#13;z"]` lost its space), and a
+  default node whose text reads as an accessibility directive
+  (`&#32;accTitle: x`) stays as written rather than becoming the diagram's
+  title. Journey draws `&#10;`, `&NewLine;`, `&#9;` and `&Tab;` as a line
+  break and a space, where it refused them. Class `add_member` takes
+  `+wq&#41;z`, whose reference spells no `)`. Source-map spans of a Gantt
+  or Ishikawa statement run to its end: a `;` there is text (`section
+  qa#92;nbz` ended at `qa#92`).
 
 - **Drawing is faster.** Building and writing the drawn marks costs less:
   mark fields are set directly, identity attributes are read with fixed

@@ -8,14 +8,16 @@ import {
 } from '../shared/accessibility-directives.ts'
 import { joinQuotedTextLines, quotedTextEnds, stripTrailingComment, type QuotedTextRule } from '../shared/trailing-comment.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
-import { decodeCharacterReferences, projectCharacterReferenceMarkers, spellingMarkersInErrors, toCharacterReferenceMarkers } from '../shared/character-references.ts'
+import { projectCharacterReferenceMarkers, spellingMarkersInErrors, toCharacterReferenceMarkers } from '../shared/character-references.ts'
+import { readGrammarFieldText } from '../shared/grammar-text.ts'
 
 /** A text field as shown: its references (markers to the grammar) read
  * once, a line break one as a line break. */
 const shown = (text: string): string => projectCharacterReferenceMarkers(text, true)
 /** An accessibility value, read as written by the universal directive, as
- * it is shown: each reference read once by the one reader. */
-const accessibilityText = (text: string): string => decodeCharacterReferences(normalizeBrTags(text), true)
+ * it is shown: its references and entity codes read once, in one pass, as
+ * every family's accessibility text is (readGrammarFieldText). */
+const accessibilityText = (text: string): string => readGrammarFieldText(normalizeBrTags(text))
 
 // ============================================================================
 // Radar chart parser

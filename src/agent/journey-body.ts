@@ -45,7 +45,9 @@ function formatJourneyInline(value: string, lineBreaks: 'reference' | 'block' = 
 
 function serializeJourneyLabel(value: string, content?: LabelContent): string {
   const prepared = prepareDisplayText(resolveLabelContent(value, content))
-  const source = writeDisplayText(prepared, text => encodeMermaidEntities(text, ';&#:,%<*~').replace(/\\(?=n)/g, '#92;')
+  // A line or paragraph separator, which Mermaid reads as a line's end, is
+  // written as its code too.
+  const source = writeDisplayText(prepared, text => encodeMermaidEntities(text, ';&#:,%<*~\u2028\u2029').replace(/\\(?=n)/g, '#92;')
     .replace(/^\s+|\s+$/g, spaces => encodeMermaidEntities(spaces, spaces)))
   // A task label can otherwise be read as a title/section/accessibility line.
   return /^(?:journey|title|section|accTitle|accDescr)\b/i.test(source)

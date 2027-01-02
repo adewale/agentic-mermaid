@@ -365,3 +365,22 @@ test('a Pie reference is read once on every surface', () => {
   expect(renderMermaidASCII(title, { colorMode: 'none' })).toStartWith('R&D\nZ\n')
   expect(parseRegisteredMermaid(title).ok).toBe(true)
 })
+
+// A line-break reference in a title written on the header line is the
+// title's content, as on a line of its own: a title of two lines, drawn,
+// typed and written back alike.
+test('a Pie title on the header line reads a line-break reference as the title does', () => {
+  for (const [header, body] of [
+    ['pie title R&#38;D&#10;x\n  "a": 1', 'pie\n  title R&#38;D&#10;x\n  "a": 1'],
+    ['pie showData title Plans&#10;"a": 1', 'pie showData\n  title Plans&#10;"a": 1'],
+  ] as const) {
+    const parsed = parseRegisteredMermaid(header)
+    const reference = parseRegisteredMermaid(body)
+    if (!parsed.ok || !reference.ok) throw new Error('Expected both forms to parse')
+    expect(parsed.value.body).toEqual(reference.value.body)
+    expect(renderMermaidASCII(header)).toBe(renderMermaidASCII(body))
+    expect(renderMermaidSVG(header)).toBe(renderMermaidSVG(body))
+    expect(parseRegisteredMermaid(serializeMermaid(parsed.value)).ok && serializeMermaid(parsed.value)).toBe(serializeMermaid(reference.value))
+  }
+  expect(renderMermaidASCII('pie title R&#38;D&#10;x\n  "a": 1').split('\n').slice(0, 2).map(line => line.trim())).toEqual(['R&D', 'x'])
+})

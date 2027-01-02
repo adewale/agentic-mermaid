@@ -75,7 +75,7 @@ export function architectureSourceLines(source: Parameters<typeof authoredFamily
 /** Architecture text as shown: its `<br>` tags and `\n` escapes are line
  * breaks, and each reference is read once, as content, after them, so one
  * never spells a tag or an escape (`&#92;n` shows `\n`). */
-function readArchitectureText(text: string): string {
+export function readArchitectureText(text: string): string {
   if (!text.includes('&')) return normalizeBrTags(text)
   return projectCharacterReferenceMarkers(normalizeBrTags(markCharacterReferences(text).marked), true)
 }

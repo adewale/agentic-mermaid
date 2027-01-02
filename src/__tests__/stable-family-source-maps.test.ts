@@ -32,6 +32,13 @@ describe('stable-family authored declaration source maps', () => {
     ['requirementDiagram\n  requirement R&amp;D {\n    id: 1\n  }', 'labels', 'node:R&D', 'R&amp;D'],
     ['ishikawa-beta\n  R&amp;D\n    x&#59;y', 'nodes', 'effect', 'R&amp;D'],
     ['ishikawa-beta\n  R&amp;D\n    x&#59;y', 'labels', 'node:cause-1', 'x&#59;y'],
+    // Gantt and Ishikawa read a `;` as text, so none ends a statement: not
+    // one after a code a reference's `#` begins, nor an entity code's.
+    ['ishikawa-beta\n  P x&#35;59;y\n    qa#92;nbz', 'nodes', 'effect', 'P x&#35;59;y'],
+    ['ishikawa-beta\n  P x&#35;59;y\n    qa#92;nbz', 'labels', 'node:cause-1', 'qa#92;nbz'],
+    ['gantt\n  dateFormat YYYY-MM-DD\n  section x&#35;59;y\n  t1 :a1, 2024-01-01, 3d', 'labels', 'gantt:section-0:label', 'x&#35;59;y'],
+    ['gantt\n  dateFormat YYYY-MM-DD\n  section qa#92;nbz\n  t1;u :a1, 2024-01-01, 3d', 'groups', 'section-0', 'section qa#92;nbz'],
+    ['gantt\n  dateFormat YYYY-MM-DD\n  section qa#92;nbz\n  t1;u :a1, 2024-01-01, 3d', 'nodes', 'a1', 't1;u :a1, 2024-01-01, 3d'],
   ] as const)('%j maps %s %s to the reference whole', (source, category, key, expected) => {
     expect(span(source, parsed(source), category, key)).toBe(expected)
   })

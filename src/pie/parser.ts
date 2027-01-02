@@ -227,7 +227,7 @@ function collapsePieEscapedNewlines(text: string): string {
   return visible.join(' ')
 }
 
-function projectPieTitleDisplay(authoredTitle: string): string {
+export function projectPieTitleDisplay(authoredTitle: string): string {
   // The title source text stays available to the agent and serializer
   // unchanged; the renderer-facing title reads its references once, as its
   // labels do. Authored markup-like text is literal in Pie too; do not apply

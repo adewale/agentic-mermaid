@@ -52,6 +52,7 @@ import { isSequenceCommentLine, scanSequenceStatementLines, splitSequenceStateme
 import { appendOpaqueSegment, coalesceOpaqueSegments } from './opaque-segments.ts'
 import { writeMermaidComment } from '../shared/trailing-comment.ts'
 import { readSequenceText, readTypedSequenceText, writeSequenceText, writeSequenceControlledText } from '../sequence/text.ts'
+import { writeControlReferences } from '../shared/character-references.ts'
 import type { LabelContent } from '../shared/display-text.ts'
 import { readMetadataBlock } from '../shared/metadata-yaml.ts'
 import { sequenceRectColor } from '../sequence/colors.ts'
@@ -818,10 +819,12 @@ export function renderSequence(body: SequenceBody): string {
   return lines.join('\n') + '\n'
 }
 
-/** Preserved lines as written, a comment kept from reading as a directive. */
+/** Preserved lines as written, a comment kept from reading as a directive.
+ * The lines are read with their references decoded, so a control one
+ * spelled is written back as its reference, as typed text is. */
 function preservedSource(lines: readonly string[]): string[] {
   assertParticipantDeclarations(readSequenceStatements(lines))
-  return lines.map(line => isSequenceCommentLine(line) ? writeMermaidComment(line) : line)
+  return lines.map(line => writeControlReferences(isSequenceCommentLine(line) ? writeMermaidComment(line) : line))
 }
 
 function actorIdError(id: string, context: 'declaration' | 'sender' | 'receiver'): MutationError | undefined {
@@ -926,7 +929,7 @@ export function sequenceNoteContexts(body: SequenceBody): SequenceNoteContext[] 
 function renderFragment(fragment: SequenceFragment, indent = '  ', nested = false): string[] {
   if (fragment.rawLines) {
     assertParticipantDeclarations(readSequenceStatements(fragment.rawLines))
-    return [...fragment.rawLines]
+    return fragment.rawLines.map(line => writeControlReferences(line))
   }
   const body = nested ? `${indent}  ` : indent
   const prefix = `${indent}${fragment.fragmentKind} `

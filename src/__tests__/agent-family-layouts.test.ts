@@ -11,7 +11,7 @@
 // ============================================================================
 
 import { describe, expect, it, spyOn } from 'bun:test'
-import { decodeXML } from 'entities'
+import { decodeHTML, decodeXML } from 'entities'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
@@ -620,7 +620,6 @@ describe('a layout call parses its source only to read it', () => {
     ['xychart-beta&#32;horizontal\n  bar [1, 2]', '&#32;', 1],
     ['xychart-beta horizontal&#32;\n  bar [1, 2]', '&#32;', 1],
     ['cynefin-beta&#32;complex\n  "Explore"', '&#32;', 1],
-    ['pie title Plans&#10;  "Free" : 60', '&#10;', 1],
     ['sequenceDiagram&#8232;A->>B: hi', '&#8232;', 1],
     ['&#101;rDiagram A ||--o{ B : r', '&#101;', 1],
     ['&#106;ourney section Work\nShip: 5: Me', '&#106;', 1],
@@ -835,13 +834,125 @@ describe('a layout call parses its source only to read it', () => {
     }
   })
 
-  // A class name is never spelled by references: a relation end or a note
-  // target holding one names no class, and the diagram is refused.
+  // A reference is one unit of a class name, whose identity is its spelling
+  // (as a backtick name's is in Mermaid) and which shows it read: `A&#66;`
+  // is a class of its own, shown `AB`, beside the class `AB`. Every surface
+  // names the same classes, the writer writes the name in backticks, and
+  // verify reports the bare form, which Mermaid rejects.
   it.each([
-    'classDiagram\n  class A\n  class AB\n  note for A&#66; "x"',
-    'classDiagram\n  class AB\n  A&#66; --> C',
-  ])('%j names no class', source => {
+    ['classDiagram\n  class A\n  class AB\n  note for A&#66; "x"', ['A', 'AB', 'A&#66;']],
+    ['classDiagram\n  class AB\n  A&#66; --> C', ['AB', 'A&#66;', 'C']],
+    ['classDiagram\n  A&amp;B --> C : x&#38;y\n  class Caf&eacute;\n  Caf&eacute; : +int x', ['A&amp;B', 'C', 'Caf&eacute;']],
+  ] as const)('%j holds a reference in a class name', (source, ids) => {
+    const parsed = parseMermaid(source)
+    if (!parsed.ok || parsed.value.body.kind !== 'class') throw new Error('Expected a typed Class body')
+    expect(parsed.value.body.classes.map(node => node.id)).toEqual([...ids])
+    const layout = layoutMermaid(parsed.value)
+    expect(layout.nodes.map(node => node.id).sort()).toEqual([...ids].sort())
+    expect(layout.nodes.map(node => node.label).sort()).toEqual(ids.map(id => decodeHTML(id)).sort())
+    const written = serializeMermaid(parsed.value)
+    const reread = parseMermaid(written)
+    if (!reread.ok) throw new Error(JSON.stringify(reread.error))
+    expect(reread.value.body).toEqual(parsed.value.body)
+    expect(verifyMermaid(source).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'class_name_reference' }))
+    expect(verifyMermaid(written).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX')).toEqual([])
+    const edited = applyOps({ source, ops: [{ kind: 'add_class', id: 'N' }] })
+    if (!edited.ok) throw new Error(JSON.stringify(edited.error))
+    expect(parseMermaid(edited.source).ok && (parseMermaid(edited.source) as any).value.body.classes.map((node: any) => node.id)).toEqual([...ids, 'N'])
+  })
+
+  // Two spellings of one class name read the same, which the drawing cannot
+  // tell apart: every surface refuses the diagram.
+  it('a class name spelled by two different references is refused by every surface', () => {
+    const source = 'classDiagram\n  `A&amp;B` --> C\n  `A&#38;B` --> C'
+    const parsed = parseMermaid(source)
+    expect(parsed.ok && parsed.value.body.kind).toBe('opaque')
     expect(failure(() => renderMermaidSVGWithReceipt(source))).not.toBe('drawn')
+    expect(failure(() => renderMermaidASCIIWithReceipt(source))).not.toBe('drawn')
+  })
+
+  // A State name shows its references and entity codes read, wherever it
+  // is declared or named, and an entity code is one unit of it: the
+  // drawing's label is the name the facts state, before and after writing.
+  it.each([
+    ['stateDiagram-v2\n  state A&amp;B\n  A&amp;B --> C', { 'A&amp;B': 'A&B', C: 'C' }],
+    ['stateDiagram-v2\n  A&#59;B\n  C&eacute;\n  D&lt;', { 'A&#59;B': 'A;B', 'C&eacute;': 'Cé', 'D&lt;': 'D<' }],
+    ['stateDiagram-v2\n  note right of &#65; : x', { '&#65;': 'A' }],
+    ['stateDiagram-v2\n  A#59;B --> C#amp;D\n  state E#59;F {\n    x\n  }', { 'A#59;B': 'A;B', 'C#amp;D': 'C&D', 'E#59;F': 'E;F', x: 'x' }],
+  ] as const)('%j draws each State name as the facts state it', (source, shown) => {
+    const parsed = parseMermaid(source)
+    if (!parsed.ok || parsed.value.body.kind !== 'state') throw new Error('Expected a typed State body')
+    const facts = describeMermaidFacts(parsed.value)
+    for (const [id, name] of Object.entries(shown)) if (id !== name) expect(facts).toContain(`state ${id} : ${name}`)
+    const reread = parseMermaid(serializeMermaid(parsed.value))
+    if (!reread.ok) throw new Error(JSON.stringify(reread.error))
+    for (const drawn of [parsed.value, reread.value]) {
+      const layout = layoutMermaid(drawn)
+      const labels = Object.fromEntries([...layout.nodes, ...layout.groups].filter(item => item.id in shown).map(item => [item.id, item.label]))
+      expect(labels).toEqual(shown)
+    }
+  })
+
+  // Writers write a control, and a line or paragraph separator (which
+  // Mermaid reads as a line's end), as its reference or code, never raw: a
+  // Sequence block label as a message, and a separator in every family but
+  // GitGraph, whose STRING holds one raw and reads no reference.
+  it.each([
+    'sequenceDiagram\n  loop a&#7;b\n    A->>B: x\n  end\n  alt p&#7;q\n    A->>B: y\n  else r&#27;s\n    A->>B: z\n  end\n  box Aqua b&#7;x\n    participant C\n  end',
+    ...[
+      'sequenceDiagram\n  A->>B: qVz\n  loop lVm\n    A->>B: x\n  end', 'classDiagram\n  A --> B : qVz\n  note for A "nVo"',
+      'mindmap\n  root["qVz"]\n    c("cVd")', 'journey\n  title tVu\n  section sVt\n    qVz: 5: Me', 'timeline\n  title tVu\n  2020 : qVz',
+      'gantt\n  dateFormat YYYY-MM-DD\n  section s\n    qVz :a, 2024-01-01, 1d',
+      'xychart-beta\n  title "tVu"\n  x-axis ["qVz", b]\n  bar [1, 2]', 'kanban\n  Todo\n    a[qVz]', 'treemap-beta\n  "qVz": 1', 'ishikawa-beta\n  qVz\n    cVd',
+    ].flatMap(form => [form.replaceAll('V', '&#8232;'), form.replaceAll('V', '&#8233;')]),
+  ])('%j is written without a raw control or separator', source => {
+    const parsed = parseMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    const written = serializeMermaid(parsed.value)
+    expect(written).not.toMatch(/[\x01-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029]/)
+    const reread = parseMermaid(written)
+    expect(reread.ok && reread.value.body).toEqual(parsed.value.body)
+  })
+
+  // A reference in a Class member is text, never the `)` it spells, which
+  // Mermaid's class database would split as a method.
+  it('add_member takes a member whose reference spells a parenthesis', () => {
+    const edited = applyOps({ source: 'classDiagram\n  class A', ops: [{ kind: 'add_member', class: 'A', text: '+wq&#41;z' }] })
+    if (!edited.ok) throw new Error(JSON.stringify(edited.error))
+    const reread = parseMermaid(edited.source)
+    expect(reread.ok && reread.value.body.kind === 'class' && reread.value.body.classes[0]!.members).toEqual(['+wq&#41;z'])
+    expect(applyOps({ source: 'classDiagram\n  class A', ops: [{ kind: 'add_member', class: 'A', text: '+wq)z' }] }).ok).toBe(false)
+  })
+
+  // Mindmap text is written as it reads back: white space beside a line
+  // break as its reference, and a default node whose text reads as an
+  // accessibility directive kept as written, never turned into one.
+  it.each([
+    ['mindmap\n  root["q &#13;z"]', 'q \nz'],
+    ['mindmap\n  root("a &#10; b&#10;c")', 'a \n b\nc'],
+    ['mindmap\n  root\n    &#32;accTitle: x', 'accTitle: x'],
+    ['mindmap\n  root\n    accDescr&#58; x', 'accDescr: x'],
+  ] as const)('%j is written as it reads back', (source, label) => {
+    const parsed = parseMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    const written = serializeMermaid(parsed.value)
+    const reread = parseMermaid(written)
+    if (!reread.ok) throw new Error(JSON.stringify(reread.error))
+    if (parsed.value.body.kind === 'mindmap') expect(reread.value.body).toEqual(parsed.value.body)
+    expect(reread.value.meta.accessibility).toEqual({})
+    for (const drawn of [parsed.value, reread.value]) expect(layoutMermaid(drawn).nodes.map(node => node.label)).toContain(label)
+  })
+
+  // A line break or a tab a reference spells in Journey text is drawn as
+  // every family draws it: a line break and a space.
+  it('Journey draws a line-break or tab reference', () => {
+    const source = 'journey\n  title A&NewLine;B\n  section s&#10;t\n    t&#10;u&Tab;v: 5: Me'
+    const parsed = parseMermaid(source)
+    if (!parsed.ok || parsed.value.body.kind !== 'journey') throw new Error(JSON.stringify(parsed))
+    expect([parsed.value.body.title, parsed.value.body.sections[0]!.label, parsed.value.body.sections[0]!.tasks[0]!.text]).toEqual(['A\nB', 's\nt', 't\nu v'])
+    expect(renderMermaidASCIIWithReceipt(source).text).toContain('u v')
+    const reread = parseMermaid(serializeMermaid(parsed.value))
+    expect(reread.ok && reread.value.body).toEqual(parsed.value.body)
   })
 })
 
@@ -1021,6 +1132,10 @@ describe('written source reads back to the same body', () => {
     ['treeView control references', 'treeView-beta\n  a&#7;b', body => body],
     ['mindmap control references', 'mindmap\n  root((r&#7;s))\n    a[a&#7;b]', body => body],
     ['ishikawa control and edge references', 'ishikawa-beta\n  &#32;E\n    a&#7;b\n    x&#32;', body => body],
+    // A `#` a reference spells begins no entity code: `x&#35;59&#59;y` is
+    // `x#59;y`. (In `x&#35;59;y` the second `;` is written raw, which ends
+    // these statements, as in `x;y`.)
+    ...(['classDiagram\n  A --> B : V', 'sequenceDiagram\n  A->>B: V', 'journey\n  section s\n    V: 5: Me'].map(form => [`reference beside a code: ${form.split('\n')[0]}`, form.replace('V', 'x&#35;59&#59;y'), (body: any) => JSON.parse(JSON.stringify(body, (key, value) => key === 'labelContent' || key === 'textContent' ? undefined : value))] as [string, string, (body: any) => unknown])),
     // An unbracketed Mindmap node holding a reference is the node its
     // reading names, and its written token names it again.
     ['mindmap unbracketed references', 'mindmap\n  root\n    q&comma;z\n    Caf&eacute;\n    &copy; 2026\n    a&amp;b\n    c&#44;d', body => body],
@@ -1175,19 +1290,45 @@ describe('written source reads back to the same body', () => {
   // written; the drawing reads a label the same whether or not another line
   // needs the decoded reading.
   // Facts state the accessibility text the drawing's <title> and <desc>
-  // show: each reference and entity code read once, a spelled backslash kept.
+  // show: each reference and entity code read once. A fact writes a line
+  // break as `\n` and a backslash as `\\`, so a text `\n` is told apart.
   it.each([
-    ['flowchart LR\n  accTitle: a#35;b &amp; c&#92;n\n  accDescr: d&#10;e\n  A', 'a#b & c\\n', 'd\\ne'],
+    ['flowchart LR\n  accTitle: a#35;b &amp; c&#92;n\n  accDescr: d&#10;e\n  A', 'a#b & c\\n', 'd\ne'],
     ['stateDiagram-v2\n  accTitle: q x#59;y caf&eacute;\n  A', 'q x;y café', undefined],
     ['pie\n  accTitle: x&#35;59;y\n  "a": 1', 'x#59;y', undefined],
+    // Families whose reader holds the text read, and Radar, which read its
+    // entity codes in neither: facts read no reference twice.
+    ...[
+      'kanban\n  T\n  a[x]', 'treemap-beta\n  T\n  "a": 1', 'sankey-beta\n  T\n  a,b,1', 'block-beta\n  T\n  a',
+      'ishikawa-beta\n  T\n  P\n    c', 'treeView-beta\n  T\n  a', 'mindmap\n  T\n  root', 'timeline\n  T\n  2020 : x',
+      'journey\n  T\n  section s\n    t: 5: Me', 'architecture-beta\n  T\n  service a(server)[A]', 'radar-beta\n  T\n  axis a, b, c\n  curve c{1,2,3}',
+    ].map(form => [form.replace('T', 'accTitle: x&#35;59;y caf&eacute; q#59;r\n  accDescr: d&amp;e'), 'x#59;y café q;r', 'd&e'] as const),
   ] as const)('facts read accessibility text as drawn: %s', (source, title, descr) => {
     const parsed = parseMermaid(source)
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    const fact = (text: string) => text.replace(/\\/g, '\\\\').replace(/\n/g, '\\n')
     const facts = describeMermaidFacts(parsed.value)
-    expect(facts).toContain(`accessibility title ${title}`)
-    if (descr) expect(facts).toContain(`accessibility descr ${descr}`)
+    expect(facts).toContain(`accessibility title ${fact(title)}`)
+    if (descr) expect(facts).toContain(`accessibility descr ${fact(descr)}`)
     const svg = renderMermaidSVGWithReceipt(source).svg
     expect(decodeXML(svg.match(/<title[^>]*>([^<]*)<\/title>/)![1]!)).toBe(title)
+    if (descr) expect(decodeXML(svg.match(/<desc[^>]*>([^<]*)<\/desc>/)![1]!)).toBe(descr)
+  })
+
+  // A fact tells a line break from a text `\n`, and a Pie title is stated
+  // as drawn.
+  it.each([
+    ['stateDiagram-v2\n  A --> B : x&#92;ny\n  B --> C : p&#10;q', ['edge A -> B : x\\\\ny', 'edge B -> C : p\\nq']],
+    ['pie title R&#38;D&#10;x\n  "a": 1', ['title R&D\\nx']],
+    // Architecture and Packet text is stated as drawn, each reference read.
+    ['architecture-beta\n  title R&amp;D\n  group g(cloud)[G&amp;H]\n  service a(server)[A&#35;59;c] in g\n  service b(disk)[B]\n  a:R -[e&amp;f]- L:b', ['title R&D', 'group g : G&H', 'service a : A#59;c', 'edge a:R -- b:L : e&f']],
+    ['packet-beta\n  title P&amp;Q\n  0-7: "a&amp;b&#10;c"', ['title "P&Q"', 'field#0 0-7 : "a&b\\nc"']],
+    // A control shows as the drawing shows it, never raw.
+    ['erDiagram\n  accTitle: t&#7;u\n  accDescr: d&#7;e\n  A ||--o{ B : "r&#7;s"', ['accessibility title t?u', 'accessibility descr d?e', 'relation A one-only -- zero-or-many B : r?s']],
+  ] as const)('facts tell a line break from a text backslash: %j', (source, expected) => {
+    const parsed = parseMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(describeMermaidFacts(parsed.value)).toEqual(expect.arrayContaining([...expected]))
   })
 
   it('a State label is read once, as written', () => {

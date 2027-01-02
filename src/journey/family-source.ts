@@ -12,6 +12,11 @@ export function journeyGrammarText(authored: string): string {
     // The one decoder (characterReferenceAt) reads an HTML name too
     // (`&eacute;`); text that names no character stays as written.
     const decoded = doubled === undefined ? characterReferenceAt(reference, 0)?.value ?? reference : `&${doubled}`
+    // A line break or a tab a reference spells is drawn as every family
+    // draws it: a line break (the break Journey text reads, `<br>`) and a
+    // space. Any other control is refused, as before.
+    if (/^(?:\r\n|[\r\n])$/.test(decoded)) return '<br>'
+    if (decoded === '\t') return '#32;'
     if (TERMINAL_CONTROL_RE.test(decoded)) throw syntaxError({
       what: 'Journey text entity projects a terminal control character',
       expectedForm: 'an entity that displays printable text',

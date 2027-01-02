@@ -309,7 +309,9 @@ describe('normalizeMermaidSource', () => {
     ['quadrantChart;&#32;A: [0.3, 0.4]', '&#32;', 1],
     ['kanban&NewLine;a', '&NewLine;', 1],
     ['xychart-beta horizontal&#x20;\nbar [1]', '&#x20;', 1],
-    ['pie title Plans&#10;"a": 1', '&#10;', 1],
+    // A line break after the declaration is content of the statement the
+    // family reads on the header line: here, the title.
+    ['pie title Plans&#10;"a": 1', null, 0],
     ['gitGraph&#x0000000020;commit', '&#x0000000020;', 1],
     ['pie title x&#59;y\n"a": 1', null, 0],
     ['journey title Day&#32;one\nsection W', null, 0],

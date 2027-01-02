@@ -44,6 +44,7 @@ import { ok, err } from './types.ts'
 import { JsonConfigAdmissionError, snapshotJsonConfigAdmission, thrownReason } from '../shared/json-config-admission.ts'
 import { isBuiltinFamilyId, type FamilyDescriptor } from './family-registry.ts'
 import { attachSourceMapSpans, recordSourceCleanup, type StatementGroups } from './source-map-spans.ts'
+import { ganttStatementSemicolons } from '../gantt/parser.ts'
 
 // Re-exports for callers/tests that used the previous in-tree parser homes.
 export { parseSequenceBody } from './sequence-body.ts'
@@ -271,7 +272,7 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   )
   const tracedSourceMap = (map: SourceMap, statementGroups?: StatementGroups): SourceMap => {
     if (authoredEnvelope.cleanup) recordSourceCleanup(map, authoredEnvelope.cleanup)
-    return attachSourceMapSpans(map, canonicalSource, source, documentSpans, statementGroups, sourceMapCanonicalSource === canonicalSource ? undefined : sourceMapCanonicalSource)
+    return attachSourceMapSpans(map, canonicalSource, source, documentSpans, statementGroups, sourceMapCanonicalSource === canonicalSource ? undefined : sourceMapCanonicalSource, capturedFamily?.id === 'gantt' ? ganttStatementSemicolons : capturedFamily?.id === 'ishikawa' ? () => [] : undefined)
   }
   // Opaque and extension bodies own the exact authored bytes AFTER the leading
   // wrapper. The wrapper is retained separately in meta.wrapperSource, so

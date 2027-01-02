@@ -27,6 +27,11 @@ import { resolveLabelContent, type LabelContent } from '../shared/display-text.t
 import type { ArchitectureBody, ClassBody, ErBody, GanttBody, GitGraphBody, JourneyBody, MindmapBody, PieBody, QuadrantBody, SequenceBody, SequenceMessage, SequenceMessageArrow, StateBody, TimelineBody, XyChartBody } from './types.ts'
 import { err, ok, type ParsedDiagram, type ParseError, type Result } from './types.ts'
 import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
+import { projectPieTitleDisplay } from '../pie/parser.ts'
+import { readArchitectureText } from '../architecture/parser.ts'
+import { sanitizeTextControls } from '../shared/text-controls.ts'
+import { normalizeMermaidSource } from '../mermaid-source.ts'
+import { serializeMermaid } from './serialize.ts'
 
 export type MermaidFact = string
 
@@ -62,9 +67,7 @@ export interface CheckMermaidResult {
 export function describeMermaidFacts(d: ParsedDiagram): string[] {
   const out: string[] = []
   add(out, `family ${d.kind}`)
-  // The meta keeps the authored spelling; facts state the text the drawing
-  // shows (its <title> and <desc>), each reference read once.
-  const accessibility = readAuthoredGrammarAccessibility(d.meta.accessibility)
+  const accessibility = drawnAccessibility(d)
   if (accessibility.title) add(out, `accessibility title ${clean(accessibility.title)}`)
   if (accessibility.descr) add(out, `accessibility descr ${clean(accessibility.descr)}`)
 
@@ -636,16 +639,15 @@ function factsJourney(out: string[], body: JourneyBody): void {
 }
 
 function factsArchitecture(out: string[], body: ArchitectureBody): void {
-  if (body.title) add(out, `title ${clean(body.title)}`)
-  if (body.accessibilityTitle) add(out, `accessibility title ${clean(body.accessibilityTitle)}`)
-  if (body.accessibilityDescription) add(out, `accessibility description ${clean(body.accessibilityDescription)}`)
+  // Text is stated as drawn, each reference read once (readArchitectureText).
+  if (body.title) add(out, `title ${clean(readArchitectureText(body.title))}`)
   for (const g of body.groups) {
-    add(out, `group ${clean(g.id)} : ${clean(g.label || g.id)}`)
+    add(out, `group ${clean(g.id)} : ${clean(g.label ? readArchitectureText(g.label) : g.id)}`)
     if (g.icon) add(out, `group ${clean(g.id)} icon ${clean(g.icon)}`)
     if (g.parentId) add(out, `group ${clean(g.id)} parent ${clean(g.parentId)}`)
   }
   for (const s of body.services) {
-    add(out, `service ${clean(s.id)} : ${clean(s.label || s.id)}`)
+    add(out, `service ${clean(s.id)} : ${clean(s.label ? readArchitectureText(s.label) : s.id)}`)
     if (s.icon) add(out, `service ${clean(s.id)} icon ${clean(s.icon)}`)
     if (s.iconText !== undefined) add(out, `service ${clean(s.id)} icon text ${clean(s.iconText)}`)
     if (s.parentId) add(out, `service ${clean(s.id)} parent ${clean(s.parentId)}`)
@@ -659,8 +661,8 @@ function factsArchitecture(out: string[], body: ArchitectureBody): void {
     const target = `${clean(e.target.id)}${e.target.boundary === 'group' ? '{group}' : ''}:${e.target.side}`
     const arrow = directionArrow(arrowheadDirection(e.hasArrowStart, e.hasArrowEnd))
     const base = `edge ${source} ${arrow} ${target}`
-    add(out, e.label ? `${base} : ${clean(e.label)}` : base)
-    add(out, `edge#${i} ${source} ${arrow} ${target}${e.label ? ` : ${clean(e.label)}` : ''}`)
+    add(out, e.label ? `${base} : ${clean(readArchitectureText(e.label))}` : base)
+    add(out, `edge#${i} ${source} ${arrow} ${target}${e.label ? ` : ${clean(readArchitectureText(e.label))}` : ''}`)
   })
 }
 
@@ -680,7 +682,8 @@ function factsXyChart(out: string[], body: XyChartBody): void {
 }
 
 function factsPie(out: string[], body: PieBody): void {
-  if (body.title) add(out, `title ${clean(dequote(body.title))}`)
+  // The title as drawn; a slice label is its identity, keyed as written.
+  if (body.title) add(out, `title ${clean(projectPieTitleDisplay(dequote(body.title)))}`)
   if (body.showData) add(out, 'showData true')
   body.slices.forEach((s, i) => {
     add(out, `slice ${clean(dequote(s.label))} = ${num(s.value)}`)
@@ -760,13 +763,33 @@ function add(out: string[], fact: string): void {
   out.push(fact.replace(/\s+$/g, ''))
 }
 
+/** A fact's text on one line: a line break shows as `\n` and a tab as `\t`,
+ * and a backslash the text holds as `\\`, so a text `\n` (`&#92;n`) is
+ * told apart from a line break. Any other control shows as the drawing
+ * shows it (sanitizeTextControls), never raw. */
 function clean(value: unknown): string {
-  return String(value ?? '')
+  return sanitizeTextControls(String(value ?? '')
     .trim()
+    .replace(/\\/g, '\\\\')
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .replace(/\n/g, '\\n')
-    .replace(/\t/g, '\\t')
+    .replace(/\t/g, '\\t'))
+}
+
+/** The accessibility text the drawing shows (its <title> and <desc>): the
+ * written source's, read as the drawing reads it, each reference once. The
+ * meta holds the authored spelling in some families and the text read in
+ * others, so it is not read again here. */
+function drawnAccessibility(d: ParsedDiagram): { title?: string; descr?: string } {
+  if (d.meta.accessibility.title === undefined && d.meta.accessibility.descr === undefined) return {}
+  let written: string
+  try {
+    written = serializeMermaid(d)
+  } catch {
+    return readAuthoredGrammarAccessibility(d.meta.accessibility)
+  }
+  return normalizeMermaidSource(written, {}, 'render').accessibility
 }
 
 function dequote(value: string): string {

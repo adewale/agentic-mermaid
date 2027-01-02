@@ -179,6 +179,21 @@ function ganttSemicolonEnd(line: string): number {
   return comment >= 0 && semicolon > colon + comment ? -1 : semicolon
 }
 
+/** The offsets on a physical line of each `;` that ends a Gantt statement,
+ * as the reader splits the line (a section or title keeps its `;`). */
+export function ganttStatementSemicolons(line: string): number[] {
+  const ends: number[] = []
+  let rest = line, offset = 0
+  for (;;) {
+    const semicolon = ganttSemicolonEnd(rest.trim())
+    if (semicolon < 0) return ends
+    const end = rest.length - rest.trimStart().length + semicolon
+    ends.push(offset + end)
+    offset += end + 1
+    rest = rest.slice(end + 1)
+  }
+}
+
 /** A click's link target, read once, for the drawing, the actions sidecar,
  * verify and the writer: a double-quoted string read as Mermaid reads it (no
  * escapes: it ends at the next `"`), a single-quoted one, or else the first

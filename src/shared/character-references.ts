@@ -375,13 +375,16 @@ export function readReferencesAndCodes(text: string, readCode: (code: string, of
 }
 
 // The characters no writer may emit unless the source held them raw: every
-// C0 control but tab, line feed and carriage return, DEL, and C1.
-const WRITTEN_CONTROL_RE = /[\x01-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g
+// C0 control but tab, line feed and carriage return, DEL, C1, and the line
+// and paragraph separators, which Mermaid's lexers read as a line's end.
+const WRITTEN_CONTROL_RE = /[\x01-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029]/g
 
-/** A writer's last step: each control a value holds, written as the numeric
- * reference its reader reads back. A character no reference spells came
+/** A writer's last step: each control or line separator a value holds,
+ * written as the numeric reference its reader reads back. A character no reference spells came
  * from the source raw, and stays: NUL (`&#0;` reads as U+FFFD) and a C1
- * control HTML reads otherwise (`&#128;` as `€`). */
-export function writeControlReferences(text: string): string {
-  return text.replace(WRITTEN_CONTROL_RE, character => C1_REPLACEMENTS.has(character.charCodeAt(0)) ? character : `&#${character.charCodeAt(0)};`)
+ * control HTML reads otherwise (`&#128;` as `€`). A field whose grammar
+ * reads a raw separator as text (a GitGraph STRING) passes `separators`
+ * false and keeps it raw. */
+export function writeControlReferences(text: string, separators = true): string {
+  return text.replace(WRITTEN_CONTROL_RE, character => C1_REPLACEMENTS.has(character.charCodeAt(0)) || (!separators && character > '\x9f') ? character : `&#${character.charCodeAt(0)};`)
 }

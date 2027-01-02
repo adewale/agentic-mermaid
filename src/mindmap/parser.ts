@@ -415,7 +415,16 @@ function writeMindmapText(value: string, mode: 'bare' | 'quoted' | 'unquoted' | 
     // they are written as references (writeTextSyntaxReferences), and each
     // line break as the reader's one spelling of it.
     // A control is written as its reference.
-    let written = part.split('\n').map(line => writeControlReferences(writeTextSyntaxReferences(encodeMermaidEntities(line, reserved), false))).join(mode === 'markdown' ? '\n' : '<br/>')
+    const lines = part.split('\n')
+    const spell = (run: string) => [...run].map(character => `&#${character.codePointAt(0)!};`).join('')
+    let written = lines.map((line, index) => {
+      let encoded = writeControlReferences(writeTextSyntaxReferences(encodeMermaidEntities(line, reserved), false))
+      // Only the white space beside a `<br/>` the writer puts in: the
+      // reader trims it there.
+      if (mode !== 'markdown' && index < lines.length - 1) encoded = encoded.replace(/[^\S\r\n]+$/, spell)
+      if (mode !== 'markdown' && index > 0) encoded = encoded.replace(/^[^\S\r\n]+/, spell)
+      return encoded
+    }).join(mode === 'markdown' ? '\n' : '<br/>')
     if (mode === 'bare' && /^mindmap\b/i.test(written)) written = `#${written.codePointAt(0)!};${written.slice(1)}`
     return written
   }
@@ -452,6 +461,9 @@ function writeMindmapNode(node: MindmapNode): string {
 export function mindmapSerializationProblem(diagram: MindmapDiagram, authoredSource?: string): string | undefined {
   const visit = (node: MindmapNode): string | undefined => {
     if (node.shape === 'default' && (writeMindmapNode(node) !== node.label.replace(/\n/g, '<br/>') || cleanLabel(node.label).label !== node.label)) return `Mindmap default node "${node.id}" needs text escapes that would change its identity; choose a bordered shape with an explicit identity before editing this text`
+    // The written node reads back as the same node: a default node's text
+    // that reads as an accessibility directive (`accTitle: x`) would not.
+    if (node.shape === 'default' && ACCESSIBILITY_LINE.test(writeMindmapNode(node))) return `Mindmap default node "${node.id}" would be written as an accessibility directive; choose a bordered shape with an explicit identity before editing this text`
     const authored = mindmapAuthoredId(node)
     const anonymous = node.shape !== 'default' && authored === plainLabel(node.label)
     if ((!anonymous && authored.includes('%%{')) || [node.icon, node.className].some(value => value?.includes('%%{'))) {

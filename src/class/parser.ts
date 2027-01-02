@@ -94,7 +94,11 @@ function scanInlineNamespaceStatement(line: string): ClassStatementFragment[] {
 // Shared class declaration grammar. The structured serializer emits bracket
 // labels, so the renderer and agent parser must resolve them to the same
 // logical ID instead of treating `A["Label"]` as an identifier.
-const CLASS_ID_SOURCE = '`[^`]+`|[\\w$\\p{L}\\p{N}\\p{M}]+(?:[.-][\\w$\\p{L}\\p{N}\\p{M}]+)*'
+// A character reference is one unit of a bare name (owner decision 110), as
+// the marker the drawing holds it in is: `A&amp;B` is a name, whose `;` ends
+// nothing. Pinned Mermaid rejects it; verify reports it (class_name_reference).
+const CLASS_NAME_UNIT = '(?:[\\w$\\p{L}\\p{N}\\p{M}]|&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);|\u{FB02}\u00A4[0-9a-f.]*\u00B6\u00DF)'
+const CLASS_ID_SOURCE = `\`[^\`]+\`|${CLASS_NAME_UNIT}+(?:[.-]${CLASS_NAME_UNIT}+)*`
 const CLASS_DECLARATION_RE = new RegExp(`^class\\s+(${CLASS_ID_SOURCE})(?:\\s*~([^~]+)~)?(?:\\s*\\[\\s*"([^"]*)"\\s*\\])?(?:\\s+as\\s+"([^"]+)")?(?:\\s+~([^~]+)~)?(?:\\s*:::([\\w-]+))?\\s*(\\{\\s*\\}|\\{)?\\s*$`, 'u')
 const CLASS_REFERENCE_RE = new RegExp(`^(${CLASS_ID_SOURCE})(?:~([^~]+)~)?$`, 'u')
 
@@ -1011,7 +1015,67 @@ export function parseClassDrawing(source: { readonly familyLines: string[]; read
 export function readClassDrawingLines(lines: readonly string[]): ClassDiagram {
   // A raw control reads as its reference, as the typed body reads it
   // (writeControlReferences, the writers' one rule), and is shown once.
-  return spellingMarkersInErrors(() => readMarkedClassDiagram(lines.map(line => toCharacterReferenceMarkers(writeControlReferences(line)))))
+  const authored = lines.map(line => writeControlReferences(line))
+  return spellingMarkersInErrors(() => readMarkedClassDiagram(authored.map(toCharacterReferenceMarkers), classNameSpeller(authored)))
+}
+
+/** The class names the authored lines spell, each as written: a name holding
+ * a reference is the identity its spelling names (as in pinned Mermaid,
+ * where a backtick name is its spelling), shown read. The drawing holds the
+ * reference as a marker while it reads the grammar; this gives it back the
+ * spelling the typed body holds. A name spelled two ways that read the same
+ * (`A&amp;B` and `A&#38;B`) is two classes the drawing cannot tell apart,
+ * and is refused by both readers (classNameSpellingProblem). */
+function classNameSpeller(authored: readonly string[]): (marked: string) => string {
+  if (!authored.some(line => line.includes('&'))) return marked => marked
+  const spellings = new Map<string, Set<string>>()
+  for (const id of authoredClassNames(authored)) {
+    if (!id.includes('&')) continue
+    const marked = toCharacterReferenceMarkers(id)
+    if (marked === id) continue
+    const held = spellings.get(marked) ?? new Set()
+    spellings.set(marked, held.add(id))
+  }
+  return marked => {
+    const held = spellings.get(marked)
+    if (!held) return marked
+    if (held.size > 1) throw syntaxError({ what: `Class names ${[...held].map(id => `"${id}"`).join(' and ')} are spelled with different references for the same text`, expectedForm: 'one spelling for each class name', example: 'class `A&amp;B`' })
+    return [...held][0]!
+  }
+}
+
+/** The class names the authored lines' statements name, as written. */
+function authoredClassNames(authored: readonly string[]): string[] {
+  const familyLines = scanAccessibilityDirectives(authored as string[], classDirectiveEnds(authored as string[])).familyLines
+  const tree = readClassStatements(familyLines.flatMap(expandInlineNamespaceStatement), undefined, false)
+  const names: string[] = []
+  const visit = (nodes: readonly ClassStatementNode[]): void => {
+    for (const node of nodes) {
+      const value = node.value
+      if (value.kind === 'class') names.push(value.declaration.id)
+      else if (value.kind === 'member' || value.kind === 'note') { if (value.reference) names.push(value.reference.id) }
+      else if (value.kind === 'annotation') names.push(value.annotation.id)
+      else if (value.kind === 'interaction') names.push(value.interaction.id)
+      else if (value.kind === 'relationship') names.push(value.relationship.from, value.relationship.to)
+      else if (value.kind === 'assignment' || value.kind === 'style') names.push(...value.references.map(reference => reference.id))
+      if (node.children) visit(node.children)
+    }
+  }
+  visit(tree.statements)
+  return names
+}
+
+/** Why the typed body cannot hold these lines' class names: a name spelled
+ * two ways that the drawing reads as one (classNameSpeller). */
+export function classNameSpellingProblem(authored: readonly string[]): string | undefined {
+  if (!authored.some(line => line.includes('&'))) return undefined
+  try {
+    const spell = classNameSpeller(authored.map(line => writeControlReferences(line)))
+    for (const id of authoredClassNames(authored)) spell(toCharacterReferenceMarkers(id))
+    return undefined
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
 }
 
 /** A marked value shown, where a line break reads as a space. */
@@ -1059,7 +1123,7 @@ export function shownClassMembers<T extends ClassDiagram>(diagram: T): T {
 
 /** The drawing's grammar, over lines that hold each reference as a marker.
  * Each text field is shown once, where this reads it. */
-function readMarkedClassDiagram(lines: string[]): ClassDiagram {
+function readMarkedClassDiagram(lines: string[], spell: (marked: string) => string): ClassDiagram {
   const accessibility = scanAccessibilityDirectives(lines, classDirectiveEnds(lines))
   requireClosedAccessibility(accessibility)
   const familyLines = accessibility.familyLines
@@ -1156,7 +1220,7 @@ function readMarkedClassDiagram(lines: string[]): ClassDiagram {
           break
         case 'class': {
           const declaration = value.declaration
-          const cls = ensureClass(classMap, declaration.id, declaration.generic)
+          const cls = ensureClass(classMap, spell(declaration.id), declaration.generic)
           if (declaration.label !== undefined) {
             delete cls.labelContent
             Object.assign(cls, classTextLabel(declaration.label, true, true, true))
@@ -1172,7 +1236,7 @@ function readMarkedClassDiagram(lines: string[]): ClassDiagram {
           break
         }
         case 'member': {
-          const cls = value.reference ? ensureClass(classMap, value.reference.id, value.reference.generic) : owner!
+          const cls = value.reference ? ensureClass(classMap, spell(value.reference.id), value.reference.generic) : owner!
           addMember(cls, value.text)
           break
         }
@@ -1181,7 +1245,7 @@ function readMarkedClassDiagram(lines: string[]): ClassDiagram {
           if (parserObservationActive('class')) observeParserMutation('class', 'set-annotation', { id: owner!.id, annotation: owner!.annotation })
           break
         case 'annotation': {
-          const annotation = value.annotation
+          const annotation = { ...value.annotation, id: spell(value.annotation.id) }
           if (annotation.placement === 'separate' && !classMap.has(annotation.id)) {
             throw syntaxError({ what: `Annotation targets undeclared class "${annotation.id}"`, expectedForm: 'declare the class before a separate annotation', example: `class ${annotation.id}\n<<${annotation.annotation}>> ${annotation.id}` })
           }
@@ -1197,7 +1261,7 @@ function readMarkedClassDiagram(lines: string[]): ClassDiagram {
           break
         }
         case 'interaction': {
-          const cls = ensureClass(classMap, value.interaction.id, value.interaction.generic)
+          const cls = ensureClass(classMap, spell(value.interaction.id), value.interaction.generic)
           cls.href = value.interaction.href
           if (value.interaction.tooltip !== undefined) cls.tooltip = value.interaction.tooltip
           if (parserObservationActive('class')) observeParserMutation('class', 'set-interaction', { id: cls.id, href: cls.href, tooltip: cls.tooltip })
@@ -1205,10 +1269,10 @@ function readMarkedClassDiagram(lines: string[]): ClassDiagram {
           break
         }
         case 'note':
-          if (value.reference) ensureClass(classMap, value.reference.id, value.reference.generic)
+          if (value.reference) ensureClass(classMap, spell(value.reference.id), value.reference.generic)
           {
             const { label: text, labelContent: textContent } = classTextLabel(value.text, true, true, true)
-            diagram.notes.push({ text, ...(textContent ? { textContent } : {}), ...(value.reference ? { for: value.reference.id } : {}) })
+            diagram.notes.push({ text, ...(textContent ? { textContent } : {}), ...(value.reference ? { for: spell(value.reference.id) } : {}) })
           }
           if (parserObservationActive('class')) observeParserMutation('class', 'add-note', diagram.notes.at(-1))
           break
@@ -1222,7 +1286,7 @@ function readMarkedClassDiagram(lines: string[]): ClassDiagram {
           break
         case 'relationship': {
           const { fromGeneric, toGeneric, ...read } = value.relationship
-          const relationship: ClassRelationship = { ...read }
+          const relationship: ClassRelationship = { ...read, from: spell(read.from), to: spell(read.to) }
           for (const [field, content] of [['label', 'labelContent'], ['fromCardinality', 'fromCardinalityContent'], ['toCardinality', 'toCardinalityContent']] as const) {
             if (read[field] === undefined) continue
             const text = shownRelationText(read[field], read[content])
@@ -1233,7 +1297,7 @@ function readMarkedClassDiagram(lines: string[]): ClassDiagram {
           const side = classInterfaceSide(relationship)
           if (side) {
             const generic = side === 'from' ? fromGeneric : toGeneric
-            const label = relationship[side] + (generic ? `~${generic}~` : '')
+            const label = classNameShown(relationship[side]) + (generic ? `~${generic}~` : '')
             const id = allocateInterface()
             const opposite = side === 'from' ? 'to' : 'from'
             ensureClass(classMap, relationship[opposite], opposite === 'from' ? fromGeneric : toGeneric)
@@ -1261,12 +1325,12 @@ function readMarkedClassDiagram(lines: string[]): ClassDiagram {
             // A cssClass styles a class declared elsewhere, before or after
             // it, and declares none.
             if (value.kind === 'assignment' && value.form.startsWith('cssClass')) {
-              const existing = classMap.get(reference.id)
+              const existing = classMap.get(spell(reference.id))
               if (existing) existing.className = appendClassName(existing.className, value.name)
-              else laterCssClasses.push({ id: reference.id, name: value.name })
+              else laterCssClasses.push({ id: spell(reference.id), name: value.name })
               continue
             }
-            const cls = ensureClass(classMap, reference.id, reference.generic)
+            const cls = ensureClass(classMap, spell(reference.id), reference.generic)
             if (value.kind === 'assignment') cls.className = appendClassName(cls.className, value.name)
             else cls.inlineStyle = mergeStyleProps(cls.inlineStyle, shownProps(value.props))
             if (parserObservationActive('class')) observeParserMutation('class', value.kind === 'assignment' ? 'assign-class' : 'set-style', cls)
@@ -1299,16 +1363,22 @@ function shownProps<T extends Record<string, string>>(props: T): T {
 
 /** Ensure a class exists in the map, creating a default if needed; the
  * drawing's reading, so its generic is shown. */
+/** A class name as the drawing shows it: its spelling, or the marker the
+ * drawing holds a reference in, with each reference read once. */
+function classNameShown(id: string): string {
+  return projectCharacterReferenceMarkers(toCharacterReferenceMarkers(id))
+}
+
 function ensureClass(classMap: Map<string, ClassNode>, id: string, read?: string): ClassNode {
   const generic = read === undefined ? undefined : shown(read)
   let cls = classMap.get(id)
   if (!cls) {
-    cls = { id, label: generic ? `${id}<${generic}>` : id, generic, attributes: [], methods: [] }
+    cls = { id, label: generic ? `${classNameShown(id)}<${generic}>` : classNameShown(id), generic, attributes: [], methods: [] }
     classMap.set(id, cls)
     if (parserObservationActive('class')) observeParserMutation('class', 'add-class', cls)
   } else if (generic && !cls.generic) {
     cls.generic = generic
-    if (cls.label === id) cls.label = `${id}<${generic}>`
+    if (cls.label === classNameShown(id)) cls.label = `${classNameShown(id)}<${generic}>`
     if (parserObservationActive('class')) observeParserMutation('class', 'set-generic', cls)
   }
   return cls

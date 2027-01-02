@@ -39,10 +39,9 @@ function headerDeclaration(line: string, claims: (headerLine: string) => boolean
  * content, never syntax, so one in the header declaration (the family keyword
  * and its options, up to `;`, a comment or the statement a family reads on
  * the line: `&#10;kanban`, `&#106;ourney`, `erDiagram&#32;A`,
- * `xychart-beta horizontal&#32;`), spelling the separator after it
- * (`erDiagram &#10;A`, `kanban;&#32;a`) or a line break on the header line
- * is refused, before any surface reads a family. Any other reference is the
- * family grammar's to read. */
+ * `xychart-beta horizontal&#32;`) or spelling the separator after it
+ * (`erDiagram &#10;A`, `kanban;&#32;a`) is refused, before any surface reads
+ * a family. Any other reference is the family grammar's to read. */
 export function assertHeaderWithoutReference(text: string, claims: (headerLine: string) => boolean): void {
   if (!text.includes('&')) return
   const header = mermaidHeaderLine(text)
@@ -61,18 +60,14 @@ export function assertHeaderWithoutReference(text: string, claims: (headerLine: 
     const found = reference(index)
     if (found) refuse(found)
   }
-  let index = declaration.length
-  for (; index < line.length; index++) {
+  for (let index = declaration.length; index < line.length; index++) {
     const found = reference(index)
     if (found && /^[\s;]+$/.test(found.value)) refuse(found)
     if (found || !/[\s;]/.test(line[index]!)) break
   }
-  // The line break that ends the header line is syntax too (`pie title
-  // Plans&#10;"a": 1`).
-  for (; index < line.length; index++) {
-    const found = reference(index)
-    if (found && /[\r\n\u2028\u2029]/.test(found.value)) refuse(found)
-  }
+  // After that, a line-break reference is content of the statement the
+  // family reads on the header line (`pie title Plans&#10;2026` is a title
+  // of two lines), as the same statement on a line of its own reads it.
 }
 
 /** Admission of the header's words (owner decision 111). Every surface
