@@ -108,9 +108,11 @@ describe('#959 multi-input rendering', () => {
     const b = tmp('flowchart LR\n X --> Y')
     const bad = tmp('not a diagram')
     const { code, out } = capture(() => runCli(['render', a, b, bad, '--format', 'ascii']))
-    // Any input that fails makes the exit non-zero; the others still render.
+    // Any input that fails makes the exit non-zero and the answer not ok;
+    // the others still render.
     expect(code).toBe(2)
     const payload = JSON.parse(out)
+    expect(payload.ok).toBe(false)
     expect(payload.files.length).toBe(3)
     expect(payload.files[0].ok).toBe(true)
     expect(payload.files[1].ok).toBe(true)

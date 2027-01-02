@@ -315,8 +315,8 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
         }
       }
     })
-    process.stdout.write(JSON.stringify({ ok: true, files: results }) + '\n')
     const failed = results.flatMap(result => result.ok ? [] : [result.error?.code])
+    process.stdout.write(JSON.stringify({ ok: failed.length === 0, files: results }) + '\n')
     return failed.length === 0 ? EXIT_OK : failed.every(code => code === 'INTERNAL_ERROR') ? EXIT_INTERNAL : EXIT_ARG_ERROR
   }
 
