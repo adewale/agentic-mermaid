@@ -42,7 +42,7 @@ if (process.argv.includes(SOURCE_TOOL_CHILD_ARG) && process.send) {
   await import('../src/mcp/source-supervisor.ts')
 } else try {
   const entry = await import('../src/cli/run-entrypoint.ts')
-  const code = await entry.runAmCli(process.argv.slice(2)); if (code !== 0) process.exit(code)
+  const code = await entry.runAmCli(process.argv.slice(2)); process.exitCode = code
 } catch (error) {
   process.stderr.write(`agentic-mermaid: ${dependencyStartupMessage(error)}\n`)
   process.exit(1)
