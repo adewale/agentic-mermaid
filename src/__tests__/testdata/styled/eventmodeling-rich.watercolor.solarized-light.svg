@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="2258.35214844" height="910.2" viewBox="0 0 2258.35214844 910.2" style="--bg:#fdf6e3;--fg:#657b83;--line:#93a1a1;--accent:#268bd2;--muted:#93a1a1;--surface:#ead9b9;--border:#5a564e;--font:Caveat;background:#fdf6e3" class="am-10boh621g8cgh2">
+<svg xmlns="http://www.w3.org/2000/svg" width="2258.35214844" height="910.2" viewBox="0 0 2258.35214844 910.2" style="--bg:#fdf6e3;--fg:#657b83;--line:#93a1a1;--accent:#268bd2;--muted:#93a1a1;--surface:#ead9b9;--border:#5a564e;--font:Caveat;background:#fdf6e3" class="am-19ie5s205q0hbz">
 <style>
-  svg.am-10boh621g8cgh2 { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
-  svg.am-10boh621g8cgh2 {
+  svg.am-19ie5s205q0hbz { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
+  svg.am-19ie5s205q0hbz {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #657b83;
     --_text-sec:      #93a1a1;
@@ -19,7 +19,7 @@
 </style>
 <rect width="2258.35214844" height="910.2" fill="#fdf6e3" data-backdrop="page" />
 <defs>  <marker id="eventmodeling-arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
-    <polygon points="0 0, 8 4, 0 8" fill="#839193" />
+    <polygon points="0 0, 8 4, 0 8" fill="#268bd2" />
   </marker></defs>
 <text paint-order="stroke" stroke="#fdf6e3" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="1129.17607422" y="35.7" class="diagram-title" text-anchor="middle" font-size="18" font-weight="600" fill="#52636a" data-id="diagram-title" data-role="title" data-prepared-text="true" dy="6.3" textLength="184.3505859375" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Cart information flow</text>
 <g data-id="lane:0" data-role="group">

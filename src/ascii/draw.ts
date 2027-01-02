@@ -1064,16 +1064,22 @@ interface GraphLabel {
   owner: TerminalOwner
   rows: Array<{ x: number; y: number; text: MeasuredTerminalText }>
   color?: string
+  /** A hidden line's caption: no route ink to sit on or beside, so it keeps
+   * the place its layout gave it, or the nearest free one not touching the
+   * link's markers. */
+  hidden?: true
 }
 
 /** Keep measured authored text separate from route ink until placement. */
 function planArrowLabel(graph: AsciiGraph, edge: AsciiEdge): GraphLabel | undefined {
-  if (!edge.text.length || edge.style === 'invisible') return undefined
+  // A hidden link keeps its caption, as the SVG draws it (graphEdgeInk).
+  if (!edge.text.length) return undefined
+  const hidden = edge.style === 'invisible' || edge.markersOnly ? { hidden: true as const } : {}
   if (edge.cellRoute) {
     const origin = edge.cellRoute.label
     if (!origin) return undefined
     const color = safeCssColor(edge.inlineStyle?.color ?? edge.inlineStyle?.stroke)
-    return { owner: terminalEdgeOwner(graph, edge), rows: splitLines(edge.text).map((text, index) => ({ x: origin.x, y: origin.y + index, text: measuredText(text) })), ...(color ? { color } : {}) }
+    return { owner: terminalEdgeOwner(graph, edge), rows: splitLines(edge.text).map((text, index) => ({ x: origin.x, y: origin.y + index, text: measuredText(text) })), ...(color ? { color } : {}), ...hidden }
   }
   const start = edge.fromSubgraph
     ? getSubgraphAttachmentPoint(graph, edge.fromSubgraph, edge.from, edge.startDir)
@@ -1103,7 +1109,7 @@ function planArrowLabel(graph: AsciiGraph, edge: AsciiEdge): GraphLabel | undefi
   const isLeftwardEdge = edge.path.length >= 2
     && edge.path[edge.path.length - 1]!.x < edge.path[0]!.x
   const color = safeCssColor(edge.inlineStyle?.color ?? edge.inlineStyle?.stroke)
-  return { owner: terminalEdgeOwner(graph, edge), rows: textOnLine(drawingLine, edge.text, isUpwardEdge, isLeftwardEdge), ...(color ? { color } : {}) }
+  return { owner: terminalEdgeOwner(graph, edge), rows: textOnLine(drawingLine, edge.text, isUpwardEdge, isLeftwardEdge), ...(color ? { color } : {}), ...hidden }
 }
 
 /**
@@ -2119,7 +2125,9 @@ function feasibleLabel(document: Canvas, label: GraphLabel, route: readonly Draw
         if (document.cell(nx!, ny!)?.owners.some(owns)) touchesRoute = true
       }
     }
-    return touchesRoute
+    // A hidden line's caption stands clear of the markers it still draws:
+    // text against a lone marker would read as the route reaching it.
+    return label.hidden ? !touchesRoute : touchesRoute
   }
   // Text over its own route sits on a straight run of it: what it covers is
   // all along its rows, or one column down through it, never a turn or a jog.
@@ -2267,7 +2275,7 @@ function retainedRouteConflicts(graph: AsciiGraph, overlapping: ReadonlySet<Asci
   const cards = graph.nodes.filter(node => node.drawing && node.drawingCoord).map(node => ({ ...node.drawingCoord!, width: node.drawing!.width, height: node.drawing!.height }))
   for (const [id, ports] of edgeRegionPorts(projected)) {
     const edge = edges.get(id)
-    if (!edge || edge.cellAllocation || edge.style === 'invisible' || overlapping.has(edge)) continue
+    if (!edge || edge.cellAllocation || edge.style === 'invisible' || edge.markersOnly || overlapping.has(edge)) continue
     const start = ports?.find(port => port.end === 'start'), end = ports?.find(port => port.end === 'end')
     if (!start?.side || !end?.side) { conflicts.add(edge); continue }
     const [sx, sy, sourceOut, sourceContact] = normals[start.side], [tx, ty, , targetContact] = normals[end.side]
@@ -2429,9 +2437,8 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
         if (bundle.type === 'fan-out' && edge.hasArrowEnd) add(3, drawBundledEdgeArrowhead(graph, edge), owner, 'arrow')
       } else {
         const [path, start, endHead, startHead, corners] = drawArrow(graph, edge, protectedCells)
-        add(0, path, owner, 'line'); add(1, corners, owner, 'corner')
-        add(3, endHead, owner, 'arrow'); add(4, start, owner, 'junction')
-        add(5, startHead, owner, 'arrow')
+        if (!edge.markersOnly) { add(0, path, owner, 'line'); add(1, corners, owner, 'corner'); add(4, start, owner, 'junction') }
+        add(3, endHead, owner, 'arrow'); add(5, startHead, owner, 'arrow')
       }
     }
   }
@@ -2441,8 +2448,8 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
     const members = trunks.get(edge.sharedTrunk) ?? []; members.push(edge); trunks.set(edge.sharedTrunk, members)
   }
   for (const junction of graph.trunkJunctions) {
-    // Members share one style; an invisible trunk has no junction to draw.
-    const members = (trunks.get(junction.trunk) ?? []).filter(edge => edge.style !== 'invisible')
+    // Members share one style; a trunk that draws no line has no junction.
+    const members = (trunks.get(junction.trunk) ?? []).filter(edge => edge.style !== 'invisible' && !edge.markersOnly)
     // The junction has an arm toward each neighbour its members' paths reach
     // it from or leave it for, and no other.
     const arms = members.reduce((mask, edge) => mask | junctionArms(edge.path, junction), 0)

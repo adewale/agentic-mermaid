@@ -14,6 +14,7 @@ import { countPointPairCrossings } from '../../shared/edge-crossing-pair.ts'
 import { bendCount, CLEARANCE, RECT_LIKE, terminalHookLength } from '../route-geometry.ts'
 import { measurePairContact, ROUTE_CONTACT_RADIUS } from '../../shared/edge-crossings.ts'
 import { hookedElbow } from './shared.ts'
+import { graphEdgeStrokeWidth } from '../../shared/edge-ink.ts'
 import { type PortLaneRead, type PortLaneAccess } from './port-access.ts'
 
 /** Keeps a member's end off the corners of its face. */
@@ -47,14 +48,16 @@ function findGroupsContainingPoint<Group>(x: number, y: number, groups: readonly
   return result
 }
 
-function numericWidth(authored: string | undefined, fallback: number): number | undefined {
-  if (authored !== undefined && !/^\s*[+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:px)?\s*$/i.test(authored)) return undefined
-  const n = authored === undefined ? fallback : Number.parseFloat(authored)
+/** A stroke width as SVG writes it, or undefined when it is not a plain
+ * non-negative length. */
+function numericWidth(width: string): number | undefined {
+  if (!/^\s*[+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:px)?\s*$/i.test(width)) return undefined
+  const n = Number.parseFloat(width)
   return Number.isFinite(n) && n >= 0 ? Number(formatSvgNumber(n)) : undefined
 }
 
 function shapeSupport(node: ShapeRoutingInput, style: ResolvedRenderStyle, bounds: (outline: ReturnType<typeof shapeOutline>) => Rectangle | undefined): Rectangle | undefined {
-  const border = numericWidth(node.inlineStyle?.['stroke-width'], style.nodeLineWidth)
+  const border = numericWidth(node.inlineStyle?.['stroke-width'] ?? String(style.nodeLineWidth))
   if (border === undefined) return undefined
   return bounds(shapeOutline(node, { fill: '#000', stroke: '#000', strokeWidth: String(border) }, style.cornerRadius))
 }
@@ -90,7 +93,7 @@ function bundleObstacles<Node>(nodes: readonly Node[], support: (node: Node) => 
 /** Rebuilt bundles are optional. Their complete shaft and marker paint must
  * clear foreign artwork and full reserved header bands before publication. */
 function bundlePathClear<Node, Edge, Group>(edge: BundleRouteInput, access: BundleGeometryAccess<Node, Edge, Group>, style: ResolvedRenderStyle, obstacles?: ReturnType<typeof bundleObstacles<Node>>): boolean {
-  const stroke = numericWidth(edge.inlineStyle?.['stroke-width'], style.lineWidth * (edge.style === 'thick' ? 2 : 1))
+  const stroke = numericWidth(graphEdgeStrokeWidth(edge, style))
   const radius = style.edgeBendRadius
   if (stroke === undefined || !Number.isFinite(radius) || radius < 0) return false
   const extent = paintedStrokeExtent({ stroke: '#000', strokeWidth: String(stroke) }, true)

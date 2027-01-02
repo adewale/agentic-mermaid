@@ -32,9 +32,10 @@ export const boxesMeet = (a: Rectangle, b: Rectangle): boolean => {
   return !Number.isFinite(error) || a.x < b.right + error && b.x < a.right + error && a.y < b.bottom + error && b.y < a.bottom + error
 }
 
+/** The shaft's paint; callers return before an invisible link, which has none. */
 function shaftPaint(edge: GraphPaintEdge, style: GraphPaintStyle): MarkPaint {
-  return { stroke: edge.inlineStyle?.stroke ?? style.edgeStrokeColor ?? 'var(--_line)',
-    strokeWidth: formatSvgNumericAttribute('stroke-width', edge.inlineStyle?.['stroke-width'] ?? String((style.lineWidth ?? 1) * (edge.style === 'thick' ? 2 : 1))) }
+  const stroke = graphEdgeStroke(edge, style)!
+  return { stroke: stroke.color, strokeWidth: formatSvgNumericAttribute('stroke-width', stroke.width) }
 }
 
 /** Occupied paint on a continuous orthogonal shaft. SVG butt caps end at the
@@ -53,7 +54,7 @@ export function shaftBreaksHeader(shaft: Rectangle, band: Rectangle, group: Pick
 export function orthogonalShaftInk(edge: GraphPaintEdge, style: GraphPaintStyle): Rectangle[] | undefined {
   if (edge.style === 'invisible') return []
   if (edge.curve || style.edgeBendRadius || edge.animate || edge.style === 'dotted') return undefined
-  const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
+  const color = graphEdgeStrokeColor(edge, style)
   if (color && color !== 'none' && color !== 'transparent' && !tryParseCssColor(color)) return undefined
   const half = paintedStrokeExtent(shaftPaint(edge, style), false)
   if (half === undefined) return undefined
@@ -200,6 +201,7 @@ import { shapeOutline } from '../shape-outline.ts'
 import { shapePaintBounds } from '../scene/bounds.ts'
 import type { ShapeRoutingInput } from '../shape-outline.ts'
 import { STROKE_WIDTHS } from '../styles.ts'
+import { graphEdgeStroke, graphEdgeStrokeColor } from '../shared/edge-ink.ts'
 
 /** Unowned callers can run code from a property read or write. Optional
  * paint-based moves require plain data throughout the geometry and style. */
@@ -327,7 +329,7 @@ export function measureLabelGeometryPaint<Node, Edge, Group, Revision>(access: L
     if (edge.label && !edge.labelPosition) return false
     const width = edge.inlineStyle?.['stroke-width'] ?? ''
     const fields = edge.curve || (style.edgeBendRadius ?? 0) > 0 ? 18 : 4
-    const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor ?? ''
+    const color = graphEdgeStrokeColor(edge, style) ?? ''
     // Both shaft projection and markerView/factory traverse the route. Reserve
     // their independent numeric writes, contour/model slots and bounded resource
     // construction, including actual source/target/color suffix scans.
