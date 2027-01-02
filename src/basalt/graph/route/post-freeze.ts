@@ -1,8 +1,9 @@
+import { exchangeReturnTails } from './return-exchange.ts'
 import { reserveSketchClearance } from './sketch-clearance.ts'
 import { liveBoxViews } from './data.ts'
 import { rerouteObstacleGeometry, repairInwardApproachGeometry, endpointRepairMoves } from '../../../layout/passes/obstacle-routing.ts'
 import { repairMarkerTerminalGeometry, captionKeptOffMovedTurnGeometry, recertifyReroutedGeometry } from '../../../route-finishing.ts'
-import { seatCaptionGeometry, labelGeometryPaintClearance, labelHaloPadding } from '../../../layout/label-seat.ts'
+import { captionGeometryMasksLine, seatCaptionGeometry, labelGeometryPaintClearance, labelHaloPadding } from '../../../layout/label-seat.ts'
 import { measureLabelGeometryConflicts } from '../../../layout/label-conflicts.ts'
 import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { ownsLayoutRouteInputs } from '../../../layout/route-marker-clearance.ts'
@@ -121,6 +122,22 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
     if (state.setup.sketch) reserveSketchClearance(state, state.setup.sketch,
       () => measureLabelGeometryConflicts(caption, input.style),
       (at, source, target) => recertify(at, metadata(at).routeCertificate, source, target), chargeWork)
+    exchangeReturnTails(state, recertify, (first, second, turns) => {
+      const involved = new Set([first, second])
+      const clearance = labelGeometryPaintClearance(caption, input.style)
+      if (!clearance.clearPaintRectangle(turns, 0, first)) return false
+      for (const at of involved) {
+        const pill = rect(at), seat = label(at)!, path = points(at)
+        const along = path[2]!.x === path[3]!.x ? 'y' : 'x'
+        if (!pill) return false
+        const halo = labelHaloPadding(metadata(at), input.style)
+        const half = (along === 'x' ? pill.width : pill.height) / 2 + halo
+        if (seat[along] - half < Math.min(path[2]![along], path[3]![along])
+          || seat[along] + half > Math.max(path[2]![along], path[3]![along])
+          || !clearance.clearPaintRectangle(pill, halo, at) || captionGeometryMasksLine(caption, at, seat, input.style)) return false
+      }
+      return measureLabelGeometryConflicts(caption, input.style, involved).total === 0
+    }, chargeWork)
     return { ...rerouted, inwardRepairs }
   }
 }
