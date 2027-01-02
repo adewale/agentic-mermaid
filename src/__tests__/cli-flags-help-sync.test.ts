@@ -476,6 +476,16 @@ describe('--output publication', () => {
     expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' })
     const ascii = am(['render', file, '--format', 'ascii', '--timeout', '0']).stdout
     expect(readFileSync(output, 'utf8')).toBe(ascii)
+    // Any descriptor number the shell can give, not only the first 256.
+    rmSync(output)
+    const high = spawnSync('bash', ['-c', 'exec "$@" 300>"$OUT"', '--', process.execPath, AM_ENTRY, 'render', file, '--format', 'ascii', '--output', '/dev/fd/300'],
+      { encoding: 'utf8', timeout: 30_000, env: { ...process.env, OUT: output } })
+    expect({ status: high.status, stderr: high.stderr, output: readFileSync(output, 'utf8') }).toEqual({ status: 0, stderr: '', output: ascii })
+  })
+
+  test('an input path that names nothing readable is the caller\'s error, not an internal one', () => {
+    const result = am(['render', temp.dir('am-directory-input-'), '--timeout', '0'])
+    expect({ status: result.status, said: result.stderr.includes('could not read') && result.stderr.includes('EISDIR') }).toEqual({ status: 2, said: true })
   })
 })
 

@@ -1084,7 +1084,9 @@ read **Breaking changes** before upgrading.
   SIGTERM, then SIGKILL 2 s later; `RENDER_TIMEOUT` now always means the file
   was left as it was. `/dev/fd/N` input and output paths (a shell's `<(…)`
   and `>(…)`) failed with ENOENT on Bun and the standalone binary, whose
-  deadline child did not have the descriptor; it now inherits it. A write the environment refuses (missing directory, a directory at the
+  deadline child did not have the descriptor; it now inherits any descriptor
+  named. An input path that cannot be read (a directory, a descriptor not
+  given) is an argument error, exit 2, not `INTERNAL_ERROR`. A write the environment refuses (missing directory, a directory at the
   path, permissions, a full disk) was reported as `INTERNAL_ERROR`, "report it
   with the source", exit 4; it is now `OUTPUT_WRITE_FAILED`, exit 2, naming the
   path and the system's reason (`details.path`, `details.reason` under

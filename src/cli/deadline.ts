@@ -56,20 +56,20 @@ const STOP_GRACE_MS = 2000
  * publish. */
 const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
-/** The highest descriptor a path argument may name and the child inherit. */
-const MAX_NAMED_DESCRIPTOR = 255
-
 /** Descriptors the arguments name by path (`/dev/fd/N`, `/proc/self/fd/N`,
  * as a shell's `<(…)` and `>(…)` give). The child inherits each at the same
  * number, so the path names the same file there; Bun's spawn closes every
  * descriptor past stderr it is not given. One this process does not have
- * open is left out, and the child reports the path as it finds it. */
+ * open is left out, and the child reports the path as it finds it. (Which
+ * of the open ones the caller gave cannot be told: Bun marks every inherited
+ * descriptor close-on-exec. One the runtime opened for itself reads as
+ * nothing there, in the child as in this process.) */
 export function namedDescriptors(argv: readonly string[]): number[] {
   const found = new Set<number>()
   for (const arg of argv) {
     const match = /(?:^|=)\/(?:dev|proc\/self)\/fd\/(\d+)$/.exec(arg)
     const fd = match ? Number(match[1]) : Number.NaN
-    if (!(fd > 2 && fd <= MAX_NAMED_DESCRIPTOR)) continue
+    if (!(fd > 2 && Number.isSafeInteger(fd))) continue
     try {
       fstatSync(fd)
       found.add(fd)

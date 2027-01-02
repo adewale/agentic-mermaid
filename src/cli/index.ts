@@ -121,7 +121,16 @@ function readSourceArg(arg: string | undefined): string {
     }
   }
   if (!existsSync(arg)) throw new CliArgumentError(`File not found: ${arg}`)
-  return readFileSync(arg, 'utf8')
+  try {
+    return readFileSync(arg, 'utf8')
+  } catch (error) {
+    // A path that names nothing readable (a descriptor this process was not
+    // given, a directory) is the caller's input, not an internal failure.
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENXIO') throw new CliArgumentError(`File not found: ${arg}`)
+    if (code) throw new CliArgumentError(`could not read ${arg}: ${code}`)
+    throw error
+  }
 }
 
 function replacer(_k: string, v: unknown): unknown {
