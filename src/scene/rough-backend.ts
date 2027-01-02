@@ -1,4 +1,5 @@
 import { serializeTransform } from './transforms.ts'
+import { markerDestinations } from './marker-order.ts'
 import { capturedPart } from './part-capture.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 // ============================================================================
@@ -147,8 +148,10 @@ interface Walk {
   sketcher?: GeometrySketcher
   /** The document palette, which resolves the page a text halo paints. */
   colors?: DiagramColors
-  /** Paint evidence, kept only when a render certifies the sketch. */
-  evidence?: { leaves: Map<string, readonly SketchPaintLeaf[]>; unproved: { id: string; message: string }[] }
+  /** Top-level marker twins to place once the body ink is known. */
+  twins?: Map<number, string>
+  /** Typed leaves for ordering and certification. */
+  evidence?: { leaves: Map<string, readonly SketchPaintLeaf[]>; after?: Map<number, SketchPaintLeaf[]>; unproved: { id: string; message: string }[] }
 }
 
 /** Opacities as written: a whole opacity times a part's own. */
@@ -708,7 +711,13 @@ function sketchConnector(node: ConnectorMark, walk: Walk, key: string | undefine
   const twinned = MARKER_ATTRIBUTE.test(opening)
   recordConnectorLeaves(node, walk, key, sketched, twinned)
   if (!twinned) return `${carrier}\n${visible}`
-  return `${carrier.replace(opening, opening.replace(MARKER_ATTRIBUTES, ''))}\n${visible}\n${markerTwin(opening, node.stroke.width)}`
+  const body = `${carrier.replace(opening, opening.replace(MARKER_ATTRIBUTES, ''))}\n${visible}`
+  const twin = markerTwin(opening, node.stroke.width)
+  if (walk.twins && key && /^scene\.\d+$/.test(key)) {
+    walk.twins.set(Number(key.slice(6)), twin)
+    return body
+  }
+  return `${body}\n${twin}`
 }
 
 /** What a sketched connector paints, in order: the carrier (its labels, no
@@ -871,7 +880,10 @@ function drawNodeStyled(node: SceneNode, walk: Walk, key?: string): string {
 export function createSketchBackend(id: string, sketcher?: GeometrySketcher): StyleBackend {
   const render = (doc: SceneDoc, ctx: StyleBackendContext, evidence?: Walk['evidence']): { svg: string; backdrop: ReturnType<typeof backdropLines> } => {
     const admitted = admitBackendSceneDocument(doc)
-    const walk: Walk = { ctx, p: paramsOf(ctx.style), sketcher, colors: admitted.colors, ...(evidence ? { evidence } : {}) }
+    const twins = admitted.family === 'flowchart' && admitted.parts.some(part => part.kind === 'connector' && part.markers.end)
+      ? new Map<number, string>() : undefined
+    const walk: Walk = { ctx, p: paramsOf(ctx.style), sketcher, colors: admitted.colors, twins,
+      evidence: evidence ?? (twins ? { leaves: new Map(), unproved: [] } : undefined) }
     const out: string[] = []
     let drawnBackdrop: ReturnType<typeof backdropLines>
     for (let i = 0; i < admitted.parts.length; i++) {
@@ -883,6 +895,23 @@ export function createSketchBackend(id: string, sketcher?: GeometrySketcher): St
         drawnBackdrop = backdropLines(ctx.style, admitted)
         const backdrop = backdropFor(drawnBackdrop)
         if (backdrop) out.push(backdrop)
+      }
+    }
+    if (twins?.size) {
+      const destinations = markerDestinations(admitted, walk.evidence!.leaves, twins)
+      // Only the prelude can insert extra parts (page and backdrop).
+      const offset = out.length - admitted.parts.length
+      for (const [source, twin] of twins) {
+        const target = destinations?.get(source) ?? source
+        out[target + offset] += '\n' + capturedPart(ctx, admitted.parts[source]!, twin)
+        if (evidence && target !== source) {
+          const original = `scene.${source}`, parts = evidence.leaves.get(original)!
+          evidence.leaves.set(original, parts.slice(0, -1))
+          const after = evidence.after ??= new Map<number, SketchPaintLeaf[]>()
+          const group = after.get(target)
+          if (group) group.push(parts.at(-1)!)
+          else after.set(target, [parts.at(-1)!])
+        }
       }
     }
     return { svg: out.join('\n'), backdrop: drawnBackdrop }
@@ -898,9 +927,9 @@ export function createSketchBackend(id: string, sketcher?: GeometrySketcher): St
     },
   }
   registerSketchEvidenceRenderer(backend, (doc, ctx) => {
-    const evidence = { leaves: new Map<string, readonly SketchPaintLeaf[]>(), unproved: [] as { id: string; message: string }[] }
+    const evidence: NonNullable<Walk['evidence']> = { leaves: new Map<string, readonly SketchPaintLeaf[]>(), unproved: [] as { id: string; message: string }[] }
     const drawn = render(doc, ctx, evidence)
-    return { svg: drawn.svg, evidence: { leaves: evidence.leaves, backdrop: backdropLeaves(drawn.backdrop), unproved: evidence.unproved } }
+    return { svg: drawn.svg, evidence: { ...evidence, backdrop: backdropLeaves(drawn.backdrop) } }
   })
   return backend
 }

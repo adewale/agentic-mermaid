@@ -57,6 +57,34 @@ export function routeMissesShapeBox(bounds: Rectangle, node: ShapeRoutingInput):
   return bounds.right <= node.x || bounds.x >= node.x + node.width || bounds.bottom <= node.y || bounds.y >= node.y + node.height
 }
 
+/**
+ * The first segment (counted from 1) of a route that runs through a node's
+ * body, or 0. A node the route ends at is a body too, but for the segment
+ * meeting it at its port: any other part of the route inside its own endpoint
+ * runs behind it. Its ends attach to a fixed-size symbol, not to the label
+ * room beside it (whose text paint certification checks), so that symbol is
+ * the body. The rubric's edgeThroughNode, Basalt's hard-record count and the
+ * route producers that propose a route against its own ends all apply this
+ * one rule.
+ */
+export function routeSegmentThroughNode(points: readonly Point[], shape: ShapeRoutingInput, ownSource: boolean, ownTarget: boolean): number {
+  const symbol = ownSource || ownTarget ? symbolPaintBox(shape) : undefined
+  const footprint = symbol ? { ...shape, ...symbol } : shape
+  for (let i = 1; i < points.length; i++) {
+    if ((ownSource && i === 1) || (ownTarget && i === points.length - 1)) continue
+    if (segmentThroughShape(points[i - 1]!, points[i]!, footprint)) return i
+  }
+  return 0
+}
+
+/** Whether a route runs behind one of its own ends: a segment other than
+ * the one meeting that end at its port crosses its symbol
+ * (routeSegmentThroughNode). */
+export function routeBehindOwnEnd(points: readonly Point[], source: ShapeRoutingInput | undefined, target: ShapeRoutingInput | undefined): boolean {
+  return source !== undefined && routeSegmentThroughNode(points, source, true, false) > 0
+    || target !== undefined && routeSegmentThroughNode(points, target, false, true) > 0
+}
+
 export function segmentThroughShape<Node extends ShapeRoutingInput>(a: Point, b: Point, node: Node): boolean {
   const cx = node.x + node.width / 2
   const cy = node.y + node.height / 2

@@ -1377,7 +1377,7 @@ function sameSum(total: number, a: number, b: number): boolean {
  * written routes must share the same nonzero cardinal direction and axial
  * anchor. The emitted region supplies witnesses AND broadphase bounds, not
  * just a clipping exemption downstream of a raw-coordinate spatial lookup. */
-export function emittedEndpointMarker(node: ConnectorPaintRead, marker: MarkerDescriptor | undefined, raw: ConnectorMarkerPaintRegion, work: () => boolean): { region: ConnectorMarkerPaintRegion; clipped: Rectangle; pieces: () => readonly MarkerPaintPiece[] | undefined } | undefined {
+export function emittedEndpointMarker(node: ConnectorPaintRead, marker: MarkerDescriptor | undefined, raw: ConnectorMarkerPaintRegion, work: () => boolean): { region: ConnectorMarkerPaintRegion; clipped: Rectangle; pieces: (surface: Surface) => readonly MarkerPaintPiece[] | undefined } | undefined {
   const { position, anchor } = raw
   for (let i = 0; i < 18; i++) if (!work()) return undefined
   if (!marker || position === 'mid' || node.transform || node.route.closed || node.stroke.nonScaling
@@ -1458,9 +1458,36 @@ export function emittedEndpointMarker(node: ConnectorPaintRead, marker: MarkerDe
   const paint = marker.paint ?? {}
   const exact = (marker.geometry?.kind === 'polygon' || marker.geometry?.kind === 'polyline' && (paint.strokeLinecap ?? 'butt') === 'butt')
     && (paint.strokeLinejoin ?? 'miter') === 'miter' && marker.geometry.points.length <= 64
-  let pieces: readonly MarkerPaintPiece[] | undefined | null = exact ? null : undefined
+  // At a sloping border the viewport rectangle reaches far past either
+  // side of a round-joined arrowhead. Its hull grown by the padding square
+  // contains the entire stroke (including every round join). Clip that
+  // convex cover by the same viewport half-plane, retaining the full tip.
+  const cover = (): readonly MarkerPaintPiece[] | undefined => {
+    const { hull, padding } = emitted
+    if (marker.geometry?.kind !== 'polygon' || paint.strokeLinejoin !== 'round' || !hull?.length || padding === undefined || !(padding > 0)) return undefined
+    const grown: ScenePoint[] = []
+    for (const p of hull) for (const x of [-padding, padding]) for (const y of [-padding, padding]) {
+      if (!work()) return undefined
+      grown.push({ x: p.x + x, y: p.y + y })
+    }
+    const points = clipConvex(convexHull(grown), p => dx * (p.x - startPoint.x) + dy * (p.y - startPoint.y), work)
+    return points.length >= 3 && points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)) ? [{ kind: 'polygon', points }] : undefined
+  }
+  let pieces: readonly MarkerPaintPiece[] | undefined | null = null
   const viewBox = marker.viewBox ?? { x: 0, y: 0, width: marker.size.width, height: marker.size.height }
-  return { region: { ...emitted, bounds }, clipped, pieces: () => pieces === null ? pieces = measuredMarkerPaintPieces({ marker: { ...marker, overflow: 'hidden', viewBox }, anchor: startPoint, tangent, position: position as 'start' | 'end', width }, work) : pieces }
+  return { region: { ...emitted, bounds }, clipped, pieces: surface => {
+    // Only extend the proof for a circle in the same coordinates as its
+    // written backing. A parent transform can round independently of a leaf.
+    if (!exact) {
+      const shape = paintPrimitiveReadSource(surface.primitive)
+      if (!work() || shape?.kind !== 'shape' || shape.transform || !scenePrimitiveUntransformed(surface.primitive)) return undefined
+      const g = shape.geometry, stroke = shape.paint.strokeWidth ?? '1'
+      if (g.kind !== 'circle' || ![g.cx(), g.cy(), g.r()].every(n => Number(formatSvgNumber(n)) === n)
+        || Number.parseFloat(formatSvgNumericAttribute('stroke-width', stroke)) !== Number.parseFloat(stroke)) return undefined
+    }
+    if (pieces === null) pieces = exact ? measuredMarkerPaintPieces({ marker: { ...marker, overflow: 'hidden', viewBox }, anchor: startPoint, tangent, position: position as 'start' | 'end', width }, work) : cover()
+    return pieces
+  } }
 }
 
 /** Points of a marker's actual opaque ink: strict interior points of an

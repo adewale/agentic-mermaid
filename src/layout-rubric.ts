@@ -20,7 +20,7 @@ export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
 
 import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, RouteInvariant } from './types.ts'
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT } from './route-finishing.ts'
-import { shapeRoutingProfile, symbolPaintBox, type ShapeRoutingInput } from './shape-outline.ts'
+import { shapeRoutingProfile, type ShapeRoutingInput } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { hasFacetAttachments } from './layout/route-geometry.ts'
 import { graphTextBlock } from './graph-text.ts'
@@ -34,7 +34,7 @@ import { graphReachability } from './layout/geometry.ts'
 import { hasConstructedBundleRoute } from './layout/bundle-routes.ts'
 import { positionedGraphEdgePublicIds } from './shared/edge-selectors.ts'
 import { indistinctOccurrencePairs } from './layout/route-marker-clearance.ts'
-import { pointToSegmentDistanceXY, routeBounds, routeMissesShapeBox, segmentThroughShape, segmentToSegmentDistance } from './shape-footprint-crossing.ts'
+import { pointToSegmentDistanceXY, routeBounds, routeMissesShapeBox, routeSegmentThroughNode, segmentThroughShape, segmentToSegmentDistance } from './shape-footprint-crossing.ts'
 import { clearanceBoxes, routeClearanceFindings, type InkEdge } from './route-clearance.ts'
 
 /**
@@ -526,25 +526,6 @@ export interface LayoutRubricRead<Node, Edge> {
   labelConflicts(): number
   portRate(): number
   peerDelta(): number
-}
-
-/**
- * The first segment (counted from 1) of a route that runs through a node's
- * body, or 0. A node the route ends at is a body too, but for the segment
- * meeting it at its port: any other part of the route inside its own endpoint
- * runs behind it. Its ends attach to a fixed-size symbol, not to the label
- * room beside it (whose text paint certification checks), so that symbol is
- * the body. The rubric's edgeThroughNode and Basalt's hard-record count both
- * apply this one rule.
- */
-export function routeSegmentThroughNode(points: readonly Point[], shape: ShapeRoutingInput, ownSource: boolean, ownTarget: boolean): number {
-  const symbol = ownSource || ownTarget ? symbolPaintBox(shape) : undefined
-  const footprint = symbol ? { ...shape, ...symbol } : shape
-  for (let i = 1; i < points.length; i++) {
-    if ((ownSource && i === 1) || (ownTarget && i === points.length - 1)) continue
-    if (segmentThroughShape(points[i - 1]!, points[i]!, footprint)) return i
-  }
-  return 0
 }
 
 /** The maintained full source fold, including soft/final-only distinctions,

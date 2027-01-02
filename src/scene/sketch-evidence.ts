@@ -33,6 +33,9 @@ export interface SketchPaintEvidence {
    * (`scene.<part>(.<child>)*`); a leaf with no entry was drawn as its crisp
    * element. An empty list means the leaf drew nothing. */
   readonly leaves: ReadonlyMap<string, readonly SketchPaintLeaf[]>
+  /** Top-level marker twins, removed from their original connector's list
+   * and painted once immediately after the indexed part, in root space. */
+  readonly after?: ReadonlyMap<number, readonly SketchPaintLeaf[]>
   /** Painted under every part, after the page: a look's ruled or grid lines. */
   readonly backdrop: readonly SketchPaintLeaf[]
   /** Drawing the evidence does not describe; each leaves the proof unverified. */
