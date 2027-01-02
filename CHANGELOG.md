@@ -1072,8 +1072,9 @@ read **Breaking changes** before upgrading.
   with the source", exit 4; it is now `OUTPUT_WRITE_FAILED`, exit 2, naming the
   path and the system's reason (`details.path`, `details.reason` under
   `--json`). `am init-agent` creates each file with one exclusive open instead
-  of checking first, so a file that appears in between is kept, and appends
-  its `AGENTS.md` section instead of rewriting the file.
+  of checking first, so a file that appears in between is kept (a dangling
+  symlink still gets its target created), and appends its `AGENTS.md` section
+  instead of rewriting the file.
 
 - **`-o FILE` is `--output FILE`.** `am render d.mmd -o out.svg` read `-o` and
   `out.svg` as two more input files, printed a results array, wrote nothing

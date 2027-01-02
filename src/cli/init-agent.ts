@@ -9,7 +9,7 @@
 // root `skills/` instead of `.claude/` or `.agents/` so the output mirrors this
 // repo's agent-agnostic skill layout.
 
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { AGENT_INSTRUCTIONS } from './agent-instructions.ts'
 import { PACKAGE_VERSION } from '../version.ts'
@@ -79,16 +79,19 @@ function ensureDir(file: string): void {
 
 /** Create `path` only if nothing is there: the existence check and the
  * creation are one exclusive open, so a file that appears in between is
- * never overwritten. */
+ * never overwritten. A dangling symlink names nothing yet, so the file is
+ * created through it, at the link's target. */
 function createExclusive(path: string, content: string): boolean {
   ensureDir(path)
   try {
     writeFileSync(path, content, { flag: 'wx' })
     return true
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
-    throw error
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
   }
+  if (!lstatSync(path).isSymbolicLink() || existsSync(path)) return false
+  writeFileSync(path, content)
+  return true
 }
 
 function writeIfMissing(path: string, content: string, result: InitAgentResult, force: boolean): void {
