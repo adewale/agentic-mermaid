@@ -348,6 +348,27 @@ describe('--output publication', () => {
     expect(await first.exited).toBe(0)
     expect({ destination: readFileSync(output, 'utf8') === smallSvg, entries: readdirSync(dir) }).toEqual({ destination: true, entries: ['race.svg'] })
   }, 60_000)
+
+  // A SIGTERM sent to the writer while it is held at its rename (its sibling
+  // names its pid) is held until the file is published, then ends the
+  // process; without the hold the process ended there and left the sibling.
+  test.skipIf(!traced)('a SIGTERM while the output is being published leaves a complete file and no sibling', async () => {
+    const file = temp.file('signalled.mmd', 'flowchart TD\nA --> B\n')
+    const svg = am(['render', file, '--timeout', '0']).stdout
+    const dir = temp.dir('am-signalled-')
+    const output = join(dir, 'out.svg')
+    writeFileSync(output, 'previous output\n')
+    const writer = Bun.spawn(['strace', '-f', '-qq', '-o', '/dev/null', '-e', 'trace=rename,renameat,renameat2', '-e', 'inject=rename,renameat,renameat2:delay_enter=2000000',
+      process.execPath, AM_ENTRY, 'render', file, '--output', output, '--timeout', '0'], { stdout: 'ignore', stderr: 'ignore', env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' } })
+    const deadline = Date.now() + 20_000
+    let sibling: string | undefined
+    while (!(sibling = readdirSync(dir).find(name => name.endsWith('.tmp'))) && writer.exitCode === null && Date.now() < deadline) await Bun.sleep(10)
+    const pid = Number(/^\.am-(\d+)-/.exec(sibling ?? '')?.[1])
+    expect(Number.isInteger(pid)).toBe(true)
+    process.kill(pid, 'SIGTERM')
+    await writer.exited
+    expect({ destination: readFileSync(output, 'utf8') === svg, entries: readdirSync(dir) }).toEqual({ destination: true, entries: ['out.svg'] })
+  }, 60_000)
 })
 
 describe('command positional arity', () => {

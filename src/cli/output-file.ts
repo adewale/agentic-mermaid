@@ -76,6 +76,37 @@ function publish(path: string, data: string | Uint8Array): void {
     existing = undefined
   }
   if (existing && !replaceableByRename(destination, existing)) return writeInPlace(path, data)
+  const release = holdStopSignals()
+  try {
+    publishBySibling(path, destination, existing, data)
+  } finally {
+    release()
+  }
+}
+
+/** Signals that ask the CLI to stop. Their default action would end the
+ * process between creating the sibling and renaming it, leaving the sibling
+ * beside the destination. While a sibling exists one is held: the
+ * publication finishes (the new file renamed into place, or the sibling
+ * removed and the old file kept), then the signal takes effect. SIGKILL
+ * cannot be held; it can leave a hidden `.am-<pid>-<hex>.tmp`. */
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+
+function holdStopSignals(): () => void {
+  let received: NodeJS.Signals | undefined
+  const hold = (signal: NodeJS.Signals) => { received ??= signal }
+  for (const signal of STOP_SIGNALS) process.on(signal, hold)
+  // A signal that arrived during the synchronous publication is dispatched
+  // on the event loop's next turn, and removing the listener before that
+  // loses it; release after it. Another listener already saw the signal;
+  // otherwise it is raised again for its default action.
+  return () => setImmediate(() => {
+    for (const signal of STOP_SIGNALS) process.off(signal, hold)
+    if (received && process.listenerCount(received) === 0) process.kill(process.pid, received)
+  })
+}
+
+function publishBySibling(path: string, destination: string, existing: Stats | undefined, data: string | Uint8Array): void {
   // The sibling's name does not grow with the destination's, so any name
   // the directory accepts can be published.
   const temporary = join(dirname(destination), `.am-${process.pid}-${randomBytes(6).toString('hex')}.tmp`)

@@ -42,6 +42,11 @@ export function cliDeadlineMs(command: string, timeout: string | undefined, watc
   return Math.max(1, Math.round(seconds * 1000))
 }
 
+/** How long a child stopped at its deadline has to end before it is killed.
+ * A child in layout ends at once; one publishing its --output holds the
+ * signal until the file is whole or left as it was (output-file.ts). */
+const DEADLINE_KILL_GRACE_MS = 2000
+
 /** The child process the deadline supervisor needs: its piped stdout, its
  * end, and a way to stop it. */
 export interface DeadlineChild {
@@ -108,7 +113,11 @@ export function runCliWithDeadline(argv: readonly string[], command: string, tim
     child.stdout?.on('data', chunk => { if (outcome.pending) stdout.push(chunk) })
     const timer = host.setTimeout(() => {
       if (!outcome.pending) return
-      child.kill('SIGKILL')
+      // SIGTERM, which a child publishing its --output holds until the file
+      // is whole or left as it was; SIGKILL if it has not ended by the grace.
+      child.kill('SIGTERM')
+      const kill = host.setTimeout(() => child.kill('SIGKILL'), DEADLINE_KILL_GRACE_MS)
+      child.once('close', () => host.clearTimeout(kill))
       const message = `am ${command} exceeded its ${timeoutMs / 1000}s deadline and was stopped; raise --timeout, or pass --timeout 0 for no limit`
       host.stderr.write(`Error: RENDER_TIMEOUT: ${message}\n`)
       outcome.finish({ stdout: [], code: EXIT_TIMEOUT, failure: message })

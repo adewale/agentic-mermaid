@@ -1075,7 +1075,10 @@ read **Breaking changes** before upgrading.
   caller cannot give a new file, and files a rename cannot replace (a writable
   file in a read-only directory, a bind mount), are still written in place.
   `--output` with more than one input, which wrote nothing and exited 0, is
-  now refused (exit 2). A write the environment refuses (missing directory, a directory at the
+  now refused (exit 2). SIGINT, SIGTERM or SIGHUP during the write takes
+  effect once the file is published, instead of leaving a hidden sibling
+  beside it (SIGKILL still can); the `--timeout` deadline sends SIGTERM, then
+  SIGKILL 2 s later. A write the environment refuses (missing directory, a directory at the
   path, permissions, a full disk) was reported as `INTERNAL_ERROR`, "report it
   with the source", exit 4; it is now `OUTPUT_WRITE_FAILED`, exit 2, naming the
   path and the system's reason (`details.path`, `details.reason` under
