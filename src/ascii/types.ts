@@ -153,6 +153,10 @@ export interface AsciiEdge {
   routeClass: RouteClass
   /** Line style: solid (default), dotted (-.->) or thick (==>) */
   style: AsciiEdgeStyle
+  /** The route draws its markers but no line: its stroke has zero width and
+   * its markers a fixed size (graphEdgeInk). A stroke that paints nothing at
+   * all makes the edge `invisible`. */
+  markersOnly?: true
   /** Whether to render a marker at the start (source end) of the edge */
   hasArrowStart: boolean
   /** Whether to render a marker at the end (target end) of the edge */

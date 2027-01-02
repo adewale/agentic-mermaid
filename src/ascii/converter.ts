@@ -21,6 +21,7 @@ import { displayText } from '../multiline-utils.ts'
 import { wrapText } from './wrap.ts'
 import { resolveNodeInlineStyle, resolveGroupInlineStyle, resolveEdgeInlineStyle } from '../color-resolver.ts'
 import { graphEdgePublicIds } from '../shared/edge-selectors.ts'
+import { graphEdgeInk } from '../shared/edge-ink.ts'
 
 /**
  * Convert a parsed MermaidGraph into an AsciiGraph ready for grid layout.
@@ -120,10 +121,14 @@ export function convertToAsciiGraph(parsed: MermaidGraph, config: AsciiConfig, c
     const routeClass = routeClasses[edgeIndex]
     if (!routeClass) throw new Error(`ASCII route classification missing for edge ${edgeIndex}`)
 
+    const inlineStyle = resolveEdgeInlineStyle(edgeIndex, parsed)
+    // The SVG's decisions: a link whose stroke paints nothing (none,
+    // transparent, zero width) is drawn as a hidden link, caption kept.
+    const ink = graphEdgeInk({ style: mEdge.style, inlineStyle, label: mEdge.label })
     edges.push({
       id: publicIds[edgeIndex]!,
       sourceIndex: edgeIndex,
-      inlineStyle: resolveEdgeInlineStyle(edgeIndex, parsed),
+      inlineStyle,
       from,
       to,
       fromSubgraph,
@@ -134,7 +139,8 @@ export function convertToAsciiGraph(parsed: MermaidGraph, config: AsciiConfig, c
       startDir: { x: 0, y: 0 },
       endDir: { x: 0, y: 0 },
       routeClass,
-      style: mEdge.style,
+      style: ink.line || ink.markers ? mEdge.style : 'invisible',
+      ...(!ink.line && ink.markers ? { markersOnly: true as const } : {}),
       hasArrowStart: mEdge.hasArrowStart,
       hasArrowEnd: mEdge.hasArrowEnd,
       startMarker: mEdge.startMarker,

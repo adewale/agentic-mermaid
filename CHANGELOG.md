@@ -1044,6 +1044,19 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **ASCII and Unicode draw a Flowchart link's line, arrowhead and
+  caption when the SVG does, and only then.** A hidden link's caption
+  (`A ~~~|CAPTION| B`, with or without a `linkStyle`, alone or in a chain) is
+  drawn in the SVG but was dropped from the terminal, leaving an empty gap. A
+  link whose `linkStyle` paints nothing (`stroke:none`, `stroke:transparent`,
+  a zero-alpha colour) has no line or arrowhead in the SVG but was drawn as a
+  full arrow; `stroke-width:0` draws the fixed-size arrowhead without its
+  line. The terminal now takes these decisions from the stroke the SVG painter
+  writes (one shared function), draws such a link as hidden (with only its
+  arrowhead for a zero width), and places its caption where the layout put it,
+  clear of any arrowhead. Over the 656 real diagrams, SVG, ASCII and Unicode
+  output is unchanged.
+
 - **`am render` and `am preview` replace an `--output` file whole or not at
   all, and report a refused write as the caller's.** The file was truncated and
   rewritten in place: a write that failed part-way (a full disk, a file-size

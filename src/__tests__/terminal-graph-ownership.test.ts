@@ -5,6 +5,7 @@ import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf, type TerminalDocument, type TerminalRegion } from '../ascii/terminal-document.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 import { FLOWCHART_V11_SHAPES } from '../flowchart-shapes.ts'
+import { renderMermaidSVG } from '../index.ts'
 
 const strokePorts: Record<string, number> = {
   '─': 10, '━': 10, '═': 10, '┄': 10, '┈': 10, '╌': 10, '-': 10, '=': 10, '.': 10,
@@ -612,6 +613,58 @@ for (const useAscii of [false, true]) {
       const stray = [...doc.entries()].filter(([, , cell]) => cell.glyph.trim() && !cell.owners.every(owner => owner.kind === 'node'))
       expect(stray.map(([x, y, cell]) => `${x},${y} ${cell.glyph}`), direction).toEqual([])
     }
+  })
+}
+
+/** Whether an edge's line, its end marker and its caption are drawn, read
+ * from the written SVG: the edge element's stroke paint and width, the paint
+ * and units of the marker it names, and its label text. */
+function svgEdgeInk(svg: string, id: string, caption: string): { line: boolean; markers: boolean; caption: boolean } {
+  const attribute = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
+  const paints = (value: string | undefined) => value !== undefined && !/^(?:none|transparent)$/i.test(value)
+  const edge = [...svg.matchAll(/<(?:polyline|path)\s[^>]*>/g)].map(match => match[0]).find(tag => attribute(tag, 'data-role') === 'edge' && attribute(tag, 'data-id') === id.replace('>', '&gt;'))
+  const width = Number.parseFloat(edge === undefined ? '' : attribute(edge, 'stroke-width') ?? '1')
+  const markerId = edge === undefined ? undefined : attribute(edge, 'marker-end')?.match(/^url\(#(.+)\)$/)?.[1]
+  const marker = markerId === undefined ? undefined : svg.match(new RegExp(`<marker id="${markerId}"[^>]*>\\s*<[a-z]+\\s[^>]*>`))?.[0]
+  const fixed = marker !== undefined && attribute(marker, 'markerUnits') === 'userSpaceOnUse'
+  return {
+    line: edge !== undefined && paints(attribute(edge, 'stroke')) && width > 0,
+    markers: marker !== undefined && (paints(attribute(marker.slice(marker.lastIndexOf('<')), 'fill')) || paints(attribute(marker.slice(marker.lastIndexOf('<')), 'stroke'))) && (fixed || width > 0),
+    caption: new RegExp(`<g class="edge-label"[^>]*>[\\s\\S]*?>${caption}</text>`).test(svg),
+  }
+}
+
+/** The same three decisions read from the terminal's owned cells. */
+function terminalEdgeInk(document: TerminalDocument, id: string, caption: string): { line: boolean; markers: boolean; caption: boolean } {
+  const owned = [...document.entries()].filter(([, , cell]) => cell.glyph.trim() && cell.owners.some(owner => owner.kind === 'edge' && owner.id === id))
+  const region = document.regions().find(item => item.kind === 'edge' && item.id === id)
+  return {
+    line: owned.some(([, , cell]) => cell.kind === 'stroke'),
+    markers: owned.some(([, , cell]) => cell.kind === 'marker'),
+    caption: region?.projectedText?.includes(caption) ?? false,
+  }
+}
+
+// A link whose SVG hides its line or marker draws neither in the terminal,
+// and a hidden link's caption is drawn on both. Expected values are stated
+// here and checked against both surfaces.
+const hiddenInkCases: Array<[string, string, string, { line: boolean; markers: boolean; caption: boolean }]> = [
+  ['an invisible link', 'A[Alpha] ~~~|CAPTION| B[Beta]', 'A->B', { line: false, markers: false, caption: true }],
+  ['an invisible link with a stroke colour', 'A[Alpha] ~~~|CAPTION| B[Beta]\nlinkStyle 0 stroke:red', 'A->B', { line: false, markers: false, caption: true }],
+  ['an invisible link in a chain', 'A[Alpha] ~~~|CAPTION| B[Beta] --> C[Gamma]', 'A->B', { line: false, markers: false, caption: true }],
+  ['the visible link after it', 'A[Alpha] ~~~|CAPTION| B[Beta] -->|NEXT| C[Gamma]', 'B->C', { line: true, markers: true, caption: true }],
+  ['stroke none', 'A[Alpha] -->|CAPTION| B[Beta]\nlinkStyle 0 stroke:none', 'A->B', { line: false, markers: false, caption: true }],
+  ['stroke transparent', 'A[Alpha] -->|CAPTION| B[Beta]\nlinkStyle 0 stroke:transparent', 'A->B', { line: false, markers: false, caption: true }],
+  ['stroke width zero', 'A[Alpha] -->|CAPTION| B[Beta]\nlinkStyle 0 stroke-width:0', 'A->B', { line: false, markers: true, caption: true }],
+  ['a plain arrow', 'A[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: true, markers: true, caption: true }],
+]
+for (const useAscii of [false, true]) for (const direction of ['LR', 'TD'] as const) {
+  test.each(hiddenInkCases)(`${direction}: %s draws the line, marker and caption the SVG draws (${useAscii ? 'ASCII' : 'Unicode'})`, (_name, body, id, expected) => {
+    const source = `flowchart ${direction}\n${body}`
+    const caption = id === 'B->C' ? 'NEXT' : 'CAPTION'
+    const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', certify: true })
+    expect({ svg: svgEdgeInk(renderMermaidSVG(source), id, caption), terminal: terminalEdgeInk(terminalDocumentOf(rendered)!, id, caption) }).toEqual({ svg: expected, terminal: expected })
+    expect(rendered.receipt.layoutCertification?.status).toBe('passed')
   })
 }
 
