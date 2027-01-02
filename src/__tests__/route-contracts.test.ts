@@ -1095,7 +1095,7 @@ describe('route contracts — MFA/login regression (issue #25 acceptance criteri
       const port = portAt(client, edge.points.at(-1)!)
       expect(edge.routeCertificate!.targetPort).toBe(port)
       expect(edge.routeCertificate!.targetPortAssignment!.port).toBe(port)
-      if (port) expect(edge.routeCertificate!.targetPortAssignment!.side).toBe(port)
+      if (port) expect(port).toBe(edge.routeCertificate!.targetPortAssignment!.side)
     }
     const assessment = assessLayout(graph, layout)
     expect(assessment.metrics).toMatchObject({ edgeCrossings: 0, labelConflicts: 0 })
