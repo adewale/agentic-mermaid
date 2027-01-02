@@ -1337,7 +1337,7 @@ describe('written source reads back to the same body', () => {
       'classDiagram\n  T\n  class A', 'sequenceDiagram\n  T\n  A->>B: x', 'erDiagram\n  T\n  A ||--o{ B : r', 'gantt\n  T\n  section s\n    t :a, 2024-01-01, 1d',
       'gitGraph\n  T\n  commit', 'quadrantChart\n  T\n  A: [0.3, 0.4]', 'xychart-beta\n  T\n  bar [1]', 'requirementDiagram\n  T\n  requirement r {\n  id: 1\n  }',
       'C4Context\n  T\n  Person(a, "A")', 'packet-beta\n  T\n  0-7: "a"',
-    ].map(form => [form.replace('T', 'accTitle: x&#35;59;y caf&eacute; q#59;r\n  accDescr: d&amp;e'), 'x#59;y café q;r', 'd&e'] as const),
+    ].map(form => [form.replace('T', 'accTitle: x&#35;59;y caf&eacute; q#59;r a<br>b\n  accDescr: d&amp;e'), 'x#59;y café q;r a<br>b', 'd&e'] as const),
   ] as const)('accessibility text is held as drawn: %s', (source, title, descr) => {
     const parsed = parseMermaid(source)
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))

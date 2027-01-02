@@ -17,7 +17,7 @@ const shown = (text: string): string => projectCharacterReferenceMarkers(text, t
 /** An accessibility value, read as written by the universal directive, as
  * it is shown: its references and entity codes read once, in one pass, as
  * every family's accessibility text is (readGrammarFieldText). */
-const accessibilityText = (text: string): string => readGrammarFieldText(normalizeBrTags(text))
+const accessibilityText = (text: string): string => readGrammarFieldText(text)
 
 // ============================================================================
 // Radar chart parser

@@ -809,6 +809,8 @@ read **Breaking changes** before upgrading.
   diagram still does, as its writer keeps an unchanged statement as written.
   Verify reports the authored form (`accessibility_directive_text`) whether
   or not the body is typed.
+  A `<br>` in Radar accessibility text is text, as in every other family,
+  where Radar alone drew it as a line break in the SVG `<title>`.
   A declared State name shows its references read, as one named in a
   transition does: `state A&amp;B`, a bare `A&amp;B` and the written form
   of `note right of &#65;` drew `A&amp;B` and `&#65;`. An entity code is one

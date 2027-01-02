@@ -63,7 +63,9 @@ describe('radar SVG renderer', () => {
     expect(described).toMatch(/aria-describedby="[^"]+-desc"/)
   })
 
-  test('preserves Radar inline-comment and break normalization for accessibility text', () => {
+  // Accessibility text is read as every family reads it: a `<br>` in it is
+  // text, not a line break.
+  test('Radar accessibility text drops an inline comment and keeps a <br> as text', () => {
     const svg = renderMermaidSVG(`radar-beta
   accTitle: Alpha<br>Beta %% hidden
   accDescr: First<br/>Second
@@ -71,10 +73,9 @@ describe('radar SVG renderer', () => {
   curve x{1,2}
   max 3`)
 
-    expect(svg).toContain('Alpha\nBeta')
-    expect(svg).toContain('First\nSecond')
+    expect(svg).toContain('Alpha&lt;br&gt;Beta</title>')
+    expect(svg).toContain('First&lt;br/&gt;Second</desc>')
     expect(svg).not.toContain('%% hidden')
-    expect(svg).not.toContain('&lt;br')
   })
 
   test('disambiguates semantic identities for duplicate upstream curve and axis ids', () => {
