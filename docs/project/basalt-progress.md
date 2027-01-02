@@ -6,8 +6,8 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 2 January 2027, about 08:00 UTC, by the integrator (owner's
-session). Decisions 1-113 (plan §10) set the rules; the performance programme
+Updated 2 January 2027, about 13:45 UTC, by the integrator (owner's
+session). Decisions 1-120 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 Draft PR #654 (`basalt-backend` into main) is open; it leaves draft only after
@@ -110,6 +110,17 @@ the remaining lanes merge and the gates are measured again on the final head.
   diagrams identical in SVG, ASCII, typed body, written source and verify; link
   safety, call orders, layouts and Code Mode unchanged. Small generated-input
   gaps left for a follow-up are listed at the end of round 105.
+- **Merged 2 January 2027, about 13:45 UTC (`basalt/cli-output-ascii`; review
+  rounds 113-114 and CI findings CO5-1, CO5-2, CO6-1..3; suite 22,615 pass, 0
+  fail; digest changes only usecase.md#14/#17/#22 arrowhead paint):** `am render
+  --output` writes atomically and a signal always ends the command by that
+  signal, whichever order the supervisor sees it (CI machine 2: Ctrl-C during
+  layout 180/180 binary, 60/60 Bun and Node; 1,080 of 1,080 INT/TERM/HUP die by
+  the signal; a caller's signal after the deadline decides the exit); ASCII
+  hides hidden links; `arrowheadColor` colours heads by one rule in every family,
+  Ishikawa included, and SVG and terminal agree in 2,518 of 2,518 comparable
+  cases. Open: with a transparent `lineColor`, eight terminals (Class, ER,
+  Sequence, Requirement, Block, Architecture, C4, ZenUML) still draw the line.
 - **Merged 2 January 2027, about 08:00 UTC (`basalt/one-admission-3`; suite
   22,572 tests: 95 failed under load average about 10, all in CLI and
   process-spawning files, and those 17 files pass on rerun (390 of 390); digest

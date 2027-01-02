@@ -1,4 +1,5 @@
 import { graphEdgeMarkerPaintRegions, type GraphRouteInput } from '../graph-connectors.ts'
+import { graphEdgeStrokeWidth, markersFixed } from '../shared/edge-ink.ts'
 import { routeScratch, withRouteScratch } from './route-scratch.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
@@ -43,10 +44,10 @@ export function routeMarkerPaintRegions(edge: GraphRouteInput, style: LabelMetri
 function mappingKnown(edge: GraphRouteInput, style: LabelMetricsStyle): boolean {
   if (!edge.points.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) return false
   if (style.edgeBendRadius !== undefined && !(Number.isFinite(style.edgeBendRadius) && style.edgeBendRadius >= 0)) return false
-  // Authored widths select fixed user-space marker resources. Otherwise SVG
-  // markerUnits scales both geometry and stroke by the actual carrier width.
-  const width = (style.lineWidth ?? 1) * (edge.style === 'thick' ? 2 : 1)
-  return !!edge.inlineStyle?.['stroke-width'] || Number.isFinite(width) && width > 0
+  // Fixed markers have user-space geometry. Otherwise SVG markerUnits scales
+  // both geometry and stroke by the actual carrier width.
+  const width = Number(graphEdgeStrokeWidth(edge, style))
+  return markersFixed(edge) || Number.isFinite(width) && width > 0
 }
 
 function measured(marker: MarkerRegion): boolean {

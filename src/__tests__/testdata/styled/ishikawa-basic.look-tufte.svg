@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="368" height="242" viewBox="0 0 368 242" style="--bg:#fffff8;--fg:#111111;--line:#4a4a45;--accent:#a00000;--muted:#6b6b64;--border:#8a8a80;--font:EB Garamond;background:#fffff8" class="am-1396ghb1s4kmnc">
+<svg xmlns="http://www.w3.org/2000/svg" width="368" height="242" viewBox="0 0 368 242" style="--bg:#fffff8;--fg:#111111;--line:#4a4a45;--accent:#a00000;--muted:#6b6b64;--border:#8a8a80;--font:EB Garamond;background:#fffff8" class="am-09iyatz0aw70q5">
 <style>
-  svg.am-1396ghb1s4kmnc { font-family: var(--font, 'EB Garamond'), system-ui, sans-serif; }
-  svg.am-1396ghb1s4kmnc {
+  svg.am-09iyatz0aw70q5 { font-family: var(--font, 'EB Garamond'), system-ui, sans-serif; }
+  svg.am-09iyatz0aw70q5 {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #111111;
     --_text-sec:      #6b6b64;
@@ -19,7 +19,7 @@
 </style>
 <rect width="368" height="242" fill="#fffff8" data-backdrop="page" />
 <defs>  <marker id="ishikawa-arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
-    <polygon points="0 0, 8 4, 0 8" fill="#4a4a45" />
+    <polygon points="0 0, 8 4, 0 8" fill="#a00000" />
   </marker></defs>
 <polyline points="24,120.9 229.4171875,120.9" fill="none" stroke="#4a4a45" stroke-width="0.8" marker-end="url(#ishikawa-arrow)" data-relationship="effect-spine" data-direction="forward" />
 <polyline points="157.4171875,56.9 189.4171875,120.9" fill="none" stroke="#4a4a45" stroke-width="0.8" data-relationship="cause" data-direction="forward" data-id="branch:cause-1" data-role="edge" data-from="cause-1" data-to="effect" role="graphics-symbol" aria-roledescription="relation" aria-label="cause-1 to effect" />

@@ -25,7 +25,8 @@ export function renderEventModelingTerminal(source: string, config: AsciiConfig,
     nodeStyles: new Map(),
     linkStyles: new Map(),
   }
-  const positioned = convertToAsciiGraph(graph, { ...config, graphDirection: 'LR' })
+  // Heads in the theme's arrow colour once one is set, else the line's.
+  const positioned = convertToAsciiGraph(graph, { ...config, edgeStroke: { ...config.edgeStroke, markerPaint: config.lineArrowheadPaint }, graphDirection: 'LR' })
   createMapping(positioned)
   drawGraph(positioned)
   const document = new TerminalDocument()

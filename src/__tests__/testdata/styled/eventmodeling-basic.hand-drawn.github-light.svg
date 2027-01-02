@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="826.1345703125" height="517.7" viewBox="0 0 826.1345703125 517.7" style="--bg:#ffffff;--fg:#1f2328;--line:#d1d9e0;--accent:#0969da;--muted:#59636e;--border:#26262b;--font:Caveat;background:#ffffff" class="am-17zv8dx1lnvd89">
+<svg xmlns="http://www.w3.org/2000/svg" width="826.1345703125" height="517.7" viewBox="0 0 826.1345703125 517.7" style="--bg:#ffffff;--fg:#1f2328;--line:#d1d9e0;--accent:#0969da;--muted:#59636e;--border:#26262b;--font:Caveat;background:#ffffff" class="am-151xecl1pbgiay">
 <style>
-  svg.am-17zv8dx1lnvd89 { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
-  svg.am-17zv8dx1lnvd89 {
+  svg.am-151xecl1pbgiay { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
+  svg.am-151xecl1pbgiay {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #1f2328;
     --_text-sec:      #59636e;
@@ -40,7 +40,7 @@
   <line x1="0" y1="494" x2="826.1345703125" y2="494" stroke="#8f959c" stroke-width="0.5" opacity="0.14" />
 </g>
 <defs>  <marker id="eventmodeling-arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
-    <polygon points="0 0, 8 4, 0 8" fill="#8f959c" />
+    <polygon points="0 0, 8 4, 0 8" fill="#0969da" />
   </marker></defs>
 <g data-id="lane:0" data-role="group">
   <path d="M23.85 51.88 C320.53 53.17, 617.19 52.65, 802.33 51.27 M23.71 52.15 C293.41 50.96, 563.26 50.9, 802.05 51.72 M801.16 50.7 C801.98 74.65, 801.64 98.27, 802.46 147.81 M802.73 52.53 C803.32 88.53, 802.52 123.61, 802.87 148.19 M801.99 149.44 C516.67 149.74, 233.09 149.95, 24.5 148.49 M802.08 148.68 C556.85 147.28, 311.13 147.44, 23.87 148.85 M25.99 147.93 C24.65 124.85, 25.65 95.91, 24.02 50.5 M24.59 147.76 C23.73 127.73, 24.01 109.56, 24.85 51.04" fill="none" stroke="#26262b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />

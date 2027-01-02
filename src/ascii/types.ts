@@ -6,6 +6,7 @@
 // and graph structures used by the ASCII/Unicode renderer.
 // ============================================================================
 
+import type { GraphEdgeInkStyle } from '../shared/edge-ink.ts'
 import type { NodeShape, EdgeMarker, RouteClass } from '../types.ts'
 import type { TerminalBounds, TerminalDocument } from './terminal-document.ts'
 import type { OccupancyMap } from './occupancy.ts'
@@ -153,6 +154,10 @@ export interface AsciiEdge {
   routeClass: RouteClass
   /** Line style: solid (default), dotted (-.->) or thick (==>) */
   style: AsciiEdgeStyle
+  /** The route draws its markers but no line: its stroke has zero width and
+   * its markers a fixed size (graphEdgeInk). A stroke that paints nothing at
+   * all makes the edge `invisible`. */
+  markersOnly?: true
   /** Whether to render a marker at the start (source end) of the edge */
   hasArrowStart: boolean
   /** Whether to render a marker at the end (target end) of the edge */
@@ -259,6 +264,14 @@ export interface AsciiConfig {
    * bottom (its authored borders, its bands) at the opposite logical face.
    * Set from the graph's direction unless a caller lays BT out natively. */
   flippedVertically?: boolean
+  /** What a link's stroke falls back to in the SVG (the Style's edge colour
+   * and width) and how the SVG resolves theme paints (the line and arrow
+   * colours), so a link the SVG leaves unpainted is drawn as a hidden link
+   * here too. */
+  edgeStroke?: GraphEdgeInkStyle
+  /** The unstyled arrowhead paint of a family that draws its heads in the
+   * line colour until an arrow colour is set (lineArrowheadPaint). */
+  lineArrowheadPaint?: string
 }
 
 /** Full ASCII graph state used during layout and rendering. */

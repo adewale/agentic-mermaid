@@ -6,6 +6,7 @@ import { findLabelSlot, routeEntersNodeBox } from './route-lanes.ts'
 import { paintedStrokeExtent } from '../scene/bounds.ts'
 import { formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { STROKE_WIDTHS } from '../styles.ts'
+import { graphEdgeStrokeWidth } from '../shared/edge-ink.ts'
 import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH } from './terminal-assignment.ts'
 import { measurePairContact } from '../shared/edge-crossings.ts'
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
@@ -193,7 +194,7 @@ export function tightenOuterFeedbackGeometry<Node, Edge>(read: TightenFeedbackAc
     // nonterminal run along its painted border. Check the complete proposal,
     // omitting only each node's own contact leg. The same guard covers head,
     // stub and tail variants; unknown stroke support keeps the original route.
-    const edgeWidth = read.edge(edge).inlineStyle?.['stroke-width'] ?? String((read.style.lineWidth ?? STROKE_WIDTHS.connector) * (read.edge(edge).style === 'thick' ? 2 : 1))
+    const edgeWidth = graphEdgeStrokeWidth(read.edge(edge), read.style)
     const shaftExtent = paintedStrokeExtent({ stroke: 'black', strokeWidth: formatSvgNumericAttribute('stroke-width', edgeWidth) }, true)
     if (source === undefined || target === undefined || shaftExtent === undefined) return false
     const clearanceBox = (member: Node): ShapeRoutingInput | undefined => {
