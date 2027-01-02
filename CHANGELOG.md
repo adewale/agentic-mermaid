@@ -1051,11 +1051,15 @@ read **Breaking changes** before upgrading.
   link whose `linkStyle` paints nothing (`stroke:none`, `stroke:transparent`,
   a zero-alpha colour) has no line or arrowhead in the SVG but was drawn as a
   full arrow; `stroke-width:0` draws the fixed-size arrowhead without its
-  line. The terminal now takes these decisions from the stroke the SVG painter
-  writes (one shared function), draws such a link as hidden (with only its
-  arrowhead for a zero width), and places its caption where the layout put it,
-  clear of any arrowhead. Over the 656 real diagrams, SVG, ASCII and Unicode
-  output is unchanged.
+  line. A transparent theme line colour (`themeVariables.lineColor`) hides
+  every default line in the SVG but keeps its arrowheads, which take the
+  theme's arrow colour. The terminal now takes these decisions from the stroke
+  the SVG painter writes (one shared function, given the SVG's resolved theme
+  colours), draws such a link as hidden (with only its arrowheads where the
+  SVG keeps them), and places its caption where the layout put it, clear of
+  any arrowhead. Opacity, `display` and `visibility` are not read: a link they
+  hide is drawn whole in both. Over the 656 real diagrams, SVG, ASCII and
+  Unicode output is unchanged.
 
 - **`am render` and `am preview` replace an `--output` file whole or not at
   all, and report a refused write as the caller's.** The file was truncated and

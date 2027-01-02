@@ -1,9 +1,12 @@
 // What a Flowchart link puts on the page. The SVG painter draws a
-// link's line and end markers in the link's stroke (authored by linkStyle or
-// a class, else the style's) and its caption beside the route, hidden line or
-// not. Every surface takes these three decisions from here and draws them
-// with its own geometry, so a terminal never draws an arrow the SVG hides or
-// drops a caption the SVG shows.
+// link's line in the link's stroke (authored by linkStyle or a class, else
+// the Style's, else the theme's line colour), its end markers in the link's
+// colour or else the theme's arrow colour, and its caption beside the route,
+// hidden line or not. Every surface takes these three decisions from here and
+// draws them with its own geometry; a surface that passes the SVG's paint
+// resolution (GraphEdgeInkStyle.resolvePaint) never draws an arrow the SVG
+// hides or drops a caption the SVG shows. Opacity, display and visibility are
+// not read: a link they hide is drawn whole everywhere.
 
 import type { PositionedEdge } from '../types.ts'
 import { tryParseCssColor } from './color-math.ts'
@@ -50,6 +53,17 @@ export interface GraphEdgeInk {
   readonly caption: boolean
 }
 
+/** The paint of a link's end markers when no colour is authored or styled:
+ * the theme's arrow colour, not its line colour. */
+export const GRAPH_EDGE_DEFAULT_MARKER_PAINT = 'var(--_arrow)'
+
+/** What the ink decision reads besides the link: the stroke fallbacks, and
+ * how the SVG resolves a paint's theme variables (`var(--_line)`) to the
+ * colour it writes. Without a resolver, a theme variable is taken to paint. */
+export interface GraphEdgeInkStyle extends GraphEdgeStrokeStyle {
+  readonly resolvePaint?: (paint: string) => string | undefined
+}
+
 /** A paint that puts colour down: not `none`, `transparent` or zero alpha.
  * A value no parser reads (a theme variable) is taken to paint. */
 function paints(color: string): boolean {
@@ -58,15 +72,18 @@ function paints(color: string): boolean {
   return parsed === null || parsed[3] > 0
 }
 
-export function graphEdgeInk(edge: Pick<PositionedEdge, 'style' | 'inlineStyle' | 'label'>, style: GraphEdgeStrokeStyle = {}): GraphEdgeInk {
+export function graphEdgeInk(edge: Pick<PositionedEdge, 'style' | 'inlineStyle' | 'label'>, style: GraphEdgeInkStyle = {}): GraphEdgeInk {
+  const caption = !!edge.label
   const stroke = graphEdgeStroke(edge, style)
-  const coloured = stroke !== undefined && paints(stroke.color)
-  const zeroWidth = stroke !== undefined && Number.parseFloat(stroke.width) === 0
+  if (!stroke) return { line: false, markers: false, caption }
+  const painted = (paint: string) => paints(style.resolvePaint?.(paint) ?? paint)
+  const zeroWidth = Number.parseFloat(stroke.width) === 0
   return {
-    line: coloured && !zeroWidth,
-    // Markers take the stroke's colour; unless fixed, they scale with its
-    // width, so a zero width leaves none.
-    markers: coloured && (markersFixed(edge) || !zeroWidth),
-    caption: !!edge.label,
+    line: painted(stroke.color) && !zeroWidth,
+    // Markers take the link's own colour, else the theme's arrow colour;
+    // unless fixed, they scale with the stroke width, so a zero width leaves
+    // none.
+    markers: painted(graphEdgeStrokeColor(edge, style) ?? GRAPH_EDGE_DEFAULT_MARKER_PAINT) && (markersFixed(edge) || !zeroWidth),
+    caption,
   }
 }

@@ -123,8 +123,10 @@ export function convertToAsciiGraph(parsed: MermaidGraph, config: AsciiConfig, c
 
     const inlineStyle = resolveEdgeInlineStyle(edgeIndex, parsed)
     // The SVG's decisions: a link whose stroke paints nothing (none,
-    // transparent, zero width) is drawn as a hidden link, caption kept.
-    const ink = graphEdgeInk({ style: mEdge.style, inlineStyle, label: mEdge.label })
+    // transparent, zero width; authored, or the Style's or theme's line
+    // colour) is drawn as a hidden link, caption kept, its markers kept
+    // while their colour (the link's, else the theme's arrow) paints.
+    const ink = graphEdgeInk({ style: mEdge.style, inlineStyle, label: mEdge.label }, config.edgeStroke)
     edges.push({
       id: publicIds[edgeIndex]!,
       sourceIndex: edgeIndex,

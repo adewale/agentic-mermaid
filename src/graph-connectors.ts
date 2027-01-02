@@ -10,13 +10,13 @@ import { roundedConnectorCommands, serializeConnectorPathCommands } from './scen
 import { connectorMarkerPaintRegions, type ConnectorMarkerPaintRegion } from './scene/bounds.ts'
 import { canonicalTextDigest } from './render-contract.ts'
 import { RequestLocalMap } from './shared/request-local.ts'
-import { graphEdgeStrokeColor, graphEdgeStrokeWidth, markersFixed } from './shared/edge-ink.ts'
+import { GRAPH_EDGE_DEFAULT_MARKER_PAINT, graphEdgeStrokeColor, graphEdgeStrokeWidth, markersFixed } from './shared/edge-ink.ts'
 
 /**
  * Reusable arrow head markers — both forward (end) and pre-rotated start variants.
  * Start geometry points left in marker space and uses orient="auto". This avoids
  * renderer-dependent auto-start-reverse behavior in SVG rasterizers.
- * Arrow color uses var(--_arrow) CSS variable.
+ * Arrow color uses var(--_arrow) CSS variable (GRAPH_EDGE_DEFAULT_MARKER_PAINT).
  */
 function arrowMarkerResources(color?: string, fixed = false): readonly MarkerDescriptor[] {
   const w = ARROW_HEAD.width
@@ -26,7 +26,7 @@ function arrowMarkerResources(color?: string, fixed = false): readonly MarkerDes
   // SVG places this reference point at the route vertex. Anchor the polygon
   // tip itself so a correctly clipped route cannot push the visible arrow
   // through the target outline.
-  const stroke = color ?? 'var(--_arrow)'
+  const stroke = color ?? GRAPH_EDGE_DEFAULT_MARKER_PAINT
   const suffix = `${color ? `-${markerSuffix(color)}` : ''}${fixed ? '-fixed' : ''}`
   const paint = { fill: stroke, stroke, strokeWidth: String(ARROW_HEAD.strokeWidth), strokeLinejoin: 'round' as const }
   return [
@@ -42,7 +42,7 @@ function arrowMarkerResources(color?: string, fixed = false): readonly MarkerDes
 function circleMarkerResources(color?: string, fixed = false): readonly MarkerDescriptor[] {
   const size = ARROW_HEAD.width
   const suffix = `${color ? `-${markerSuffix(color)}` : ''}${fixed ? '-fixed' : ''}`
-  const stroke = color ?? 'var(--_arrow)'
+  const stroke = color ?? GRAPH_EDGE_DEFAULT_MARKER_PAINT
   const r = size / 2 - 0.75
   const common = { shape: 'circle' as const, size: { width: size, height: size }, ...(fixed ? { units: 'userSpaceOnUse' as const } : {}), orient: 'auto' as const, geometry: { kind: 'circle' as const, cx: size / 2, cy: size / 2, r }, paint: { fill: 'none', stroke, strokeWidth: '1' } }
   return [
@@ -54,7 +54,7 @@ function circleMarkerResources(color?: string, fixed = false): readonly MarkerDe
 function crossMarkerResources(color?: string, fixed = false): readonly MarkerDescriptor[] {
   const size = ARROW_HEAD.width
   const suffix = `${color ? `-${markerSuffix(color)}` : ''}${fixed ? '-fixed' : ''}`
-  const stroke = color ?? 'var(--_arrow)'
+  const stroke = color ?? GRAPH_EDGE_DEFAULT_MARKER_PAINT
   const pad = 1.25
   const strokeWidth = 1.25
   const a = pad

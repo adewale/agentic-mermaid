@@ -621,7 +621,7 @@ for (const useAscii of [false, true]) {
  * and units of the marker it names, and its label text. */
 function svgEdgeInk(svg: string, id: string, caption: string): { line: boolean; markers: boolean; caption: boolean } {
   const attribute = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
-  const paints = (value: string | undefined) => value !== undefined && !/^(?:none|transparent)$/i.test(value)
+  const paints = (value: string | undefined) => value !== undefined && !/^(?:none|transparent|#[\da-f]{3}0|#[\da-f]{6}00)$/i.test(value)
   const edge = [...svg.matchAll(/<(?:polyline|path)\s[^>]*>/g)].map(match => match[0]).find(tag => attribute(tag, 'data-role') === 'edge' && attribute(tag, 'data-id') === id.replace('>', '&gt;'))
   const width = Number.parseFloat(edge === undefined ? '' : attribute(edge, 'stroke-width') ?? '1')
   const markerId = edge === undefined ? undefined : attribute(edge, 'marker-end')?.match(/^url\(#(.+)\)$/)?.[1]
@@ -657,10 +657,13 @@ const hiddenInkCases: Array<[string, string, string, { line: boolean; markers: b
   ['stroke transparent', 'A[Alpha] -->|CAPTION| B[Beta]\nlinkStyle 0 stroke:transparent', 'A->B', { line: false, markers: false, caption: true }],
   ['stroke width zero', 'A[Alpha] -->|CAPTION| B[Beta]\nlinkStyle 0 stroke-width:0', 'A->B', { line: false, markers: true, caption: true }],
   ['a plain arrow', 'A[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: true, markers: true, caption: true }],
+  ['a transparent theme line colour (the arrow colour is not the line\'s)', '%%{init: {"themeVariables":{"lineColor":"transparent"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: false, markers: true, caption: true }],
+  ['transparent theme line and arrow colours', '%%{init: {"themeVariables":{"lineColor":"transparent","arrowheadColor":"#0000"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta]', 'A->B', { line: false, markers: false, caption: true }],
+  ['a zero-alpha theme line colour, under a linkStyle colour', '%%{init: {"themeVariables":{"lineColor":"#0000"}}}%%\nFLOW\nA[Alpha] -->|CAPTION| B[Beta] -->|NEXT| C[Gamma]\nlinkStyle 1 stroke:red', 'B->C', { line: true, markers: true, caption: true }],
 ]
 for (const useAscii of [false, true]) for (const direction of ['LR', 'TD'] as const) {
   test.each(hiddenInkCases)(`${direction}: %s draws the line, marker and caption the SVG draws (${useAscii ? 'ASCII' : 'Unicode'})`, (_name, body, id, expected) => {
-    const source = `flowchart ${direction}\n${body}`
+    const source = body.includes('FLOW') ? body.replace('FLOW', `flowchart ${direction}`) : `flowchart ${direction}\n${body}`
     const caption = id === 'B->C' ? 'NEXT' : 'CAPTION'
     const rendered = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', certify: true })
     expect({ svg: svgEdgeInk(renderMermaidSVG(source), id, caption), terminal: terminalEdgeInk(terminalDocumentOf(rendered)!, id, caption) }).toEqual({ svg: expected, terminal: expected })

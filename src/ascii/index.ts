@@ -34,6 +34,8 @@ import { deferredDependency } from '../layout/certification-error.ts'
 import { projectTerminalStyle, withTerminalConnectorScene, type ResolvedTerminalStyle, type TerminalProjectionDiagnostic } from '../terminal-style.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import { visualWidth } from './width.ts'
+import { resolveRenderStyle } from '../styles.ts'
+import { resolveInlineColorAttribute } from '../theme.ts'
 import { graphemes } from '../shared/graphemes.ts'
 import { wrapText } from './wrap.ts'
 import { withTerminalCellBudget } from './terminal-limits.ts'
@@ -302,6 +304,9 @@ function renderWithinWidth(
       })
   })()
   const familyContext = resolvedFamilyRenderContextOf(request)
+  const renderStyle = resolveRenderStyle(familyContext.renderOptions, undefined, familyContext.styleFace)
+  config.edgeStroke = { edgeStrokeColor: renderStyle.edgeStrokeColor, lineWidth: renderStyle.lineWidth,
+    resolvePaint: paint => resolveInlineColorAttribute(paint, request.appearance.colors) }
   const diagramType = family.id
   const appearance = projectTerminalStyle(request, colorMode, outputPolicy.theme, undefined, {
     controlsReplaced: terminalControlsReplaced(normalizedSource) || pieControlsReplaced,

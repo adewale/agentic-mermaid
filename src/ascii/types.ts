@@ -6,6 +6,7 @@
 // and graph structures used by the ASCII/Unicode renderer.
 // ============================================================================
 
+import type { GraphEdgeInkStyle } from '../shared/edge-ink.ts'
 import type { NodeShape, EdgeMarker, RouteClass } from '../types.ts'
 import type { TerminalBounds, TerminalDocument } from './terminal-document.ts'
 import type { OccupancyMap } from './occupancy.ts'
@@ -263,6 +264,11 @@ export interface AsciiConfig {
    * bottom (its authored borders, its bands) at the opposite logical face.
    * Set from the graph's direction unless a caller lays BT out natively. */
   flippedVertically?: boolean
+  /** What a link's stroke falls back to in the SVG (the Style's edge colour
+   * and width) and how the SVG resolves theme paints (the line and arrow
+   * colours), so a link the SVG leaves unpainted is drawn as a hidden link
+   * here too. */
+  edgeStroke?: GraphEdgeInkStyle
 }
 
 /** Full ASCII graph state used during layout and rendering. */
