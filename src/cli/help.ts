@@ -29,7 +29,8 @@ Flags:
   --ops <JSON|file>      For mutate: JSON array of MutationOps
   --canonical            For mutate: re-serialize the whole diagram instead of keeping
                          untouched authored lines (the default)
-  --output <FILE>        Write render/preview output to FILE instead of stdout
+  --output <FILE>, -o    Write render/preview output to FILE instead of stdout; an
+                         existing FILE is replaced whole, or left as it was if the write fails
   --open                 For preview: open generated HTML in browser
   --force                For init-agent: refresh generated skill/MCP files
   --style <NAMES|file>   Style stack — comma-separated names and/or .json spec files
@@ -52,7 +53,8 @@ Flags:
 
 Exit codes:
   0  ok
-  2  arg / parse error (bad flag, missing file, malformed JSON), or a render the input refuses
+  2  arg / parse error (bad flag, missing file, malformed JSON), a render the input refuses,
+     or an output file that cannot be written (OUTPUT_WRITE_FAILED: the path and system reason)
   3  verify reported errors (severity 'error')
   4  internal failure: an INTERNAL_ERROR render, or verify errors that are all INTERNAL_ERROR
   124 the command exceeded its --timeout deadline and was stopped (RENDER_TIMEOUT)
@@ -71,9 +73,12 @@ function codesWithSeverity(severity: WarningSeverity): string {
 }
 
 export const COMMAND_HELP: Record<string, string> = {
-  render: `am render <file|-> [--format ${CLI_RENDER_FORMATS.join('|')}] [--json]
+  render: `am render <file|-> [--format ${CLI_RENDER_FORMATS.join('|')}] [--output FILE] [--json]
 Render a diagram. Default is ${DEFAULT_CLI_RENDER_FORMAT.toUpperCase()}.
 ${cliRenderFormatHelpLines()}
+  --output <FILE>, -o <FILE> Write the artifact to FILE instead of stdout. An
+                    existing FILE is replaced whole; if the write fails it is
+                    left as it was and the error is OUTPUT_WRITE_FAILED (exit 2)
   --certificates     Compute the paint certificate and include it in --json
                     receipts (default: none is computed); with --format layout,
                     also route/family certificates

@@ -1044,6 +1044,32 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **`am render` and `am preview` replace an `--output` file whole or not at
+  all, and report a refused write as the caller's.** The file was truncated and
+  rewritten in place: a write that failed part-way (a full disk, a file-size
+  limit) destroyed the old file and left a partial one, and two runs writing
+  one path could leave one run's file followed by the other's tail. The
+  artifact is now written beside the destination and renamed over it, so a
+  failed write leaves the old file as it was with no temporary file behind, and
+  racing runs each leave a complete file (the last one wins). Hard-linked,
+  another user's, and non-regular files, and files a rename cannot replace (a
+  writable file in a read-only directory, a bind mount), are still written in
+  place. A write the environment refuses (missing directory, a directory at the
+  path, permissions, a full disk) was reported as `INTERNAL_ERROR`, "report it
+  with the source", exit 4; it is now `OUTPUT_WRITE_FAILED`, exit 2, naming the
+  path and the system's reason (`details.path`, `details.reason` under
+  `--json`). `am init-agent` creates each file with one exclusive open instead
+  of checking first, so a file that appears in between is kept, and appends
+  its `AGENTS.md` section instead of rewriting the file.
+
+- **`-o FILE` is `--output FILE`.** `am render d.mmd -o out.svg` read `-o` and
+  `out.svg` as two more input files, printed a results array, wrote nothing
+  and exited 0. `-o` is now the short form of `--output` for `am render` and
+  `am preview`, and any other single-dash word (except `-` for stdin and `-v`)
+  is an unknown flag, exit 2, instead of an input path. The older `--o FILE`
+  spelling is the same flag, so it now also works for `am preview` and
+  `am render --watch`, which ignored it.
+
 - **A batch verify line reports the code `am verify` reports for the same
   source.** Source that does not parse, or whose header names no family this
   build draws, was `VERIFY_FAILED` on an `am batch` verify line while per-file

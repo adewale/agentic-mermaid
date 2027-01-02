@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { linkSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BOOLEAN_FLAGS, COMMAND_FLAGS, COMMAND_HELP, COMMAND_POSITIONALS, FLAG_SPECS, flagEnabled, flagValue, GLOBAL_USAGE, parseArgs, runCli } from '../cli/index.ts'
@@ -137,12 +137,14 @@ describe('command-specific flag validity', () => {
   })
 })
 
+const AM_ENTRY = join(import.meta.dir, '..', '..', 'bin', 'am.ts')
+const am = (args: string[], input?: string, env?: NodeJS.ProcessEnv) => {
+  const started = Date.now()
+  const result = spawnSync(process.execPath, [AM_ENTRY, ...args], { input, encoding: 'utf8', timeout: 30_000, env, maxBuffer: 16 * 1024 * 1024 })
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr, elapsed: Date.now() - started }
+}
+
 describe('--timeout deadline', () => {
-  const am = (args: string[], input?: string, env?: NodeJS.ProcessEnv) => {
-    const started = Date.now()
-    const result = spawnSync(process.execPath, [join(import.meta.dir, '..', '..', 'bin', 'am.ts'), ...args], { input, encoding: 'utf8', timeout: 30_000, env, maxBuffer: 16 * 1024 * 1024 })
-    return { status: result.status, stdout: result.stdout, stderr: result.stderr, elapsed: Date.now() - started }
-  }
 
   test('a layout that outlives the deadline is stopped with exit 124 and RENDER_TIMEOUT', () => {
     // A 4,000-node chain takes several seconds to lay out.
@@ -203,17 +205,6 @@ describe('--timeout deadline', () => {
     expect(plain.stdout).not.toContain('\x1b[')
   }, 30_000)
 
-  test('--output writes the file in place, so a hard link keeps both names on the new output', () => {
-    const file = temp.file('in-place.mmd', 'flowchart TD\nA --> B\n')
-    const output = temp.file('in-place.txt', 'old output\n'), alias = `${output}.link`
-    linkSync(output, alias)
-    const result = am(['render', file, '--format', 'ascii', '--output', output])
-    expect(result.status).toBe(0)
-    expect(statSync(output).nlink).toBe(2)
-    expect(readFileSync(alias, 'utf8')).toContain('| A |')
-    expect(readFileSync(alias, 'utf8')).toBe(readFileSync(output, 'utf8'))
-  }, 30_000)
-
   test('rejects malformed values, commands without layout, and --watch', () => {
     for (const argv of [
       ['render', '--timeout', 'soon', 'ignored.mmd'],
@@ -227,6 +218,93 @@ describe('--timeout deadline', () => {
       expect(result.output).toMatch(/--timeout/)
     }
   })
+})
+
+describe('--output publication', () => {
+  test('--output writes the file in place, so a hard link keeps both names on the new output', () => {
+    const file = temp.file('in-place.mmd', 'flowchart TD\nA --> B\n')
+    const output = temp.file('in-place.txt', 'old output\n'), alias = `${output}.link`
+    linkSync(output, alias)
+    const result = am(['render', file, '--format', 'ascii', '--output', output])
+    expect(result.status).toBe(0)
+    expect(statSync(output).nlink).toBe(2)
+    expect(readFileSync(alias, 'utf8')).toContain('| A |')
+    expect(readFileSync(alias, 'utf8')).toBe(readFileSync(output, 'utf8'))
+  }, 30_000)
+
+  test('-o is --output for the commands that write a file; another single-dash word is refused, not read as an input', () => {
+    const file = temp.file('short-output.mmd', 'flowchart TD\nA --> B\n')
+    const dir = temp.dir('am-short-')
+    const short = join(dir, 'short.svg'), long = join(dir, 'long.svg'), preview = join(dir, 'preview.html')
+    expect(captureCli(() => runCli(['render', file, '-o', short])).code).toBe(0)
+    expect(captureCli(() => runCli(['render', file, '--output', long])).code).toBe(0)
+    expect(readFileSync(short, 'utf8')).toBe(readFileSync(long, 'utf8'))
+    expect(captureCli(() => runCli(['preview', file, '-o', preview])).code).toBe(0)
+    expect(readFileSync(preview, 'utf8')).toStartWith('<!doctype html>')
+    for (const [argv, message] of [
+      [['render', file, '-x', join(dir, 'x.svg')], 'Unknown flag: -x.'],
+      [['render', file, '-out', join(dir, 'x.svg')], 'Unknown flag: -out.'],
+      [['verify', file, '-o', join(dir, 'x.svg')], 'Flag --output is not valid for am verify.'],
+      [['render', file, '-o', short, '--output', long], 'Flag --output may be supplied only once.'],
+    ] as const) {
+      const result = capture([...argv])
+      expect({ argv, code: result.code, said: result.output.includes(message) }).toEqual({ argv, code: 2, said: true })
+    }
+    expect(readdirSync(dir).sort()).toEqual(['long.svg', 'preview.html', 'short.svg'])
+  })
+
+  test('an output the environment refuses is OUTPUT_WRITE_FAILED naming the path and reason, exit 2', () => {
+    const file = temp.file('refused.mmd', 'flowchart TD\nA --> B\n')
+    const dir = temp.dir('am-refused-')
+    for (const [output, reason] of [[join(dir, 'missing', 'out.svg'), 'ENOENT'], [dir, 'EISDIR']] as const) {
+      for (const argv of [['render', file, '--output', output, '--json'], ['preview', file, '--output', output, '--json']]) {
+        const result = captureCli(() => runCli(argv))
+        expect({ argv, code: result.code, out: JSON.parse(result.out) }).toEqual({ argv, code: 2, out: {
+          ok: false,
+          error: { code: 'OUTPUT_WRITE_FAILED', message: expect.stringContaining(`${output}: ${reason}`), details: { path: expect.stringContaining(output), reason } },
+        } })
+      }
+    }
+    expect(readdirSync(dir)).toEqual([])
+  })
+
+  test.skipIf(process.platform === 'win32')('a write that fails part-way leaves the existing output whole and no temporary file', () => {
+    // A 1 KiB file-size limit with SIGXFSZ ignored makes the write fail with
+    // EFBIG after its first KiB, as a full disk would.
+    const file = temp.file('efbig.mmd', 'flowchart TD\nA --> B\n')
+    const dir = temp.dir('am-efbig-')
+    const output = join(dir, 'out.svg')
+    writeFileSync(output, 'previous output\n')
+    for (const format of ['svg', 'png']) {
+      const result = spawnSync('bash', ['-c', 'trap "" XFSZ; ulimit -f 1; exec "$@"', 'am', process.execPath, AM_ENTRY, 'render', file, '--format', format, '--output', output, '--timeout', '0', '--json'], { encoding: 'utf8', timeout: 30_000 })
+      expect({ format, status: result.status, out: JSON.parse(result.stdout) }).toEqual({ format, status: 2, out: {
+        ok: false,
+        error: { code: 'OUTPUT_WRITE_FAILED', message: expect.stringContaining(`${output}: EFBIG`), details: { path: output, reason: 'EFBIG' } },
+      } })
+      expect(readFileSync(output, 'utf8')).toBe('previous output\n')
+      expect(readdirSync(dir)).toEqual(['out.svg'])
+    }
+  }, 30_000)
+
+  // Both writers complete; the first one's last step is held back so it lands
+  // after the second has finished. Bun writes a file in place by writing and
+  // then truncating to length, so the held step is ftruncate.
+  const traced = process.platform === 'linux' && Bun.which('strace') !== null && spawnSync('strace', ['-f', '-qq', '-o', '/dev/null', 'true']).status === 0
+  test.skipIf(!traced)('two renders racing for one path each leave a complete file, never a mix', async () => {
+    const small = temp.file('race-small.mmd', 'flowchart TD\nA --> B\n')
+    const large = temp.file('race-large.mmd', `flowchart TD\n${Array.from({ length: 40 }, (_, index) => `  n${index} --> n${index + 1}`).join('\n')}\n`)
+    const dir = temp.dir('am-race-')
+    const output = join(dir, 'race.svg')
+    const first = Bun.spawn(['strace', '-f', '-qq', '-o', '/dev/null', '-P', output, '-e', 'trace=ftruncate,write', '-e', 'inject=ftruncate:delay_enter=2000000',
+      process.execPath, AM_ENTRY, 'render', small, '--output', output, '--timeout', '0'], { stdout: 'ignore', stderr: 'ignore' })
+    while (readdirSync(dir).length === 0 && first.exitCode === null) await Bun.sleep(10)
+    expect(am(['render', large, '--output', output, '--timeout', '0']).status).toBe(0)
+    expect(await first.exited).toBe(0)
+    const written = readFileSync(output, 'utf8')
+    const complete = [small, large].map(source => am(['render', source, '--timeout', '0']).stdout)
+    expect(complete).toContain(written)
+    expect(readdirSync(dir)).toEqual(['race.svg'])
+  }, 30_000)
 })
 
 describe('command positional arity', () => {

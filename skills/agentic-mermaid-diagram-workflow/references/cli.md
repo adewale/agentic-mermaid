@@ -4,7 +4,7 @@ Agentic Mermaid outputs SVG, PNG, ASCII, Unicode, and JSON layout through the CL
 
 <!-- complete: cli-verbs -->
 ```text
-am render <file|-> --format svg|ascii|unicode|layout
+am render <file|-> --format svg|ascii|unicode|layout [--output FILE | -o FILE]
 am render <file> --format png --output file.png [--fit-width PX|--fit-height PX] [--min-label-px PX]
 am preview <file|-> [--output preview.html] [--open] [--json] [--security strict]  # strict standalone HTML
 am verify <file|->            structured JSON warnings (exit 3 if not ok)
@@ -48,7 +48,16 @@ am mutate seq.mmd --op '{"kind":"add_message","from":"A","to":"B","text":"Hi"}'
 Per-file commands suit one-shot and interactive work. For many diagrams, see
 [Many diagrams: one batch process](#many-diagrams-one-batch-process).
 
-Exit codes: 0 ok, 2 arg/parse/mutation error or a render the input refuses, 3 verify failed, 4 internal (an `INTERNAL_ERROR` render, or a verify whose errors are all `INTERNAL_ERROR`), 124 the command exceeded `--timeout` and was stopped (`RENDER_TIMEOUT`).
+Exit codes: 0 ok, 2 arg/parse/mutation error, a render the input refuses, or an output file that cannot be written (`OUTPUT_WRITE_FAILED`), 3 verify failed, 4 internal (an `INTERNAL_ERROR` render, or a verify whose errors are all `INTERNAL_ERROR`), 124 the command exceeded `--timeout` and was stopped (`RENDER_TIMEOUT`).
+
+`--output FILE` (short form `-o FILE`) writes the render or preview artifact to
+FILE. An existing FILE is replaced whole: the artifact is written beside it and
+renamed over it, so a failed write leaves the old file as it was and two runs
+writing one path each leave a complete file. A file that a rename would change
+in meaning (a hard link, another user's file, a device) is written in place. A
+write the environment refuses (missing directory, permissions, a full disk) fails
+with `OUTPUT_WRITE_FAILED`, exit 2; `--json` carries `details.path` and the
+system's `details.reason` (for example `ENOSPC`).
 
 Commands that lay out a diagram (`render`, `verify`, `mutate`, `describe`,
 `preview`, `render-markdown`) stop after 120 s by default; pass `--timeout

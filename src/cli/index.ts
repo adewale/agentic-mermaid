@@ -13,7 +13,7 @@ import type { SourceEditPreservation } from '../agent/source-projection.ts'
 // ============================================================================
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, fstatSync, mkdtempSync, readFileSync, statSync, watch, writeFileSync, type Stats } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, statSync, watch } from 'node:fs'
 import { tmpdir } from 'node:os'
 import tty from 'node:tty'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -51,6 +51,7 @@ import type { RenderOptions } from '../types.ts'
 import { PACKAGE_VERSION } from '../version.ts'
 import { EXIT_ARG_ERROR, EXIT_INTERNAL, EXIT_OK, EXIT_VERIFY_FAILED } from './exit-codes.ts'
 import { initAgentFiles } from './init-agent.ts'
+import { CliOutputError, writeOutputFile } from './output-file.ts'
 import { extractMermaidFences } from './markdown-fences.ts'
 import { HOSTED_MCP_TOOL_NAMES, inlineToolList, LOCAL_MCP_TOOL_NAMES } from '../mcp/tool-names.ts'
 import { compactVerification, verifySummaryPayload } from '../mcp/source-tools.ts'
@@ -179,20 +180,11 @@ export function runPreparedCli({ args, json }: PreparedCli): number | Promise<nu
   }
 }
 
-/** Write an --output file in place. A name for this process's stdout
- * (/dev/stdout) writes to the stream instead: under the deadline supervisor
- * stdout is a socket, which cannot be opened by name. */
-function writeOutputFile(path: string, data: string | Uint8Array): void {
-  let target: Stats | undefined, stdout: Stats | undefined
-  try { target = statSync(path); stdout = fstatSync(1) } catch { /* a new file or no stdout */ }
-  if (target && stdout?.isSocket() && target.dev === stdout.dev && target.ino === stdout.ino) process.stdout.write(data)
-  else writeFileSync(path, data)
-}
-
 function reportCliFailure(args: ParsedArgs, json: boolean, e: unknown): number {
   // Argument and file-shape failures (missing file, TTY stdin, a bad flag)
   // are not renderer failures even when they occur under the render command.
   if (e instanceof CliArgumentError) return reportArgumentError(e.message, json)
+  if (e instanceof CliOutputError) return reportOutputError(e, json)
   const msg = e instanceof Error ? e.message : String(e)
   const structured = args.command === 'render' || args.command === 'preview' || isCliStructuredFailure(e) ? cliStructuredRenderFailure(e) : undefined
   if (structured) {
@@ -204,6 +196,15 @@ function reportCliFailure(args: ParsedArgs, json: boolean, e: unknown): number {
   else process.stderr.write(`Error: ${msg}\n`)
   return EXIT_INTERNAL
 }
+/** An --output file the environment refused (a missing directory,
+ * permissions, a full disk) is the caller's to fix, like a missing input:
+ * OUTPUT_WRITE_FAILED with the path and the system's reason, exit 2. */
+function reportOutputError(e: CliOutputError, json: boolean): number {
+  if (json) process.stdout.write(JSON.stringify({ ok: false, error: { code: 'OUTPUT_WRITE_FAILED', message: e.message, details: { path: e.path, reason: e.reason } } }) + '\n')
+  process.stderr.write(`Error: OUTPUT_WRITE_FAILED: ${e.message}\n`)
+  return EXIT_ARG_ERROR
+}
+
 function cmdRender(args: ParsedArgs, json: boolean): number {
   const numeric = (name: ValueFlagName): number | undefined => {
     const value = flagValue(args, name)
@@ -325,7 +326,7 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
 
   const configWarnings = renderConfigWarningsForMermaid(source, formatOptions)
 
-  const outFile = flagValue(args, 'o') ?? flagValue(args, 'output') ?? ''
+  const outFile = flagValue(args, 'output') ?? ''
   if (output.id === 'png') {
     if (!outFile) {
       throw new CliArgumentError('am render --format png requires --output <file.png> (PNG bytes corrupt terminals if piped to stdout)')
@@ -1329,7 +1330,14 @@ function cmdInitAgent(args: ParsedArgs, json: boolean): number {
   const dirFlag = flagValue(args, 'dir')
   const dir = dirFlag === undefined ? process.cwd() : resolve(dirFlag)
   const force = flagEnabled(args, 'force')
-  const result = initAgentFiles({ dir, force })
+  let result: ReturnType<typeof initAgentFiles>
+  try {
+    result = initAgentFiles({ dir, force })
+  } catch (error) {
+    // A refused write or read names its own path; report it as the output error it is.
+    const code = (error as NodeJS.ErrnoException).code
+    throw code === undefined ? error : new CliOutputError((error as NodeJS.ErrnoException).path ?? dir, error)
+  }
   if (json) {
     process.stdout.write(JSON.stringify({ ok: true, ...result }) + '\n')
     return EXIT_OK
