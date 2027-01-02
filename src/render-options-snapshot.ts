@@ -6,7 +6,7 @@ import type { OutputSecurityDiagnostic } from './output-security.ts'
 import type { RenderOptions } from './types.ts'
 import type { resolveStyleStackWithFace, ResolvedStyleReference } from './scene/style-registry.ts'
 // The walk alone, not the admission module's errors and source checks.
-import { captureJsonConfig, type JsonConfigAdmissionProblem } from './shared/json-config-walk.ts'
+import { captureJsonConfig, formatJsonConfigPath, type JsonConfigAdmissionProblem } from './shared/json-config-walk.ts'
 import { limitJsonConfigDiagnostics } from './shared/json-config-limits.ts'
 import { withRenderStageContinuation } from './render-stages.ts'
 
@@ -60,10 +60,10 @@ export const REQUEST_DATA_MAX_CHARS = 2_000_000
  * and checked by the caller. */
 const EXECUTABLE_RENDER_OPTION_FIELDS: readonly string[] = ['onConfigDiagnostic', 'certify']
 
+/** A render option's name: its path, written as every admission writes one
+ * (formatJsonConfigPath), from the options' root. */
 export function renderOptionPath(path: readonly (string | number)[]): string {
-  let result = String(path[0] ?? '')
-  for (const part of path.slice(1)) result += typeof part === 'number' ? `[${part}]` : `.${part}`
-  return `render option "${result}"`
+  return `render option "${formatJsonConfigPath(path, '')}"`
 }
 
 function renderOptionsAdmissionMessages(problems: readonly JsonConfigAdmissionProblem[]): string[] {
