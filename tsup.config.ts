@@ -58,10 +58,15 @@ export default defineConfig({
   // kernel on first ELK use. Other bundlers resolve the ESM provider.
   onSuccess: async () => {
     copyFileSync('src/elk-solver.node.cjs', 'dist/elk-solver.node.cjs')
-    copyFileSync('src/optional-kernels.node.js', 'dist/optional-kernels.node.js')
-    for (const [entry, output] of [['src/elk-solver.ts', 'elk-solver'], ['src/inter-metrics-kernel.ts', 'inter-metrics-kernel'], ['src/layout/optimization-runtime.ts', 'layout-optimization'], ['src/shared/mermaid-yaml-runtime.ts', 'mermaid-yaml-runtime']]) {
-      await build({ entryPoints: [entry!], outfile: `dist/${output}.cjs`, bundle: true, platform: 'node', format: 'cjs', target: 'es2022', minify: true, external: ['yaml', 'yaml/util'] })
+    copyFileSync('src/optional-kernels.node.cjs', 'dist/optional-kernels.node.cjs')
+    for (const [entry, output] of [['src/elk-solver.ts', 'elk-solver'], ['src/inter-metrics-kernel.ts', 'inter-metrics-kernel'], ['src/layout/optimization-runtime.ts', 'layout-optimization']]) {
+      await build({ entryPoints: [entry!], outfile: `dist/${output}.cjs`, bundle: true, platform: 'node', format: 'cjs', target: 'es2022', minify: true })
     }
+    // The YAML reader carries yaml's ESM build (the `default` condition a
+    // neutral platform selects), which requires no Node built-in: yaml's
+    // CommonJS `node` build requires 'process', which an ESM Node bundle
+    // cannot load. Copyright notices stay with the package's LICENSES/.
+    await build({ entryPoints: ['src/shared/mermaid-yaml-runtime.ts'], outfile: 'dist/mermaid-yaml-runtime.cjs', bundle: true, platform: 'neutral', format: 'cjs', target: 'es2022', minify: true })
   },
   esbuildPlugins: [{
     name: 'conditional-runtime-providers',
@@ -70,7 +75,7 @@ export default defineConfig({
       // Their bundler resolves CJS; installed Node still defers its require.
       build.onResolve({ filter: /\/inter-metrics-kernel\.ts$/ }, () => ({ path: './inter-metrics-kernel.cjs', external: true }))
       build.onResolve({ filter: /\/optimization-runtime\.ts$/ }, () => ({ path: './layout-optimization.cjs', external: true }))
-      build.onResolve({ filter: /\/optional-kernels\.node\.js$/ }, () => ({ path: '#optional-kernels', external: true }))
+      build.onResolve({ filter: /\/optional-kernels\.node\.cjs$/ }, () => ({ path: '#optional-kernels', external: true }))
       build.onResolve({ filter: /\/builtin-font-metrics\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#builtin-font-metrics', external: true })
       build.onResolve({ filter: /\/optimization-context\.ts$/ }, args =>

@@ -1041,6 +1041,20 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **A Node bundle of the package draws diagrams that use YAML, Sankey or
+  entity references.** Bundled for Node (esbuild, webpack or Rollup) and run
+  away from `node_modules`, the root entry failed on 168 of the 657 real
+  diagrams: frontmatter, init directives, `@{}` metadata and Agentflow threw
+  or parsed as opaque, and Sankey and entity decoding could be lost. The
+  package's Node build loaded its YAML reader, `d3-sankey` and `entities` with
+  `createRequire`, which bundlers do not follow, and the YAML reader required
+  `yaml`'s CommonJS build, whose `require('process')` an ESM bundle cannot
+  run. They now load through literal requires in a CommonJS provider
+  (`dist/optional-kernels.node.cjs`), still on first use, and the YAML reader
+  carries `yaml`'s ESM build. A provider that fails to load throws
+  `DependencyLoadError` from the request instead of leaving a parser to read
+  the source as opaque. PNG from a bundle moved away from the package now says
+  that it reads its fonts from the installed package.
 - **Every Markdown file in the npm package resolves its local links.** 74
   links pointed at files that do not ship: 5 in `CHANGELOG.md` now point at a
   pinned GitHub commit, and 69 in the Mermaid syntax references of the skill

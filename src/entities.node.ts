@@ -1,9 +1,10 @@
-import { entitiesPackage } from './optional-kernels.node.js'
+import { entitiesPackage } from './optional-kernels.node.cjs'
+import { loadPackagedDependency } from './shared/dependency-load-error.ts'
 
 type Entities = typeof import('entities')
 let loaded: Entities | undefined
 function entities(): Entities {
-  return loaded ??= entitiesPackage() as Entities
+  return loaded ??= loadPackagedDependency<Entities>('entities dependency', entitiesPackage)
 }
 
 // Text without `&` holds no reference and decodes to itself, so only text that

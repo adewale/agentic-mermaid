@@ -80,7 +80,7 @@
       "node": "./dist/entities.node.js",
       "default": "./dist/entities.js"
     },
-    "#optional-kernels": "./dist/optional-kernels.node.js"
+    "#optional-kernels": "./dist/optional-kernels.node.cjs"
   },
   "bin": {
     "am": "dist/am.js",

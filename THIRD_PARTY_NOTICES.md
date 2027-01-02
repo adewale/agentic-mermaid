@@ -127,3 +127,12 @@ control; the product backend calls the same core native SVG API directly.
 Event Modeling tests and syntax investigation use the pinned Mermaid reference
 identified above. Its layout, text measurement and drawing implementation are
 Agentic Mermaid's.
+
+## YAML reader in the Node package
+
+`dist/mermaid-yaml-runtime.cjs` bundles the ESM build of the `yaml`
+dependency, so a Node bundle of the package carries its YAML reader.
+
+- Source: <https://github.com/eemeli/yaml>
+- Copyright: Eemeli Aro
+- License: **ISC**, reproduced in the installed `yaml` dependency's `LICENSE`.

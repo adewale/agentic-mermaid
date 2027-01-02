@@ -1,4 +1,5 @@
-import { mermaidYamlRuntime } from '../optional-kernels.node.js'
+import { mermaidYamlRuntime } from '../optional-kernels.node.cjs'
+import { loadPackagedDependency } from './dependency-load-error.ts'
 import type { MermaidYamlResult, YamlMappingRange } from './mermaid-yaml-runtime.ts'
 
 type Runtime = typeof import('./mermaid-yaml-runtime.ts')
@@ -7,7 +8,7 @@ let loaded: Runtime | undefined
 /** The packaged Node build of mermaid-yaml.ts: the same runtime, loaded by the
  * first diagram that carries YAML. */
 function runtime(): Runtime {
-  return loaded ??= mermaidYamlRuntime() as Runtime
+  return loaded ??= loadPackagedDependency<Runtime>('YAML reader', mermaidYamlRuntime)
 }
 
 export function parseMermaidYaml(source: string): MermaidYamlResult {

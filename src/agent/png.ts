@@ -545,7 +545,14 @@ function resolveBundledFonts(): BundledFonts {
     const embedded = verifyRegisteredEmbeddedFontResources(RESOURCE_MANIFEST)
     if (embedded) cachedBundledFonts = materializeVerifiedFontSnapshot(embedded.resources)
   }
-  if (!cachedBundledFonts) throw new Error('RESOURCE_MISSING: required bundled font manifest could not be located')
+  // A bundle moves the code away from the package's assets/fonts, which no
+  // bundler carries: say so rather than report a rasterizer fault.
+  if (!cachedBundledFonts) {
+    throw new PngRasterizerError(
+      `loading bundled fonts: no assets/fonts was found in ${dirname(here)} or the 5 directories above it. PNG reads its fonts from the installed agentic-mermaid package; a bundle that moved the code away from that package cannot render PNG (SVG and terminal output do not need the fonts)`,
+      new Error('RESOURCE_MISSING: required bundled font manifest could not be located'),
+    )
+  }
   return cachedBundledFonts
 }
 
