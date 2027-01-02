@@ -4,10 +4,8 @@ import { measureRouteContractBudgets, measureRouteContractConditions, type Route
 import { applyRouteContractGeometry, containerRouteGeometry, routeContractIncidence, ROUTE_CONTRACT_METRIC_BUDGETS } from '../../../route-contracts.ts'
 import { seatCaptionGeometry } from '../../../layout/label-seat.ts'
 import { allocateGeometryRoutePorts, invalidEndpointApproaches, isStraightenable } from '../../../layout/route-geometry.ts'
-import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
 import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { createRouteProducerLanes } from './contract-lanes.ts'
-import { createRouteFeedbackProducer } from './feedback.ts'
 import { type RouteStorage } from './model.ts'
 import { createRouteSelfLoopRouter } from './self-loops.ts'
 import type { ArrivalProposal } from '../../../layout/passes/arrival-slots.ts'
@@ -34,7 +32,7 @@ export function applyDirectRouteContracts(state: RouteStorage, options?: RouteCo
   const input = (state).lanes, producer = (state), lanes = createRouteProducerLanes(state, options)
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), count = nodes.length
   const incidence = routeContractIncidence<number, number>({ nodes, edges, id: lanes.read.id, edge: lanes.edge })
-  const terminals = assignTerminalRoster<number>(edges, lanes.edge), feedback = createRouteFeedbackProducer(state, lanes, producer)
+  const terminals = assignTerminalRoster<number>(edges, lanes.edge)
   const groups = new Map<string, number>()
   const flatten = (at: number): void => { groups.set(input.groups[at]!.id, count + at); for (const child of input.groups[at]!.children) flatten(child) }
   for (const root of input.groupRoots) flatten(root)
@@ -64,8 +62,7 @@ export function applyDirectRouteContracts(state: RouteStorage, options?: RouteCo
       marker: lanes.markerBlocker, throughNode: lanes.throughNode, addsCrossings: lanes.addsCrossings, crossings: lanes.crossings,
       findSlot: lanes.findLabelSlot, labelSlots: lanes.labelSlots,
       caption: (at, preferred) => seatCaptionGeometry(caption, at, input.style, preferred),
-      spreadConstraint: lanes.spreadConstraint, tightenFeedback: feedback.tighten, shortenFeedback: feedback.shorten,
-      feedbackKind: (at, routeClass, source, target, axis) => feedbackDetourKind({ points: lanes.points(at) }, routeClass, source === undefined ? undefined : lanes.shape(source), target === undefined ? undefined : lanes.shape(target), axis),
+      spreadConstraint: lanes.spreadConstraint,
       invalid: (at, source, target, points) => invalidEndpointApproaches({ points: points ?? lanes.points(at) }, source === undefined ? undefined : lanes.shape(source), target === undefined ? undefined : lanes.shape(target)),
       container(at) {
         const edge = lanes.edge(at), source = endpoint(edge.source), target = endpoint(edge.target)

@@ -16,7 +16,7 @@ import { onShapeOutline } from '../../layout-rubric.ts'
 import { clipEdgeToShape } from '../../shape-clipping.ts'
 import { captionRidesRun, segmentDistance } from '../route-values.ts'
 import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, type TerminalEnd, type TerminalAssignment, type TerminalPresentation } from '../terminal-assignment.ts'
-import { simplifyPolyline, type Axis } from '../route-geometry.ts'
+import { invalidEndpointApproaches, simplifyPolyline, type Axis } from '../route-geometry.ts'
 import type { ShapeRoutingInput } from '../../shape-outline.ts'
 import { countPolylineCrossings, measureRouteContacts } from '../../shared/edge-crossings.ts'
 import { curvedFaceBand } from '../curved-face-band.ts'
@@ -345,8 +345,9 @@ export function slideTerminalGeometry(route: readonly Point[], caption: Pick<Pos
   let moved = first === 0
     ? [points[0]!, at(middle, tip[along]), at(middle, tip[along] + offset), at(tip[across], tip[along] + offset)]
     : points.map((point, index) => index >= first ? { ...point, [along]: point[along] + offset } : point)
-  if (!onShapeOutline(node, moved.at(-1)!)) {
-    // A curved or slanted face: run on toward the centre and clip there.
+  // A curved or slanted face: run on toward the centre and clip there. An
+  // end the outline check admits may still meet a curved face inside it.
+  if (!onShapeOutline(node, moved.at(-1)!) || invalidEndpointApproaches({ points: moved }, undefined, node) > 0) {
     const centre = node[across] + (across === 'x' ? node.width : node.height) / 2
     moved = clipEdgeToShape([...moved.slice(0, -1), { ...moved.at(-1)!, [across]: centre }], node, false)
     if (!onShapeOutline(node, moved.at(-1)!)) return undefined

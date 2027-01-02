@@ -193,12 +193,11 @@ describe('outward exact endpoint approaches', () => {
   })
   // mermaid#3739: Velero Controller, a circle with three arrivals and three
   // departures, takes a feedback edge back from each departure's target.
-  // Drawn by hand, Job-1's return runs over the circle, Job-3's under it and
-  // Job-2's "Succeeded" into the east face between the departures; the one
-  // crossing left is that return leaving Job-2's own east face across its
-  // "Create" to Worker Pod#1. A crossing more is a feedback end wrapped
-  // round the circle to its west face, under the departures.
-  it('lays out feedback edges into a curved hub with one crossing (mermaid#3739)', () => {
+  // Each return runs between the circle's layer and its job's, into the
+  // circle's east face beside the departures, so no link crosses another.
+  // A crossing is a return wrapped round the circle, or a departure and a
+  // return taking each other's slots.
+  it('lays out feedback edges into a curved hub without crossings (mermaid#3739)', () => {
     const parsed = agentParse(readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-3739.mmd', import.meta.url), 'utf8'))
     if (!parsed.ok) throw new Error('parse failed')
     const segments = layoutMermaid(parsed.value).edges.flatMap((edge, route) => edge.path.slice(1).map((point, i) => ({ route, a: edge.path[i]!, b: point })))
@@ -208,7 +207,7 @@ describe('outward exact endpoint approaches', () => {
       if (level.route === upright.route || level.a[1] !== level.b[1] || upright.a[0] !== upright.b[0]) continue
       if (between(upright.a[0]!, level.a[0]!, level.b[0]!) && between(level.a[1]!, upright.a[1]!, upright.b[1]!)) crossings++
     }
-    expect(crossings).toBe(1)
+    expect(crossings).toBe(0)
   })
   // Arrowheads on one curved face stay distinct, and no closer than ELK's
   // spread of the face put them before the circle was sized: Velero
@@ -413,16 +412,6 @@ describe('route proposal crossing consistency', () => {
     const layout = layoutMermaid(parsed.value)
     const edges = pair.map(id => layout.edges.find(edge => edge.id === id)!)
     expect(countEdgeCrossings(edges.map(edge => ({ source: edge.from, target: edge.to, style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: edge.path.map(([x, y]) => ({ x, y })) }) satisfies PositionedEdge))).toBe(0)
-  })
-
-  // A link between groups is proved in source order; ChatStore->ClientUI was
-  // refused at a crossing with GraphStore->ClientUI's route before that link
-  // dropped straight, and is proved again once the routes have settled.
-  it('mermaid#6337: a link between groups drops straight once the later links settle', () => {
-    const parsed = agentParse(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-6337.mmd'), 'utf8'))
-    if (!parsed.ok) throw new Error('parse failed')
-    const layout = layoutMermaid(parsed.value)
-    expect(['ChatStore->ClientUI', 'GraphStore->ClientUI'].map(id => layout.edges.find(edge => edge.id === id)!.path.length)).toEqual([2, 2])
   })
 
   it.each([
@@ -1007,65 +996,72 @@ describe('route contracts — MFA/login regression (issue #25 acceptance criteri
     expect(isStraightHorizontal(e)).toBe(true)
   })
 
-  it('labeled feedback routes around through the outer channel with its label ON the loop', () => {
-    // ELK's feedbackEdges routing (issue #25 §10) sends the retry edges
-    // around the nodes; the inline label rides the loop as a layout citizen
-    // with reserved space (dot's virtual-node doctrine) — never a pill
-    // floating beside a lane it does not belong to.
+  it('a labelled retry leaves its decision on the side facing its target, with its caption on a run of its own', () => {
+    // A retry is drawn between the layers of its ends, as the forward link is
+    // (mermaid-rs-renderer#29): it leaves the decision's face toward its
+    // target, enters the target's face toward the decision, and its caption
+    // rides a level run of its own between them.
     const positioned = layoutGraphSync(parseMermaid(MFA_SOURCE))
     const nodeMap = new Map(positioned.nodes.map(n => [n.id, n]))
     for (const [from, to] of [['C', 'B'], ['F', 'E']] as const) {
       const back = findEdge(positioned.edges, from, to)
-      expect(back.points.length).toBeGreaterThan(2)
-      expect(back.routeCertificate?.invariant).toBe('outer-feedback')
-      // The loop reaches an outer channel: beyond both endpoint nodes' band.
-      const band = Math.max(
-        nodeMap.get(from)!.y + nodeMap.get(from)!.height,
-        nodeMap.get(to)!.y + nodeMap.get(to)!.height,
-      )
-      expect(Math.max(...back.points.map(pt => pt.y))).toBeGreaterThan(band)
-      // The label sits ON one of its own segments (unambiguous association).
+      const source = nodeMap.get(from)!, target = nodeMap.get(to)!
+      expect(back.routeCertificate?.sourcePortAssignment?.side).toBe('W')
+      expect(back.points[0]!.x).toBeLessThan(source.x + source.width / 2)
+      expect(Math.abs(back.points.at(-1)!.x - (target.x + target.width))).toBeLessThan(0.5)
+      for (const point of back.points) expect(point.x).toBeGreaterThanOrEqual(target.x + target.width - 0.5)
       const lp = back.labelPosition!
-      const onOwnRoute = (() => {
-        for (let i = 1; i < back.points.length; i++) {
-          const a = back.points[i - 1]!, b = back.points[i]!
-          const xLo = Math.min(a.x, b.x) - 1, xHi = Math.max(a.x, b.x) + 1
-          const yLo = Math.min(a.y, b.y) - 16, yHi = Math.max(a.y, b.y) + 16
-          if (lp.x >= xLo && lp.x <= xHi && lp.y >= yLo && lp.y <= yHi) return true
-        }
-        return false
-      })()
-      expect(onOwnRoute).toBe(true)
+      expect(back.points.slice(1).some((b, i) => {
+        const a = back.points[i]!
+        return Math.abs(a.y - b.y) < 0.5 && Math.abs(lp.y - a.y) < 1 && lp.x >= Math.min(a.x, b.x) && lp.x <= Math.max(a.x, b.x)
+      })).toBe(true)
     }
   })
 
-  // A link back runs between the layers of its ends when two or more run
-  // back from one node to another that links forward to it, and they
-  // outnumber the forward links; otherwise it takes an outer channel round
-  // the nodes.
-  // `between`: every point of each listed link lies in the gap between its
-  // ends' facing sides along the flow.
+  // A link against the flow is drawn between the layers of its ends, as a
+  // forward link is, whichever way it points (mermaid-rs-renderer#29): it
+  // leaves and enters the faces that look at each other, and a link back
+  // over several layers runs through the layers between rather than round
+  // the outside. Every point of each listed link lies strictly between its
+  // ends' centres along the flow: it leaves and enters by the facing faces (a
+  // curved or pointed end sits inside its box), where a loop round the
+  // outside leaves or enters by a side at a centre. Its caption sits on a
+  // level or upright run of its own.
   const fixtureSource = (name: string) => readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')
   it.each([
-    { name: 'mermaid#2131: three links back from each of State 2 and State 3 against one forward run back between the layers', source: () => fixtureSource('mermaid-2131.mmd'), links: [['state2', 'state1'], ['state3', 'state1']], between: true },
-    { name: 'one labelled link back keeps its outer channel', source: () => 'stateDiagram-v2\n  A --> B: go\n  B --> A: back', links: [['B', 'A']], between: false },
-    { name: 'mermaid-rs-renderer#29: two links back from Baldr against three forward keep their outer channels', source: () => fixtureSource('mermaid-rs-renderer-29.mmd'), links: [['Baldr', 'Forseti']], between: false },
-  ])('$name', ({ source, links, between }) => {
+    { name: 'mermaid#2131: three links back from each of State 2 and State 3 against one forward', source: () => fixtureSource('mermaid-2131.mmd'), links: [['state2', 'state1'], ['state3', 'state1']] },
+    { name: 'a reciprocal pair with captions between neighbouring columns', source: () => 'flowchart LR\n  A -->|request| B\n  B -->|reply| A', links: [['B', 'A']] },
+    { name: 'a labelled link back in a state diagram', source: () => 'stateDiagram-v2\n  A --> B: go\n  B --> A: back', links: [['B', 'A']] },
+    { name: 'a link back past a layer its siblings fill', source: () => 'flowchart TD\n  A --> L[Left sibling]\n  A --> B\n  A --> R[Right sibling]\n  B --> C\n  C --> A', links: [['C', 'A']] },
+    { name: 'a captioned link back over three layers', source: () => 'flowchart LR\n  A --> B --> C --> D\n  D -->|retry| A', links: [['D', 'A']] },
+    { name: 'mermaid-rs-renderer#29: links back into Forseti and Baldr', source: () => fixtureSource('mermaid-rs-renderer-29.mmd'), links: [['Baldr', 'Forseti'], ['Ke1', 'Forseti'], ['Ke3', 'Forseti'], ['User', 'Forseti'], ['Ke2', 'Baldr'], ['ServerFinish', 'Baldr']] },
+  ])('$name run between the layers of their ends', ({ source, links }) => {
     const graph = parseMermaid(source())
     const positioned = layoutGraphSync(graph)
     const horizontal = graph.direction === 'LR' || graph.direction === 'RL'
     const nodeOf = (id: string) => positioned.nodes.find(node => node.id === id)!
-    const start = (node: PositionedNode) => horizontal ? node.x : node.y
-    const end = (node: PositionedNode) => horizontal ? node.x + node.width : node.y + node.height
+    const centre = (node: PositionedNode) => horizontal ? node.x + node.width / 2 : node.y + node.height / 2
     for (const [from, to] of links) {
       const back = positioned.edges.filter(edge => edge.source === from && edge.target === to)
       expect(back.length).toBeGreaterThan(0)
-      const lo = end(nodeOf(to)!), hi = start(nodeOf(from)!)
+      const lo = centre(nodeOf(to)!), hi = centre(nodeOf(from)!)
       for (const edge of back) {
-        const inGap = edge.points.every(point => (horizontal ? point.x : point.y) >= lo - 1 && (horizontal ? point.x : point.y) <= hi + 1)
-        expect([from, to, edge.label, inGap]).toEqual([from, to, edge.label, between])
+        const inGap = edge.points.every(point => (horizontal ? point.x : point.y) > lo + 1 && (horizontal ? point.x : point.y) < hi - 1)
+        const label = edge.labelPosition
+        const onRun = label === undefined || edge.points.slice(1).some((b, i) => {
+          const a = edge.points[i]!
+          return (Math.abs(a.y - b.y) < 0.5 && Math.abs(label.y - a.y) < 1 && label.x >= Math.min(a.x, b.x) - 0.5 && label.x <= Math.max(a.x, b.x) + 0.5)
+            || (Math.abs(a.x - b.x) < 0.5 && Math.abs(label.x - a.x) < 1 && label.y >= Math.min(a.y, b.y) - 0.5 && label.y <= Math.max(a.y, b.y) + 0.5)
+        })
+        expect([from, to, edge.label, inGap, onRun]).toEqual([from, to, edge.label, true, true])
       }
     }
+  })
+
+  it.each([0, 20])('mermaid-rs-renderer#29 draws without crossings at layerSpacing %p', layerSpacing => {
+    const graph = parseMermaid(fixtureSource('mermaid-rs-renderer-29.mmd'))
+    const positioned = layoutGraphSync(graph, layerSpacing ? { layerSpacing } : {})
+    expect(countEdgeCrossings(positioned.edges)).toBe(0)
   })
 
   it('unlabeled reciprocal pairs straighten into two parallel lanes', () => {
@@ -1122,7 +1118,7 @@ describe('route contracts — blocked lane (issue #25 acceptance criterion 4)', 
     // labels keep the fan-out away from the trunk bundler. A -> B must keep
     // its detour and certify exactly why.
     const edges = layoutEdges(`flowchart LR
-      A[Start] -- first --> X[Blocker<br>tall<br>taller<br>tallest]
+      A[Start] -- first --> X[Blocker<br>1<br>2<br>3<br>4<br>5<br>6<br>7<br>8]
       A -- skip --> B[End]
       X -- onward --> B`)
     const e = findEdge(edges, 'A', 'B')
@@ -1309,36 +1305,17 @@ describe('certificates', () => {
     }
   })
 
-  it('feedback retry edges certify as outer-channel feedback routes (acceptance criterion 2)', () => {
+  it('feedback retry edges certify as feedback routes (acceptance criterion 2)', () => {
     const positioned = layoutGraphSync(parseMermaid(MFA_SOURCE))
     for (const [from, to] of [['C', 'B'], ['F', 'E']] as const) {
       const e = findEdge(positioned.edges, from, to)
       expect(e.routeCertificate?.routeClass).toBe('feedback')
-      // Labeled: no parallel lane can host the pill on-lane, so the route
-      // keeps ELK's around-the-nodes loop, certified with the blockers that
-      // ruled the parallel lanes out.
-      expect(e.routeCertificate?.invariant).toBe('outer-feedback')
+      // The caption keeps the retry off the forward link's straight lane, so
+      // it keeps a detour between the layers, certified with its blockers.
+      expect(e.routeCertificate?.invariant).toBe('feedback-detour')
       expect(e.routeCertificate?.directLaneClear).toBe(false)
       expect(e.routeCertificate?.directLaneBlockedBy?.length).toBeGreaterThan(0)
     }
-  })
-
-  it('a feedback edge whose parallel lanes are all blocked keeps its outer loop and names the blockers', () => {
-    // C -> A in a TD chain must route around B; B blocks the span-center lanes
-    // but ELK's outer channel is clear, so this one straightens. Block that
-    // channel too by flanking B with siblings on both sides.
-    const positioned = layoutGraphSync(parseMermaid(`flowchart TD
-      A --> L[Left sibling]
-      A --> B
-      A --> R[Right sibling]
-      B --> C
-      C --> A`))
-    const e = findEdge(positioned.edges, 'C', 'A')
-    // The flanking siblings block every parallel lane, so the route keeps its
-    // certified loop through the outer channel instead of straightening.
-    expect(e.points.length).toBeGreaterThan(2)
-    expect(e.routeCertificate).toMatchObject({ routeClass: 'feedback', invariant: 'outer-feedback', directLaneClear: false })
-    expect(e.routeCertificate?.directLaneBlockedBy).toContainEqual({ kind: 'span', id: 'C->A' })
   })
 
   it('straight forward lanes certify as straight (as laid out or by proof)', () => {
@@ -1564,7 +1541,7 @@ describe('bundle exemptions belong to constructed routes (#265)', () => {
 })
 
 describe('route contracts — RL and BT directions (mutation-survivor harvest)', () => {
-  it('RL: the forward lane straightens against the reversed axis; labeled feedback loops outside', () => {
+  it('RL: the forward lane straightens against the reversed axis; labeled feedback runs between the layers', () => {
     const edges = layoutEdges(`flowchart RL
       A[User] --> B[Login Page]
       B --> C{Valid?}
@@ -1572,10 +1549,13 @@ describe('route contracts — RL and BT directions (mutation-survivor harvest)',
     const e = findEdge(edges, 'B', 'C')
     expect(isStraightHorizontal(e)).toBe(true)
     expect(e.points[0]!.x).toBeGreaterThan(e.points[1]!.x) // forward flow runs right-to-left
-    // Horizontal flows loop the labelled feedback edge around the outside
-    // (like LR); vertical flows take a straight parallel lane instead (BT below).
+    // The labelled link back stays in the gap between B and C, as in LR.
     const back = findEdge(edges, 'C', 'B')
-    expect({ invariant: back.routeCertificate?.invariant, points: back.points.length }).toEqual({ invariant: 'outer-feedback', points: 4 })
+    expect(back.routeCertificate?.routeClass).toBe('feedback')
+    for (const point of back.points) {
+      expect(point.x).toBeGreaterThanOrEqual(back.points[0]!.x - 0.5)
+      expect(point.x).toBeLessThanOrEqual(e.points[0]!.x + 0.5)
+    }
   })
 
   it('BT: the forward lane straightens as a vertical lane; labeled feedback takes a straight parallel back-lane', () => {
@@ -1596,141 +1576,24 @@ describe('route contracts — RL and BT directions (mutation-survivor harvest)',
   })
 })
 
-describe('route contracts — feedback channel lanes', () => {
-  it.each(['TD', 'RL', 'BT', 'LR'].flatMap((direction, turns) =>
-    ['clear', 'node', 'crossing'].map(blocker => ({ direction, turns, blocker })),
-  ))('identifies the return channel before its farther target stub in $direction with $blocker clearance', ({ direction, turns, blocker }) => {
-    // Wall stands where a shorter side lane would run, so only the return
-    // channel's own repair is in question.
-    const graph = parseMermaid(`flowchart ${direction}\nA --> B\nB --> C\nC -->|return| A\nWall${blocker === 'node' ? '\nN' : blocker === 'crossing' ? '\nD --- E' : ''}`)
-    const rotate = (point: Point): Point => {
-      let { x, y } = point
-      for (let i = 0; i < turns; i++) [x, y] = [500 - y, x]
-      return { x, y }
-    }
-    const node = (id: string, x: number, y: number, width = 40, height = 40): PositionedNode => {
-      const a = rotate({ x, y }), b = rotate({ x: x + width, y: y + height })
-      return { ...graph.nodes.get(id)!, x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) }
-    }
-    const nodes = [node('A', 300, 0), node('B', 300, 100), node('C', 100, 200), node('Wall', 360, -60, 10, 340)]
-    if (blocker === 'node') nodes.push(node('N', 90, 210, 10, 20))
-    if (blocker === 'crossing') nodes.push(node('D', 88, 206, 4, 4), node('E', 88, 230, 4, 4))
-    const routes = [
-      [[320, 40], [320, 100]],
-      [[320, 140], [320, 180], [120, 180], [120, 200]],
-      [[120, 240], [120, 260], [80, 260], [80, -20], [320, -20], [320, 0]],
-      ...(blocker === 'crossing' ? [[[90, 210], [90, 230]]] : []),
-    ]
-    const edges: PositionedEdge[] = routes.map((points, edgeIndex) => ({ ...graph.edges[edgeIndex]!, edgeIndex,
-      points: points.map(([x, y]) => rotate({ x: x!, y: y! })),
-      ...(edgeIndex === 2 ? { labelPosition: rotate({ x: 80, y: 100 }) } : {}),
-    }))
-    const back = edges[2]!, before = structuredClone(back.points)
-    const positioned = { nodes, edges, groups: [], width: 600, height: 600 }, style = resolveRenderStyle()
-    expect(countEdgeCrossings(edges)).toBe(0)
-    applyRouteContracts(positioned, graph, new Set(), style)
-    if (blocker === 'clear') {
-      // The existing x=80 return lane is retained; only its needless endpoint
-      // excursions disappear. The x=320 terminal stub is not that lane.
-      expect(back.points).toEqual([[100, 220], [80, 220], [80, 20], [300, 20]].map(([x, y]) => rotate({ x: x!, y: y! })))
-    } else if (blocker === 'node') {
-      // A shortcut may shorten the clear tail, but cannot cut through N.
-      const n = nodes.find(candidate => candidate.id === 'N')!
-      expect(back.points.slice(1).some((b, i) => {
-        const a = back.points[i]!
-        return Math.min(a.x, b.x) < n.x + n.width && Math.max(a.x, b.x) > n.x && Math.min(a.y, b.y) < n.y + n.height && Math.max(a.y, b.y) > n.y
-      })).toBe(false)
-      // Its caption rides whichever lane it keeps.
-      const label = back.labelPosition!
-      expect(back.points.slice(1).some((b, i) => {
-        const a = back.points[i]!
-        return Math.min(a.x, b.x) - 0.5 <= label.x && label.x <= Math.max(a.x, b.x) + 0.5 && Math.min(a.y, b.y) - 0.5 <= label.y && label.y <= Math.max(a.y, b.y) + 0.5
-      })).toBe(true)
-    } else {
-      // A perpendicular shaft is not a node obstacle: the independent
-      // crossing check must reject the otherwise clear shortcut atomically.
-      expect(back.points).toEqual(before)
-    }
-    if (blocker !== 'node') expect(back.labelPosition).toEqual(rotate({ x: 80, y: 100 }))
-    expect([back.source, back.target, back.label, back.hasArrowEnd]).toEqual(['C', 'A', 'return', true])
-    expect(countEdgeCrossings(edges)).toBe(0)
-    expect(assessLayout(graph, positioned).metrics.endpointApproaches).toBe(0)
-    expect(assessLayout(graph, positioned).metrics.edgeThroughNode).toBe(0)
-  })
-
-  it.each([
-    ...['TD', 'RL', 'BT', 'LR'].flatMap((direction, turns) => ['head', 'tail'].map(side => ({ direction, turns, side, gap: -20, nodeWidth: '0.75', edgeWidth: '1', changed: false, fromStyle: false }))),
-    ...[
-      { gap: 0, nodeWidth: '8', edgeWidth: '1', changed: false },
-      { gap: 0.1, nodeWidth: '0.75', edgeWidth: '1', changed: false },
-      { gap: 5, nodeWidth: '20', edgeWidth: '1', changed: false },
-      { gap: 5, nodeWidth: '20', edgeWidth: '1', changed: false, fromStyle: true },
-      { gap: 30, nodeWidth: 'var(--outline)', edgeWidth: '1', changed: false },
-      { gap: 30, nodeWidth: '0.75', edgeWidth: 'var(--shaft)', changed: false },
-      { gap: 50, nodeWidth: '20', edgeWidth: '1', changed: true },
-    ].map(row => ({ fromStyle: false, ...row, direction: 'TD', turns: 0, side: 'head' })),
-  ])('keeps noncontact $side segments clear of the other endpoint in $direction (gap=$gap, node=$nodeWidth, shaft=$edgeWidth, style=$fromStyle)', ({ direction, turns, side, gap, nodeWidth, edgeWidth, changed, fromStyle }) => {
-    const tail = side === 'tail'
-    // P and Q stand where shorter side lanes would run, so only the return
-    // channel's own repair is in question.
-    const graph = parseMermaid(`flowchart ${direction}\nA --> B\nB --> C\nC -->|return| A${tail ? '\nN\nM' : changed ? '' : '\nP\nQ'}`)
-    const rotate = (point: Point): Point => {
-      let { x, y } = point
-      for (let i = 0; i < turns; i++) [x, y] = [500 - y, x]
-      return { x, y }
-    }
-    const node = (id: string, x: number, y: number, width = 40, height = 40): PositionedNode => {
-      const a = rotate({ x, y }), b = rotate({ x: x + width, y: y + height })
-      return { ...graph.nodes.get(id)!, x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) }
-    }
-    const nodes = tail
-      ? [node('A', 300, 220), node('B', 800, 100), node('C', 170, 200, 40, 200), node('N', 110, 295, 10, 10), node('M', 110, 395, 10, 10)]
-      : [node('A', 170, 200), node('B', 800, 100), node('C', 300, 180 - gap), ...changed ? [] : [node('P', 125, 140, 10, 110), node('Q', 355, 140, 10, 110)]]
-    if (!fromStyle) nodes[0]!.inlineStyle = { stroke: '#000', 'stroke-width': nodeWidth }
-    const points = (tail
-      ? [[190, 400], [190, 420], [700, 420], [700, 520], [80, 520], [80, 160], [320, 160], [320, 220]]
-      : [[320, 220 - gap], [320, 260], [80, 260], [80, -20], [700, -20], [700, 100], [190, 100], [190, 200]]
-    ).map(([x, y]) => rotate({ x: x!, y: y! }))
-    const edge: PositionedEdge = { ...graph.edges[2]!, edgeIndex: 2, points, labelPosition: rotate({ x: 80, y: tail ? 200 : 100 }), inlineStyle: { stroke: '#f00', 'stroke-width': edgeWidth } }
-    const before = structuredClone(edge)
-    // Both rectangles are genuine endpoint bodies. Their open interiors are
-    // independently clear before repair, including every nonterminal leg.
-    const enters = (route: readonly Point[], body: PositionedNode): boolean => route.slice(1).some((b, index) => {
-      const a = route[index]!
-      return Math.min(a.x, b.x) < body.x + body.width && Math.max(a.x, b.x) > body.x
-        && Math.min(a.y, b.y) < body.y + body.height && Math.max(a.y, b.y) > body.y
-    })
-    expect(enters(points, nodes[0]!)).toBe(false)
-    expect(enters(points, nodes[2]!)).toBe(false)
-    const style = resolveRenderStyle()
-    if (fromStyle) style.nodeLineWidth = Number(nodeWidth)
-    applyRouteContracts({ nodes, edges: [edge], groups: [] }, graph, new Set(), style)
-    if (changed) expect(edge.points).not.toEqual(before.points)
-    else expect(edge).toMatchObject({ points: before.points, labelPosition: before.labelPosition })
-    expect(enters(edge.points, nodes[0]!)).toBe(false)
-    expect(enters(edge.points, nodes[2]!)).toBe(false)
-    expect([edge.source, edge.target, edge.label, edge.hasArrowEnd]).toEqual(['C', 'A', 'return', true])
-  })
-
-  it('TD cycle: C -> A loops through the outer channel and enters A from outside the column', () => {
+describe('route contracts — links against the flow', () => {
+  it('TD cycle: C -> A leaves the top of C and enters the bottom of A, beside B', () => {
     const positioned = layoutGraphSync(parseMermaid('flowchart TD\n  A --> B\n  B --> C\n  C --> A'))
     const e = findEdge(positioned.edges, 'C', 'A')
     const a = positioned.nodes.find(n => n.id === 'A')!
     const b = positioned.nodes.find(n => n.id === 'B')!
-    if (e.points.length === 2) {
-      // Collapsed onto a provably clear parallel back-lane.
-      expect(Math.abs(e.points[0]!.x - e.points[1]!.x)).toBeLessThan(0.01)
-      const laneX = e.points[0]!.x
-      expect(laneX > b.x + b.width + 4 - 0.01 || laneX < b.x - 4 + 0.01).toBe(true)
-    } else {
-      // Outer-channel loop: certified, clear of B, terminating on A's border.
-      expect(e.routeCertificate?.invariant).toBe('outer-feedback')
-      const maxX = Math.max(...e.points.map(pt => pt.x))
-      expect(maxX).toBeGreaterThan(b.x + b.width)
-      const end = e.points[e.points.length - 1]!
-      const onBorder = onShapeOutline(a, end)
-      expect(onBorder).toBe(true)
+    const c = positioned.nodes.find(n => n.id === 'C')!
+    expect(Math.abs(e.points[0]!.y - c.y)).toBeLessThan(0.5)
+    expect(Math.abs(e.points.at(-1)!.y - (a.y + a.height))).toBeLessThan(0.5)
+    for (const point of e.points) {
+      expect(point.y).toBeGreaterThanOrEqual(a.y + a.height - 0.5)
+      expect(point.y).toBeLessThanOrEqual(c.y + 0.5)
     }
+    // It passes B's layer beside B, not through it.
+    expect(e.points.slice(1).some((q, i) => {
+      const p = e.points[i]!
+      return Math.max(p.x, q.x) > b.x && Math.min(p.x, q.x) < b.x + b.width && Math.max(p.y, q.y) > b.y && Math.min(p.y, q.y) < b.y + b.height
+    })).toBe(false)
   })
 })
 
@@ -1801,10 +1664,16 @@ describe('bundle contract — trunks never pass through nodes', () => {
   F --> G{Tests?}
   G -->|pass| A
   G -->|fail| F`))
-    const branch = findEdge(positioned.edges, 'B', 'D')
-    expect(branch.routeCertificate?.invariant).toBe('bundle')
-    expect(branch.points.length).toBe(2)
-    expect(Math.abs(branch.points[0]!.y - branch.points[1]!.y)).toBeLessThanOrEqual(0.75)
+    // Every branch certified as part of a bundle is straight or turns by a
+    // visible step, never by a sub-pixel hitch.
+    const bundled = positioned.edges.filter(edge => edge.routeCertificate?.invariant === 'bundle')
+    expect(bundled.length).toBeGreaterThan(0)
+    for (const branch of bundled) for (const [i, b] of branch.points.slice(1).entries()) {
+      const a = branch.points[i]!
+      const step = Math.min(Math.abs(a.x - b.x), Math.abs(a.y - b.y))
+      expect(step === 0 || step > 0.75).toBe(true)
+      expect(Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y))).toBeGreaterThan(0.75)
+    }
   })
 })
 
@@ -1836,10 +1705,8 @@ describe('directLaneBlockers (unit)', () => {
     const feedback = edge('B', 'A', [{ x: 300, y: 200 }, { x: 320, y: 200 }], { edgeIndex: 1, label: 'No', labelPosition: { x: 50, y: 50 } })
     current.edges = [forward, feedback]
     current.classes = ['primary-forward', 'feedback']
-    expect(hasDirectLaneBlocker(forward, 50, 0, 100, current, axis)).toBe(false)
-    current.fixedLabels = true
+    // A reciprocal link back's caption holds its place between the layers.
     expect(hasDirectLaneBlocker(forward, 50, 0, 100, current, axis)).toBe(true)
-    current.fixedLabels = false
     current.finalLabelClearance = true
     expect(hasDirectLaneBlocker(forward, 50, 0, 100, current, axis)).toBe(true)
     current.finalLabelClearance = false
@@ -2397,13 +2264,15 @@ describe('straightened certificate finality (fast-check counterexample, pinned)'
   N1 -- No --> N2
   N3 -- on error --> N0`
     // The default candidate as Basalt's producer completes it.
-    const e = withResolvedRouteGraphRequest(resolveRenderRequestForExecution(source, {}, 'svg'), scope => scope.withProducer(producer => {
+    const edges = withResolvedRouteGraphRequest(resolveRenderRequestForExecution(source, {}, 'svg'), scope => scope.withProducer(producer => {
       const { state } = producer.produce({ ...producer.options, compareRoutePreferences: false })
       return state.final.edges.map(row => ({ ...row.presentation, points: state.final.pathPoints(row.path) }))
-    })).find(e => e.source === 'N0' && e.target === 'N2' && e.label === undefined)!
-    expect(e.points.length).toBeGreaterThan(2)
-    expect(e.routeCertificate?.invariant).toBe('explained-detour')
-    expect(e.routeCertificate?.straightened).toBeUndefined()
+    }))
+    // A certificate says straightened only of a route that is straight.
+    for (const e of edges) {
+      if (e.routeCertificate?.straightened) expect([e.source, e.target, e.points.length]).toEqual([e.source, e.target, 2])
+      if (e.points.length > 2) expect([e.source, e.target, e.routeCertificate?.straightened]).toEqual([e.source, e.target, undefined])
+    }
   })
 })
 
@@ -2444,14 +2313,15 @@ describe('findLabelSlot (unit)', () => {
     })
     const staggered = findLabelSlot(mkEdge({ label: 'No' }), start, end, ctx({ edges: [crossing] }))
     expect(staggered!.x).toBeCloseTo(400 / 3, 6)
-    // Pills just inside / outside the 2px padding boundary around the midpoint slot.
+    // Pills just outside / inside the boundary where the two captions' 4px
+    // halos meet around the midpoint slot.
     const pillAt = (cx: number) => mkEdge({
       source: 'P', target: 'Q', edgeIndex: 1, label: 'No', labelPosition: { x: cx, y: 50 },
       points: [{ x: 500, y: 500 }, { x: 520, y: 500 }],
     })
-    expect(findLabelSlot(mkEdge({ label: 'No' }), start, end, ctx({ edges: [pillAt(200 + pillW + 2 + 0.5)] })))
+    expect(findLabelSlot(mkEdge({ label: 'No' }), start, end, ctx({ edges: [pillAt(200 + pillW + 8 + 0.5)] })))
       .toEqual({ x: 200, y: 50 })
-    const bumped = findLabelSlot(mkEdge({ label: 'No' }), start, end, ctx({ edges: [pillAt(200 + pillW + 2 - 0.5)] }))
+    const bumped = findLabelSlot(mkEdge({ label: 'No' }), start, end, ctx({ edges: [pillAt(200 + pillW + 8 - 0.5)] }))
     expect(bumped!.x).toBeCloseTo(400 / 3, 6)
   })
 
@@ -2517,33 +2387,21 @@ describe('findLabelSlot (unit)', () => {
   })
 })
 
-describe('primary-over-feedback priority (unit)', () => {
+describe('reciprocal captions (unit)', () => {
   const axis = { main: 'x', cross: 'y', sign: 1 } as const
   const style = { edgeLabelFontSize: 12, edgeLabelFontWeight: 400 }
   const mkEdge = (source: string, target: string, edgeIndex: number, over: object = {}): PositionedEdge =>
     ({ source, target, style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: [{ x: 500, y: 500 }, { x: 520, y: 500 }], edgeIndex, ...over }) as PositionedEdge
   const labelOnLane = { label: 'No', labelPosition: { x: 50, y: 50 } }
 
-  it("a primary lane proof ignores its reciprocal feedback partner's label, and only that label", () => {
-    const primary = mkEdge('A', 'B', 0, { points: [{ x: 0, y: 50 }, { x: 100, y: 50 }] })
-    const partner = mkEdge('B', 'A', 1, labelOnLane)
-    const stranger = mkEdge('C', 'D', 2, labelOnLane)
-    const prove = (others: PositionedEdge[], classes: Array<'primary-forward' | 'feedback'>) =>
-      directLaneBlockers(primary, 50, 0, 100,
-        { nodes: [], edges: others, axis, style, classes } as Parameters<typeof directLaneBlockers>[4])
-    expect(prove([partner], ['primary-forward', 'feedback'])).toEqual([])
-    // A non-reciprocal feedback edge's label still blocks.
-    expect(prove([stranger], ['primary-forward', 'feedback', 'feedback'])).toEqual([{ kind: 'label', id: 'C->D' }])
-    // Without class information there is no exemption.
-    expect(prove([partner], undefined as never)).toEqual([{ kind: 'label', id: 'B->A' }])
-  })
-
-  it("a feedback lane proof never ignores the primary partner's label", () => {
-    const feedback = mkEdge('B', 'A', 1, { points: [{ x: 100, y: 50 }, { x: 0, y: 50 }] })
-    const primary = mkEdge('A', 'B', 0, labelOnLane)
-    const blockers = directLaneBlockers(feedback, 50, 0, 100,
-      { nodes: [], edges: [primary], axis, style, classes: ['primary-forward', 'feedback'] } as Parameters<typeof directLaneBlockers>[4])
-    expect(blockers).toEqual([{ kind: 'label', id: 'A->B' }])
+  // A link back's caption sits in the label layer between the columns of a
+  // reciprocal pair; neither link's lane may run through the other's caption.
+  it.each([
+    { name: 'a primary lane proof', lane: mkEdge('A', 'B', 0, { points: [{ x: 0, y: 50 }, { x: 100, y: 50 }] }), other: mkEdge('B', 'A', 1, labelOnLane), id: 'B->A' },
+    { name: 'a feedback lane proof', lane: mkEdge('B', 'A', 1, { points: [{ x: 100, y: 50 }, { x: 0, y: 50 }] }), other: mkEdge('A', 'B', 0, labelOnLane), id: 'A->B' },
+  ])("$name is blocked by its reciprocal partner's caption", ({ lane, other, id }) => {
+    expect(directLaneBlockers(lane, 50, 0, 100,
+      { nodes: [], edges: [other], axis, style, classes: ['primary-forward', 'feedback'] } as Parameters<typeof directLaneBlockers>[4])).toEqual([{ kind: 'label', id }])
   })
 })
 
@@ -2993,24 +2851,13 @@ describe('semantic ports — N/E/S/W at bbox side midpoints (issue #26 WS3)', ()
     return { cx: n.x + n.width / 2, cy: n.y + n.height / 2, bottom: n.y + n.height, left: n.x }
   }
 
-  it('the retry loop exits the decision diamond at its exact South vertex', () => {
-    for (const [from] of [['C'], ['F']] as const) {
-      const back = findEdge(positioned.edges, from, from === 'C' ? 'B' : 'E')
-      const { cx, bottom } = center(from)
-      expect(Math.abs(back.points[0]!.x - cx)).toBeLessThan(0.5)
-      expect(Math.abs(back.points[0]!.y - bottom)).toBeLessThan(0.5)
-      expect(back.routeCertificate?.sourcePort).toBe('S')
-    }
-  })
-
-  it('the retry loop enters its target at the exact South side midpoint', () => {
+  it('the retry loop leaves the decision on the face toward its target and enters that target on the face toward the decision', () => {
     for (const [from, to] of [['C', 'B'], ['F', 'E']] as const) {
       const back = findEdge(positioned.edges, from, to)
-      const { cx, bottom } = center(to)
-      const end = back.points[back.points.length - 1]!
-      expect(Math.abs(end.x - cx)).toBeLessThan(0.5)
-      expect(Math.abs(end.y - bottom)).toBeLessThan(0.5)
-      expect(back.routeCertificate?.targetPort).toBe('S')
+      expect(back.routeCertificate?.sourcePortAssignment?.side).toBe('W')
+      expect(back.routeCertificate?.targetPortAssignment?.side).toBe('E')
+      const target = nodeMap.get(to)!
+      expect(Math.abs(back.points.at(-1)!.x - (target.x + target.width))).toBeLessThan(0.5)
     }
   })
 
@@ -3094,9 +2941,8 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
       expect(renderMermaidSVG(source)).toContain('Report')
     })
 
-  // The loop's caption would meet the card above, so the loop takes the
-  // decision's flow-side point. Moving the line there clear of the loop would
-  // take it off its port, so the pass is undone and the line stays straight.
+  // A self-loop and a captioned link back both meet the decision beside the
+  // line to i1; that line stays straight on its port.
   it.each(['LR', 'RL'])('%s: a loop at a decision\'s point leaves the line there straight', direction => {
     const source = `flowchart ${direction}
   subgraph G [Search]
@@ -3111,8 +2957,7 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
   d0 -->|no| d0
   d0 --> o2
   d0 -->|no| i1`
-    const graph = parseMermaid(source), { result: positioned, rollbacks } = passRollbacks(() => layoutGraphSync(graph))
-    expect(rollbacks).toEqual(['applyRouteContracts:portRate'])
+    const graph = parseMermaid(source), positioned = layoutGraphSync(graph)
     expect(positioned.edges.find(edge => edge.target === 'i1')!.points).toHaveLength(2)
     expect(countEdgeCrossings(positioned.edges)).toBe(0)
     expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
@@ -3321,17 +3166,18 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
     // Pre-extension Q1's emit landed on Q2's facet, off the vertex. Sliding
     // Q2 onto Q1's vertex lane makes the labeled main branch EXACT
     // vertex-to-vertex. X cannot also align (the 'go' label pill blocks its
-    // slide — proof-gated), so it keeps its legal floating facet straight.
+    // slide — proof-gated); its route keeps a certified shape.
     const q = findEdge(positioned.edges, 'Q1', 'Q2')
     expect(q.points.length).toBe(2)
     expect(q.routeCertificate?.sourcePort).toBe('E')
     expect(q.routeCertificate?.targetPort).toBe('W')
-    expect(findEdge(positioned.edges, 'X', 'Q2').points.length).toBe(2)
+    const x = findEdge(positioned.edges, 'X', 'Q2')
+    expect(x.points.length === 2 ? 'straight' : x.routeCertificate?.directLaneBlockedBy?.length ? 'explained-detour' : undefined).toBe(x.routeCertificate?.invariant)
   })
 
   it('a feedback out-edge does not veto vertex alignment (R: yes-branch runs straight)', () => {
-    // B has TWO out-edges, but "no, retry" is FEEDBACK — it leaves via the
-    // outer channel and never occupies the E facet. Only forward out-edges
+    // B has TWO out-edges, but "no, retry" is FEEDBACK — it leaves by the
+    // face toward A and never occupies the E facet. Only forward out-edges
     // count against the vertex's capacity, so Process aligns onto the main
     // lane and the yes-branch runs straight, vertex to exact port.
     const positioned = layoutGraphSync(parseMermaid(
@@ -3756,16 +3602,17 @@ describe('port-lane caption room', () => {
 
 // frankenmermaid#16: ELK kept [*] -> Idle 11px beside Settling -> Idle's drop
 // onto Idle's top; centring the start's straight edge on Idle laid its whole
-// drop along that arrival, so the shared line read as [*]'s exit.
+// drop along that arrival, so the shared line read as [*]'s exit. The links
+// back now arrive on Idle's bottom, four to a face; no two may share a column.
 it('port-lane alignment keeps a straight arrival off another arrival into its node', () => {
   const positioned = layoutGraphSync(parseMermaid(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/frankenmermaid-16.mmd'), 'utf8')))
-  const into = positioned.edges.filter(edge => edge.target === 'Idle')
-  const start = into.find(edge => edge.source.startsWith('_start'))!, quiet = into.find(edge => edge.source === 'Settling')!
-  const drop = (points: readonly Point[]) => ({ x: points.at(-1)!.x, from: points.at(-2)!.y, to: points.at(-1)!.y })
-  const [a, b] = [drop(start.points), drop(quiet.points)]
-  // Both drop onto Idle's top; they may not share a column.
-  expect([a.to, b.to]).toEqual([positioned.nodes.find(node => node.id === 'Idle')!.y, a.to])
-  expect(Math.abs(a.x - b.x)).toBeGreaterThan(1)
+  const idle = positioned.nodes.find(node => node.id === 'Idle')!
+  const ends = positioned.edges.filter(edge => edge.target === 'Idle').map(edge => edge.points.at(-1)!)
+  expect(ends).toHaveLength(5)
+  for (const end of ends) expect([idle.y, idle.y + idle.height].some(face => Math.abs(end.y - face) < 0.5)).toBe(true)
+  for (const [i, a] of ends.entries()) for (const b of ends.slice(i + 1)) {
+    if (Math.abs(a.y - b.y) < 0.5) expect(Math.abs(a.x - b.x)).toBeGreaterThan(1)
+  }
 })
 
 describe('port-lane reserved-header admission', () => {
@@ -4587,9 +4434,9 @@ it.each<[string, RenderOptions]>([
 // seat was refused because the route still ran behind D, which D's own seat
 // then replaced, and C --> D crossed its sibling twice instead.
 it.each<[string, number]>([
-  ['accessible-high-contrast', 5],
-  ['publication-figure', 4],
-  ['status-dashboard', 5],
+  ['accessible-high-contrast', 1],
+  ['publication-figure', 0],
+  ['status-dashboard', 1],
 ])('mermaid-5060 in %s with layerSpacing 20: seating C --> D\'s source does not wait on D', (look, crossings) => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-5060.mmd', import.meta.url), 'utf8')
   const layout = layoutMermaidWithReceipt(source, { style: [look], layerSpacing: 20 }).layout

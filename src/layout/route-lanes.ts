@@ -25,7 +25,6 @@ export interface LaneProofRead<Node, Edge, Group> extends Pick<PortLaneRead<Node
   readonly style: LabelMetricsStyle
   readonly classes?: readonly RouteClass[]
   readonly sideUse?: ReadonlyMap<string, number>
-  readonly fixedLabels?: boolean
   readonly finalLabelClearance?: boolean
   terminals(): TerminalAssignment<Edge>
   nodeCandidates?(axis: Axis, cross: number): Iterable<Node>
@@ -51,7 +50,7 @@ function positionedLaneProofRead(ctx: LaneContext): LaneProofRead<PositionedNode
     id: positionedNodeId, shape: positionedNodeShape, edge: positionedEdge, points: positionedPoints, label: positionedLabel,
     group: positionedGroup, children: positionedChildren,
     get style() { return ctx.style }, get classes() { return ctx.classes }, get sideUse() { return ctx.sideUse },
-    get fixedLabels() { return ctx.fixedLabels }, get finalLabelClearance() { return ctx.finalLabelClearance },
+    get finalLabelClearance() { return ctx.finalLabelClearance },
     terminals: () => ctx.terminals ?? terminalAssignment(ctx.edges),
     *nodeCandidates(axis, cross) {
       const index = nodeLaneIndexForQuery(ctx.nodeLaneIndexes, ctx.nodes, axis.cross, CLEARANCE), cell = index ? nodeLaneCell(index, cross) : null
@@ -74,13 +73,6 @@ function positionedBlockerRead(ctx: LaneContext): LaneProofRead<PositionedNode, 
   let read = positionedBlockerReads.get(ctx)
   if (!read) positionedBlockerReads.set(ctx, read = positionedLaneProofRead(ctx))
   return read
-}
-
-function movableGeometryReciprocalLabel<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, at: Edge, otherAt: Edge): boolean {
-  if (read.fixedLabels || read.finalLabelClearance) return false
-  const edge = read.edge(at), other = read.edge(otherAt)
-  if (!read.classes || edge.edgeIndex === undefined || other.edgeIndex === undefined) return false
-  return read.classes[edge.edgeIndex] === 'primary-forward' && read.classes[other.edgeIndex] === 'feedback' && other.source === edge.target && other.target === edge.source
 }
 
 /** Port-ranking sharpness: a diamond's vertex is the strongest anchor. */
@@ -310,7 +302,7 @@ function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node
     // Compare by edgeIndex as well as identity: validation proves lanes on a
     // copy of the edge, and the original must not block its own lane.
     if (otherAt === member || (edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex)) continue
-    const block = !movableGeometryReciprocalLabel(read, member, otherAt) && other.label && read.label(otherAt)
+    const block = other.label && read.label(otherAt)
       ? other.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(other.label, other.labelContent), read.style) : undefined
     if (block) {
       const width = block.width + 2 * LABEL_PILL_PADDING, height = block.height + 2 * LABEL_PILL_PADDING
@@ -368,10 +360,9 @@ function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node
  * then 1/3 and 2/3, so parallel labeled pairs with room stagger their
  * labels. On-lane only: a label must sit on its own route so the
  * label-to-edge association stays unambiguous (Kakoulis–Tollis); an edge
- * whose lane cannot host its label does not straighten — with ELK's
- * feedbackEdges routing it loops through an outer channel instead, where
- * the inline label dummy has reserved space. Returns null when no slot is
- * clear.
+ * whose lane cannot host its label does not straighten — it keeps the
+ * route ELK drew, where the inline label dummy has reserved space. Returns
+ * null when no slot is clear.
  */
 export function findLabelSlot(edge: PositionedEdge, start: Point, end: Point, ctx: LaneContext): Point | null {
   return searchLabelSlot(edge, start, end, ctx)
@@ -396,12 +387,11 @@ export function searchLabelGeometrySlot<Node, Edge, Group>(read: LaneProofRead<N
   // endpoints keep the halo, their marker and a visible run of line.
   const nodeClearance = (node: Node): number => Math.max(read.finalLabelClearance ? 8 : PAD,
     read.id(node) === edge.source ? sourceClearance : 0, read.id(node) === edge.target ? targetClearance : 0)
-  // Production may ignore a reciprocal feedback label because a later label
-  // pass can move it. Final closure has no such future pass: both rendered
-  // 8px halos must clear now (16px between the inner pills).
+  // Final closure runs after the last label pass: both rendered 8px halos
+  // must clear now (16px between the inner pills).
   const labelGap = read.finalLabelClearance ? 16 : PAD, routeGap = read.finalLabelClearance ? 8 : PAD
   const others = fixed?.obstacles ? [] : read.edges.filter(other => other !== member && !(edge.edgeIndex !== undefined && read.edge(other).edgeIndex === edge.edgeIndex))
-  const otherLabel = (other: Edge) => !read.finalLabelClearance && movableGeometryReciprocalLabel(read, member, other) ? null : labelRectangle({ ...read.edge(other), labelPosition: read.label(other) }, read.style)
+  const otherLabel = (other: Edge) => labelRectangle({ ...read.edge(other), labelPosition: read.label(other) }, read.style)
   const vertical = Math.abs(start.x - end.x) < EPS, axisAligned = vertical !== (Math.abs(start.y - end.y) < EPS)
   const main = vertical ? 'y' : 'x', cross = vertical ? 'x' : 'y', crossEnd = vertical ? 'x1' : 'y1', mainEnd = vertical ? 'y1' : 'x1'
   const half = (vertical ? m.height : m.width) / 2 + LABEL_PILL_PADDING, crossHalf = (vertical ? m.width : m.height) / 2 + LABEL_PILL_PADDING
@@ -430,7 +420,9 @@ export function searchLabelGeometrySlot<Node, Edge, Group>(read: LaneProofRead<N
     for (const node of read.nodes) { const box = read.shape(node); add(box.x, box.y, box.width, box.height, box.x + box.width, box.y + box.height, nodeClearance(node)) }
     for (const other of others) {
       const rect = otherLabel(other)
-      if (rect) add(rect.x, rect.y, rect.width, rect.height, rect.right, rect.bottom, labelGap)
+      // The settlement moves a caption off its run where another caption's
+      // halo or another route meets its own halo; the seat keeps clear of both.
+      if (rect) add(rect.x, rect.y, rect.width, rect.height, rect.right, rect.bottom, Math.max(labelGap, labelHaloExtension(edge, lineWidth) + labelHaloExtension(read.edge(other), lineWidth)))
       for (let i = 1; i < read.points(other).length; i++) {
         const a = read.points(other)[i - 1]!,
           b = read.points(other)[i]!
@@ -438,7 +430,7 @@ export function searchLabelGeometrySlot<Node, Edge, Group>(read: LaneProofRead<N
           sxHi = Math.max(a.x, b.x)
         const syLo = Math.min(a.y, b.y),
           syHi = Math.max(a.y, b.y)
-        add(sxLo, syLo, sxHi - sxLo, syHi - syLo, sxHi, syHi, routeGap)
+        add(sxLo, syLo, sxHi - sxLo, syHi - syLo, sxHi, syHi, Math.max(routeGap, labelHaloExtension(edge, lineWidth)))
       }
     }
     if (fixed) fixed.obstacles = all

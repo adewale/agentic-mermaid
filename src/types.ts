@@ -375,8 +375,7 @@ export type RouteInvariant =
   | 'straight' // exactly two points, axis-aligned with the flow
   | 'explained-detour' // bends, and directLaneBlockedBy says why
   | 'bundle' // path owned by the fan-out/fan-in bundler
-  | 'outer-feedback' // feedback routed around the nodes through an outer channel (ELK feedbackEdges)
-  | 'feedback-detour' // feedback that neither straightened nor reached an outer channel
+  | 'feedback-detour' // a link against the flow that did not straighten between its layers
   | 'self-loop'
   | 'container-attach'
   | 'unverified-shape' // endpoint shape has no straight attachment side

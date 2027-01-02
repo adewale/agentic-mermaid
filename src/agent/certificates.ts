@@ -23,7 +23,6 @@ function flowchartEdgeRouteProof(cert: RouteCertificate): LayoutCertificateProof
     case 'straight':
     case 'explained-detour':
     case 'bundle':
-    case 'outer-feedback':
     case 'feedback-detour':
     case 'self-loop':
     case 'container-attach':

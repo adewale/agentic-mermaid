@@ -345,6 +345,15 @@ a legacy value that consumers still read, a model only partly migrated. List it
 here when a change leaves one, and remove the entry only when the old form is
 gone from code and current docs. Dated documents may keep old words.
 
+- [ ] **TRANS-22 — Outer-channel spacing outlives feedback channels**
+  (`todo`, #651). Links against the flow now run between the layers of their
+  ends (mermaid-rs-renderer#29), but `outerChannelSpacing` in
+  `src/basalt/graph/place/setup.ts` still widens ELK's edge-node spacing to
+  the terminal hook only when the graph has a directed cycle, a condition
+  chosen for the removed outer feedback channels. Done when the spacing is
+  decided by the hooks it protects, whatever the graph's cycles, and the
+  cycle test is gone.
+
 - [ ] **TRANS-21 — Scene marks hold two paint conventions** (`todo`, #651).
   Marks drawn by a built-in producer's direct writer and by Basalt's graph
   writer hold their fills and strokes resolved through the document's colour

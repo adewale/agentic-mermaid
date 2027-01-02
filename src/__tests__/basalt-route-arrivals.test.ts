@@ -29,7 +29,9 @@ test('real source arrival trials settle actual route contracts on a private copy
   } finally { spy.mockRestore() }
   expect(leaked).toBeUndefined()
   expect(trials.seat).toBeGreaterThan(0)
-  expect(trials.exchange).toBeGreaterThan(0)
+  // mermaid-6337's crossed arrivals into ClientUI were the real exchange
+  // trial; with its link back drawn between the layers they no longer cross,
+  // so neither fixture here reaches an exchange trial now.
 })
 
 test('label conflict measurement consumes the original live accessor values in source order', () => {

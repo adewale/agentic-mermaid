@@ -172,17 +172,8 @@ function expectSeparateCaptionLanes(name: string, direction: string): void {
   expect(measureLabelGeometryConflicts(positionedCaptionAccess(positioned, style), style).total).toBe(0)
 }
 
-// mermaid-ascii-56.mmd is a real diagram, the fixture from
-// AlexanderGrooff/mermaid-ascii#56. Turned to LR or RL and drawn with strict
-// safety and the high-contrast style, its second caption sits 24.1px off its
-// lane and the first lane jogs 9.6px with a clear lane (a hard hitch). The
-// public render's geometry is identical at 5ba757a3d, before decision 71.
-// The default style draws straight lanes. Remove from this list when Basalt
-// seats it.
-const KNOWN_OFF_LANE = new Set(['mermaid-ascii-56.mmd LR', 'mermaid-ascii-56.mmd RL'])
 const LANE_CASES = ['merman-176-unequal-duplicates.mmd', 'mermaid-ascii-56.mmd'].flatMap(name => ['TD', 'LR', 'BT', 'RL'].map(direction => [name, direction] as const))
-test.each(LANE_CASES.filter(([name, direction]) => !KNOWN_OFF_LANE.has(`${name} ${direction}`)))('a private parallel face seats every caption on its own separate lane in %s %s', expectSeparateCaptionLanes)
-test.failing.each(LANE_CASES.filter(([name, direction]) => KNOWN_OFF_LANE.has(`${name} ${direction}`)))('known: a caption sits off its parallel lane in %s %s', expectSeparateCaptionLanes)
+test.each(LANE_CASES)('a private parallel face seats every caption on its own separate lane in %s %s', expectSeparateCaptionLanes)
 
 test.each([24, 60])('reserved lanes keep %ipx shafts and caption knockouts separate through SVG emission', width => {
   const source = `flowchart TD

@@ -1,3 +1,4 @@
+import { LABEL_PILL_PADDING } from '../../../shared/edge-label-constants.ts'
 import type { PlacementNodeInput, PlacementTarget } from './target.ts'
 import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth } from '../../../layout/graph-measurement.ts'
 import { reservePlacementRankCorridors, type ParallelTracks } from '../../../layout/rank-reservations.ts'
@@ -253,11 +254,11 @@ export function corankFanInBalancingLabels(
 
     // Size the balancing cell to the WIDEST labeled sibling so every unlabeled
     // edge reserves at least as much rank space as the labeled ones — matching
-    // the existing inline-label dimensions (measured width + 8, height + 6).
+    // the inline-label dimensions (elkLabelDimensions).
     let width = 0
     let height = 0
     for (const i of labeled) {
-      const dims = elkLabelDimensions(graph.edges[i]!, style)
+      const dims = elkLabelDimensions(graph.edges[i]!, style, graph.direction === 'LR' || graph.direction === 'RL')
       width = Math.max(width, dims.width)
       height = Math.max(height, dims.height)
     }
@@ -434,6 +435,12 @@ export function mermaidToPlacement<Node, Edge>(
   }
   const routePortHints = buildRoutePortHints(graph, subgraphIds, turned, allocateId)
   for (const hint of routePortHints.byEndpoint.values()) reservedIds.add(hint.portId)
+  // Whether the scope a link is laid out in flows left or right: a SEPARATE
+  // group is laid out in its own direction, every other scope in the root's.
+  const flowsAcross = (scope: string | undefined): boolean => {
+    const direction = scope !== undefined && separateHierarchy ? directions.get(scope) ?? graph.direction : graph.direction
+    return direction === 'LR' || direction === 'RL'
+  }
   const subgraphPorts = new Map<string, HierarchyPort[]>()
   const crossEdgesByHost = new Map<string | null, ElkExtendedEdge[]>()
   const boundaryPort = (group: string, index: number, direction: 'in' | 'out', groupEnd: boolean): string => {
@@ -452,7 +459,7 @@ export function mermaidToPlacement<Node, Edge>(
       : routePortHints.byEndpoint.get(endpointKey(index, 'target'))?.portId ?? edge.target
     let order = 0
     const segment = (scope: string | undefined, from: string, to: string, central = false): void => {
-      const base = central ? centeredElkEdge(index, edge, from, to, style, balancingLabels)
+      const base = central ? centeredElkEdge(index, edge, from, to, style, flowsAcross(scope), balancingLabels)
         : { id: `e${index}_internal_${order}`, sources: [from], targets: [to] }
       const elkEdge: ElkHierarchySegment = { ...base, id: allocateId(base.id), hierarchySegment: { edgeIndex: index, order: order++ } }
       const edges = crossEdgesByHost.get(scope ?? null) ?? []
@@ -553,15 +560,14 @@ export function mermaidToPlacement<Node, Edge>(
       // the primary LR path readable and sends the feedback edge backwards.
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
       'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER',
-      // Feedback edges route AROUND the nodes through outer channels (issue #25
-      // §10), instead of competing with the forward edge for the same facing
-      // side — which squeezed both lanes and the label into a corridor capped
-      // by the node height. With this on, the forward lane of a reciprocal
-      // pair is straight directly out of ELK, and the inline label dummy gets
-      // reserved space ON the loop (dot's virtual-node doctrine; Gansner et
-      // al. TSE 1993). The route-contract pass still collapses an unlabeled
-      // loop onto a parallel back-lane when one proves clear.
-      'elk.layered.feedbackEdges': 'true',
+      // A link against the flow is drawn between the layers of its ends,
+      // leaving and entering the faces that look at each other, as a forward
+      // link is (ELK's default, elk.layered.feedbackEdges off: ports take
+      // their sides after cycle breaking and layering). Its caption is a
+      // label dummy in the layer between, and a link back over several
+      // layers runs through them on dummies of its own. Each link takes its
+      // own slot on a face, so the hub of a reciprocal exchange reads as a
+      // fan of lanes (mermaid-rs-renderer#29).
       'elk.layered.crossingMinimization.forceNodeModelOrder': opts.preferModelOrder ? 'false' : 'true',
       // Model order holds a node only until a switch of two neighbours
       // removes a crossing. The barycenter sweep keeps every node in model
@@ -609,7 +615,7 @@ export function mermaidToPlacement<Node, Edge>(
     const elkEdge = centeredElkEdge(index, edge,
       routePortHints.byEndpoint.get(endpointKey(index, 'source'))?.portId ?? edge.source,
       routePortHints.byEndpoint.get(endpointKey(index, 'target'))?.portId ?? edge.target,
-      style, balancingLabels)
+      style, flowsAcross(undefined), balancingLabels)
     target.addEdge(elkGraph, target.createEdge(elkEdge, index))
   }
 
@@ -621,7 +627,6 @@ export function mermaidToPlacement<Node, Edge>(
   if (useSourceAwareChildOrder && !opts.placementHints && !opts.stateVisual && withinLayoutPreferenceBudget(graph)) orderCompleteGroupPaths(elkGraph, graph, target)
   applyPlacementHints(elkGraph, opts.placementHints, target)
   if (separateHierarchy && subgraphPorts.size > 0) preserveHierarchyPortConstraints(elkGraph, subgraphPorts, target)
-  runParallelFeedbackBetweenLayers(elkGraph, graph, target)
   const tracks = opts.nodeSizes?.size || opts.placementHints || opts.preserveSubgraphChildOrder || opts.stateVisual || customTextMeasurementActive()
     ? undefined : reservePlacementRankCorridors(elkGraph, graph, style, i => routePortHints.byEndpoint.get(endpointKey(i, 'source'))?.routeClass === 'primary-forward', target)
   return { elkGraph, tracks }
@@ -649,38 +654,6 @@ export function prepareGraphPlacement<Node, Edge>(graph: MermaidGraph, options: 
   const result = mermaidToPlacement(graph, setup.opts, setup.style, target)
   reservePlacementStateNoteRoom(result.elkGraph, graph, setup.style, setup.noteMargin, target)
   return { ...result, setup, singleNodePadding: singleGraphLeafPadding(graph, setup.opts, target.children(result.elkGraph)?.length) }
-}
-
-/** Feedback links run around the nodes through outer channels, each loop
- * carrying its caption, so the forward links between two nodes keep the
- * straight lanes. Where two or more links run back from one node to
- * another that links forward to it, and they outnumber the forward links, each
- * would take a loop of its own, nested round the pair: mermaid#2131's three
- * links back from each of State 2 and State 3 to State 1 drew six loops
- * round all three states. Those links run back between the layers of their
- * ends instead, their captions in the label layer beside the forward
- * links'. Where the forward links are more (mermaid-rs-renderer#29's three
- * from Forseti to Baldr against two back), the gap stays theirs: the links
- * back would cross them there (1 crossing -> 5). */
-function runParallelFeedbackBetweenLayers<Node, Edge>(root: Node, graph: MermaidGraph, target: PlacementTarget<Node, Edge>): void {
-  const classes = classifyRoutes(graph)
-  const back = new Map<string, number>(), forward = new Map<string, number>()
-  const key = (source: string, target: string) => `${source}\u0000${target}`
-  graph.edges.forEach((edge, index) => {
-    const counts = classes[index] === 'feedback' ? back : classes[index] === 'primary-forward' || classes[index] === 'cross-hierarchy' ? forward : undefined
-    counts?.set(key(edge.source, edge.target), (counts.get(key(edge.source, edge.target)) ?? 0) + 1)
-  })
-  const betweenLayers = (edge: MermaidEdge): boolean => {
-    const count = back.get(key(edge.source, edge.target)) ?? 0, ahead = forward.get(key(edge.target, edge.source)) ?? 0
-    return count >= 2 && ahead > 0 && count > ahead
-  }
-  const marked = new Set(graph.edges.flatMap((edge, index) => classes[index] === 'feedback' && betweenLayers(edge) ? [`e${index}`] : []))
-  if (marked.size === 0) return
-  const visit = (scope: Node): void => {
-    for (const edge of target.edges(scope) ?? []) if (marked.has(target.edge(edge).id)) target.edge(edge).layoutOptions = { ...target.edge(edge).layoutOptions, 'agentic.layered.feedbackEdges.betweenLayers': 'true' }
-    for (const child of target.children(scope) ?? []) visit(child)
-  }
-  visit(root)
 }
 
 /** Independent paths through the same flat groups share one row order. Local
@@ -1062,9 +1035,15 @@ function leafPlacementInput(id: string, node: MermaidNode, style: ResolvedRender
 }
 
 /** Real labels and mixed-fan balancing cells reserve the same measured box. */
-function elkLabelDimensions(edge: MermaidEdge, style: ResolvedRenderStyle): { text: string; width: number; height: number } {
+/** A caption's label dummy: across the flow it holds the painted pill, so
+ * captions stacked in one label layer keep their halos apart (ELK's
+ * edge/edge spacing between them covers both halos) and each stays on its
+ * own run; along the flow, the measured text and a little room. */
+function elkLabelDimensions(edge: MermaidEdge, style: ResolvedRenderStyle, horizontal: boolean): { text: string; width: number; height: number } {
   const metrics = graphTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style, 'edge')
-  return { text: metrics.text, width: metrics.width + 8, height: metrics.height + 6 }
+  return horizontal
+    ? { text: metrics.text, width: metrics.width + 8, height: metrics.height + 2 * LABEL_PILL_PADDING }
+    : { text: metrics.text, width: metrics.width + 2 * LABEL_PILL_PADDING, height: metrics.height + 6 }
 }
 
 function centeredElkEdge(
@@ -1073,6 +1052,7 @@ function centeredElkEdge(
   source: string,
   target: string,
   style: ResolvedRenderStyle,
+  horizontal: boolean,
   balancingLabels?: Map<number, BalancingLabel>,
 ): ElkExtendedEdge {
   const elkEdge: ElkExtendedEdge = {
@@ -1081,7 +1061,7 @@ function centeredElkEdge(
     targets: [target],
   }
   if (edge.label) {
-    const label: NonNullable<ElkExtendedEdge['labels']>[number] = elkLabelDimensions(edge, style)
+    const label: NonNullable<ElkExtendedEdge['labels']>[number] = elkLabelDimensions(edge, style, horizontal)
     label.layoutOptions = {
       'elk.edgeLabels.inline': 'true',
       'elk.edgeLabels.placement': 'CENTER',
@@ -1190,17 +1170,13 @@ function subgraphToPlacement<Node, Edge>(
     // mermaid#660's earn group put `receive wage`, which also links out of the
     // group, before `work`, reversing work --> receive wage instead of the
     // link back. Over the source-aware child order below, model-order cycle
-    // breaking reverses the link that closes the cycle, as at the root, and
-    // the reversed link takes the root's outer feedback channel (without it,
-    // official State #16's reciprocal captions overlapped in the larger-type
-    // looks). Parser-ordered children (architecture) keep the greedy
-    // breaker: their order is not derived from the links.
-    ...(useSourceAwareOrder ? { 'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER', 'elk.layered.feedbackEdges': 'true' } : {}),
+    // breaking reverses the link that closes the cycle, as at the root.
+    // Parser-ordered children (architecture) keep the greedy breaker: their
+    // order is not derived from the links.
+    ...(useSourceAwareOrder ? { 'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER' } : {}),
     // The strip under the title band is padding: a side face's ports start
     // no higher than the group's first node (pele#100).
-    // and a link back between two members of a left-to-right group runs
-    // below them, not along under the title (mermaid#660's earn group).
-    ...(measuredHeaderHeight > 0 ? { 'agentic.layered.placement.sidePortsBesideContent': 'true', 'agentic.layered.placement.feedbackBelowContent': 'true' } : {}),
+    ...(measuredHeaderHeight > 0 ? { 'agentic.layered.placement.sidePortsBesideContent': 'true' } : {}),
   }
 
   // SEPARATE scopes are independent ELK runs; direction is not inherited.
@@ -1327,7 +1303,7 @@ function subgraphToPlacement<Node, Edge>(
     const elkEdge = centeredElkEdge(index, edge,
       routePortHints.byEndpoint.get(endpointKey(index, 'source'))?.portId ?? edge.source,
       routePortHints.byEndpoint.get(endpointKey(index, 'target'))?.portId ?? edge.target,
-      style, balancingLabels)
+      style, layoutOptions['elk.direction'] === undefined ? graph.direction === 'LR' || graph.direction === 'RL' : layoutOptions['elk.direction'] === 'RIGHT' || layoutOptions['elk.direction'] === 'LEFT', balancingLabels)
     target.addEdge(elkNode, target.createEdge(elkEdge, index))
   }
 

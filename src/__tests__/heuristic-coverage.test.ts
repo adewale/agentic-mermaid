@@ -429,16 +429,15 @@ describe('cross-hierarchy orthogonalizer — orthogonalizeEdgePoints', () => {
 // exceptions, or return a nominal success with NaN geometry, on rare graphs.
 // Crash-freedom is part of this renderer's contract, so Basalt's placement
 // retries through a ladder of progressively plainer ELK option sets (tier 1
-// drops feedbackEdges, tier 2 also drops post-compaction, tier 3 also drops
-// forced model order / high-degree treatment) and only rethrows if *every*
-// tier fails. The route-contract pass then repairs whatever the surviving tier
+// drops post-compaction, tier 2 also drops forced model order / high-degree
+// treatment) and only rethrows if *every* tier fails. The route-contract pass then repairs whatever the surviving tier
 // produced.
 //
 // Each ladder fixture below first proves, against raw ELK, that the tiers
 // beneath its rescuing tier really fail today. If an ELK or conversion change
 // makes a fixture succeed earlier, that precondition fails loudly instead of
 // the test passing without touching the ladder. No known fixture reaches
-// tier 3. The fixtures were found by fuzzing small self-loop graphs.
+// tier 2. The fixtures were found by fuzzing small self-loop graphs.
 //
 // HISTORIC TRIGGER (issue #34): the 3-node/9-edge dense cyclic multigraph
 // below USED to be a deterministic tier-0 failure (`IllegalStateException:
@@ -458,7 +457,7 @@ const ISSUE_34_HISTORIC_TIER0_CRASH = `flowchart TD
   N0 --> N1`
 
 // Tier-1 options, the first rung of the ladder (see basalt/graph/place/candidates.ts).
-const TIER1_OVERRIDES = { 'elk.layered.feedbackEdges': 'false' }
+const TIER1_OVERRIDES = { 'elk.layered.compaction.postCompaction.strategy': 'NONE' }
 
 /** What raw ELK does with a graph under the given option overrides. */
 function rawElkOutcome(src: string, overrides: Record<string, string> = {}): 'ok' | 'nan' | 'throw' {
@@ -511,27 +510,19 @@ describe('ELK degradation ladder — Basalt placement', () => {
     expect(positioned.edges.length).toBe(9)
   })
 
-  // Tier 0 returns NaN geometry; tier 1 (feedbackEdges off) succeeds.
-  it('tier 1 rescues a tier-0 NaN layout (dotted self-loop inside a labelled cycle)', () => {
-    const src = 'flowchart LR\n  N1 --> N2\n  N0 -.-> N0\n  N2 -->|lab| N1\n  N0 -.-> N2'
+  // Tier 0 returns NaN geometry; tier 1 (post-compaction off) succeeds.
+  it('tier 1 rescues a disconnected node beside a self-loop (NaN at tier 0)', () => {
+    const src = 'flowchart TD\n  N0[N0]\n  N1[N1]\n  N0 --> N0'
     expect({ tier0: rawElkOutcome(src), tier1: rawElkOutcome(src, TIER1_OVERRIDES) })
       .toEqual({ tier0: 'nan', tier1: 'ok' })
     assertValidLayout(src)
   })
 
-  // Tiers 0 and 1 both return NaN geometry; tier 2 (post-compaction off) succeeds.
-  it('tier 2 rescues a disconnected node beside a self-loop (NaN at tiers 0 and 1)', () => {
-    const src = 'flowchart TD\n  N0[N0]\n  N1[N1]\n  N0 --> N0'
-    expect({ tier0: rawElkOutcome(src), tier1: rawElkOutcome(src, TIER1_OVERRIDES) })
-      .toEqual({ tier0: 'nan', tier1: 'nan' })
-    assertValidLayout(src)
-  })
-
-  // Tiers 0 and 1 both THROW (the #34 hitbox exception); tier 2 succeeds.
-  it('tier 2 rescues an ELK hitbox exception (labelled and dotted self-loops, rounded node)', () => {
+  // Tier 0 THROWS (the #34 hitbox exception); tier 1 succeeds.
+  it('tier 1 rescues an ELK hitbox exception (labelled and dotted self-loops, rounded node)', () => {
     const src = 'flowchart TD\n  N2(N2)\n  N3 -->|lab| N3\n  N2 -.-> N2'
     expect({ tier0: rawElkOutcome(src), tier1: rawElkOutcome(src, TIER1_OVERRIDES) })
-      .toEqual({ tier0: 'throw', tier1: 'throw' })
+      .toEqual({ tier0: 'throw', tier1: 'ok' })
     assertValidLayout(src)
   })
 })
@@ -577,6 +568,11 @@ describe('dense-graph crash-freedom smoke (tier 0 succeeds today)', () => {
       }
     }
     expect(layoutIsFinite(src)).toEqual({ nodes: 6, edges: 90, nonFinite: 0 })
+  })
+
+  it('a dotted self-loop inside a labelled cycle lays out (a tier-0 NaN while links back took outer channels)', () => {
+    const src = 'flowchart LR\n  N1 --> N2\n  N0 -.-> N0\n  N2 -->|lab| N1\n  N0 -.-> N2'
+    expect(layoutIsFinite(src)).toEqual({ nodes: 3, edges: 4, nonFinite: 0 })
   })
 
   it('a large cyclic graph with self-loops lays out', () => {

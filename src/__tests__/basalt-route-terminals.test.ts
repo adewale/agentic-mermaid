@@ -15,16 +15,16 @@ import type { PositionedEdge, Point } from '../types.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
 import { graphLayout } from './helpers/placed-routes.ts'
 
-/** mermaid-3430's first candidate as the route contracts leave it. */
+/** mermaid-v13-674's first candidate as the route contracts leave it. */
 function sourceTerminalInput(visit: (state: RouteStorage) => void) {
-  const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-3430.mmd', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-v13-674-flowchart-markers.mmd', import.meta.url), 'utf8')
   let failure: unknown, visited = false
   withRouteStageObserver((pass, state) => {
     if (pass !== 'applyRouteContracts' || visited) return
     visited = true
     const frame = state.checkpoint()
     try { visit(state) } catch (error) { failure = error } finally { state.rollback(frame) }
-  }, () => graphLayout(source, {}, 'state'))
+  }, () => graphLayout(source, {}, 'flowchart'))
   if (failure) throw failure
   expect(visited).toBe(true)
 }
@@ -42,18 +42,20 @@ function repairOne(edge: PositionedEdge, style: RouteStorage['setup']['style']) 
   return published
 }
 
-test('the actual source15 marker component restores real3430 terminal lead and reissues its genuine feedback ports', () => {
+test('the marker component restores a real route\'s terminal lead and reissues its ports', () => {
   sourceTerminalInput(state => {
-    const edge = route(state, 6), claim = edge.routeCertificate, style = state.setup.style
-    expect([edge.source, edge.target]).toEqual(['O', 'B'])
+    const edge = route(state, 1), claim = edge.routeCertificate, style = state.setup.style
+    expect([edge.source, edge.target]).toEqual(['i', 'd'])
     expect(graphEdgeTerminalClearance(edge, style).end).toBe(12.375)
-    expect(terminalRunLength(edge.points, false)).toBe(10)
+    const [end, start] = [terminalRunLength(edge.points, false), terminalRunLength(edge.points, true)]
+    expect(end).toBeLessThan(12.375)
     repairRoutePostFreeze(state)
-    const repaired = route(state, 6)
+    const repaired = route(state, 1)
+    // The turn before the marker moves back: the end run gains what the start run gives up.
     expect(terminalRunLength(repaired.points, false)).toBe(12.375)
-    expect(terminalRunLength(repaired.points, true)).toBe(22.375)
+    expect(terminalRunLength(repaired.points, true)).toBeCloseTo(start - (12.375 - end), 9)
     expect(repaired.routeCertificate).not.toBe(claim)
-    expect(repaired.routeCertificate?.invariant).toBe('outer-feedback')
+    expect(repaired.routeCertificate?.invariant).toBe(claim!.invariant)
     expect(repaired.routeCertificate?.sourcePortAssignment).toBe(claim?.sourcePortAssignment)
     expect(repaired.routeCertificate?.targetPortAssignment).toBe(claim?.targetPortAssignment)
     expect(repairOne({ ...edge, points: edge.points.map(point => ({ ...point })) }, style)).toHaveLength(1)
@@ -70,7 +72,7 @@ test('the actual source15 marker component restores real3430 terminal lead and r
 
 test('required marker authorities retain lazy base admission order and caption refusal still publishes the route', () => {
   sourceTerminalInput(state => {
-    const edge = route(state, 6), original = edge.points, style = state.setup.style
+    const edge = route(state, 1), original = edge.points, style = state.setup.style
     for (const stop of ['approach', 'crossing', 'marker', 'segment', 'none'] as const) {
       const trace: string[] = [], published: (readonly Point[])[] = []
       repairMarkerTerminalGeometry({

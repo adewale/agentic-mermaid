@@ -391,10 +391,11 @@ test('official flowchart100 moves the ranked container with its straight route, 
   const resized = state.edges.find(edge => edge.presentation.source === 'top2' && edge.presentation.target === 'bottom2')!, oldStart = state.geometry.paths.pointStart[resized.path]!
   expect(state.box(group.box)).toEqual(rectangleFromSize(152.75, 249.8125, 118.09375, 229.8125))
   expect(state.geometry.paths.pointCount[resized.path]).toBe(2)
-  const frame = state.checkpoint()
+  const straight = state.pathPoints(resized.path), frame = state.checkpoint()
   honorRouteRanks(state)
   expect(state.box(group.box)).toEqual(rectangleFromSize(230.41796875, 249.8125, 118.09375, 229.8125))
-  expect(state.pathPoints(resized.path)).toEqual([{ x: 286.341796875, y: 378.71875 }, { x: 286.341796875, y: 426.71875 }])
+  // It keeps the slot ELK drew for it, carried across with its container.
+  expect(state.pathPoints(resized.path)).toEqual(straight.map(point => ({ ...point, x: point.x + 230.41796875 - 152.75 })))
   // The straight route moves with its container in its own slots.
   expect(state.geometry.paths.pointStart[resized.path]).toBe(oldStart)
   const hierarchy = state.edges.find(edge => edge.presentation.source === 'outside' && edge.presentation.target === 'top2')!
@@ -588,10 +589,19 @@ test('official state0 clips final-state contacts to their frozen raw coordinates
   const state = routeSource(source)
   alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state); honorRouteRanks(state); bundleRoutePaths(state)
   const edge = state.edges.find(edge => edge.presentation.source === 'Still' && edge.presentation.target === '_end')!
-  expect(state.pathPoints(edge.path).at(-1)).toEqual({ x: 100.453125, y: 370.71875 })
+  // The raw contact sits on the end state's box top, off its ring.
+  const raw = state.pathPoints(edge.path).at(-1)!, end = state.nodes.find(node => state.placement.nodes[node.placed]!.id === '_end')!
+  const box = state.box(end.box)
+  expect(raw.y).toBe(box.y)
+  expect(Math.abs(raw.x - (box.x + box.width / 2))).toBeGreaterThan(1)
   const before = state.geometry.snapshot(), frame = state.checkpoint(), metrics = clipRouteShapes(state)
-  expect(metrics).toEqual({ before: { portRate: 0.5, endpointApproaches: 2 }, after: { portRate: 0.5, endpointApproaches: 0 } })
-  expect(state.pathPoints(edge.path).at(-1)).toEqual({ x: 100.453125, y: 373.6622351333662 })
+  expect(metrics.before.endpointApproaches).toBeGreaterThan(0)
+  expect(metrics.after.endpointApproaches).toBe(0)
+  expect(metrics.after.portRate).toBeGreaterThanOrEqual(metrics.before.portRate)
+  // Clipped onto the ring along the same vertical.
+  const clipped = state.pathPoints(edge.path).at(-1)!
+  expect(clipped.x).toBe(raw.x)
+  expect(clipped.y).toBeGreaterThan(raw.y)
   expect(Number.isSafeInteger(state.pathPoints(edge.path).at(-1)!.y * 128)).toBe(false)
   state.rollback(frame)
   const restored = state.geometry.snapshot()
@@ -1097,11 +1107,11 @@ test('BASE and final audit retain their distinct real caption clearance policies
     expect(findRouteHitchesGeometry(audit)).toEqual([])
     expect(audit.probe(0, audit.node('S')!, audit.node('T')!, route(), axis)).toBe(false)
     const caption = createRouteCaptionLanes(state)
-    ctx.fixedLabels = true; ctx.finalLabelClearance = true
+    ctx.finalLabelClearance = true
     const fixedProbe = { ...positioned.edges[0]!, points: route() }
     expect(caption.probe(0, caption.node('S')!, caption.node('T')!, route(), axis)).toBe(tryStraighten(fixedProbe, positioned.nodes.find(node => node.id === 'S')!, positioned.nodes.find(node => node.id === 'T')!, ctx, axis, undefined, positioned.edges[0]!).applied)
     expect(caption.read.classes).toBeUndefined(); expect(caption.read.sideUse).toBeUndefined()
-    expect(caption.read.fixedLabels).toBe(true); expect(caption.read.finalLabelClearance).toBe(true)
+    expect(caption.read.finalLabelClearance).toBe(true)
     const proposal = [{ x: 100, y: 50 }, { x: 300, y: 50 }], proposedLabel = { x: 200, y: 50 }, copy = caption.copy(0, { points: proposal, labelPosition: proposedLabel }), without = caption.withoutLabel(0)
     expect(caption.read.points(copy)).toBe(proposal); expect(caption.read.label(copy)).toBe(proposedLabel)
     expect(caption.read.points(without)).toEqual(route()); expect(caption.read.edge(without).label).toBeUndefined()
@@ -1115,55 +1125,6 @@ test('BASE and final audit retain their distinct real caption clearance policies
 
 
     const restored = state.geometry.snapshot(); expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths }); expect(state.sourceReferences(0)).toEqual(references)
-  })
-})
-
-test.each(['TD', 'RL', 'BT', 'LR'].flatMap((direction, turns) => ['clear', 'node', 'crossing'].map(blocker => ({ direction, turns, blocker }))))('actual slab outer feedback preserves source channel, paint and rejection in $direction/$blocker', async ({ direction, turns, blocker }) => {
-  const { createRouteFeedbackProducer } = await import('../basalt/graph/route/feedback.ts')
-  const { createRouteProducerLanes } = await import('../basalt/graph/route/contract-lanes.ts')
-  const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
-  const source = `flowchart ${direction}\nA[Slab return target] --> B[Slab intermediate]\nB --> C[Slab return source]\nC -->|return| A\nWall[Slab channel wall]${blocker === 'node' ? '\nN[Slab channel blocker]' : blocker === 'crossing' ? '\nD[Slab crossing from] --- E[Slab crossing to]' : ''}`
-  const rotate = (point: { x: number; y: number }) => { let { x, y } = point; for (let at = 0; at < turns; at++) [x, y] = [500 - y, x]; return { x, y } }
-  const rotated = (points: number[][]) => points.map(([x, y]) => rotate({ x: x!, y: y! }))
-  routeSource(source, state => {
-    const values: [string, number, number, number, number][] = [['A', 300, 0, 40, 40], ['B', 300, 100, 40, 40], ['C', 100, 200, 40, 40], ['Wall', 360, -60, 10, 340]]
-    if (blocker === 'node') values.push(['N', 90, 210, 10, 20])
-    if (blocker === 'crossing') values.push(['D', 88, 206, 4, 4], ['E', 88, 230, 4, 4])
-    const boxes = new Map<string, { x: number; y: number; width: number; height: number }>()
-    for (const [name, x, y, width, height] of values) {
-      const a = rotate({ x, y }), b = rotate({ x: x + width, y: y + height })
-      boxes.set(name, { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) })
-    }
-    const access = createRouteAccess(state)
-    for (const at of access.nodes) access.setBox(at, boxes.get(access.id(at))!)
-    const routes = [[[320, 40], [320, 100]], [[320, 140], [320, 180], [120, 180], [120, 200]], [[120, 240], [120, 260], [80, 260], [80, -20], [320, -20], [320, 0]], ...(blocker === 'crossing' ? [[[90, 210], [90, 230]]] : [])]
-    for (const [at, edge] of state.edges.entries()) {
-      state.setRoute(at, rotated(routes[edge.presentation.edgeIndex!]!))
-      if (edge.presentation.edgeIndex === 2) state.setLabel(at, rotate({ x: 80, y: 100 }))
-    }
-    const at = state.edges.findIndex(edge => edge.presentation.edgeIndex === 2)
-    // The return loop wraps below C before reaching its x=80 channel. When
-    // clear, it leaves C's facing side straight onto the channel and keeps the
-    // channel's existing run to A. That one new hop (100,220)->(80,220) runs
-    // through N, and the D---E route crosses it: both keep the produced loop.
-    const tightened = blocker === 'clear'
-    const expected = state.edges.map(edge => rotated(edge.presentation.edgeIndex === 2 && tightened ? [[100, 220], [80, 220], [80, 20], [300, 20]] : routes[edge.presentation.edgeIndex!]!))
-    const before = state.geometry.snapshot(), references = state.edges.map((_, index) => state.sourceReferences(index)), rows = [...state.edges], frame = state.checkpoint()
-    // Basalt's route-contract stage builds this producer over these lanes.
-    expect(createRouteFeedbackProducer(state, createRouteProducerLanes(state)).tighten(at)).toBe(tightened)
-    expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual(expected)
-    // The caption already sits on the kept channel run (x=80), so it stays.
-    expect(state.point(state.edges[at]!.label!)).toEqual(rotate({ x: 80, y: 100 }))
-    expect(Object.hasOwn(state.edges[at]!.presentation, 'routeCertificate')).toBe(Object.hasOwn(rows[at]!.presentation, 'routeCertificate'))
-    if (!tightened) expect(state.geometry.snapshot()).toEqual(before)
-    else {
-      expect(state.sourceReferences(at).points).not.toBe(references[at]!.points)
-      expect(state.geometry.paths.pointCount[state.edges[at]!.path]).toBe(4)
-    }
-    state.rollback(frame)
-    const after = state.geometry.snapshot()
-    expect({ boxes: after.boxes, paths: after.paths, points: after.points }).toEqual({ boxes: before.boxes, paths: before.paths, points: before.points })
-    expect(state.edges).toEqual(rows); expect(state.edges.map((_, index) => state.sourceReferences(index))).toEqual(references)
   })
 })
 

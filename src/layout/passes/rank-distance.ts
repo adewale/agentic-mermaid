@@ -1,7 +1,7 @@
 import type { MermaidGraph, MermaidSubgraph, Point } from '../../types.ts'
 import { routeBreaksHeader } from '../../graph-group-header.ts'
 import { classifyRoutes, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
-import { DEFAULTS, calculatePathMidpoint, findSubgraph, layoutFlow, nodeCrossCenter, nodeCrossSize, nodeMainCenter, nodeMainSize } from '../geometry.ts'
+import { DEFAULTS, calculatePathMidpoint, findSubgraph, layoutFlow, nodeMainCenter, nodeMainSize } from '../geometry.ts'
 import { type PortLaneAccess } from './port-access.ts'
 import type { TerminalEnd } from '../terminal-assignment.ts'
 import type { FlowBox } from './shared.ts'
@@ -14,10 +14,6 @@ import { LayoutCertificationError } from '../certification-error.ts'
 import { formatSvgNumber } from '../../shared/svg-number.ts'
 import { type TerminalAssignment } from '../terminal-assignment.ts'
 import type { LabelMetricsStyle } from '../route-geometry.ts'
-import { CLEARANCE } from '../route-geometry.ts'
-import { graphEdgeTextBlock } from '../../graph-text.ts'
-import { resolveLabelContent } from '../../shared/display-text.ts'
-import { LABEL_PILL_PADDING } from '../../shared/edge-label-geometry.ts'
 import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../../shared/rectangle.ts'
 import { segmentEntersBox } from '../../shared/frame-containment.ts'
 
@@ -342,15 +338,9 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
   // Grow/translate every container so it still encloses its (possibly moved) members.
   for (const group of groups) regrowGroup(group)
 
-  // Feedback edges escape to a lane just outside the node band on the
-  // max-cross side (matching ELK's deterministic feedbackEdges placement). The
-  // lane must clear every node so the back edge never grazes an intermediate
-  // box after the gap widens.
-  const FEEDBACK_LANE_GAP = 10
-  const crossMaxEdge = (n: Node): number => nodeCrossCenter(access.shape(n), graph.direction) + nodeCrossSize(access.shape(n), graph.direction) / 2
-  const crossMinEdge = (n: Node): number => nodeCrossCenter(access.shape(n), graph.direction) - nodeCrossSize(access.shape(n), graph.direction) / 2
-  const laneCross = Math.max(...nodes.map(crossMaxEdge)) + FEEDBACK_LANE_GAP
-  const laneCrossMin = Math.min(...nodes.map(crossMinEdge)) - FEEDBACK_LANE_GAP
+  // Two headers aligned on one frame edge leave no channel between them; a
+  // detour may pass just outside the outermost box instead.
+  const OUTER_CHANNEL_GAP = 10
   const point = (mainV: number, crossV: number): Point =>
     f.main === 'x' ? { x: mainV, y: crossV } : { x: crossV, y: mainV }
 
@@ -400,7 +390,7 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
     // Midpoints alone cannot bypass two aligned ancestor headers. Reuse the
     // existing outer-lane clearance, still capped by byProximity's 16 choices.
     if (axis === f.cross && groupMap.size && sorted.length > 0) {
-      centers.push(sorted[0]! - FEEDBACK_LANE_GAP, sorted.at(-1)! + FEEDBACK_LANE_GAP)
+      centers.push(sorted[0]! - OUTER_CHANNEL_GAP, sorted.at(-1)! + OUTER_CHANNEL_GAP)
     }
     return centers
   }
@@ -590,95 +580,13 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
     return true
   }
 
-  // Feedback edges whose main spans overlap never share one outer lane: a
-  // shared lane draws two relationships as one trunk. They nest, the shorter
-  // span inside, each lane far enough from its neighbour that a caption
-  // centred on either clears the other (the private-channel spacing the late
-  // shared-trunk settler would otherwise have to find).
-  interface TakenLane { lane: number; lo: number; hi: number; half: number }
-  const takenLanes = { max: [] as TakenLane[], min: [] as TakenLane[] }
-  const laneHalf = (edge: Edge): number => {
-    const value = access.edge(edge)
-    if (!value.label) return 0
-    const block = value.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(value.label, value.labelContent), style)
-    return (crossAxis === 'x' ? block.width : block.height) / 2 + LABEL_PILL_PADDING + 8
-  }
-  const freeLane = (base: number, dir: 1 | -1, taken: readonly TakenLane[], lo: number, hi: number, half: number): number => {
-    let lane = base
-    for (const other of [...taken].sort((a, b) => (a.lane - b.lane) * dir)) {
-      if (other.hi <= lo || other.lo >= hi) continue
-      const spacing = Math.max(FEEDBACK_LANE_GAP, half, other.half) + CLEARANCE
-      if (Math.abs(lane - other.lane) < spacing) lane = other.lane + dir * spacing
-    }
-    return lane
-  }
-  const feedbackRoutes = new Map<Edge, Point[]>()
-  const feedbackEdges = edges.filter(edge => { const index = access.edge(edge).edgeIndex; return index !== undefined && classes[index] === 'feedback' })
-  const span = (edge: Edge): number => {
-    const source = nodeMap.get(access.edge(edge).source), target = nodeMap.get(access.edge(edge).target)
-    return source !== undefined && target !== undefined ? Math.abs(nodeMainCenter(access.shape(source), graph.direction) - nodeMainCenter(access.shape(target), graph.direction)) : 0
-  }
-  feedbackEdges.sort((a, b) => span(a) - span(b) || edges.indexOf(a) - edges.indexOf(b))
-  for (const edge of feedbackEdges) {
-    const source = nodeMap.get(access.edge(edge).source), target = nodeMap.get(access.edge(edge).target)
-    if (source === undefined || target === undefined) continue
-    // Feedback U-detour: drop to the outer lane at the source, run back along
-    // it, and rise into the target — both anchored at the max-cross side. A
-    // riser can cross a bystander sitting between the node and the lane
-    // (issue #81's no-overlap residual). When — and only when — the max-side
-    // U is blocked, fall back deterministically: the min-side lane, then a
-    // rung variant per lane that leaves the lane at a free channel and
-    // approaches the blocked endpoint through a clear column (the center
-    // anchors stay on-outline for every shape, unlike sliding a riser
-    // off-center). If everything is blocked, keep the canonical max-side
-    // route for the post-freeze net to repair.
-    const mSrc = nodeMainCenter(access.shape(source), graph.direction), mTgt = nodeMainCenter(access.shape(target), graph.direction)
-    const uDetour = (lane: number, edgeCross: (n: Node) => number): Point[] => [
-      point(mSrc, edgeCross(source)), point(mSrc, lane), point(mTgt, lane), point(mTgt, edgeCross(target)),
-    ]
-    const rungTarget = (lane: number, edgeCross: (n: Node) => number, mRung: number, col: number): Point[] => [
-      point(mSrc, edgeCross(source)), point(mSrc, lane), point(mRung, lane), point(mRung, col), point(mTgt, col), point(mTgt, edgeCross(target)),
-    ]
-    const rungSource = (lane: number, edgeCross: (n: Node) => number, mRung: number, col: number): Point[] => [
-      point(mSrc, edgeCross(source)), point(mSrc, col), point(mRung, col), point(mRung, lane), point(mTgt, lane), point(mTgt, edgeCross(target)),
-    ]
-    const ends = new Set([access.edge(edge).source, access.edge(edge).target])
-    const clear = (pts: Point[]): boolean => clearBodies(simplifyPolyline(pts), ends) && headersClear(pts) && outsideOwnBodies(pts, edge)
-    const lo = Math.min(mSrc, mTgt), hi = Math.max(mSrc, mTgt), half = laneHalf(edge)
-    const sides = [{ taken: takenLanes.max, dir: 1 }, { taken: takenLanes.min, dir: -1 }] as const
-    const laneFor = (side: typeof sides[number], base: number): number => freeLane(base, side.dir, side.taken, lo, hi, half)
-    const lanes: Array<[number, (n: Node) => number, typeof sides[number]]> = [[laneFor(sides[0], laneCross), crossMaxEdge, sides[0]], [laneFor(sides[1], laneCrossMin), crossMinEdge, sides[1]]]
-    let route: Point[] | undefined, used = lanes[0]!
-    for (const entry of lanes) {
-      const candidate = trimOwnBodies(uDetour(entry[0], entry[1]), edge)
-      if (clear(candidate)) { route = candidate; used = entry; break }
-    }
-    if (!route) {
-      const rungMains = byProximity(channelCenters(f.main === 'x' ? 'x' : 'y'), mTgt)
-      search: for (const entry of lanes) {
-        const [lane, edgeCross] = entry
-        const cols = byProximity(channelCenters(crossAxis), edgeCross(target))
-        for (const build of [rungTarget, rungSource]) {
-          for (const mRung of rungMains) {
-            for (const col of cols) {
-              const candidate = trimOwnBodies(simplifyPolyline(build(lane, edgeCross, mRung, col)), edge)
-              if (clear(candidate)) { route = candidate; used = entry; break search }
-            }
-          }
-        }
-      }
-    }
-    if (!route) route = trimOwnBodies(uDetour(lanes[0]![0], crossMaxEdge), edge)
-    used[2].taken.push({ lane: used[0], lo, hi, half })
-    feedbackRoutes.set(edge, route)
-  }
-
   // Reconnect every edge after the rank-distance move so no endpoint is left
   // pointing at a node's pre-move position (which would trip the route-staleness
-  // certifier). Primary-forward / cross-hierarchy / container links get a forward
-  // dogleg between their (node or box) ports; feedback (back) edges re-loop
-  // through the outer lane; self-loops ride along with their moved node.
-  // the route-contract stage certifies the final geometry.
+  // certifier). Every link between two layers gets a dogleg between the
+  // faces of its ends that face each other: a feedback (back) edge leaves its
+  // source's upstream face and enters its target's downstream face, running
+  // through the layers between them; self-loops ride along with their moved
+  // node. The route-contract stage certifies the final geometry.
   const reconnected: Edge[] = [], captioned: Edge[] = []
   for (const edge of edges) {
     const index = access.edge(edge).edgeIndex, cls = index !== undefined ? (classes[index] ?? 'primary-forward') : 'primary-forward'
@@ -689,22 +597,17 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
       continue
     }
     const preserveContacts = groupMap.size > 0 && (cls === 'cross-hierarchy' || cls === 'container')
-    const retained = preserveContacts ? stretchRetainedRoute(edge) : null
+    const back = cls === 'feedback'
+    // A link keeps the lane and the slots ELK drew for it between the layers
+    // of its ends, stretched with the move.
+    const retained = stretchRetainedRoute(edge)
     if (retained) {
       access.setPoints(edge, retained)
       if (access.edge(edge).label) { access.setLabel(edge, calculatePathMidpoint(retained)); captioned.push(edge) }
       continue
     }
-    if (cls === 'feedback') {
-      const route = feedbackRoutes.get(edge)
-      if (!route) continue
-      access.setPoints(edge, route)
-      if (access.edge(edge).label) { access.setLabel(edge, calculatePathMidpoint(access.points(edge))); captioned.push(edge) }
-      reconnected.push(edge)
-      continue
-    }
-    const start = preserveContacts ? translatedContact(access.edge(edge).source, access.points(edge)[0]) : flowPort(access.edge(edge).source, f.sourceSide)
-    const end = preserveContacts ? translatedContact(access.edge(edge).target, access.points(edge).at(-1)) : flowPort(access.edge(edge).target, f.targetSide)
+    const start = preserveContacts || back ? translatedContact(access.edge(edge).source, access.points(edge)[0]) : flowPort(access.edge(edge).source, f.sourceSide)
+    const end = preserveContacts || back ? translatedContact(access.edge(edge).target, access.points(edge).at(-1)) : flowPort(access.edge(edge).target, f.targetSide)
     if (!start || !end) continue
     // A midpoint elbow can put the dogleg's cross run or its entry riser
     // through a bystander box. When — and only when — the midpoint dogleg is
@@ -732,7 +635,7 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
         const cols = byProximity(channelCenters(crossAxis), (cS + cE) / 2)
         staircase: for (const col of cols) {
           for (const m1 of mains) {
-            for (const m2 of byProximity(mains.filter(m => (m - m1) * f.sign > 0), end[f.main])) {
+            for (const m2 of byProximity(mains.filter(m => (m - m1) * (end[f.main] - start[f.main]) > 0), end[f.main])) {
               const candidate = outside(simplifyPolyline([start, point(m1, cS), point(m1, col), point(m2, col), point(m2, cE), end]))
               if (clear(candidate)) { found = candidate; break staircase }
             }
@@ -757,7 +660,7 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
     }])
     access.setPoints(edge, route)
     if (access.edge(edge).label) { access.setLabel(edge, calculatePathMidpoint(access.points(edge))); captioned.push(edge) }
-    if (!preserveContacts) reconnected.push(edge)
+    if (!preserveContacts && !back) reconnected.push(edge)
   }
 
   // Every reconnected route left one canonical point of its source and was

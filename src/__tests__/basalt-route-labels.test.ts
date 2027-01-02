@@ -183,14 +183,16 @@ function expectedDrawing(state: RouteStorage) {
 
 // Equality of caption placement with the deleted positioned caption stage is
 // G1a/G1b's against the reference checkout (eval/basalt/reference.ts).
-test('every actual official prefix completes caption placement; the known State16 labels really move', () => {
+test('every actual official prefix completes caption placement; the mermaid#4458 captions really move', () => {
   for (const fixture of fixtures.filter(row => row.family === 'flowchart' || row.family === 'state')) actual(fixture.source, state => {
+    expect(placeRouteCaptions(state)).toEqual({ status: 'completed' })
+  })
+  // No official diagram needs a caption moved here now that links against the
+  // flow carry their captions between the layers; mermaid#4458 still does.
+  actual(readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-4458.mmd', import.meta.url), 'utf8'), state => {
     const before = state.edges.map(row => row.label === undefined ? undefined : state.point(row.label))
     expect(placeRouteCaptions(state)).toEqual({ status: 'completed' })
-    if (fixture.id === 'official/state:stateDiagram.md#16') {
-      expect([3, 6, 9].map(at => before[at]!.x)).toEqual([258.515625, 566.0859375, 878.96875])
-      expect([3, 6, 9].map(at => state.point(state.edges[at]!.label!).x)).toEqual([272.9859375, 580.3921875, 893.4546875])
-    }
+    expect(state.edges.some((row, at) => row.label !== undefined && (state.point(row.label).x !== before[at]!.x || state.point(row.label).y !== before[at]!.y))).toBe(true)
   })
 })
 

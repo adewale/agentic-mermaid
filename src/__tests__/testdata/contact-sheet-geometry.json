@@ -1,57 +1,57 @@
 {
   "A": {
     "title": "1 line, LR — vertex emit + port merge",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":473,"h":210}},
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":473,"h":215}},
     "nodes": [
       {"id":"Q","x":40,"y":40,"w":109,"h":109,"shape":"diamond","label":"Decide"},
-      {"id":"X","x":197,"y":133,"w":104,"h":37,"shape":"rectangle","label":"Side input"},
+      {"id":"X","x":197,"y":138,"w":104,"h":37,"shape":"rectangle","label":"Side input"},
       {"id":"T","x":350,"y":76,"w":83,"h":37,"shape":"rectangle","label":"Target"}
     ],
     "edges": [
       {"id":"Q->T","from":"Q","to":"T","path":[[149,95],[350,95]],"label":{"x":249,"y":95,"text":"go"}},
-      {"id":"X->T","from":"X","to":"T","path":[[302,151],[337,151],[337,95],[350,95]]}
+      {"id":"X->T","from":"X","to":"T","path":[[302,156],[337,156],[337,95],[350,95]]}
     ],
     "groups": []
   },
   "B": {
     "title": "1 line, RL — vertex emit + port merge",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":473,"h":210}},
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":473,"h":215}},
     "nodes": [
       {"id":"Q","x":323,"y":40,"w":109,"h":109,"shape":"diamond","label":"Decide"},
-      {"id":"X","x":171,"y":133,"w":104,"h":37,"shape":"rectangle","label":"Side input"},
+      {"id":"X","x":171,"y":138,"w":104,"h":37,"shape":"rectangle","label":"Side input"},
       {"id":"T","x":40,"y":76,"w":83,"h":37,"shape":"rectangle","label":"Target"}
     ],
     "edges": [
       {"id":"Q->T","from":"Q","to":"T","path":[[323,95],[123,95]],"label":{"x":223,"y":95,"text":"go"}},
-      {"id":"X->T","from":"X","to":"T","path":[[171,151],[135,151],[135,95],[123,95]]}
+      {"id":"X->T","from":"X","to":"T","path":[[171,156],[135,156],[135,95],[123,95]]}
     ],
     "groups": []
   },
   "C": {
     "title": "1 line, TD — vertex emit + port merge",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":278,"h":359}},
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":282,"h":359}},
     "nodes": [
       {"id":"Q","x":40,"y":40,"w":109,"h":109,"shape":"diamond","label":"Decide"},
-      {"id":"X","x":134,"y":197,"w":104,"h":37,"shape":"rectangle","label":"Side input"},
+      {"id":"X","x":138,"y":197,"w":104,"h":37,"shape":"rectangle","label":"Side input"},
       {"id":"T","x":53,"y":282,"w":83,"h":37,"shape":"rectangle","label":"Target"}
     ],
     "edges": [
       {"id":"Q->T","from":"Q","to":"T","path":[[95,149],[95,282]],"label":{"x":95,"y":216,"text":"go"}},
-      {"id":"X->T","from":"X","to":"T","path":[[186,234],[186,270],[95,270],[95,282]]}
+      {"id":"X->T","from":"X","to":"T","path":[[190,234],[190,270],[95,270],[95,282]]}
     ],
     "groups": []
   },
   "D": {
     "title": "1 line, BT — vertex emit + port merge",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":278,"h":359}},
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":282,"h":359}},
     "nodes": [
       {"id":"Q","x":40,"y":210,"w":109,"h":109,"shape":"diamond","label":"Decide"},
-      {"id":"X","x":134,"y":125,"w":104,"h":37,"shape":"rectangle","label":"Side input"},
+      {"id":"X","x":138,"y":125,"w":104,"h":37,"shape":"rectangle","label":"Side input"},
       {"id":"T","x":53,"y":40,"w":83,"h":37,"shape":"rectangle","label":"Target"}
     ],
     "edges": [
       {"id":"Q->T","from":"Q","to":"T","path":[[95,210],[95,77]],"label":{"x":95,"y":143,"text":"go"}},
-      {"id":"X->T","from":"X","to":"T","path":[[186,125],[186,89],[95,89],[95,77]]}
+      {"id":"X->T","from":"X","to":"T","path":[[190,125],[190,89],[95,89],[95,77]]}
     ],
     "groups": []
   },
@@ -139,15 +139,15 @@
   },
   "K": {
     "title": "side input into a claimed diamond — enters a free facet",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":487,"h":212}},
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":487,"h":214}},
     "nodes": [
       {"id":"Q1","x":40,"y":40,"w":93,"h":93,"shape":"diamond","label":"First"},
-      {"id":"X","x":181,"y":125,"w":104,"h":37,"shape":"rectangle","label":"Side input"},
+      {"id":"X","x":181,"y":130,"w":104,"h":37,"shape":"rectangle","label":"Side input"},
       {"id":"Q2","x":333,"y":30,"w":113,"h":113,"shape":"diamond","label":"Second"}
     ],
     "edges": [
       {"id":"Q1->Q2","from":"Q1","to":"Q2","path":[[133,87],[333,87]],"label":{"x":233,"y":87,"text":"go"}},
-      {"id":"X->Q2","from":"X","to":"Q2","path":[[285,131],[378,131]]}
+      {"id":"X->Q2","from":"X","to":"Q2","path":[[285,148],[321,148],[321,87],[333,87]]}
     ],
     "groups": []
   },
@@ -236,30 +236,30 @@
     "groups": []
   },
   "R": {
-    "title": "labeled feedback — outer loop, label on route",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":554,"h":213}},
+    "title": "labeled feedback — between the layers, label on route",
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":643,"h":184}},
     "nodes": [
-      {"id":"A","x":52,"y":74,"w":93,"h":37,"shape":"rectangle","label":"Request"},
-      {"id":"B","x":193,"y":40,"w":104,"h":104,"shape":"diamond","label":"Valid?"},
-      {"id":"C","x":421,"y":74,"w":92,"h":37,"shape":"rectangle","label":"Process"}
+      {"id":"A","x":40,"y":74,"w":93,"h":37,"shape":"rectangle","label":"Request"},
+      {"id":"B","x":282,"y":40,"w":104,"h":104,"shape":"diamond","label":"Valid?"},
+      {"id":"C","x":510,"y":74,"w":92,"h":37,"shape":"rectangle","label":"Process"}
     ],
     "edges": [
-      {"id":"A->B","from":"A","to":"B","path":[[145,92],[193,92]]},
-      {"id":"B->A","from":"B","to":"A","path":[[245,144],[245,154],[99,154],[99,110]],"label":{"x":119,"y":153,"text":"no, retry"}},
-      {"id":"B->C","from":"B","to":"C","path":[[297,92],[421,92]],"label":{"x":359,"y":92,"text":"yes"}}
+      {"id":"A->B","from":"A","to":"B","path":[[133,86],[289,86]]},
+      {"id":"B->A","from":"B","to":"A","path":[[300,109],[169,109],[169,98],[133,98]],"label":{"x":208,"y":108,"text":"no, retry"}},
+      {"id":"B->C","from":"B","to":"C","path":[[386,92],[510,92]],"label":{"x":448,"y":91,"text":"yes"}}
     ],
     "groups": []
   },
   "S": {
-    "title": "bi-directional circles — port + outer loop",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":325,"h":186}},
+    "title": "bi-directional circles — port + back lane",
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":300,"h":167}},
     "nodes": [
-      {"id":"A","x":52,"y":41,"w":85,"h":85,"shape":"circle","label":"One"},
-      {"id":"B","x":185,"y":40,"w":87,"h":87,"shape":"circle","label":"Two"}
+      {"id":"A","x":40,"y":41,"w":85,"h":85,"shape":"circle","label":"One"},
+      {"id":"B","x":173,"y":40,"w":87,"h":87,"shape":"circle","label":"Two"}
     ],
     "edges": [
-      {"id":"A->B","from":"A","to":"B","path":[[137,84],[185,84]]},
-      {"id":"B->A","from":"B","to":"A","path":[[229,127],[229,138],[95,138],[95,126]]}
+      {"id":"A->B","from":"A","to":"B","path":[[125,84],[173,84]]},
+      {"id":"B->A","from":"B","to":"A","path":[[175,98],[161,98],[161,98],[123,98]]}
     ],
     "groups": []
   },
@@ -559,32 +559,32 @@
   },
   "AJ": {
     "title": "dense overlapping-curve pattern — symmetric parallel labels",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":423,"h":861}},
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":426,"h":847}},
     "nodes": [
-      {"id":"Z","x":151,"y":40,"w":72,"h":37,"shape":"rectangle","label":"Start"},
-      {"id":"A","x":141,"y":194,"w":78,"h":37,"shape":"rectangle","label":"Alpha"},
-      {"id":"B","x":145,"y":347,"w":70,"h":37,"shape":"rectangle","label":"Beta"},
-      {"id":"C","x":201,"y":477,"w":90,"h":37,"shape":"rectangle","label":"Gamma"},
-      {"id":"D","x":140,"y":630,"w":74,"h":37,"shape":"rectangle","label":"Delta"},
-      {"id":"E","x":145,"y":784,"w":66,"h":37,"shape":"rectangle","label":"End"}
+      {"id":"Z","x":177,"y":40,"w":72,"h":37,"shape":"rectangle","label":"Start"},
+      {"id":"A","x":174,"y":193,"w":78,"h":37,"shape":"rectangle","label":"Alpha"},
+      {"id":"B","x":178,"y":346,"w":70,"h":37,"shape":"rectangle","label":"Beta"},
+      {"id":"C","x":81,"y":500,"w":90,"h":37,"shape":"rectangle","label":"Gamma"},
+      {"id":"D","x":210,"y":617,"w":74,"h":37,"shape":"rectangle","label":"Delta"},
+      {"id":"E","x":214,"y":770,"w":66,"h":37,"shape":"rectangle","label":"End"}
     ],
     "edges": [
-      {"id":"Z->A","from":"Z","to":"A","path":[[160,77],[160,194]],"label":{"x":160,"y":135,"text":"long 1"}},
-      {"id":"Z->A#1","from":"Z","to":"A","path":[[193,77],[193,194]],"label":{"x":193,"y":101,"text":"long 2"}},
-      {"id":"A->B","from":"A","to":"B","path":[[173,231],[173,347]],"label":{"x":173,"y":263,"text":"3"}},
-      {"id":"A->B#1","from":"A","to":"B","path":[[193,231],[193,347]],"label":{"x":193,"y":306,"text":"4"}},
-      {"id":"B->C","from":"B","to":"C","path":[[208,384],[208,477]],"label":{"x":208,"y":431,"text":"5"}},
-      {"id":"B->D","from":"B","to":"D","path":[[177,384],[177,630]],"label":{"x":177,"y":507,"text":"6"}},
-      {"id":"C->D","from":"C","to":"D","path":[[208,514],[208,630]],"label":{"x":208,"y":572,"text":"7"}},
-      {"id":"D->E","from":"D","to":"E","path":[[177,667],[177,784]],"label":{"x":177,"y":725,"text":"8"}},
-      {"id":"B->A","from":"B","to":"A","path":[[154,347],[154,231]],"label":{"x":154,"y":306,"text":"9"}},
-      {"id":"C->A","from":"C","to":"A","path":[[290,496],[301,496],[301,212],[219,212]],"label":{"x":301,"y":419,"text":"10"}},
-      {"id":"D->A","from":"D","to":"A","path":[[177,667],[177,691],[50,691],[50,212],[141,212]],"label":{"x":50,"y":452,"text":"11"}},
-      {"id":"B->B","from":"B","to":"B","path":[[215,356],[239,356],[239,375],[215,375]],"label":{"x":257,"y":366,"text":"12"}},
-      {"id":"C->B","from":"C","to":"B","path":[[245,514],[245,538],[323,538],[323,335],[201,335],[201,347]],"label":{"x":323,"y":516,"text":"13"}},
-      {"id":"D->B","from":"D","to":"B","path":[[159,630],[159,384]],"label":{"x":139,"y":507,"text":"14"}},
-      {"id":"C->C","from":"C","to":"C","path":[[235,477],[235,453],[255,453],[255,477]],"label":{"x":245,"y":434,"text":"18"}},
-      {"id":"D->D","from":"D","to":"D","path":[[140,640],[116,640],[116,658],[140,658]],"label":{"x":98,"y":649,"text":"21"}}
+      {"id":"Z->A","from":"Z","to":"A","path":[[201,77],[201,98],[131,98],[131,172],[200,172],[200,193]],"label":{"x":131,"y":135,"text":"long 1"}},
+      {"id":"Z->A#1","from":"Z","to":"A","path":[[224,77],[224,98],[294,98],[294,172],[225,172],[225,193]],"label":{"x":294,"y":135,"text":"long 2"}},
+      {"id":"A->B","from":"A","to":"B","path":[[200,230],[200,266],[170,266],[170,334],[195,334],[195,346]],"label":{"x":169,"y":288,"text":"3"}},
+      {"id":"A->B#1","from":"A","to":"B","path":[[213,230],[213,346]],"label":{"x":213,"y":288,"text":"4"}},
+      {"id":"B->C","from":"B","to":"C","path":[[192,383],[192,395],[126,395],[126,500]],"label":{"x":126,"y":448,"text":"5"}},
+      {"id":"B->D","from":"B","to":"D","path":[[220,383],[220,617]],"label":{"x":220,"y":539,"text":"6"}},
+      {"id":"C->D","from":"C","to":"D","path":[[126,537],[126,617],[210,617]],"label":{"x":126,"y":595,"text":"7"}},
+      {"id":"D->E","from":"D","to":"E","path":[[247,654],[247,770]],"label":{"x":246,"y":712,"text":"8"}},
+      {"id":"B->A","from":"B","to":"A","path":[[230,346],[230,334],[252,334],[252,266],[225,266],[225,230]],"label":{"x":252,"y":288,"text":"9"}},
+      {"id":"C->A","from":"C","to":"A","path":[[103,500],[103,487],[93,487],[93,254],[187,254],[187,230]],"label":{"x":93,"y":409,"text":"10"}},
+      {"id":"D->A","from":"D","to":"A","path":[[269,617],[269,605],[289,605],[289,254],[238,254],[238,230]],"label":{"x":289,"y":526,"text":"11"}},
+      {"id":"B->B","from":"B","to":"B","path":[[178,356],[154,356],[154,374],[178,374]],"label":{"x":135,"y":365,"text":"12"}},
+      {"id":"C->B","from":"C","to":"B","path":[[148,500],[148,487],[195,487],[195,419],[206,419],[206,383]],"label":{"x":195,"y":442,"text":"13"}},
+      {"id":"D->B","from":"D","to":"B","path":[[244,617],[244,383]],"label":{"x":244,"y":500,"text":"14"}},
+      {"id":"C->C","from":"C","to":"C","path":[[81,509],[57,509],[57,527],[81,527]],"label":{"x":38,"y":518,"text":"18"}},
+      {"id":"D->D","from":"D","to":"D","path":[[284,626],[308,626],[308,645],[284,645]],"label":{"x":326,"y":635,"text":"21"}}
     ],
     "groups": []
   },
@@ -723,20 +723,20 @@
   },
   "AR": {
     "title": "issue #62 repro — mixed duplicate/feedback fan-in",
-    "shell": {"version":1,"kind":"flowchart","bounds":{"w":344,"h":282}},
+    "shell": {"version":1,"kind":"flowchart","bounds":{"w":319,"h":279}},
     "nodes": [
-      {"id":"N1","x":46,"y":40,"w":60,"h":37,"shape":"rectangle","label":"n1"},
-      {"id":"N2","x":46,"y":105,"w":60,"h":37,"shape":"rectangle","label":"n2"},
-      {"id":"N4","x":46,"y":170,"w":60,"h":37,"shape":"rectangle","label":"n4"},
-      {"id":"N0","x":231,"y":170,"w":60,"h":37,"shape":"rectangle","label":"n0"},
-      {"id":"N3","x":148,"y":130,"w":60,"h":51,"shape":"cylinder","label":"n3"}
+      {"id":"N1","x":40,"y":40,"w":60,"h":37,"shape":"rectangle","label":"n1"},
+      {"id":"N2","x":40,"y":105,"w":60,"h":37,"shape":"rectangle","label":"n2"},
+      {"id":"N4","x":40,"y":170,"w":60,"h":37,"shape":"rectangle","label":"n4"},
+      {"id":"N0","x":219,"y":174,"w":60,"h":37,"shape":"rectangle","label":"n0"},
+      {"id":"N3","x":148,"y":104,"w":60,"h":51,"shape":"cylinder","label":"n3"}
     ],
     "edges": [
-      {"id":"N4->N0","from":"N4","to":"N0","path":[[106,188],[231,188]]},
-      {"id":"N0->N4","from":"N0","to":"N4","path":[[261,207],[261,223],[76,223],[76,207]],"label":{"x":172,"y":222,"text":"go"}},
-      {"id":"N2->N3","from":"N2","to":"N3","path":[[106,116],[136,116],[136,142],[148,142]]},
-      {"id":"N2->N3#1","from":"N2","to":"N3","path":[[106,130],[122,130],[122,156],[148,156]]},
-      {"id":"N4->N3","from":"N4","to":"N3","path":[[106,188],[127,188],[127,170],[148,170]]}
+      {"id":"N4->N0","from":"N4","to":"N0","path":[[100,193],[219,193]]},
+      {"id":"N0->N4","from":"N0","to":"N4","path":[[219,199],[100,199]],"label":{"x":160,"y":219,"text":"go"}},
+      {"id":"N2->N3","from":"N2","to":"N3","path":[[100,116],[148,116]]},
+      {"id":"N2->N3#1","from":"N2","to":"N3","path":[[100,130],[148,130]]},
+      {"id":"N4->N3","from":"N4","to":"N3","path":[[100,188],[124,188],[124,144],[148,144]]}
     ],
     "groups": []
   }

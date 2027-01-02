@@ -114,8 +114,8 @@ test('placement failures take the original fallbacks for the original reasons', 
   }
   const cases: Array<[string, Array<[string, string]>]> = [
     // The kernel returns non-finite geometry, or throws, for these self-loops.
-    ['flowchart TD\nN0[N0]\nN1[N1]\nN0 --> N0', [['elk-degradation', 'non-finite-geometry'], ['elk-degradation', 'non-finite-geometry']]],
-    ['flowchart TD\nN2(N2)\nN3 -->|lab| N3\nN2 -.-> N2', [['elk-degradation', 'exception'], ['elk-degradation', 'exception']]],
+    ['flowchart TD\nN0[N0]\nN1[N1]\nN0 --> N0', [['elk-degradation', 'non-finite-geometry']]],
+    ['flowchart TD\nN2(N2)\nN3 -->|lab| N3\nN2 -.-> N2', [['elk-degradation', 'exception']]],
     // A rank that cannot be reconnected rejects the candidate; it does not
     // re-enter the kernel's own ladder.
     [readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-5094.mmd', import.meta.url), 'utf8'), [['layout-candidate', 'candidate-rejected']]],

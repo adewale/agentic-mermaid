@@ -102,8 +102,6 @@ export interface RouteContractGeometry<Node, Edge, Probe = Edge> {
   marker(edge: Edge, points: readonly Point[]): RouteBlocker | undefined; throughNode(edge: Edge): boolean; addsCrossings(edge: Edge, points: readonly Point[]): boolean; crossings(edge: Edge, points: readonly Point[], limit?: number): number
   findSlot(edge: Edge, start: Point, end: Point): Point | null; labelSlots(edge: Edge): (start: Point, end: Point) => Point | null; caption(edge: Edge, preferred: Point): void
   spreadConstraint(edge: Edge, source: Node, target: Node, axis: Axis): DiamondSpreadTargetPortConstraint | null
-  tightenFeedback(edge: Edge): boolean; shortenFeedback(edge: Edge, source: Node, target: Node): boolean
-  feedbackKind(edge: Edge, routeClass: RouteClass, source: Node | undefined, target: Node | undefined, axis: Axis): RouteInvariant | null
   invalid(edge: Edge, source: Node | undefined, target: Node | undefined, points?: readonly Point[]): number
   container(edge: Edge): { source: Node; target: Node; axis: Axis } | null; allocatePorts(): RoutePortAllocation<Edge>
   createLoops(blockers: RouteBlocker[], reserved: Set<Edge>): (edge: Edge) => PortSide | null
@@ -126,15 +124,13 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
     const edgeAxis: Axis = cert.routeClass === 'feedback' ? { ...axis, sign: axis.sign === 1 ? -1 : 1 } : axis
     const source = read.sourceOf(edge)
     const target = read.targetOf(edge)
-    // Feedback loops from ELK's feedbackEdges routing start by moving AWAY
-    // from the target (around the nodes), so they are never monotone; the
-    // lane proof alone gates whether they may collapse onto a parallel
-    // back-lane. Primary edges keep the monotone gate.
+    // A link against the flow runs between the layers of its ends, so it is
+    // judged as a forward link is, along the flow it runs (edgeAxis).
     // A residual diagonal (normalization refused for a marker seat) is judged
     // by the staircase it orthogonalizes to; straightening replaces it anyway.
-    const eligible = source !== undefined && target !== undefined && isStraightenable(read.shape(source)) && isStraightenable(read.shape(target)) && (cert.routeClass === 'feedback' || isMonotoneStaircase(orthogonalizeResidualDiagonals(read.points(edge)), edgeAxis))
+    const eligible = source !== undefined && target !== undefined && isStraightenable(read.shape(source)) && isStraightenable(read.shape(target)) && isMonotoneStaircase(orthogonalizeResidualDiagonals(read.points(edge)), edgeAxis)
     if (!eligible) {
-      cert.invariant = read.feedbackKind(edge, cert.routeClass, source, target, read.axis) ?? 'unverified-shape'
+      cert.invariant = cert.routeClass === 'feedback' ? 'feedback-detour' : 'unverified-shape'
       return { applied: false, mutated: false }
     }
     const clearStraight = (): boolean => {
@@ -204,17 +200,13 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
       markStraightDraft(cert, mutated)
       return { applied: true, mutated, upgradeable: (attempt.usedCandidateIndex ?? 0) > 0 }
     }
-    cert.invariant = read.feedbackKind(edge, cert.routeClass, source, target, read.axis) ?? 'explained-detour'
+    cert.invariant = cert.routeClass === 'feedback' ? 'feedback-detour' : 'explained-detour'
     cert.directLaneClear = false
     cert.directLaneBlockedBy = attempt.blockers
-    // Geometry mutations below (loop tightening, Z-repair) must drive the
-    // fixed-point retry loop: a tightened loop can vacate the lane that
-    // blocked a sibling, exactly like a straightening can.
+    // A Z-repair below must drive the fixed-point retry loop: it can vacate
+    // the lane that blocked a sibling, exactly like a straightening can.
     let mutated = false
-    if (cert.invariant === 'outer-feedback') {
-      mutated = read.tightenFeedback(edge)
-      cert.bendCount = bendCount(read.points(edge))
-    } else if (cert.invariant === 'explained-detour' && (cert.bendCount > 2 || hasDiagonalSegment(read.points(edge)) || read.throughNode(edge) || !portAt(read.shape(source!), read.points(edge)[0]!) || !portAt(read.shape(target!), read.points(edge)[read.points(edge).length - 1]!))) {
+    if (cert.invariant === 'explained-detour' && (cert.bendCount > 2 || hasDiagonalSegment(read.points(edge)) || read.throughNode(edge) || !portAt(read.shape(source!), read.points(edge)[0]!) || !portAt(read.shape(target!), read.points(edge)[read.points(edge).length - 1]!))) {
       // Bend minimization (the Tamassia tradition): when the lane is
       // genuinely blocked, a 2-bend Z that terminates on the target's port
       // still beats ELK's multi-bend staircase. The same repair applies when
@@ -227,7 +219,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
       // clear of the obstacle band through a proven gap. Both are proof-gated;
       // failure keeps the explained route.
       const repaired = tryZRoute(edge, source!, target!, edgeAxis) || tryEscapeDetour(edge, source!, target!, edgeAxis)
-      if (tryCrossSideEntry(edge, target!, edgeAxis) || repaired) {
+      if (repaired) {
         cert.bendCount = bendCount(read.points(edge))
         mutated = true
       }
@@ -239,66 +231,6 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
   const portHeldAgainst = (edge: Edge, lane: number, axis: Axis): boolean => read.someIncoming(edge, peer =>
     peer !== edge && read.edge(peer).target === read.edge(edge).target && read.points(peer).length > 1
     && Math.abs(read.points(peer).at(-1)![axis.cross] - lane) <= PORT_TOLERANCE && !read.terminals.shares(edge, peer, 'end'))
-
-  /** A peer this route may not share a terminal with ends on the target's
-   * port lane, or emits on it and so can enter it straight. */
-  const portClaimedAgainst = (edge: Edge, lane: number, axis: Axis): boolean => portHeldAgainst(edge, lane, axis) || read.someIncoming(edge, peer => {
-    if (peer === edge || read.edge(peer).target !== read.edge(edge).target || read.edge(peer).source === read.edge(edge).target || read.terminals.shares(edge, peer, 'end')) return false
-    const emitter = read.sourceOf(peer)
-    return emitter !== undefined && Math.abs(read.shape(emitter)[axis.cross] + (axis.cross === 'y' ? read.shape(emitter).height : read.shape(emitter).width) / 2 - lane) <= PORT_TOLERANCE
-  })
-
-  /**
-   * The target's flow-side port is claimed by a terminal this route may not
-   * share. A route already reaching the target along a channel beside it can
-   * carry that channel on to the target's centre and enter through the facing
-   * cross-side port: port-exact, distinct, and one bend fewer than turning in
-   * beside the held port. Proof-gated like the Z; failure keeps the route.
-   */
-  function tryCrossSideEntry(edge: Edge, target: Node, axis: Axis): boolean {
-    if (read.points(edge).length < 3 || !read.someIncoming(edge, peer => peer !== edge && read.edge(peer).target === read.edge(edge).target)) return false
-    const ports = shapePorts(read.shape(target))
-    const flowPort = ports[facingSide(axis, -1)]
-    if (!portClaimedAgainst(edge, flowPort[axis.cross], axis)) return false
-    const crossLo = read.shape(target)[axis.cross], crossHi = crossLo + (axis.cross === 'y' ? read.shape(target).height : read.shape(target).width)
-    // The last run along the flow axis in a channel beside the target.
-    let run = -1
-    for (let i = read.points(edge).length - 1; i > 0 && run < 0; i--) {
-      const a = read.points(edge)[i - 1]!, b = read.points(edge)[i]!, channel = b[axis.cross]
-      if (Math.abs(a[axis.cross] - channel) <= EPS && Math.abs(a[axis.main] - b[axis.main]) > EPS
-        && (channel <= crossLo - CLEARANCE || channel >= crossHi + CLEARANCE)) run = i
-    }
-    if (run < 1) return false
-    const channel = read.points(edge)[run]![axis.cross]
-    const side: PortSide = axis.cross === 'y' ? (channel < crossLo ? 'N' : 'S') : (channel < crossLo ? 'W' : 'E')
-    const entry = ports[side]
-    const start = read.points(edge)[run - 1]!
-    if ((entry[axis.main] - start[axis.main]) * Math.sign(read.points(edge)[run]![axis.main] - start[axis.main]) <= EPS) return false
-    const unlabeled = read.unlabelled(edge)
-    if (read.blocked(unlabeled, channel, Math.min(start[axis.main], entry[axis.main]), Math.max(start[axis.main], entry[axis.main]), axis)) return false
-    const dropAxis = perpendicularAxis(axis, channel, entry[axis.cross])
-    if (read.blocked(unlabeled, entry[axis.main], Math.min(channel, entry[axis.cross]), Math.max(channel, entry[axis.cross]), dropAxis)) return false
-    const route = simplifyPolyline([...read.points(edge).slice(0, run), axisPoint(axis, entry[axis.main], channel), entry])
-    // The lane proofs leave a route's own ends out, as each lane starts or
-    // stops on one: a route may meet each only with its segment at the port
-    // (routeBehindOwnEnd, the rule the rubric and the hard record apply), as
-    // in every proposal below.
-    const source = read.sourceOf(edge)
-    if (bendCount(route) > bendCount(read.points(edge)) || read.addsCrossings(edge, route) || read.marker(edge, route) || routeBehindOwnEnd(route, source === undefined ? undefined : read.shape(source), read.shape(target))) return false
-    if (read.edge(edge).label) {
-      // Seat the label on the longest run of the new route, as the Z does.
-      let best: [Point, Point] | undefined
-      for (let i = 1; i < route.length; i++) {
-        const length = Math.abs(route[i]!.x - route[i - 1]!.x) + Math.abs(route[i]!.y - route[i - 1]!.y)
-        if (!best || length > Math.abs(best[1].x - best[0].x) + Math.abs(best[1].y - best[0].y)) best = [route[i - 1]!, route[i]!]
-      }
-      const slot = best && read.findSlot(edge, best[0], best[1])
-      if (!slot) return false
-      read.setLabel(edge, slot)
-    }
-    read.setPoints(edge, route)
-    return true
-  }
 
   /**
    * Try to replace a blocked edge's multi-bend route with a single Z:
@@ -887,18 +819,6 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
     cert.bendCount = bendCount(read.points(edge))
     cert.directLaneClear = true
     cert.straightened = true
-  }
-
-  // With every other route settled, a feedback loop round the far side, or
-  // back through the flow, takes the nearer free side when that is markedly
-  // shorter. Proving it earlier would count crossings against routes the
-  // fixed point has yet to straighten.
-  for (const { edge, cert } of drafts) {
-    if (cert.routeClass !== 'feedback' || cert.invariant !== 'outer-feedback' && cert.invariant !== 'feedback-detour') continue
-    const source = read.sourceOf(edge), target = read.targetOf(edge)
-    if (source === undefined || target === undefined || !read.shortenFeedback(edge, source, target)) continue
-    cert.invariant = read.feedbackKind(edge, cert.routeClass, source, target, read.axis) ?? cert.invariant
-    cert.bendCount = bendCount(read.points(edge))
   }
 
   const certificates: RouteCertificate[] = []

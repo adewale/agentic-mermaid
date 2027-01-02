@@ -13,11 +13,10 @@ import { positionedCaptionAccess } from '../../layout/caption-geometry.ts'
 import { labelPaintClearance, seatCaption } from '../../layout/label-seat.ts'
 import { measureLabelConflicts } from '../../layout/label-conflicts.ts'
 import { labelSeatPaintContext, labelShafts, orthogonalShaftInk } from '../../layout/graph-paint-support.ts'
-import { feedbackDetourKind, shortenFeedbackRouteGeometry, tightenOuterFeedbackGeometry } from '../../layout/route-feedback.ts'
 import { CLEARANCE, EPS, allocateRoutePorts, buildRouteLaneContext, classifyRoutes, flattenGroups, indexRouteNodes, invalidEndpointApproaches, isStraightenable,
   setRoutePoints, withinLayoutPreferenceBudget, type Axis, type LabelMetricsStyle, type LaneContext } from '../../layout/route-geometry.ts'
 import { countRouteCrossings, diamondSpreadLane, diamondSpreadTargetPortConstraint, directLaneGeometryBlockers, findLabelSlot, hasDirectLaneBlocker, laneContextFor,
-  routeAddsCrossings, routePairContact, routeThroughNodeGeometry, satisfiesDiamondSpreadTargetPortConstraint, sharedTrunkConflict, straightGeometryLaneFor, tryStraighten,
+  routeAddsCrossings, routeThroughNodeGeometry, satisfiesDiamondSpreadTargetPortConstraint, straightGeometryLaneFor, tryStraighten,
   type LaneProofRead } from '../../layout/route-lanes.ts'
 import { laneMarkerBlocker, ownsLayoutRouteInputs, routeCandidateMarkerBlocker, routeCandidateMarkersClear, routeMarkerPaintRegions } from '../../layout/route-marker-clearance.ts'
 import { createSelfLoopGeometryRouter } from '../../layout/route-self-loops.ts'
@@ -40,7 +39,7 @@ export function positionedLaneRead(ctx: LaneContext): LaneProofRead<PositionedNo
     id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
     group: group => group, children: group => group.children,
     get style() { return ctx.style }, get classes() { return ctx.classes }, get sideUse() { return ctx.sideUse },
-    get fixedLabels() { return ctx.fixedLabels }, get finalLabelClearance() { return ctx.finalLabelClearance },
+    get finalLabelClearance() { return ctx.finalLabelClearance },
     terminals: () => ctx.terminals ?? terminalAssignment(ctx.edges),
     *nodeCandidates(axis, cross) {
       const index = nodeLaneIndexForQuery(ctx.nodeLaneIndexes, ctx.nodes, axis.cross, CLEARANCE), cell = index ? nodeLaneCell(index, cross) : null
@@ -104,39 +103,11 @@ export function applyRouteContracts(
 ): RouteCertificate[] {
   const classes = classifyRoutes(graph)
   const { axis, ctx } = buildRouteLaneContext(positioned, graph, style, classes, edge => bundled.has(edge) && hasConstructedBundleRoute(edge), Boolean(options?.preserveLabels))
-  ctx.fixedLabels = Boolean(options?.preserveLabels)
   const { nodeMap, sourceOf, targetOf, someIncoming } = routeContractIncidence({ nodes: positioned.nodes, edges: positioned.edges, id: node => node.id, edge: edge => edge })
   const terminals = positioned.terminals ?? terminalAssignment(positioned.edges)
   ctx.terminals = terminals
   const groupMap = flattenGroups(positioned.groups), lanes = positionedLaneRead(ctx)
   const unlabelled = (edge: PositionedEdge): PositionedEdge => ({ ...edge, points: [], label: undefined })
-  const tightenFeedback = (edge: PositionedEdge) => tightenOuterFeedbackGeometry<PositionedNode, PositionedEdge>({
-    get nodes() { return ctx.nodes }, get edges() { return ctx.edges }, get axis() { return ctx.axis }, get style() { return ctx.style },
-    id: node => node.id, shape: node => node, node: id => nodeMap.get(id), edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
-    hopBlockers: (edge, coordinate, lo, hi, axis) => directLaneBlockers(unlabelled(edge), coordinate, lo, hi, ctx, axis),
-    sharedTrunk: edge => Boolean(sharedTrunkConflict(edge, ctx.edges, ctx.style)), pill: edge => labelRectangle(edge, ctx.style),
-    crossings: (edge, points) => countRouteCrossings(points, edge, ctx), addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx),
-    invalidApproaches: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points: [...points] }, source, target),
-    markerBlocker: (edge, points) => laneMarkerBlocker(ctx, edge, points),
-    setPoints: (edge, points) => setRoutePoints(ctx, edge, [...points]), setLabel: (edge, position) => { edge.labelPosition = position },
-    findLabelSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx),
-  }, edge)
-  const shortenFeedback = (edge: PositionedEdge, source: PositionedNode, target: PositionedNode) => {
-    let boxes: ReturnType<typeof clearanceBoxes> | undefined
-    return shortenFeedbackRouteGeometry<PositionedNode, PositionedEdge, PositionedGroup, PositionedEdge>({
-      get nodes() { return ctx.nodes }, get edges() { return ctx.edges }, get axis() { return ctx.axis }, get style() { return ctx.style }, get groups() { return ctx.groups ?? [] },
-      children: group => group.children, group: group => group, obstacle: value => value,
-      id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points,
-      pill: edge => labelRectangle(edge, ctx.style), unlabelled,
-      blocked: (edge, coordinate, lo, hi, axis, carriesLabel) => hasDirectLaneBlocker(edge, coordinate, lo, hi, ctx, axis, carriesLabel),
-      clearanceWorse(edge, points) { boxes ??= clearanceBoxes({ nodes: ctx.nodes, groups: [...ctx.groups ?? []] }); return routeClearanceFindings([{ ...edge, points: [...points] }], boxes).length > routeClearanceFindings([edge], boxes).length },
-      invalidApproaches: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points: [...points] }, source, target),
-      addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx), markerBlocker: (edge, points) => laneMarkerBlocker(ctx, edge, points),
-      pairContact: (edge, points, other) => routePairContact(points, edge, other),
-      setPoints: (edge, points) => setRoutePoints(ctx, edge, [...points]), setLabel: (edge, position) => { edge.labelPosition = position },
-      findLabelSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx),
-    }, edge, source, target)
-  }
   return applyRouteContractGeometry({
     get edges() { return positioned.edges }, get laneNodes() { return ctx.nodes },
     get style() { return ctx.style }, get sideUse() { return ctx.sideUse }, axis, classes, terminals,
@@ -154,8 +125,6 @@ export function applyRouteContracts(
     findSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx), labelSlots: edge => (start, end) => findLabelSlot(edge, start, end, ctx),
     caption: (edge, preferred) => { seatCaption(edge, ctx, ctx.style, preferred) },
     spreadConstraint: (edge, source, target, axis) => diamondSpreadTargetPortConstraint(edge, source, target, ctx, axis),
-    tightenFeedback, shortenFeedback,
-    feedbackKind: (edge, routeClass, source, target, axis) => feedbackDetourKind(edge, routeClass, source, target, axis),
     invalid: (edge, source, target, points) => invalidEndpointApproaches(points ? { ...edge, points } : edge, source, target),
     container: edge => containerRepair(edge, groupMap, nodeMap), allocatePorts: () => allocateRoutePorts(positioned, graph, classes),
     createLoops: (blockers, reserved) => selfLoopRouter(nodeMap, groupMap, ctx, blockers, reserved),
@@ -207,7 +176,7 @@ function shortenRouteExcursions(positioned: Drawing, graph: MermaidGraph, style:
     markersClear: (edge, points) => routeCandidateMarkersClear(edge, points, positioned.edges, style),
     base() {
       ctx = laneContextFor(positioned.nodes, positioned.edges, graph.direction, style, positioned.groups).ctx
-      ctx.fixedLabels = true; ctx.finalLabelClearance = true
+      ctx.finalLabelClearance = true
       return { addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx),
         blocked: (edge, before, point, axis) => hasDirectLaneBlocker(edge, before[axis.cross], Math.min(before[axis.main], point[axis.main]), Math.max(before[axis.main], point[axis.main]), ctx, axis, false) }
     },
@@ -242,7 +211,7 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: Drawing, gra
     invalid: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points: [...points] }, source, target),
     base() {
       const ctx = laneContextFor(positioned.nodes, positioned.edges, graph.direction, style, positioned.groups).ctx
-      ctx.fixedLabels = true; ctx.finalLabelClearance = true
+      ctx.finalLabelClearance = true
       const nodes = indexRouteNodes(positioned.nodes)
       return { node: id => nodes.get(id), blocked: (edge, cross, lo, hi, axis) => hasDirectLaneBlocker(edge, cross, lo, hi, ctx, axis),
         crossings: (edge, points) => countRouteCrossings(points, edge, ctx), slot: (edge, start, end) => findLabelSlot(edge, start, end, ctx) }

@@ -447,8 +447,6 @@ export interface LaneContext {
   sideUse?: Map<string, number>
   /** Final closure proves label slots against rendered 8px halos. */
   finalLabelClearance?: boolean
-  /** A direct producer already reserved label bodies during placement. */
-  fixedLabels?: boolean
   /** Private frozen-geometry calls only. Exported placement contexts stay live. */
   nodeLaneIndexes?: { x?: NodeLaneIndex | null; y?: NodeLaneIndex | null }
   /** Owner invalidation follows every route write; labels remain live. */
@@ -634,8 +632,7 @@ export function allocateGeometryRoutePorts<Node, Edge>(access: RoutePortGeometry
       const point = endpoint === 'source' ? access.points(edge)[0] : access.points(edge)[access.points(edge).length - 1]
       const port = point ? portAt(access.shape(node), point) : undefined
       const side = sideForPort(port, semanticSide)
-      const competes = routeClass === 'primary-forward' || (routeClass === 'feedback' && !access.edge(edge).label)
-      if (competes) bumpSideUse(nodeId, semanticSide)
+      if (routeClass === 'primary-forward' || routeClass === 'feedback') bumpSideUse(nodeId, semanticSide)
       if (!fullPlan) {
         sideOrderCoordinate(side, access.shape(node), point)
         continue

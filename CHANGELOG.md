@@ -9,6 +9,16 @@ read **Breaking changes** before upgrading.
 
 ### Breaking changes
 
+- **Flowchart and State links against the flow run between the layers of
+  their ends.** A link back to an earlier node leaves the side of its source
+  that faces its target and enters the side of its target that faces its
+  source, through the layers between them, its caption in the label layer
+  between the columns; it no longer goes round the nodes through an outer
+  channel. The `outer-feedback` route invariant is gone: such a route
+  certifies as `straight`, `feedback-detour`, `explained-detour` or
+  `unverified-shape` like any other. mermaid-rs-renderer#29 draws with no
+  crossing at the default spacing and at `layerSpacing: 20` (1 and 6 before).
+
 - **A Flowchart, State, Swimlane or Agentflow edge without an author's id has
   one name everywhere.** The SVG `data-id`, paint certificate findings,
   `verifyMermaid` warnings and ASCII/Unicode regions now name it as layout JSON

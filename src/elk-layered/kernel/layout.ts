@@ -334,7 +334,6 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   const loops = preprocessSelfLoops(nodes, state.options)
   const feedback = booleanOption(state.options, 'layered.feedbackEdges', false)
   if (feedback) assignPortSides(nodes)
-  const betweenLayers = feedback ? releaseBetweenLayerPorts(nodes) : []
   const cycleGraph = { nodes, random, cyclic: false, reverseEdge: (edge: LayoutEdge) => reverseEdge(edge, true), maxModelOrderNodes: graph.maxModelOrderNodes!, modelOrderGroupCount: graph.modelOrderGroupCount!, enforceGroupModelOrder: enumOption(state.options, 'layered.considerModelOrder.groupModelOrder.cbGroupOrderStrategy', ['ONLY_WITHIN_GROUP', 'MODEL_ORDER', 'ENFORCED'] as const, 'ONLY_WITHIN_GROUP') === 'ENFORCED' }
   const cycle = enumOption(state.options, 'layered.cycleBreaking.strategy', ['GREEDY', 'DEPTH_FIRST', 'INTERACTIVE', 'MODEL_ORDER', 'GREEDY_MODEL_ORDER', 'SCC_CONNECTIVITY', 'SCC_NODE_TYPE', 'DFS_NODE_ORDER', 'BFS_NODE_ORDER'] as const, 'GREEDY')
   if (cycle === 'GREEDY') breakGreedyCycles(cycleGraph)
@@ -357,61 +356,13 @@ function prepareLayout(nodes: LayoutNode[], graph: LayoutGraph, random: Random, 
   const hierarchyPorts = constrainHierarchyPorts(graph, layers)
   splitLongEdges(layers)
   if (!feedback) assignPortSides(layers.flat())
-  else for (const port of betweenLayers) {
-    port.side = port.incoming.length - port.outgoing.length < 0 ? 'EAST' : 'WEST'
-    if (!port.explicitAnchor) { port.anchorX = port.side === 'EAST' ? port.width : 0; port.anchorY = port.height / 2 }
-  }
   insertInvertedPortDummies(layers, graph)
-  if (booleanOption(state.options, 'agentic.layered.placement.feedbackBelowContent', false) && (direction === 'RIGHT' || direction === 'LEFT')) seatFeedbackBelowContent(layers)
   sortPortLists(layers.flat(), state.options)
   graph.layers = layers; graph.phaseOptions = state.options; graph.random = random
   prepareCrossingModelOrder(graph)
   const northSouthPorts = preprocessNorthSouthPorts(layers, state.options)
   const phaseNodes = layers.flat()
   return { compound, hierarchyPorts, northSouthPorts, nodes, graph, random, direction, state, loops, centerLabels, layers, phaseNodes }
-}
-/** Agentic Mermaid: with feedback edges routed around the nodes, an edge
- * marked `agentic.layered.feedbackEdges.betweenLayers` takes its implicit
- * ports' sides after cycle breaking and layering, as without the option: a
- * reversed one runs back between the layers of its ends, its label in the
- * label layer between them, not around through an outer channel. Returns the
- * released ports, whose sides are set once the layers are known. */
-function releaseBetweenLayerPorts(nodes: LayoutNode[]): LayoutPort[] {
-  const released: LayoutPort[] = []
-  for (const node of nodes) for (const port of node.ports) {
-    const edges = [...port.incoming, ...port.outgoing]
-    if (port.key !== null || edges.length === 0 || !edges.every(edge => booleanOption(edge.options, 'agentic.layered.feedbackEdges.betweenLayers', false))) continue
-    port.side = 'UNDEFINED'
-    released.push(port)
-  }
-  return released
-}
-/** Agentic Mermaid: in a left-to-right compound whose top padding holds a
- * title band, a feedback edge between two of its nodes takes the channel
- * below them. Crossing minimisation leaves its dummies wherever the sweep
- * put them, and in a compound that was the top of each layer (mermaid#660:
- * earn's link back from `receive wage` to `work` ran along under the title).
- * Each dummy of such an edge, its label's included, goes to the bottom of
- * its layer (ELK's in-layer constraint, enforced after crossing
- * minimisation). A feedback edge to an external port keeps its place: it
- * leaves through a side the compound's ports decide. */
-function seatFeedbackBelowContent(layers: LayoutNode[][]): void {
-  const dummy = (node: LayoutNode): boolean => node.type === 'LONG_EDGE' || node.type === 'LABEL'
-  const end = (node: LayoutNode, forward: boolean): LayoutNode => {
-    const seen = new Set<LayoutNode>()
-    while (dummy(node) && !seen.has(node)) {
-      seen.add(node)
-      const next = node.ports.flatMap(port => forward ? port.outgoing.map(edge => edge.target.node) : port.incoming.map(edge => edge.source.node))[0]
-      if (next === undefined) break
-      node = next
-    }
-    return node
-  }
-  for (const node of layers.flat()) {
-    if (!dummy(node) || (node.inLayerConstraint ?? 'NONE') !== 'NONE') continue
-    if (!node.ports.some(port => [...port.incoming, ...port.outgoing].some(edge => edge.reversed))) continue
-    if (end(node, false).type === 'NORMAL' && end(node, true).type === 'NORMAL') node.inLayerConstraint = 'BOTTOM'
-  }
 }
 /** Agentic Mermaid: in a compound whose top padding holds a title band, the
  * strip between the band and the first node is padding, not a lane. Node

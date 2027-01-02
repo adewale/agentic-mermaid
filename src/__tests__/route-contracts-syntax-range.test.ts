@@ -621,7 +621,7 @@ describe('syntax range — both edge-label syntaxes are one semantics', () => {
       .toBe(geometry('flowchart LR\n  A -- go --> B\n  B --> C'))
   })
 
-  it('labeled feedback via -. text .-> routes through the outer channel like -- text -->', () => {
+  it('labeled feedback via -. text .-> routes like -- text -->', () => {
     const dotted = layoutEdges('flowchart LR\n  A[Req] --> B{OK?}\n  B -. no .-> A\n  B --> C[Done]')
     const solid = layoutEdges('flowchart LR\n  A[Req] --> B{OK?}\n  B -- no --> A\n  B --> C[Done]')
     expect(findEdge(dotted, 'B', 'A').routeCertificate?.invariant)

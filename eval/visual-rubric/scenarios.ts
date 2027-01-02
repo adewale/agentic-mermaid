@@ -62,12 +62,12 @@ export function contactSheetScenarios(): ContactSheetScenario[] {
     // Q: state diagrams inherit the whole composition (states are
     // rect-like; pseudostates are port-only circles).
     { letter: 'Q', title: 'state diagram fan-in — symmetric merge', source: 'stateDiagram-v2\n  direction LR\n  Choosing --> Done\n  Reviewing --> Done' },
-    // R: labeled feedback routes around through the outer channel with its
-    // label ON the loop; the forward edge stays straight.
-    { letter: 'R', title: 'labeled feedback — outer loop, label on route', source: 'flowchart LR\n  A[Request] --> B{Valid?}\n  B -- no, retry --> A\n  B -- yes --> C[Process]' },
+    // R: labeled feedback runs back between the layers of its ends with its
+    // label ON its route; the forward edge stays straight.
+    { letter: 'R', title: 'labeled feedback — between the layers, label on route', source: 'flowchart LR\n  A[Request] --> B{Valid?}\n  B -- no, retry --> A\n  B -- yes --> C[Process]' },
     // S: reciprocal circles — port-only shapes cannot offset a pair, so the
-    // forward edge takes the exact port and the back edge loops around.
-    { letter: 'S', title: 'bi-directional circles — port + outer loop', source: 'flowchart LR\n  A((One)) --> B((Two))\n  B --> A' },
+    // forward edge takes the exact port and the back edge a lane beside it.
+    { letter: 'S', title: 'bi-directional circles — port + back lane', source: 'flowchart LR\n  A((One)) --> B((Two))\n  B --> A' },
     // T–V: the slanted-family PORT_EXACT extension — parallelograms,
     // trapezoids and asymmetric flags get the same symmetric merge (E/W
     // ports on the slant midpoints / the flag point).

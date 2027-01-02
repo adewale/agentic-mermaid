@@ -147,9 +147,11 @@ diamonds) — which forced shape-aware clipping for the entire catalog
   uses the flowchart diamond as its canonical example (fixed side-midpoint
   candidates with costs/capacities). Ours: the same model (`shapePorts` +
   static-glue-first candidate order).
-- **Retry loops** — bar: yFiles `backLoopRouting` ("exit at the bottom and
-  enter at the top"). Ours: ELK feedbackEdges + loop tightening exits the
-  exact S/N port and enters the target's side midpoint.
+- **Retry loops** — bar: Sugiyama layering as dot and ELK Layered draw it:
+  the link back is reversed for layering and runs between the layers of its
+  ends. Ours: the same (mermaid-rs-renderer#29) — a retry leaves the decision
+  by the face toward its target and enters the target by the face toward the
+  decision, its caption on a label dummy between them.
 - **Fan-in merges** — bar: ELK layered convergence. Ours: same-target edges
   may converge exactly collinearly at the shared port (single arrowhead)
   when they paint identically and at most one is labelled; distinguishable

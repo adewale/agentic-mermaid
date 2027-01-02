@@ -82,7 +82,6 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   const read: LaneProofRead<number, Member, number> = {
     nodes, edges, groups: input.groupRoots, id, shape, edge: data, points, label, style: input.style, classes, sideUse,
     finalLabelClearance: mode === 'base' ? undefined : final,
-    fixedLabels: mode === 'caption' ? true : mode === 'producer' ? preserveLabels : undefined,
     group: liveBoxViews(input.geometry, input.groups, (group, frame) => ({ ...frame, id: group.id, headerHeight: group.headerHeight, labelBlock: group.labelBlock, concurrencyRegion: group.concurrencyRegion })),
     children: at => input.groups[at]!.children, terminals: () => terminals,
     nodeCandidates(axis, cross) {

@@ -62,10 +62,8 @@ export function graphPlacementRoutingSetup(opts: Pick<ElkConversionOptions, 'pad
 export function graphPlacementDegradations(options: Pick<LayoutEngineOptions, 'layoutCost'>): Array<Record<string, string>> {
   const ladder: Array<Record<string, string>> = [
     {},
-    { 'elk.layered.feedbackEdges': 'false' },
-    { 'elk.layered.feedbackEdges': 'false', 'elk.layered.compaction.postCompaction.strategy': 'NONE' },
+    { 'elk.layered.compaction.postCompaction.strategy': 'NONE' },
     {
-      'elk.layered.feedbackEdges': 'false',
       'elk.layered.compaction.postCompaction.strategy': 'NONE',
       'elk.layered.crossingMinimization.forceNodeModelOrder': 'false',
       'elk.layered.highDegreeNodes.treatment': 'false',

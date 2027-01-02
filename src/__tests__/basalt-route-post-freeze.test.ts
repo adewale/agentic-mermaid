@@ -11,16 +11,16 @@ import type { RenderExecutionResolutionOptions } from '../render-contract.ts'
 import { graphLayout, withPlacedRoutes } from './helpers/placed-routes.ts'
 
 // Recorded from genuine pre-extraction source contexts, not a candidate DTO.
-// The inward work of mermaid-3739 is the old pipeline's through the public
-// request at the reference revision (eval/basalt/reference.ts); the deleted
-// bare layoutGraphSync entry measured it differently and paid 197 and 203.
+// No real diagram reaches the inward repair now that links against the flow
+// run between the layers (mermaid-rs-renderer#29); the generated
+// cyclic-labelled-19 multigraph still does, and keeps its publication covered.
 const cases = [
-  { name: 'pele-3-grouped-fan-in', repaired: [10], work: [1707], marker: [0], inward: [0] },
-  { name: 'pele-100', repaired: [6, 0], work: [9776, 4695], marker: [0, 0], inward: [0, 0] },
-  { name: 'zombie-mermaid-2110', repaired: [1], work: [219], marker: [0], inward: [0] },
-  { name: 'mermaid-660', repaired: [0], work: [696], marker: [0], inward: [0] },
-  { name: 'mermaid-3430', repaired: [0], work: [1386], marker: [1], inward: [0] },
-  { name: 'mermaid-3739', repaired: [0, 0], work: [1568, 1568], marker: [0, 0], inward: [1, 1] },
+  { name: 'pele-3-grouped-fan-in', repaired: [10], work: [1707], marker: [0], inward: [0], inwardWork: [0] },
+  { name: 'pele-100', repaired: [6, 0], work: [9776, 4695], marker: [0, 0], inward: [0, 0], inwardWork: [0, 0] },
+  { name: 'zombie-mermaid-2110', repaired: [1], work: [219], marker: [0], inward: [0], inwardWork: [0] },
+  { name: 'mermaid-660', repaired: [0], work: [696], marker: [0], inward: [0], inwardWork: [0] },
+  { name: 'mermaid-3739', repaired: [0], work: [1908], marker: [2], inward: [0], inwardWork: [0] },
+  { name: 'cyclic-labelled-19', repaired: [0], work: [3518], marker: [1], inward: [2], inwardWork: [317] },
 ]
 const fixture = (name: string) => readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')
 const family = (source: string) => /^\s*(%%[^\n]*\n\s*)*stateDiagram/.test(source) ? 'state' : 'flowchart'
@@ -46,7 +46,7 @@ test('whole genuine post-freeze source sequence preserves both retries, header c
           markers = 0; payments = []; rerouteWork = undefined
           expect(repairRoutePostFreeze(state, units => payments.push(units))).toEqual({ titleBandRepairs: 0, repaired: scenario.repaired[attempt]!, inwardRepairs: scenario.inward[attempt]! })
           expect(rerouteWork as number | undefined).toBe(scenario.work[attempt]!)
-          expect(payments.reduce((sum, units) => sum + units, 0) - rerouteWork!).toBe(scenario.inward[attempt] ? [465, 463][attempt]! : 0)
+          expect(payments.reduce((sum, units) => sum + units, 0) - rerouteWork!).toBe(scenario.inwardWork[attempt]!)
           expect(markers).toBe(scenario.marker[attempt]!)
           attempt++
         } catch (error) { errors.push(error) } finally { state.rollback(frame) }
@@ -99,13 +99,15 @@ function postFreezeRollsBack(state: RouteStorage) {
 
 // Equality of each repair with the deleted positioned pipeline is G1a/G1b's
 // against the reference checkout (eval/basalt/reference.ts).
-test('post-freeze on a private point copy keeps the source references of mermaid-3739', () => {
-  atPostFreeze(fixture('mermaid-3739'), state => {
+// The copy must carry a repair that writes points: the inward repair, which
+// only the generated cyclic-labelled-19 reaches now.
+test('post-freeze on a private point copy keeps the source references of cyclic-labelled-19', () => {
+  atPostFreeze(fixture('cyclic-labelled-19'), state => {
     postFreezeRollsBack(state)
     const references = state.edges.map((_, at) => state.sourceReferences(at))
     state.withPointCopy(() => {
       expect(state.lanes.ownsInputs()).toBe(true)
-      expect(repairRoutePostFreeze(state).inwardRepairs).toBe(1)
+      expect(repairRoutePostFreeze(state).inwardRepairs).toBe(2)
     })
     for (const [at, before] of references.entries()) {
       const after = state.sourceReferences(at)

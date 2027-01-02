@@ -11,8 +11,7 @@
 // the look draws: neighbouring arrowheads stay as far apart as they were and
 // their paint (which certification checks) never meets. Later passes keep
 // that pitch (port-lanes). ELK still chooses each port's face and order, and a
-// face whose spread already fits keeps it: a feedback arrival then finds a
-// seat between the spread ends (mermaid#3739's Velero Controller).
+// face whose spread already fits keeps it.
 
 import type { MermaidGraph, MermaidSubgraph, PositionedNode } from '../types.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
@@ -22,6 +21,7 @@ import { curvedFaceBand } from './curved-face-band.ts'
 import { shapeRoutingProfile } from '../shape-outline.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { resolveEdgeInlineStyle } from '../color-resolver.ts'
+import { classifyRoutes } from './route-classification.ts'
 
 /** ELK's port spacing (ELK_PORT_SPACING in basalt/graph/place/setup.ts). */
 const PORT_SPACING = 10
@@ -34,7 +34,8 @@ export type CurvedPortSize = { width: number; height: number; centreFaces: Reado
 
 export function curvedPortSizes(graph: MermaidGraph, style: ResolvedRenderStyle): Map<string, CurvedPortSize> {
   const sizes = new Map<string, CurvedPortSize>()
-  const visible = graph.edges.filter(edge => edge.style !== 'invisible' && edge.source !== edge.target)
+  const classes = classifyRoutes(graph)
+  const visible = graph.edges.flatMap((edge, index) => edge.style !== 'invisible' && edge.source !== edge.target ? [{ edge, back: classes[index] === 'feedback' }] : [])
   // The breadth across its run of the marker an end draws, as painted on a
   // straight level run (0 for an unmarked end).
   const breadth = (edge: MermaidGraph['edges'][number], start: boolean): number => {
@@ -45,10 +46,12 @@ export function curvedPortSizes(graph: MermaidGraph, style: ResolvedRenderStyle)
   }
   // Neighbouring ends on a face sit a pitch apart: ELK's spacing, or a
   // marker's breadth and a pixel where markers are wider.
-  const pitchOf = (ends: readonly MermaidGraph['edges'][number][], start: boolean): number =>
-    Math.max(PORT_SPACING, ...ends.map(edge => breadth(edge, start) + 1))
-  // ELK enters every arrival (a feedback one too) on the face the flow
-  // enters by and leaves every departure by the face it leaves by.
+  type End = { edge: MermaidGraph['edges'][number]; start: boolean }
+  const pitchOf = (ends: readonly End[]): number =>
+    Math.max(PORT_SPACING, ...ends.map(end => breadth(end.edge, end.start) + 1))
+  // A link runs between the faces of its ends that look at each other: a
+  // forward one leaves by the face the flow leaves by and enters by the face
+  // it enters by, and a link against the flow the other way round.
   const [entry, exit] = ({ LR: ['W', 'E'], RL: ['E', 'W'], TB: ['N', 'S'], TD: ['N', 'S'], BT: ['S', 'N'] } as const)[graph.direction] ?? ['N', 'S']
   // A grouped node's routes from outside its group reach it through the
   // group's hierarchical ports, which ELK seats on its own terms: a centred
@@ -58,11 +61,12 @@ export function curvedPortSizes(graph: MermaidGraph, style: ResolvedRenderStyle)
   graph.subgraphs.forEach(collect)
   for (const [id, node] of graph.nodes) {
     if (grouped.has(id)) continue
-    const arrivals = visible.filter(edge => edge.target === id), departures = visible.filter(edge => edge.source === id)
-    const faces = [
-      { side: entry, ports: arrivals.length, marked: arrivals.some(edge => edge.hasArrowEnd), pitch: pitchOf(arrivals, false) },
-      { side: exit, ports: departures.length, marked: departures.some(edge => edge.hasArrowStart), pitch: pitchOf(departures, true) },
-    ].filter(face => face.marked && face.ports >= 2)
+    const ends = (face: 'entry' | 'exit'): End[] => visible.flatMap(({ edge, back }) =>
+      [edge.target === id && (face === 'entry') !== back ? { edge, start: false } : undefined, edge.source === id && (face === 'exit') !== back ? { edge, start: true } : undefined].filter(end => end !== undefined))
+    const marked = (list: readonly End[]) => list.some(end => end.start ? end.edge.hasArrowStart : end.edge.hasArrowEnd)
+    const faces = ([[entry, ends('entry')], [exit, ends('exit')]] as const)
+      .map(([side, list]) => ({ side, ports: list.length, marked: marked(list), pitch: pitchOf(list) }))
+      .filter(face => face.marked && face.ports >= 2)
     if (faces.length === 0) continue
     const base = estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, graph.direction, undefined, node.labelBlock, node.imageFrame, node.semanticShape)
     const at = (scale: number): PositionedNode => ({ id, label: '', shape: node.shape, semanticShape: node.semanticShape, x: 0, y: 0, width: base.width * scale, height: base.height * scale } as PositionedNode)

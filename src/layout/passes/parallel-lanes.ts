@@ -106,6 +106,9 @@ export function applySymmetricParallelGeometry<Node, Edge, Group>(access: Symmet
     if (source === undefined || target === undefined || !PORT_EXACT.has(shape(source).shape)
       || !PORT_EXACT.has(shape(target).shape)) continue
     if (inside(source) || inside(target)) continue
+    // The outer lanes leave and enter by the flow faces. A pair against the
+    // flow keeps the lanes ELK drew for it between the layers of its ends.
+    if ((shape(target)[f.main] - shape(source)[f.main]) * f.sign <= 0) continue
     const key = `${data(edge).source}\0${data(edge).target}`
     if (!byPair.has(key)) byPair.set(key, [])
     byPair.get(key)!.push(edge)

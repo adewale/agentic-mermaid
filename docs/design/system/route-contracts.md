@@ -10,9 +10,8 @@ The `src/route-contracts.ts` entry owns initial route production and re-exports
 the finishing helpers in `src/route-finishing.ts`. C4 and the layout rubric
 import those helpers directly so their browser bundles can omit the graph
 producer and its temporary route index. Geometry and port allocation live in
-`src/layout/route-geometry.ts`, lane proofs in `route-lanes.ts`, feedback
-shortening in `route-feedback.ts`, and per-pass self-loop occupancy in
-`route-self-loops.ts`. The pipeline manifest and fixed-point order are unchanged.
+`src/layout/route-geometry.ts`, lane proofs in `route-lanes.ts`, and per-pass
+self-loop occupancy in `route-self-loops.ts`. The pipeline manifest and fixed-point order are unchanged.
 
 ## 1. The problem
 
@@ -85,8 +84,7 @@ type RouteInvariant =
   | 'straight'             // exactly two points, axis-aligned with flow
   | 'explained-detour'     // bends, and directLaneBlockedBy is non-empty
   | 'bundle'               // path owned by the fan-out/fan-in bundler
-  | 'outer-feedback'       // feedback routed around the nodes through an outer channel (ELK feedbackEdges + tightening)
-  | 'feedback-detour'      // feedback whose reverse lane is blocked; blockers say why
+  | 'feedback-detour'      // feedback whose reverse lane between its layers is blocked; blockers say why
   | 'self-loop'
   | 'container-attach'
   | 'unverified-shape'     // endpoint shape has no straight attachment side
@@ -202,9 +200,7 @@ ellipse's flank seats about one arrival within the angle). An end from inside,
 along the border or off the outline keeps the original repair: its own point
 re-entered square, else the first cardinal port in order that works. No seat
 may run a route along its own ends' borders (`runsAlongOwnBorder`, the
-audit's edge-along-own-border). Feedback
-tightening also proves both proposed terminal approaches before it can remove a
-valid exterior stub. These are local contact proofs, not proofs that the rest
+audit's edge-along-own-border). These are local contact proofs, not proofs that the rest
 of an edge never re-enters either incident node.
 
 **Proof-free simplifications (all edges):** remove consecutive duplicate
@@ -224,9 +220,8 @@ Candidate lanes, tried in order (cross-axis coordinate for LR = y):
 
 1. the current target endpoint's cross-coordinate (moves only the source end),
 2. the current source endpoint's cross-coordinate (moves only the target end),
-3. the extremes of the existing route — the outer channel the router already
-   proved navigable (this is how a feedback edge wrapping a node collapses
-   onto a single straight back-lane beside it),
+3. the extremes of the existing route — lanes the router already proved
+   navigable,
 4. the center of the overlap of both nodes' attachment spans,
 5. the quartiles of that overlap — an unlabeled feedback loop's own cross
    values all sit on the forward lane or outside the span, so the parallel
@@ -266,13 +261,13 @@ sitting off the diamond's centerline; rectangles use the full side minus a
   unambiguous (Kakoulis & Tollis' edge-label-placement criterion; dot
   realizes the same doctrine by making labels virtual nodes with reserved
   layout space). A labeled edge whose lane cannot host its pill does not
-  straighten — it keeps its certified outer loop, where ELK's inline label
-  dummy has reserved space ON the loop,
+  straighten — it keeps its certified detour, where ELK's inline label
+  dummy has reserved space ON the route,
 - it does not **increase edge crossings**: a perpendicular crossing is
-  legal when the router chose it, but a repair (straightening or loop
-  tightening) must never create one the original route avoided. The
-  fixed-point iteration makes this constructive: tightening a loop out of
-  a sibling's corridor unblocks the sibling's straightening on the next
+  legal when the router chose it, but a repair (straightening or a Z)
+  must never create one the original route avoided. The fixed-point
+  iteration makes this constructive: a repair that moves a route out of a
+  sibling's corridor unblocks the sibling's straightening on the next
   round.
 
 Endpoints are re-anchored on the actual shape boundary: rectangle-like
@@ -331,31 +326,26 @@ cached verify audits the same exemptions as a cold one. A later lane change lose
 reissuance cannot restore it. The existing hitch/rubric checks and corpus
 certificate observations consume this construction-bound evidence (#265).
 
-**Feedback routing (issue #25 §8.1/§11.3, literature-grounded):** feedback
-edges no longer compete with their forward partner for the same
-flow-facing side. `elk.layered.feedbackEdges: true` (the option issue #25
-§10 listed, enabled now that classification is wired) routes reversed
-edges *around* the nodes through an outer channel — so the forward lane of
-a reciprocal pair is straight directly out of ELK, and the loop carries
-its inline label with reserved space. On top of ELK's loop the pass runs
-**loop tightening**: ELK can wrap a loop around the source's forward side
-before reaching its channel, parking the drop column in a sibling's
-corridor; when the source's channel-facing facet (the decision diamond's
-"bottom port") can reach the channel directly — on-boundary when the shape
-spans the channel, else via one short proven hop — the excursion is cut.
-Certified `outer-feedback`. Unlabeled feedback whose parallel reverse lane
-proves clear still collapses to the classic two-straight-arrows rendering;
-labeled feedback keeps the loop because its pill belongs ON its route.
-Two or more links back from one node to another that links forward to it,
-and outnumbering those forward links, run back between the layers of their
-ends instead (`agentic.layered.feedbackEdges.betweenLayers`, set by
-`runParallelFeedbackBetweenLayers`): each would take a loop of its own,
-nested round the pair, and mermaid#2131's six loops round three states
-spread its eight captions over the drawing. Where the forward links are
-more (mermaid-rs-renderer#29, three forward against two back), the gap is
-theirs and the links back keep their loops: between the layers they
-crossed the forward lanes (1 crossing -> 5). Exactly two parallel links
-back can still be redrawn round the pair as a bundle by the bundling pass.
+**Feedback routing (mermaid-rs-renderer#29):** a link against the flow is
+drawn between the layers of its ends, as a forward link is, whichever way it
+points. Basalt leaves `elk.layered.feedbackEdges` off (ELK's default), so
+ports take their sides after cycle breaking and layering: a link back leaves
+its source by the face toward its target and enters its target by the face
+toward its source. Its caption is a label dummy in the label layer between
+them, and a link back over several layers runs through those layers on
+dummies of its own, never round the outside of the drawing. Each link takes
+its own slot on a face, ordered by its far end, so the hub of a reciprocal
+exchange reads as a fan of lanes. The route contracts judge a link back as
+they judge a forward one, along the flow it runs: it straightens onto its own
+lane when one is clear and otherwise keeps a certified `feedback-detour`.
+Unlabeled reciprocal pairs still collapse to two parallel straight arrows.
+
+An earlier doctrine (issue #25 §10) sent links back round the nodes through
+outer channels and tightened those loops afterwards. It drew mermaid#2131's
+six links back as nested loops and mermaid-rs-renderer#29's hubs as a tangle
+of outer channels, and needed special cases (parallel links back between the
+layers, feedback seated below a group's content, loop tightening); it was
+removed with those special cases.
 
 **Container repair (spec §11.5):** under SEPARATE hierarchy mode (subgraph
 direction overrides) ELK could leave a container-to-container edge floating
@@ -387,8 +377,10 @@ height. The literature pass that fixed this:
   Vo, TSE 1993); ELK's inline edge labels are the same mechanism; Kakoulis
   & Tollis' edge-label-placement criteria demand unambiguous
   label-to-edge association.
-- Feedback routes around the drawing through outer channels — the
-  Sugiyama tradition, shipped as `elk.layered.feedbackEdges`.
+- A link against the flow is reversed for layering and drawn between the
+  layers of its ends with dummies for the layers it spans — the Sugiyama
+  tradition (Sugiyama, Tagawa & Toda 1981; Gansner et al. 1993), ELK
+  Layered's default.
 - Flowchart convention (ISO 5807 lineage) attaches decision branches at
   the vertices, leaving in different directions.
 
@@ -417,9 +409,8 @@ capacities) and Visio connection points with static vs dynamic glue:
   (Mermaid's own attachment model). A port lane may attach its floating
   end closer to a diamond vertex than the 10px aesthetic margin — exact
   connection points outrank the margin.
-- **Loops are port-exact**: feedback exits the source's channel-facing
-  port (the diamond's exact S/N vertex) and enters the target's
-  channel-facing side midpoint, with short proven hops to the channel.
+- **Links back face their ends**: feedback leaves the source by the face
+  toward its target and enters the target by the face toward its source.
 - **Port-only shapes**: circle, doublecircle, stadium, hexagon, cylinder
   and the state pseudostates joined the straightenable set — their bbox
   side midpoints are their only on-outline bbox points, so they accept
@@ -529,9 +520,8 @@ port-candidate cost model (fixed candidates with costs + overflow):
    their spans admit no offset, by rule 4.
 
 Occupancy is computed from route classes: primary edges count on the flow
-sides, unlabeled feedback on the flipped sides (parallel back-lanes), and
-labeled feedback not at all (it leaves via the outer channel's N/S ports).
-Unlabeled feedback whose reciprocal primary edge is labeled is also relaxed so
+sides and feedback, labeled or not, on the flipped sides (it runs between
+the layers of its ends). Unlabeled feedback whose reciprocal primary edge is labeled is also relaxed so
 the primary label keeps owning the forward lane. A bi-directional pair therefore
 puts two lines on each facing side —
 the symmetric pair of rule 5 — while a retry diamond's forward side
@@ -668,7 +658,7 @@ PORT_EXACT too: their N/S flats take spans, their E/W ports sit at the
 TRUE side midpoints — the slant midpoint or the flag point, with the
 cross coordinate still on the node centerline so every port-lane
 mechanism composes unchanged. shapePorts is the single source of port
-truth (tightenOuterFeedbackGeometry and tryVertexHook now consume it instead of
+truth (tryVertexHook now consumes it instead of
 raw bbox math — byte-identical for all previously supported shapes);
 clipping uses a generic convex-polygon clipper, and the rubric carries
 exact polygon outline oracles and footprints for all five.
@@ -758,9 +748,8 @@ final node endpoint it derives:
 
 The same allocator also feeds the existing port-ranking occupancy map, but
 that occupancy deliberately counts the **semantic** side for primary and
-unlabeled feedback endpoints only, preserving the proven routing behavior
-while exposing richer final endpoint metadata. Labeled feedback keeps its
-outer-channel route and does not compete for the facing side. This closes the
+feedback endpoints only, preserving the proven routing behavior while
+exposing richer final endpoint metadata. This closes the
 #26/#38 dynamic-port slice without changing default JSON: assignments are
 visible only on opt-in debug certificates (`layoutMermaid(d, { debug: true })`
 or `am render --format layout --certificates`).
@@ -819,8 +808,7 @@ defect class found by a counterexample, now pinned:
   flat (yFiles overflow-candidate pattern); only the curved/pointed pair is
   port-only. Duplicate edges from such shapes get parallel anchors instead
   of fighting over one port.
-- **Fixed-point completeness**: geometry mutations from loop tightening and
-  Z-repairs drive the retry loop like straightenings do, and
+- **Fixed-point completeness**: geometry mutations from Z-repairs drive the retry loop like straightenings do, and
   `simplifyPolyline` iterates to a fixed point (ELK emits degenerate
   zero-net spikes whose midpoints only become collinear after their
   neighbors are removed).
@@ -994,6 +982,6 @@ replaced the old layout's `LAYOUT_PIPELINE` manifest (decision 78).
 
 1. *Certificates public or test-only?* — public but opt-in: `layoutMermaid(d, { debug: true })` and `am render --format layout --certificates` expose route certificates; default JSON remains certificate-free for schema stability. V1 certificates keep the concrete `AnyPort = N|E|S|W|NE|SE|SW|NW` vocabulary, and the additive side+slot+semantic-role allocator is exposed as `sourcePortAssignment` / `targetPortAssignment`.
 2. *Mermaid source route hints?* — no, as recommended; intent stays inferred from semantics and author order.
-3. *Should feedback always detour?* — resolved by adopting ELK's feedbackEdges outer-channel routing plus loop tightening: labeled feedback loops around the nodes (label riding the loop with reserved space), unlabeled feedback collapses to a parallel straight back-arrow when provably clear. Feedback never shares the forward lane.
-4. *Should labels force a bend?* — a label may only sit ON its own route (Kakoulis–Tollis unambiguity; dot's virtual-node doctrine). If the straight lane cannot host the pill, the edge keeps its outer loop — the canvas grows to make room, the label never floats beside a lane it doesn't belong to.
+3. *Should feedback always detour?* — resolved (mermaid-rs-renderer#29): feedback runs between the layers of its ends on a lane of its own, its caption on a label dummy in the layer between; unlabeled feedback collapses to a parallel straight back-arrow when provably clear. Feedback never shares the forward lane. (An earlier answer routed feedback round the nodes through outer channels; it was removed.)
+4. *Should labels force a bend?* — a label may only sit ON its own route (Kakoulis–Tollis unambiguity; dot's virtual-node doctrine). If the straight lane cannot host the pill, the edge keeps the route ELK drew, whose label dummy reserved room for it — the label never floats beside a lane it doesn't belong to.
 5. *Should architecture use ELK?* — unchanged: architecture keeps shared placement plus its own side-anchored rerouting. Public debug layout now exposes architecture-specific endpoint-side certificates for the final geometry instead of stale graph certificates.
