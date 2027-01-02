@@ -789,6 +789,15 @@ read **Breaking changes** before upgrading.
   (`q\nr`), and state a Pie title as drawn. A JSON fact (Use Case, Wardley,
   Venn, Railroad, C4, Event Modeling) is JSON.stringify's text alone and
   parses back to the typed record.
+  Every Class statement reads a class or namespace name with one pattern:
+  `click`, `link`, `callback` and `namespace` accept the names a declaration
+  does (`click Café href "…"`, `link A&amp;B "…"`, `namespace N&amp;M {`
+  were refused), and a link names the class its declaration names, where
+  `` link `A&amp;B` `` made a second class named with the drawing's
+  internal marker and a click spelled `` `A&#38;B` `` escaped the
+  two-spellings refusal. A namespace name shows its references read (it
+  drew the marker), and a class or namespace name shows a `<b>` a reference
+  spells as text, where it drew it as markup.
   A declared State name shows its references read, as one named in a
   transition does: `state A&amp;B`, a bare `A&amp;B` and the written form
   of `note right of &#65;` drew `A&amp;B` and `&#65;`. An entity code is one

@@ -36,7 +36,7 @@ import { classInterfaceSide, createClassInterfaceAllocator } from '../class/inte
 import { appendClassName } from '../shared/graph-classes.ts'
 import type { ClassStatementNode } from '../class/parser.ts'
 import type { ClassMember } from '../class/types.ts'
-import { CLASS_LINK_TEXT_AFTER_QUOTE, classCommentRejections, classNameSpellingProblem, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassDrawing, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, shownAuthoredRelationText, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
+import { CLASS_LINK_TEXT_AFTER_QUOTE, CLASS_TARGET_SOURCE, classCommentRejections, classNameSpellings, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassDrawing, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, shownAuthoredRelationText, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
 import { classTextLabel, hasClassDirectionToken, memberToString, showClassText, writeClassText } from '../class/text.ts'
 import { toMermaidLines } from '../mermaid-source-wrapper.ts'
 import { parseAccessibilityDirective, scanAccessibilityDirectives, statementEndAt, withAccessibilityFields } from '../shared/accessibility-directives.ts'
@@ -168,7 +168,7 @@ export function parseClassBody(lines: string[], source?: string): ClassBody | nu
   const tree = readClassStatements(lines.map(line => writeControlReferences(line)))
   if (tree.diagnostics.length > 0) return null
   // A name spelled two ways that read the same is refused by the drawing too.
-  if (classNameSpellingProblem(lines)) return null
+  if (classNameSpellings(tree).problem) return null
   const body: ClassBody = { kind: 'class', classes: [], relations: [], notes: [] }
   let preservesStatements = false
   const classMap = new Map<string, ClassNode>()
@@ -390,6 +390,9 @@ function pruneEmptyNamespaces(body: ClassBody): Result<ClassBody, MutationError>
 }
 
 // ---- Serializer -----------------------------------------------------------
+
+/** A link's keyword, `href` and quoted target, as verify's class_link_form reads them. */
+const CLASS_LINK_FORM_RE = new RegExp(`^(click|link)\\s+${CLASS_TARGET_SOURCE}\\s+(href\\s+)?(?:"([^"]*)")?`, 'u')
 
 const RELATION_SYNTAX: Record<
   ClassRelationKind,
@@ -1277,9 +1280,9 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
       // A bare name holding a character reference: ours reads the reference
       // as one unit of the name; pinned Mermaid rejects it. The writer
       // writes the name in backticks, which Mermaid reads.
-      if (identities.some(id => characterReferences(id).length > 0 && bareNameOccurs(node.text, id))) warnings.push({
+      if (identities.concat(value.kind === 'namespace' ? value.path : []).some(id => characterReferences(id).length > 0 && bareNameOccurs(node.text, id))) warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_name_reference', line: header + 1 + node.source.line,
-        message: 'A class name holds a character reference outside backticks, which pinned Mermaid rejects. Ours reads the reference as part of the name; canonical output writes the name in backticks.',
+        message: 'A class or namespace name holds a character reference outside backticks, which pinned Mermaid rejects. Ours reads the reference as part of the name; canonical output writes the name in backticks.',
       })
       for (const id of identities) if (id.startsWith('"')) warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_id', line: header + 1 + node.source.line,
@@ -1346,7 +1349,7 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
       // Mermaid's class grammar reads a link as `click A href "…"` or
       // `link A "…"`: its keywords in lower case, the URL quoted and not empty.
       if (value.kind === 'interaction' || (value.kind === 'source-only' && CLASS_LINK_TEXT_AFTER_QUOTE.test(node.text.trim()))) {
-        const form = /^(click|link)\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+(href\s+)?(?:"([^"]*)")?/.exec(node.text.trim())
+        const form = CLASS_LINK_FORM_RE.exec(node.text.trim())
         if (value.kind === 'source-only' || !form || (form[1] === 'click') !== (form[2] !== undefined) || form[3] === undefined || form[3] === '') warnings.push({
           code: 'UNSUPPORTED_SYNTAX', syntax: 'class_link_form', line: header + 1 + node.source.line,
           message: (value.kind === 'source-only' ? 'This line has text against the closing quote of its URL, and is read as no link and kept as authored.' : 'This link is read as a link to its URL.') + ' Pinned Mermaid reads a link only as `click A href "…"` or `link A "…"`, its keyword in lower case and its URL between double quotes, as written and not empty, and rejects this line. The writer writes `click A href "…"`; Mermaid has no spelling for an empty URL or one holding `"`.',

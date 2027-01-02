@@ -17,6 +17,7 @@ import { fcParameters } from './helpers/fc-parameters.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import type { RenderedLayout } from '../agent/index.ts'
 import { describeMermaidFacts } from '../agent/facts.ts'
+import { collectActionRecords } from '../agent/analyze.ts'
 import { applyOps, layoutCertificateProof, layoutMermaid, layoutMermaidWithReceipt, measureQuality, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithReceipt, renderMermaidSVGWithReceipt, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
@@ -861,10 +862,40 @@ describe('a layout call parses its source only to read it', () => {
     expect(parseMermaid(edited.source).ok && (parseMermaid(edited.source) as any).value.body.classes.map((node: any) => node.id)).toEqual([...ids, 'N'])
   })
 
+  // Every statement that names a class or a namespace reads the name with
+  // one pattern, and the name is its identity as written: a link, click or
+  // callback names the class its declaration names, and a class or
+  // namespace name shows its references read, as text, on every surface.
+  it.each([
+    ['classDiagram\n  class `A&amp;B`\n  link `A&amp;B` "https://a.b"', ['A&amp;B'], ['A&B']],
+    ['classDiagram\n  class A&amp;B\n  click A&amp;B href "https://a.b"\n  callback A&amp;B "cb"', ['A&amp;B'], ['A&B']],
+    ['classDiagram\n  class Café\n  click Café href "https://a.b"', ['Café'], ['Café']],
+    ['classDiagram\n  namespace `N&amp;M` {\n    class C\n  }\n  namespace P&lt;i&gt; {\n    class D\n  }\n  class A&lt;b&gt;B', ['C', 'D', 'A&lt;b&gt;B'], ['A<b>B', 'N&M', 'P<i>']],
+  ] as const)('%j names each class once, as written', (source, ids, shown) => {
+    const parsed = parseMermaid(source)
+    if (!parsed.ok || parsed.value.body.kind !== 'class') throw new Error(JSON.stringify(parsed.ok || parsed.error))
+    expect(parsed.value.body.classes.map(node => node.id)).toEqual([...ids])
+    const reread = parseMermaid(serializeMermaid(parsed.value))
+    expect(reread.ok && reread.value.body).toEqual(parsed.value.body)
+    const svg = renderMermaidSVGWithReceipt(source).svg
+    const drawn = [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
+    const terminal = renderMermaidASCIIWithReceipt(source).text
+    for (const text of shown) {
+      expect(drawn).toContain(text)
+      expect(terminal).toContain(text)
+    }
+    expect(svg + terminal).not.toMatch(/[\uFB02\u00B6]/)
+    for (const record of collectActionRecords(parsed.value)) expect(ids as readonly string[]).toContain(record.target)
+  })
+
   // Two spellings of one class name read the same, which the drawing cannot
-  // tell apart: every surface refuses the diagram.
-  it('a class name spelled by two different references is refused by every surface', () => {
-    const source = 'classDiagram\n  `A&amp;B` --> C\n  `A&#38;B` --> C'
+  // tell apart: every surface refuses the diagram, whichever statements
+  // name it.
+  it.each([
+    'classDiagram\n  `A&amp;B` --> C\n  `A&#38;B` --> C',
+    'classDiagram\n  class `A&amp;B`\n  click `A&#38;B` href "https://a.b"',
+    'classDiagram\n  namespace `N&amp;M` {\n    class A\n  }\n  namespace `N&#38;M` {\n    class B\n  }',
+  ])('a name spelled by two different references is refused by every surface: %j', source => {
     const parsed = parseMermaid(source)
     expect(parsed.ok && parsed.value.body.kind).toBe('opaque')
     expect(failure(() => renderMermaidSVGWithReceipt(source))).not.toBe('drawn')

@@ -15,19 +15,36 @@ import { classInterfaceSide, createClassInterfaceAllocator } from './interface-o
 import { classTextLabel, showClassText } from './text.ts'
 import type { ClassDiagram, ClassMember, ClassNamespace, ClassNode, ClassRelationship, RelationshipType } from './types.ts'
 
+// ---- The one Class name grammar -------------------------------------------
+// Every statement that names a class or a namespace reads the name with these
+// patterns, so no statement accepts a name another refuses.
+// A character reference is one unit of a bare name (owner decision 110), as
+// the marker the drawing holds it in is: `A&amp;B` is a name, whose `;` ends
+// nothing. Pinned Mermaid rejects it; verify reports it (class_name_reference).
+// The marker comes first: its opening `ﬂ` is a letter too.
+const CLASS_NAME_UNIT = '(?:\u{FB02}\u00A4[0-9a-f.]*\u00B6\u00DF|&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);|[\\w$\\p{L}\\p{N}\\p{M}])'
+/** A class name as a statement writes it: backticked, or bare units parted
+ * by `.` or `-`. Use with the `u` flag. */
+export const CLASS_ID_SOURCE = `\`[^\`]+\`|${CLASS_NAME_UNIT}+(?:[.-]${CLASS_NAME_UNIT}+)*`
+/** A class a statement names, with its generic (`Box~T~`). */
+export const CLASS_TARGET_SOURCE = `(?:${CLASS_ID_SOURCE})(?:~[^~]+~)?`
+/** One segment of a namespace path, whose `.` parts segments. */
+const NAMESPACE_SEGMENT_SOURCE = `\`[^\`\r\n]+\`|${CLASS_NAME_UNIT}+`
+
 // ---- Shared namespace grammar ----------------------------------------------
 // One grammar, two consumers: this render parser and the agent body parser
 // (src/agent/class-body.ts) both parse namespace headers through
 // parseNamespaceHeader, so membership cannot drift between the surfaces (C1).
 
 /** Namespace path atoms may be bare identifiers or backtick-quoted names. */
-const NAMESPACE_OPEN_RE = /^namespace\s+((?:`[^`\r\n]+`|[\w$]+)(?:\.(?:`[^`\r\n]+`|[\w$]+))*)(?:\s*\[\s*"?([^\]"]*)"?\s*\])?\s*\{/
+const NAMESPACE_OPEN_RE = new RegExp(`^namespace\\s+((?:${NAMESPACE_SEGMENT_SOURCE})(?:\\.(?:${NAMESPACE_SEGMENT_SOURCE}))*)(?:\\s*\\[\\s*"?([^\\]"]*)"?\\s*\\])?\\s*\\{`, 'u')
+const NAMESPACE_SEGMENT_RE = new RegExp(NAMESPACE_SEGMENT_SOURCE, 'gu')
 
 /** Parse a `namespace … {` opener into its dot path + optional label. */
 export function parseNamespaceHeader(line: string): { path: string[]; label?: string } | null {
   const m = line.match(NAMESPACE_OPEN_RE)
   if (!m || m[0].length !== line.length) return null
-  const path = [...m[1]!.matchAll(/`[^`]+`|[\w$]+/g)].map(atom => (atom[0].startsWith('`') ? atom[0].slice(1, -1) : atom[0]))
+  const path = [...m[1]!.matchAll(NAMESPACE_SEGMENT_RE)].map(atom => (atom[0].startsWith('`') ? atom[0].slice(1, -1) : atom[0]))
   return { path, label: m[2] || undefined }
 }
 
@@ -94,11 +111,6 @@ function scanInlineNamespaceStatement(line: string): ClassStatementFragment[] {
 // Shared class declaration grammar. The structured serializer emits bracket
 // labels, so the renderer and agent parser must resolve them to the same
 // logical ID instead of treating `A["Label"]` as an identifier.
-// A character reference is one unit of a bare name (owner decision 110), as
-// the marker the drawing holds it in is: `A&amp;B` is a name, whose `;` ends
-// nothing. Pinned Mermaid rejects it; verify reports it (class_name_reference).
-const CLASS_NAME_UNIT = '(?:[\\w$\\p{L}\\p{N}\\p{M}]|&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);|\u{FB02}\u00A4[0-9a-f.]*\u00B6\u00DF)'
-const CLASS_ID_SOURCE = `\`[^\`]+\`|${CLASS_NAME_UNIT}+(?:[.-]${CLASS_NAME_UNIT}+)*`
 const CLASS_DECLARATION_RE = new RegExp(`^class\\s+(${CLASS_ID_SOURCE})(?:\\s*~([^~]+)~)?(?:\\s*\\[\\s*"([^"]*)"\\s*\\])?(?:\\s+as\\s+"([^"]+)")?(?:\\s+~([^~]+)~)?(?:\\s*:::([\\w-]+))?\\s*(\\{\\s*\\}|\\{)?\\s*$`, 'u')
 const CLASS_REFERENCE_RE = new RegExp(`^(${CLASS_ID_SOURCE})(?:~([^~]+)~)?$`, 'u')
 
@@ -389,7 +401,10 @@ export interface ClassStatementTree {
 
 /** A Class link whose double-quoted target has text against its closing
  * quote, which Mermaid rejects (class_link_form). */
-export const CLASS_LINK_TEXT_AFTER_QUOTE = /^(?:click|link)\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+(?:href\s+)?"[^"]*"\S/i
+export const CLASS_LINK_TEXT_AFTER_QUOTE = new RegExp(`^(?:click|link)\\s+${CLASS_TARGET_SOURCE}\\s+(?:href\\s+)?"[^"]*"\\S`, 'iu')
+const CLASS_CALLBACK_RE = new RegExp(`^callback\\s+${CLASS_TARGET_SOURCE}\\s+"[^"\\r\\n]+"(?:\\s+"[^"\\r\\n]*")?\\s*$`, 'iu')
+const CLASS_CLICK_CALL_RE = new RegExp(`^click\\s+${CLASS_TARGET_SOURCE}\\s+call\\s+.+$`, 'iu')
+const CLASS_RELATIVE_LINK_RE = new RegExp(`^(?:click|link)\\s+${CLASS_TARGET_SOURCE}\\s+(?:href\\s+)?"(?!(?:https?:\\/\\/|mailto:))[^"\\r\\n]*"(?:\\s+"[^"\\r\\n]*")?\\s*$`, 'iu')
 
 /** Class-specific statement classification. Block ownership is handled only
  * by readClassStatements; consumers never decide whether a line is a member. */
@@ -401,7 +416,7 @@ function classifyClassStatement(text: string, authored: string | undefined, mark
   if (interaction) return { kind: 'interaction', interaction }
   // These actions have an established inert sidecar surface. They remain
   // opaque to editing, but rendering their target is safe and intentional.
-  if (/^callback\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+"[^"\r\n]+"(?:\s+"[^"\r\n]*")?\s*$/i.test(text) || /^click\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+call\s+.+$/i.test(text) || /^(?:click|link)\s+(?:`[^`]+`|[\w$]+)(?:~[^~]+~)?\s+(?:href\s+)?"(?!(?:https?:\/\/|mailto:))[^"\r\n]*"(?:\s+"[^"\r\n]*")?\s*$/i.test(text)) {
+  if (CLASS_CALLBACK_RE.test(text) || CLASS_CLICK_CALL_RE.test(text) || CLASS_RELATIVE_LINK_RE.test(text)) {
     return { kind: 'source-only', reason: 'Class callback or unsafe/relative link is retained as inert source-only action metadata' }
   }
   // A link whose quoted target has text against its closing quote
@@ -908,13 +923,15 @@ function startsClassComment(line: string, index = 0): boolean {
   return CLASS_COMMENT_START_RE.test(line)
 }
 
+const CLASS_LINK_RE = new RegExp(String.raw`^(?:click|link)\s+(${CLASS_TARGET_SOURCE})\s+(?:href\s+)?(?:"([^"]*)"|((?:https?:\/\/|mailto:)[^\s"\\]+))`, 'iu')
+
 export function parseClassInteraction(line: string): { id: string; generic?: string; href: string; tooltip?: string } | null {
   // Parse the URL once, then scan the optional tooltip/comment tail once.
   // A bare URL may contain literal %% (a repo-supported extension), while a
   // Mermaid comment may follow a closing quote without intervening space.
   // A quoted target is read as Mermaid reads it: no escapes, so it ends at
   // the next `"`.
-  const link = line.trimStart().match(/^(?:click|link)\s+(`[^`]+`(?:~[^~]+~)?|[\w$]+(?:~[^~]+~)?)\s+(?:href\s+)?(?:"([^"]*)"|((?:https?:\/\/|mailto:)[^\s"\\]+))/i)
+  const link = line.trimStart().match(CLASS_LINK_RE)
   if (!link) return null
   const tail = line.trimStart().slice(link[0].length).trimStart()
   let tooltip: string | undefined
@@ -957,10 +974,22 @@ export function parseClassInteraction(line: string): { id: string; generic?: str
  * drawableLinkTarget decides whether the target is drawn; verify reports one
  * it does not draw. */
 export function parseClassInteractionWithAuthored(authoredLine: string): ReturnType<typeof parseClassInteraction> {
-  return parseMarkedClassInteraction(toCharacterReferenceMarkers(authoredLine))
+  const parsed = parseMarkedClassInteraction(toCharacterReferenceMarkers(authoredLine))
+  const target = parsed && classActionTarget(authoredLine)
+  return target ? { ...parsed, id: target.id } : null
 }
 
-/** parseClassInteractionWithAuthored of a line already marked. */
+const CLASS_ACTION_TARGET_RE = new RegExp(`^(?:click|link|callback)\\s+(${CLASS_TARGET_SOURCE})\\s`, 'iu')
+
+/** The class a `click`, `link` or `callback` statement names, read from the
+ * line as written: its identity is its spelling, as a declaration's is. */
+export function classActionTarget(authoredLine: string): ClassReference | null {
+  const target = authoredLine.trimStart().match(CLASS_ACTION_TARGET_RE)
+  return target ? parseClassReference(target[1]!) : null
+}
+
+/** parseClassInteractionWithAuthored of a line already marked: the class it
+ * names is held marked, as the drawing holds every name it reads. */
 export function parseMarkedClassInteraction(markedLine: string): ReturnType<typeof parseClassInteraction> {
   const parsed = parseClassInteraction(markedLine)
   if (!parsed || parsed.tooltip?.includes('"')) return null
@@ -1016,67 +1045,53 @@ export function readClassDrawingLines(lines: readonly string[]): ClassDiagram {
   // A raw control reads as its reference, as the typed body reads it
   // (writeControlReferences, the writers' one rule), and is shown once.
   const authored = lines.map(line => writeControlReferences(line))
-  return spellingMarkersInErrors(() => readMarkedClassDiagram(authored.map(toCharacterReferenceMarkers), classNameSpeller(authored)))
+  return spellingMarkersInErrors(() => readMarkedClassDiagram(authored.map(toCharacterReferenceMarkers), authored))
 }
 
-/** The class names the authored lines spell, each as written: a name holding
- * a reference is the identity its spelling names (as in pinned Mermaid,
- * where a backtick name is its spelling), shown read. The drawing holds the
- * reference as a marker while it reads the grammar; this gives it back the
- * spelling the typed body holds. A name spelled two ways that read the same
- * (`A&amp;B` and `A&#38;B`) is two classes the drawing cannot tell apart,
- * and is refused by both readers (classNameSpellingProblem). */
-function classNameSpeller(authored: readonly string[]): (marked: string) => string {
-  if (!authored.some(line => line.includes('&'))) return marked => marked
-  const spellings = new Map<string, Set<string>>()
-  for (const id of authoredClassNames(authored)) {
-    if (!id.includes('&')) continue
-    const marked = toCharacterReferenceMarkers(id)
-    if (marked === id) continue
-    const held = spellings.get(marked) ?? new Set()
-    spellings.set(marked, held.add(id))
+/** The class and namespace names a statement tree read from lines as
+ * written spells with a reference, each keyed by its marked form: a name
+ * holding a reference is the identity its spelling names (as in pinned
+ * Mermaid, where a backtick name is its spelling), shown read. The drawing
+ * holds the reference as a marker while it reads the grammar; this gives it
+ * back the spelling the typed body holds. A name spelled two ways that read
+ * the same (`A&amp;B` and `A&#38;B`) is two identities the drawing cannot
+ * tell apart, and is refused by both readers: `problem` says why. */
+export interface ClassNameSpellings {
+  classes: Map<string, string>
+  namespaces: Map<string, string>
+  problem?: string
+}
+
+export function classNameSpellings(tree: ClassStatementTree): ClassNameSpellings {
+  const spellings: ClassNameSpellings = { classes: new Map(), namespaces: new Map() }
+  const hold = (held: Map<string, string>, name: string, kind: 'Class' | 'Class namespace'): void => {
+    if (spellings.problem || !name.includes('&')) return
+    const marked = toCharacterReferenceMarkers(name)
+    if (marked === name) return
+    const other = held.get(marked)
+    if (other === undefined) held.set(marked, name)
+    else if (other !== name) spellings.problem = `${kind} names "${other}" and "${name}" are spelled with different references for the same text`
   }
-  return marked => {
-    const held = spellings.get(marked)
-    if (!held) return marked
-    if (held.size > 1) throw syntaxError({ what: `Class names ${[...held].map(id => `"${id}"`).join(' and ')} are spelled with different references for the same text`, expectedForm: 'one spelling for each class name', example: 'class `A&amp;B`' })
-    return [...held][0]!
+  visitClassNames(tree.statements, name => hold(spellings.classes, name, 'Class'), segment => hold(spellings.namespaces, segment, 'Class namespace'))
+  return spellings
+}
+
+/** Each class name and namespace path segment the statements name. */
+function visitClassNames(nodes: readonly ClassStatementNode[], className: (name: string) => void, namespaceSegment: (segment: string) => void): void {
+  for (const node of nodes) {
+    const value = node.value
+    if (value.kind === 'class') className(value.declaration.id)
+    else if (value.kind === 'member' || value.kind === 'note') { if (value.reference) className(value.reference.id) }
+    else if (value.kind === 'annotation') className(value.annotation.id)
+    else if (value.kind === 'interaction') className(value.interaction.id)
+    else if (value.kind === 'relationship') { className(value.relationship.from); className(value.relationship.to) }
+    else if (value.kind === 'assignment' || value.kind === 'style') for (const reference of value.references) className(reference.id)
+    else if (value.kind === 'namespace') value.path.forEach(namespaceSegment)
+    if (node.children) visitClassNames(node.children, className, namespaceSegment)
   }
 }
 
-/** The class names the authored lines' statements name, as written. */
-function authoredClassNames(authored: readonly string[]): string[] {
-  const familyLines = scanAccessibilityDirectives(authored as string[], classDirectiveEnds(authored as string[])).familyLines
-  const tree = readClassStatements(familyLines.flatMap(expandInlineNamespaceStatement), undefined, false)
-  const names: string[] = []
-  const visit = (nodes: readonly ClassStatementNode[]): void => {
-    for (const node of nodes) {
-      const value = node.value
-      if (value.kind === 'class') names.push(value.declaration.id)
-      else if (value.kind === 'member' || value.kind === 'note') { if (value.reference) names.push(value.reference.id) }
-      else if (value.kind === 'annotation') names.push(value.annotation.id)
-      else if (value.kind === 'interaction') names.push(value.interaction.id)
-      else if (value.kind === 'relationship') names.push(value.relationship.from, value.relationship.to)
-      else if (value.kind === 'assignment' || value.kind === 'style') names.push(...value.references.map(reference => reference.id))
-      if (node.children) visit(node.children)
-    }
-  }
-  visit(tree.statements)
-  return names
-}
-
-/** Why the typed body cannot hold these lines' class names: a name spelled
- * two ways that the drawing reads as one (classNameSpeller). */
-export function classNameSpellingProblem(authored: readonly string[]): string | undefined {
-  if (!authored.some(line => line.includes('&'))) return undefined
-  try {
-    const spell = classNameSpeller(authored.map(line => writeControlReferences(line)))
-    for (const id of authoredClassNames(authored)) spell(toCharacterReferenceMarkers(id))
-    return undefined
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error)
-  }
-}
+const MARKER_START = '\uFB02\u00A4'
 
 /** A marked value shown, where a line break reads as a space. */
 const shown = (text: string): string => projectCharacterReferenceMarkers(text)
@@ -1123,7 +1138,7 @@ export function shownClassMembers<T extends ClassDiagram>(diagram: T): T {
 
 /** The drawing's grammar, over lines that hold each reference as a marker.
  * Each text field is shown once, where this reads it. */
-function readMarkedClassDiagram(lines: string[], spell: (marked: string) => string): ClassDiagram {
+function readMarkedClassDiagram(lines: string[], authored: readonly string[]): ClassDiagram {
   const accessibility = scanAccessibilityDirectives(lines, classDirectiveEnds(lines))
   requireClosedAccessibility(accessibility)
   const familyLines = accessibility.familyLines
@@ -1138,6 +1153,14 @@ function readMarkedClassDiagram(lines: string[], spell: (marked: string) => stri
       example: 'class A\nA --> B : linked',
     })
   }
+  // The names this reading holds marked, spelled as written: the lines as
+  // written are read for them once, and only where a name holds a reference.
+  let holdsReference = false
+  visitClassNames(tree.statements, name => { holdsReference ||= name.includes(MARKER_START) }, segment => { holdsReference ||= segment.includes(MARKER_START) })
+  const spellings = holdsReference ? classNameSpellings(readClassStatements(scanAccessibilityDirectives(authored as string[], classDirectiveEnds(authored as string[])).familyLines.flatMap(expandInlineNamespaceStatement), undefined, false)) : undefined
+  if (spellings?.problem) throw syntaxError({ what: spellings.problem, expectedForm: 'one spelling for each class name', example: 'class `A&amp;B`' })
+  const spell = (marked: string): string => spellings?.classes.get(marked) ?? marked
+  const spellNamespace = (marked: string): string => spellings?.namespaces.get(marked) ?? marked
   const diagram: ClassDiagram = {
     classes: [],
     classDefs: new Map(),
@@ -1173,7 +1196,9 @@ function readMarkedClassDiagram(lines: string[], spell: (marked: string) => stri
         })
       }
       if (!namespace) {
-        namespace = { name: segment, classIds: [], children: [] }
+        // A name holding a reference shows it read, as a class name does.
+        const shown = classNameLabel(segment)
+        namespace = { name: segment, ...(shown.label !== segment ? shown : {}), classIds: [], children: [] }
         children.push(namespace)
         namespaces.set(path, namespace)
         if (parserObservationActive('class')) observeParserMutation('class', 'add-namespace', { id: path, parent: path.slice(0, -(segment.length + 1)) || undefined, name: segment })
@@ -1216,7 +1241,7 @@ function readMarkedClassDiagram(lines: string[], spell: (marked: string) => stri
         case 'source-only':
           break
         case 'namespace':
-          frames.push({ nodes: node.children!, path: openNamespace(path, value.path, value.label), owner: undefined, index: 0 })
+          frames.push({ nodes: node.children!, path: openNamespace(path, value.path.map(spellNamespace), value.label), owner: undefined, index: 0 })
           break
         case 'class': {
           const declaration = value.declaration
@@ -1297,11 +1322,11 @@ function readMarkedClassDiagram(lines: string[], spell: (marked: string) => stri
           const side = classInterfaceSide(relationship)
           if (side) {
             const generic = side === 'from' ? fromGeneric : toGeneric
-            const label = classNameShown(relationship[side]) + (generic ? `~${generic}~` : '')
+            const label = classNameLabel(relationship[side], generic ? `~${generic}~` : '')
             const id = allocateInterface()
             const opposite = side === 'from' ? 'to' : 'from'
             ensureClass(classMap, relationship[opposite], opposite === 'from' ? fromGeneric : toGeneric)
-            const occurrence: ClassNode = { id, label, ...(generic ? { generic } : {}), isInterface: true, attributes: [], methods: [] }
+            const occurrence: ClassNode = { id, ...label, ...(generic ? { generic } : {}), isInterface: true, attributes: [], methods: [] }
             classMap.set(id, occurrence)
             if (parserObservationActive('class')) observeParserMutation('class', 'add-class', occurrence)
             relationship[side] = id
@@ -1369,16 +1394,30 @@ function classNameShown(id: string): string {
   return projectCharacterReferenceMarkers(toCharacterReferenceMarkers(id))
 }
 
+/** A class or namespace name drawn: each reference it holds shows the
+ * characters it spells, as text (a `<b>` one spells is no markup), with
+ * `suffix` (a generic, `<T>`) after it. */
+function classNameLabel(name: string, suffix = ''): { label: string; labelContent?: LabelContent } {
+  const marked = toCharacterReferenceMarkers(name)
+  if (marked === name) return { label: name + suffix }
+  const label = projectCharacterReferenceMarkers(marked) + suffix
+  const read = classTextLabel(marked + suffix, false, false, true)
+  return read.labelContent && read.label === label ? { label, labelContent: read.labelContent } : { label }
+}
+
 function ensureClass(classMap: Map<string, ClassNode>, id: string, read?: string): ClassNode {
   const generic = read === undefined ? undefined : shown(read)
   let cls = classMap.get(id)
   if (!cls) {
-    cls = { id, label: generic ? `${classNameShown(id)}<${generic}>` : classNameShown(id), generic, attributes: [], methods: [] }
+    cls = { id, ...classNameLabel(id, generic ? `<${generic}>` : ''), generic, attributes: [], methods: [] }
     classMap.set(id, cls)
     if (parserObservationActive('class')) observeParserMutation('class', 'add-class', cls)
   } else if (generic && !cls.generic) {
     cls.generic = generic
-    if (cls.label === classNameShown(id)) cls.label = `${classNameShown(id)}<${generic}>`
+    if (cls.label === classNameShown(id)) {
+      delete cls.labelContent
+      Object.assign(cls, classNameLabel(id, `<${generic}>`))
+    }
     if (parserObservationActive('class')) observeParserMutation('class', 'set-generic', cls)
   }
   return cls

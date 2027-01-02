@@ -23,7 +23,7 @@ import { parseGanttModel, applyGanttFrontmatterConfig, ganttTaskLinks } from '..
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
 import { normalizeMermaidSource, type NormalizedMermaidSource } from '../mermaid-source.ts'
 import { characterReferenceMarkerSpelling, projectCharacterReferenceMarkers, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
-import { expandInlineNamespaceStatement, parseClassDeclaration, parseClassDrawing, parseClassReference, parseMarkedClassInteraction } from '../class/parser.ts'
+import { CLASS_TARGET_SOURCE, classActionTarget, expandInlineNamespaceStatement, parseClassDeclaration, parseClassDrawing, parseClassInteractionWithAuthored, parseMarkedClassInteraction } from '../class/parser.ts'
 import type { MermaidGraph } from '../types.ts'
 import { drawableLinkTarget } from '../output-security.ts'
 import { parseActorLinks } from '../sequence/parser.ts'
@@ -187,6 +187,8 @@ function inLineOrder(records: DiagramActionRecord[]): DiagramActionRecord[] {
 }
 
 type LinkStatement = { line: number; raw: string }
+const CLASS_CALLBACK_ACTION_RE = new RegExp(`^(callback)\\s+(${CLASS_TARGET_SOURCE})\\s+(.+)$`, 'iu')
+const CLASS_CLICK_ACTION_RE = new RegExp(`^click\\s+(${CLASS_TARGET_SOURCE})\\s+(.+)$`, 'iu')
 
 function collectClassActions(source: string, view: NormalizedMermaidSource | undefined): DiagramActionRecord[] {
   const out: DiagramActionRecord[] = []
@@ -209,30 +211,31 @@ function collectClassActions(source: string, view: NormalizedMermaidSource | und
         inClassBody = true
         continue
       }
-      // The statement's link, as the drawing reads it.
-      const link = parseMarkedClassInteraction(marked)
+      // The statement's link, as the drawing reads it; the class it names
+      // is its name as written (classActionTarget).
+      const authoredText = authoredStatements.length === statements.length ? authoredStatements[index]! : characterReferenceMarkerSpelling(marked)
+      const link = parseMarkedClassInteraction(marked) && parseClassInteractionWithAuthored(authoredText)
       if (link) {
-        const authoredText = authoredStatements.length === statements.length ? authoredStatements[index]! : characterReferenceMarkerSpelling(marked)
         linkStatements.set(link.id, { line: authoredLine, raw: authoredText.replace(/^\S+\s+\S+\s+/, '') })
         continue
       }
       // Unknown Class interaction syntax remains source-only. Do not export
       // raw terminal controls from a rejected tooltip into action metadata.
       if (/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(shown(marked))) continue
-      const callback = marked.match(/^(callback)\s+(`[^`]+`(?:~[^~]+~)?|[\w$]+(?:~[^~]+~)?)\s+(.+)$/i)
+      const callback = marked.match(CLASS_CALLBACK_ACTION_RE)
       if (callback) {
-        const ref = parseClassReference(callback[2]!)
+        const ref = classActionTarget(authoredText)
         if (ref) out.push(actionRecord('class', ref.id, 'callback', shown(callback[3]!), authoredLine))
         continue
       }
       // A link the parser leaves unread (`link`, `href` or a quoted target)
       // draws nothing and names no callback.
-      const match = marked.match(/^click\s+(`[^`]+`(?:~[^~]+~)?|[\w$]+(?:~[^~]+~)?)\s+(.+)$/i)
+      const match = marked.match(CLASS_CLICK_ACTION_RE)
       if (!match) continue
       // An unclosed quoted tooltip leaves an incomplete statement. Do not
       // manufacture an action from its first fragment.
       if ((marked.match(/"/g)?.length ?? 0) % 2 !== 0) continue
-      const ref = parseClassReference(match[1]!)
+      const ref = classActionTarget(authoredText)
       if (!ref) continue
       const rest = match[2]!.trim()
       const explicit = rest.match(/^(call|callback)\s+(.+)$/i)
