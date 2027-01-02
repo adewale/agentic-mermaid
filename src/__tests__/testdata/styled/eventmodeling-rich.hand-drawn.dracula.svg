@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="2258.35214844" height="910.2" viewBox="0 0 2258.35214844 910.2" style="--bg:#282a36;--fg:#f8f8f2;--line:#6272a4;--accent:#bd93f9;--muted:#6272a4;--border:#ecece7;--font:Caveat;background:#282a36" class="am-1kjyf6o17eyqtr">
+<svg xmlns="http://www.w3.org/2000/svg" width="2258.35214844" height="910.2" viewBox="0 0 2258.35214844 910.2" style="--bg:#282a36;--fg:#f8f8f2;--line:#6272a4;--accent:#bd93f9;--muted:#6272a4;--border:#ecece7;--font:Caveat;background:#282a36" class="am-0kku5gq1k1ws9l">
 <style>
-  svg.am-1kjyf6o17eyqtr { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
-  svg.am-1kjyf6o17eyqtr {
+  svg.am-0kku5gq1k1ws9l { font-family: var(--font, 'Caveat'), system-ui, sans-serif; }
+  svg.am-0kku5gq1k1ws9l {
     /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
     --_text:          #f8f8f2;
     --_text-sec:      #6272a4;
@@ -56,7 +56,7 @@
   <line x1="0" y1="910" x2="2258.35214844" y2="910" stroke="#6272a4" stroke-width="0.5" opacity="0.14" />
 </g>
 <defs>  <marker id="eventmodeling-arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
-    <polygon points="0 0, 8 4, 0 8" fill="#6272a4" />
+    <polygon points="0 0, 8 4, 0 8" fill="#bd93f9" />
   </marker></defs>
 <text paint-order="stroke" stroke="#282a36" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" x="1129.17607422" y="35.7" class="diagram-title" text-anchor="middle" font-size="18" font-weight="600" fill="#f8f8f2" data-id="diagram-title" data-role="title" data-prepared-text="true" dy="6.3" textLength="184.3505859375" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit">Cart information flow</text>
 <g data-id="lane:0" data-role="group">

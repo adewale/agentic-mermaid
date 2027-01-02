@@ -6,7 +6,9 @@
 // draws them with its own geometry; a surface that passes the SVG's paint
 // resolution (GraphEdgeInkStyle.resolvePaint) never draws an arrow the SVG
 // hides or drops a caption the SVG shows. Opacity, display and visibility are
-// not read: a link they hide is drawn whole everywhere.
+// not read: a link they hide is drawn whole everywhere. Other families'
+// terminals read the marker decision alone (graphMarkerInk), from the paint
+// their SVG heads take.
 
 import type { PositionedEdge } from '../types.ts'
 import { tryParseCssColor } from './color-math.ts'
@@ -57,10 +59,19 @@ export interface GraphEdgeInk {
  * the theme's arrow colour, not its line colour. */
 export const GRAPH_EDGE_DEFAULT_MARKER_PAINT = 'var(--_arrow)'
 
-/** What the ink decision reads besides the link: the stroke fallbacks, and
- * how the SVG resolves a paint's theme variables (`var(--_line)`) to the
+/** The unstyled arrowhead paint of a family that draws its heads in the line
+ * colour (Use Case, Event Modeling): the theme's arrow colour once one is set
+ * (`arrowheadColor`, or a theme's accent), else the line colour. */
+export function lineArrowheadPaint(colors: { readonly accent?: string }): string {
+  return colors.accent === undefined ? 'var(--_line)' : GRAPH_EDGE_DEFAULT_MARKER_PAINT
+}
+
+/** What the ink decision reads besides the link: the stroke fallbacks, the
+ * family's unstyled marker paint (default GRAPH_EDGE_DEFAULT_MARKER_PAINT),
+ * and how the SVG resolves a paint's theme variables (`var(--_line)`) to the
  * colour it writes. Without a resolver, a theme variable is taken to paint. */
 export interface GraphEdgeInkStyle extends GraphEdgeStrokeStyle {
+  readonly markerPaint?: string
   readonly resolvePaint?: (paint: string) => string | undefined
 }
 
@@ -70,6 +81,14 @@ function paints(color: string): boolean {
   if (color.trim().toLowerCase() === 'none') return false
   const parsed = tryParseCssColor(color)
   return parsed === null || parsed[3] > 0
+}
+
+/** Whether end markers put colour down: markers take the link's own colour
+ * (`color`), else the style's edge colour, else the family's unstyled marker
+ * paint. A marker's background fill is not ink. */
+export function graphMarkerInk(style: GraphEdgeInkStyle = {}, color?: string): boolean {
+  const paint = color ?? style.edgeStrokeColor ?? style.markerPaint ?? GRAPH_EDGE_DEFAULT_MARKER_PAINT
+  return paints(style.resolvePaint?.(paint) ?? paint)
 }
 
 export function graphEdgeInk(edge: Pick<PositionedEdge, 'style' | 'inlineStyle' | 'label'>, style: GraphEdgeInkStyle = {}): GraphEdgeInk {
@@ -83,7 +102,7 @@ export function graphEdgeInk(edge: Pick<PositionedEdge, 'style' | 'inlineStyle' 
     // Markers take the link's own colour, else the theme's arrow colour;
     // unless fixed, they scale with the stroke width, so a zero width leaves
     // none.
-    markers: painted(graphEdgeStrokeColor(edge, style) ?? GRAPH_EDGE_DEFAULT_MARKER_PAINT) && (markersFixed(edge) || !zeroWidth),
+    markers: graphMarkerInk(style, edge.inlineStyle?.stroke) && (markersFixed(edge) || !zeroWidth),
     caption,
   }
 }

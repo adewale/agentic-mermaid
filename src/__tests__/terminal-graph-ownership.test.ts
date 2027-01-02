@@ -681,6 +681,49 @@ for (const useAscii of [false, true]) for (const direction of ['LR', 'TD'] as co
   })
 }
 
+// Every family's arrowheads take the theme's arrow colour (Use Case and
+// Event Modeling heads take the line colour until one is set), else a
+// relationship's own colour, and the terminal draws a head only where the
+// SVG's head puts colour down. Read from the SVG: the ink of every marker a
+// link names (its stroke, or a fill other than the page); from the terminal:
+// marker cells owned by a link.
+function svgHeadInk(svg: string): boolean {
+  const attribute = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
+  const page = svg.match(/--bg:([^;"]+)/)?.[1]
+  const paints = (value: string | undefined) => value !== undefined && !/^(?:none|transparent|#[\da-f]{3}0|#[\da-f]{6}00)$/i.test(value)
+  const named = new Set([...svg.matchAll(/marker-(?:start|end)="url\(#([^)]+)\)"/g)].map(match => match[1]!))
+  return [...named].some(id => {
+    const shape = svg.match(new RegExp(`<marker id="${id}"[^>]*>\\s*(<[a-z]+\\s[^>]*>)`))?.[1] ?? ''
+    const fill = attribute(shape, 'fill')
+    return paints(attribute(shape, 'stroke')) || (paints(fill) && fill !== page)
+  })
+}
+const terminalHeadInk = (document: TerminalDocument) => [...document.entries()].some(([, , cell]) => cell.kind === 'marker' && cell.owners.some(owner => owner.kind === 'edge'))
+const familyHeadSources: Array<[string, string, boolean]> = [
+  ['use case', 'usecase-beta\nactor Customer\nCustomer --> Checkout\nCheckout ..> : include Browse', true],
+  ['event modeling', 'eventmodeling\ntf 01 ui CartUI\ntf 02 cmd AddItem\ntf 03 evt ItemAdded', true],
+  ['class', 'classDiagram\nA --> B\nC <|-- D', false],
+  ['sequence', 'sequenceDiagram\nA->>B: hi\nB-->>A: back', false],
+  ['requirement', 'requirementDiagram\nrequirement r {\nid: 1\n}\nelement e {\ntype: x\n}\ne - satisfies -> r', false],
+  ['block', 'block-beta\na b\na --> b', false],
+  ['architecture', 'architecture-beta\nservice a(server)[A]\nservice b(server)[B]\na:R --> L:b', false],
+  ['C4', 'C4Context\nPerson(a, "A")\nSystem(b, "B")\nRel(a, b, "uses")', false],
+]
+const familyHeadCases: Array<[string, string, boolean]> = [
+  ...familyHeadSources.flatMap(([family, body, lineHeads]): Array<[string, string, boolean]> => [
+    [`${family}, transparent arrowheadColor`, `%%{init: {"themeVariables":{"arrowheadColor":"transparent"}}}%%\n${body}`, false],
+    [`${family}, transparent lineColor`, `%%{init: {"themeVariables":{"lineColor":"transparent"}}}%%\n${body}`, !lineHeads],
+  ]),
+  ['use case, a relationship stroked transparent', 'usecase-beta\nactor Customer\nCustomer e1@--> Checkout\nstyle e1 stroke:transparent', false],
+  ['C4, a relationship lined transparent', 'C4Context\nPerson(a, "A")\nSystem(b, "B")\nRel(a, b, "uses")\nUpdateRelStyle(a, b, $lineColor="transparent")', false],
+]
+test.each(familyHeadCases)('%s: the terminal draws the heads the SVG draws', (_name, source, heads) => {
+  for (const useAscii of [false, true]) {
+    const document = terminalDocumentOf(renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' }))!
+    expect({ useAscii, svg: svgHeadInk(renderMermaidSVG(source)), terminal: terminalHeadInk(document) }).toEqual({ useAscii, svg: heads, terminal: heads })
+  }
+})
+
 /** The terminal database: rounded ends with a full rim directly inside the
  * top and bottom borders, its label between the rims, and every link
  * attached on the border away from the rims. */

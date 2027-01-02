@@ -269,6 +269,9 @@ export interface AsciiConfig {
    * colours), so a link the SVG leaves unpainted is drawn as a hidden link
    * here too. */
   edgeStroke?: GraphEdgeInkStyle
+  /** The unstyled arrowhead paint of a family that draws its heads in the
+   * line colour until an arrow colour is set (lineArrowheadPaint). */
+  lineArrowheadPaint?: string
 }
 
 /** Full ASCII graph state used during layout and rendering. */

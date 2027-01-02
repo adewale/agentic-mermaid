@@ -16,6 +16,7 @@ import { paintTerminalFrame, paintTerminalNote, paintTerminalShapeCue } from './
 import { SEMANTIC_SHAPE_CUES, SHAPE_CORNERS, terminalBandInsets, terminalShapeCue, type TerminalShapeCue } from './shapes/corners.ts'
 import { concatDisplayText, prepareDisplayText, resolveLabelContent, type DisplayTextInput } from '../shared/display-text.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
+import { graphMarkerInk } from '../shared/edge-ink.ts'
 
 interface PositionedText { x: number; y: number; width: number; height: number; lines: string[]; index: number; parentId?: string }
 /** `labelLeft`..`labelRight`: the lifeline columns bounding the gap its label is centred in. */
@@ -114,6 +115,7 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     if (diagram.title) for (const line of wrapText(prepareDisplayText(resolveLabelContent(diagram.title, diagram.titleContent)), targetWidth)) empty.line([{ text: line, owner: { id: 'title', kind: 'label' }, role: 'text' }])
     return terminalArtifact(empty, { colorMode, theme, trimEnd: true })
   }
+  const heads = graphMarkerInk(config.edgeStroke)
   const generated = terminalIds([...diagram.actors.map(actor => actor.id), ...[...diagram.messages, ...diagram.blocks, ...diagram.notes].flatMap(item => item.id === undefined ? [] : [item.id])])
   const blockId = (index: number) => diagram.blocks[index]!.id ?? generated(`block:${index}`)
   const ascii = config.useAscii
@@ -583,15 +585,15 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
     // The endpoint's markers run from the lifeline contact into the line:
     // a central circle on the lifeline, then the head beside it.
     const endpoint = (x: number, row: number, start: boolean, right: boolean): void => {
-      sequenceMarkers(start ? message.startHead : message.endHead, right, ascii, start ? message.centralStart : message.centralEnd)
+      sequenceMarkers(start ? message.startHead : message.endHead, right, ascii, heads, start ? message.centralStart : message.centralEnd)
         .forEach((semantic, index) => doc.marker(x + (right ? -index : index), row, semantic, { owner: element, role: 'arrow' }))
     }
     // A creation message meets the created card's side, not its lifeline.
     const loop = positioned.loopX ?? from, creates = diagram.actors[actorIndex.get(message.to)!]!.createMessageIndex === positioned.index
     doc.port(element, { nodeId: message.from, x: loop, y, side: self || from < to ? 'R' : 'L', end: 'start', surface: loop === from ? 'lifeline' : 'frame' })
     doc.port(element, { nodeId: message.to, x: to, y: self ? y + positioned.lines.length + 1 : y, side: self || from > to ? 'R' : 'L', end: 'end', surface: creates && !self ? 'frame' : 'lifeline' })
-    doc.expectMarkers(element, 'start', sequenceMarkers(message.startHead, !self && from > to, ascii, message.centralStart))
-    doc.expectMarkers(element, 'end', sequenceMarkers(message.endHead, !self && from < to, ascii, message.centralEnd))
+    doc.expectMarkers(element, 'start', sequenceMarkers(message.startHead, !self && from > to, ascii, heads, message.centralStart))
+    doc.expectMarkers(element, 'end', sequenceMarkers(message.endHead, !self && from < to, ascii, heads, message.centralEnd))
     if (self) {
       // The loop leaves its lifeline, or the side of the card it creates.
       const corner = loop === from ? from + 4 : loop + 3
@@ -651,8 +653,10 @@ export function renderSequenceDiagramTerminal(input: SequenceDiagram, config: As
 
 /** A `()` central connection keeps its head, as the SVG draws it: the circle
  * sits on the lifeline and the head points into it from the next cell. */
-function sequenceMarkers(head: SequenceMessageHead, right: boolean, ascii: boolean, central?: boolean): TerminalMarker[] {
-  const arrow: TerminalMarker[] = head === 'none' ? [] : [{ shape: head === 'filled' ? 'arrow' : head === 'open' ? 'open-arrow' : head === 'cross' ? 'sequence-cross' : head, direction: right ? 'R' : 'L', ascii }]
+/** An endpoint's markers: its central circle (in the line colour), then its
+ * head, drawn where the SVG's head paint (`heads`) puts colour down. */
+function sequenceMarkers(head: SequenceMessageHead, right: boolean, ascii: boolean, heads: boolean, central?: boolean): TerminalMarker[] {
+  const arrow: TerminalMarker[] = head === 'none' || !heads ? [] : [{ shape: head === 'filled' ? 'arrow' : head === 'open' ? 'open-arrow' : head === 'cross' ? 'sequence-cross' : head, direction: right ? 'R' : 'L', ascii }]
   return central ? [{ shape: 'circle', ascii }, ...arrow] : arrow
 }
 
