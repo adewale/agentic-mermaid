@@ -23,7 +23,7 @@ import { buildShadowDefs, buildStyleBlock, type DiagramColors, svgOpenTag } from
 import type { Point, RenderContext } from '../../../types.ts'
 import { erRelationshipMidpoint as midpoint, erRelationshipBlock } from './labels.ts'
 import { ER_STYLE } from './model.ts'
-import { erPartIds, erRelationshipKeys } from './part-ids.ts'
+import { erEntityRectId, erPartIds, erRelationshipKeys } from './part-ids.ts'
 import { erAttributeBlocks, erCommentColumnWidth, erEmptyAttributeBlock, erGroupBlock, erHeaderBlock } from './place.ts'
 
 /** What the drawing reads from the request besides the layout. */
@@ -173,7 +173,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, part: PartIds, entity: Pos
   children.push({
     indent: 2,
     node: marks.shape({
-      id: part(`entity-rect:${id}`),
+      id: erEntityRectId(part, id),
       role: 'entity',
       geometry: { kind: 'rect', x, y, width, height, rx: style.cornerRadius ?? 0, ry: style.cornerRadius ?? 0 },
       paint: { fill: rectFill, stroke: rectStroke, strokeWidth: String(entity.borderWidth), ...authoredDash },

@@ -6,20 +6,11 @@ import { canvasOf, f, labelContainerBounds, retainedLabelBounds, retainedLabelGe
 import { projectRoundedConnectorPath } from '../scene/rounded-connector-path.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
 import { requirementArrow as defaultArrow, requirementContains as defaultContains, requirementMarkerTerminal } from './markers.ts'
-import { generatedIds } from '../shared/generated-identity.ts'
+import { requirementFrameId, requirementPartIds } from './part-ids.ts'
 import { diagramTitleFields } from '../styles.ts'
 import { buildStyleBlock, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedRequirementDiagram } from './types.ts'
-
-/** The ids of a drawing's parts, beside its authored names, which keep
- * theirs: the drawing and the layout JSON name a field alike. */
-function requirementPartIds(p: PositionedRequirementDiagram): (preferred: string) => string {
-  const part = generatedIds([...p.nodes.map(node => node.id), ...p.edges.map(edge => edge.id)])
-  // Each field is named first, in the layout JSON's order.
-  for (const node of p.nodes) node.rows.forEach((_, i) => part(`field:${node.id}:${i}`))
-  return part
-}
 
 export function lowerRequirementDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedRequirementDiagram>): DrawingDocument<T> {
   const { positioned: p, colors } = ctx,
@@ -45,7 +36,7 @@ export function lowerRequirementDrawing<T>(marks: DrawingFactory<T>, ctx: Render
       {
         indent: 2,
         node: marks.shape({
-          id: part(`frame:${node.id}`),
+          id: requirementFrameId(part, node.id),
           role: 'node',
           identity: false,
           owner: { id: node.id, role: 'node' },

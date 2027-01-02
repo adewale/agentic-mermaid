@@ -155,7 +155,9 @@ read **Breaking changes** before upgrading.
 - **Every render checks that it draws its layout's content, exactly once.**
   Each item its family's content list holds (a node, container, note, or a
   chart's period or event) must appear in the painted drawing once, under its
-  identity, with a mark of its own and each of its texts (Class members, ER
+  identity, with a mark of its own (the outline itself for Class and ER
+  boxes, GitGraph commits, Architecture services, Requirement frames and
+  Wardley marks) and each of its texts (Class members, ER
   attributes, Requirement fields, State, Class and Sequence notes, Mindmap
   icon fallbacks included); each relation (a note's leader and a call from
   outside a ZenUML diagram included) with its endpoints, its arrowheads and a
@@ -183,7 +185,13 @@ read **Breaking changes** before upgrading.
   is not content. All 657 real diagrams
   draw unchanged in every built-in look (the SVG bytes are identical).
   `am render --format layout` draws nothing and is not checked; external
-  families have no content list.
+  families have no content list. Not checked: marks no list names
+  (Sequence/ZenUML frames and their labels, participant box titles,
+  lifelines, activations, ER cardinality marks, Architecture icon glyphs),
+  texts no item or relation owns outside the charts, Timeline and titles (a
+  C4 legend, Wardley axis, stage and annotation labels), and the order of an
+  owner's texts: two ER attribute rows, Class members, Railroad terminals or
+  chart axis labels that trade places pass.
 
 - Terminal certification reports `TERMINAL_FRAME_INTRUDED` when a card sits
   wholly inside a container it does not belong to.

@@ -30,3 +30,7 @@ export interface ResolvedEndpoint {
   anchor: Point
   exit: Point
 }
+
+/** The id of a service's outline, as the drawing and the content list
+ * (drawn-content-lists.ts) name it. */
+export const architectureServiceOutlineId = (id: string) => `service-outline:${id}`

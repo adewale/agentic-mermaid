@@ -7,6 +7,9 @@ import { escapeRelationshipKeyPart } from '../../../shared/relationship-key.ts'
  * (drawn-content-lists.ts) allocate from the same names. */
 export const erPartIds = (entityIds: readonly string[], groupIds: readonly string[]) => generatedIds([...entityIds, ...groupIds])
 
+/** The id of an entity's box, its outline. */
+export const erEntityRectId = (part: ReturnType<typeof erPartIds>, id: string) => part(`entity-rect:${id}`)
+
 /** Each relationship's key, in source order: `A-B#k`, with each name's own
  * delimiters percent-escaped (`%` too), so `"A-B"`/`C` and `A`/`"B-C"` never
  * share a key and plain names keep theirs. Its line is `rel:<key>`. */

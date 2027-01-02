@@ -1,5 +1,6 @@
 import { sceneLowering, type DrawingDocument, type DrawingFactory } from '../scene/drawing.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
+import { wardleyMarkId } from './identity.ts'
 import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import { serializeMarkerResources, tipAnchoredArrow } from '../scene/marker-resources.ts'
@@ -36,7 +37,7 @@ export function lowerWardleyDrawing<T>(marks: DrawingFactory<T>, { positioned: c
     const owner = { id: item.id, role: 'node' as const }
     const geometry = wardleyNodeGeometry(item)
     const children: T[] = []
-    children.push(marks.shape({ id: `${item.id}:mark`, identity: false, owner, role: 'node', geometry: geometry.mark, paint: { fill: item.node.className === 'anchor' ? stroke : fill, stroke: nodeStroke, strokeWidth: String(style.nodeLineWidth) }, attributes: { data: { evolution: String(item.node.x), visibility: String(item.node.y), ...(item.node.sourceStrategy ? { strategy: item.node.sourceStrategy } : {}) } } }))
+    children.push(marks.shape({ id: wardleyMarkId(item.id), identity: false, owner, role: 'node', geometry: geometry.mark, paint: { fill: item.node.className === 'anchor' ? stroke : fill, stroke: nodeStroke, strokeWidth: String(style.nodeLineWidth) }, attributes: { data: { evolution: String(item.node.x), visibility: String(item.node.y), ...(item.node.sourceStrategy ? { strategy: item.node.sourceStrategy } : {}) } } }))
     if (geometry.inertia) children.push(marks.shape({ id: `${item.id}:inertia`, identity: false, role: 'node', owner, geometry: geometry.inertia, paint: { fill: 'none', stroke: nodeStroke, strokeWidth: String(style.nodeLineWidth) } }))
     if (item.leader) children.push(marks.shape({ id: `${item.id}:leader`, identity: false, role: 'node', owner, geometry: { kind: 'polyline', points: item.leader }, paint: { fill: 'none', stroke, strokeWidth: '1', opacity: '0.55' } }))
     children.push(text(item.label!, owner))

@@ -273,7 +273,10 @@ relation with its endpoints, its arrowheads (an unstated head is a
 difference) and a path, and each shown text whole, as its label parser reads
 it, compared by identity, count and text (never by geometry). A relation's
 label counts only where the drawing paints it under that relation, and an
-item counts as drawn only with a mark of its own beside its text. A diagram
+item counts as drawn only with a mark of its own beside its text: for a
+Class box, an ER entity box, a GitGraph commit, an Architecture service, a
+Requirement frame and a Wardley component or anchor, its outline mark itself,
+so a box that keeps only its dividers is refused. A diagram
 title is drawn once, as the one text of role `title`, in every family that
 draws one. The charts (Gantt, Pie, Quadrant, XYChart, Radar) list each text
 they show and count their data marks; Timeline keys its periods and events. The painter tallies
@@ -282,7 +285,13 @@ Basalt's staged graph writer), so no second walk runs. A difference is an
 engine defect, not a certificate result: the render throws
 `DrawnContentError` with a `findings` list; every render surface reports it
 as `INTERNAL_ERROR` with those `findings`, and verify reports
-`INTERNAL_ERROR` with them and its `defaultRender`. Paint the author hid
+`INTERNAL_ERROR` with them and its `defaultRender`. It does not check marks
+no list names (a Sequence or ZenUML frame and its label, a participant box's
+title, lifelines, activations, ER cardinality marks, Architecture icon glyphs,
+other decoration), texts no item or relation owns outside the charts,
+Timeline and titles (a C4 legend, Wardley axis, stage and annotation labels),
+or the order of an owner's texts: two ER attribute rows, Class members,
+Railroad terminals or chart axis labels that trade places pass. Paint the author hid
 (`~~~`, `stroke:none`, a relation drawn without an arrowhead) is listed as
 hidden or without a head, so it is never a difference; a hover tooltip
 (`interactive`) is not content. `render --format

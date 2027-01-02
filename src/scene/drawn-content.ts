@@ -18,7 +18,9 @@
  * counts and text; it derives no geometry.
  *
  * - Each item is drawn as exactly one identity with its id, with a mark of
- *   its own besides text unless the list says it has none, and the texts it
+ *   its own besides text unless the list says it has none (the mark the list
+ *   names, where it names one: a Class box, an ER entity box, a GitGraph
+ *   commit, an Architecture service, a Requirement frame, a Wardley mark), and the texts it
  *   owns are its listed texts, as a multiset. A text is what the writer
  *   writes (its prepared block, its runs, or its source text), compared
  *   whole as `comparedText` reads it: the label parser's reading, without
@@ -41,6 +43,17 @@
  * undrawn by design (a Journey section without a title, a Treemap section
  * title with no room) are not listed. `output: 'layout'` draws nothing and is
  * not checked.
+ *
+ * What it does not check. Marks a list does not name are not content: a
+ * Sequence or ZenUML frame (loop, alt, ...) and its label, a participant
+ * box's title, a lifeline, an activation, an ER cardinality mark, an
+ * Architecture icon glyph, and any other decoration. Texts no listed item or
+ * relation owns are compared only where the list holds them (Gantt, Pie,
+ * Quadrant, XYChart, Radar, Timeline, and every title); elsewhere (a C4
+ * legend, Wardley axis, stage and annotation labels) one lost passes. Texts
+ * are compared as a multiset per item, relation or chart, not in order: two
+ * texts of one owner that trade places (ER attribute rows, Class members,
+ * Railroad terminals, a chart's axis labels) pass.
  *
  * Paint an author hid (`stroke:none`, a marker turned off) is content the
  * list marks alike: a connector is counted whatever its paint, and an
@@ -68,8 +81,9 @@ export type DrawnText = string | PreparedDisplayText
 
 /** One listed item: drawn once as an identity with `id`, with a mark of its
  * own besides text (its outline) unless `outline` is false, and, when
- * `texts` is given, owning exactly those texts. */
-export interface DrawnContentItem { readonly id: string; readonly texts?: readonly DrawnText[]; readonly outline?: false }
+ * `texts` is given, owning exactly those texts. An `outline` that names a
+ * mark is that mark: a box with dividers is not outlined by a divider. */
+export interface DrawnContentItem { readonly id: string; readonly texts?: readonly DrawnText[]; readonly outline?: false | string }
 /** One relation the layout holds: its ends, the arrowheads the model states,
  * and the texts it owns (its label, its end labels); `hidden` a relation the
  * model keeps without ink. */
@@ -102,6 +116,8 @@ export interface DrawnContentList {
 /** The fields of a painted leaf the tally reads. */
 export interface DrawnLeaf {
   readonly kind: 'shape' | 'text' | 'connector' | 'document'
+  /** The mark's own id. */
+  readonly id?: string
   /** The role the mark is drawn with. */
   readonly role?: string
   readonly identity?: DrawnIdentity
@@ -204,8 +220,8 @@ export function createDrawnContentTally(): DrawnContentTally {
   const appearances = new Map<string, number>()
   /** Marks other than text, by role. */
   const roles = new Map<string, number>()
-  /** The identity each non-text mark's ownership starts at. */
-  const bodies: (string | undefined)[] = []
+  /** Each non-text mark: the identity its ownership starts at, and its id. */
+  const bodies: Readonly<{ at: string | undefined; id: string | undefined }>[] = []
   const texts: Painted[] = []
   /** The texts of role `title`. */
   const titles: Painted[] = []
@@ -237,7 +253,7 @@ export function createDrawnContentTally(): DrawnContentTally {
         else if (node.text !== undefined) paint(at, node.text, node.display, node.measurement === 'prepared' ? node.block?.prepared : undefined, into)
         return
       }
-      if (node.kind !== 'document') bodies.push(at)
+      if (node.kind !== 'document') bodies.push({ at, id: node.id })
     },
     findings(list) {
       const out: string[] = []
@@ -263,8 +279,13 @@ export function createDrawnContentTally(): DrawnContentTally {
         const list = owned.get(by)
         if (list) list.push(text); else owned.set(by, [text])
       }
-      const outlined = new Map<string, number>()
-      for (const at of bodies) { const by = resolve(at); if (by !== undefined) outlined.set(by, (outlined.get(by) ?? 0) + 1) }
+      const outlined = new Map<string, number>(), marked = new Set<string>()
+      for (const { at, id } of bodies) {
+        const by = resolve(at)
+        if (by === undefined) continue
+        outlined.set(by, (outlined.get(by) ?? 0) + 1)
+        if (id !== undefined) marked.add(JSON.stringify([by, id]))
+      }
       for (const [id, want] of listed) {
         const got = appearances.get(id) ?? 0
         if (got !== want) add(`${id} is drawn ${got} time${got === 1 ? '' : 's'}, not ${want}`)
@@ -286,6 +307,10 @@ export function createDrawnContentTally(): DrawnContentTally {
         const { missing, extra } = textDifference(item.texts, owned.get(item.id) ?? [])
         for (const text of missing) add(`${item.id} does not show its text ${quoted(text)}`)
         for (const text of extra) add(`${item.id} shows the text ${quoted(text.text)}, which its layout does not hold`)
+      }
+      // An outline the list names is that mark, drawn under its item.
+      for (const item of list.items) {
+        if (typeof item.outline === 'string' && (appearances.get(item.id) ?? 0) > 0 && !marked.has(JSON.stringify([item.id, item.outline]))) add(`${item.id} is drawn without its outline ${item.outline}`)
       }
       // Drawn relations between listed ends (an item, or an end a listed
       // relation names), by their outermost relation.

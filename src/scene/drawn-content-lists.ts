@@ -5,11 +5,14 @@
 // one is found. One producer per family; Flowchart, State, Swimlane and
 // Agentflow take theirs from their rows (basalt/graph/route-content.ts).
 import type { FamilyPositionedView } from '../agent/family-registry.ts'
-import { classNoteId, classPartIds, classRelationshipKeys } from '../basalt/families/class/part-ids.ts'
-import { erPartIds, erRelationshipKeys } from '../basalt/families/er/part-ids.ts'
+import { classBoxId, classNoteId, classPartIds, classRelationshipKeys } from '../basalt/families/class/part-ids.ts'
+import { erEntityRectId, erPartIds, erRelationshipKeys } from '../basalt/families/er/part-ids.ts'
 import type { PreparedDisplayText } from '../shared/display-text-reading.ts'
 import { type LabelContent, resolveLabelContent } from '../shared/display-text.ts'
-import { gitBranchIds } from '../gitgraph/branch-ids.ts'
+import { gitBranchIds, gitCommitShapeId } from '../gitgraph/branch-ids.ts'
+import { requirementFrameId, requirementPartIds } from '../requirement/part-ids.ts'
+import { wardleyMarkId } from '../wardley/identity.ts'
+import { architectureServiceOutlineId } from '../basalt/families/architecture/shared.ts'
 import { messageSceneIds, noteSceneIds } from '../sequence/note-ids.ts'
 import { radarCurveDrawn } from '../radar/types.ts'
 import { type PixelTextBlock, pixelTextLine } from '../shared/prepared-text.ts'
@@ -39,7 +42,7 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
     return {
       items: [
         // An interface drawn as a lollipop is its name alone.
-        ...model.classes.map(cls => ({ id: cls.id, texts: blocks(cls.annotationBlock, cls.labelBlock, ...cls.attributeBlocks, ...cls.methodBlocks), ...(cls.isInterface ? { outline: false as const } : {}) })),
+        ...model.classes.map(cls => ({ id: cls.id, texts: blocks(cls.annotationBlock, cls.labelBlock, ...cls.attributeBlocks, ...cls.methodBlocks), outline: cls.isInterface ? false as const : classBoxId(part, cls.id) })),
         ...model.namespaces.map(ns => ({ id: ns.id, texts: groupTexts(ns) })),
         ...notes.map(({ id, note }) => ({ id, texts: blocks(note.textBlock) })),
       ],
@@ -61,7 +64,7 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
     const part = erPartIds(model.entities.map(entity => entity.id), model.groups.map(group => group.id)), keys = erRelationshipKeys(model.relationships)
     return {
       items: [
-        ...model.entities.map(entity => ({ id: entity.id, texts: blocks(entity.labelBlock, ...entity.attributes.length ? entity.attributeBlocks.flatMap(row => [row.keys, row.type, row.name, row.comment]) : [entity.emptyAttributeBlock]) })),
+        ...model.entities.map(entity => ({ id: entity.id, outline: erEntityRectId(part, entity.id), texts: blocks(entity.labelBlock, ...entity.attributes.length ? entity.attributeBlocks.flatMap(row => [row.keys, row.type, row.name, row.comment]) : [entity.emptyAttributeBlock]) })),
         ...model.groups.map(group => ({ id: group.id, texts: groupTexts(group) })),
       ],
       relations: model.relationships.map((rel, at) => ({ id: part(`rel:${keys[at]}`), from: rel.entity1, to: rel.entity2, ...none, texts: blocks(rel.labelBlock) })),
@@ -69,9 +72,9 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
   },
   requirement: (model: Readonly<{
     nodes: readonly Readonly<{ id: string; header: Block; rows: readonly Readonly<{ block: Block }>[] }>[]
-    edges: readonly Readonly<{ type: string; src: string; dst: string; label?: Block }>[]
-  }>) => ({
-    items: model.nodes.map(node => ({ id: node.id, texts: blocks(node.header, ...node.rows.map(row => row.block)) })),
+    edges: readonly Readonly<{ id: string; type: string; src: string; dst: string; label?: Block }>[]
+  }>, _view, part = requirementPartIds(model)) => ({
+    items: model.nodes.map(node => ({ id: node.id, outline: requirementFrameId(part, node.id), texts: blocks(node.header, ...node.rows.map(row => row.block)) })),
     // A containment is marked at its container; every other relation at its target.
     relations: model.edges.map(edge => ({ from: edge.src, to: edge.dst, start: edge.type === 'contains', end: edge.type !== 'contains', texts: blocks(edge.label) })),
   }),
@@ -97,7 +100,7 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
     const branchIds = gitBranchIds(model)
     return {
       items: [
-        ...model.commits.map(commit => ({ id: commit.id, texts: blocks(model.showCommitLabel ? commit.labelBlock : undefined, ...commit.tagBlocks) })),
+        ...model.commits.map(commit => ({ id: commit.id, outline: gitCommitShapeId(commit.id), texts: blocks(model.showCommitLabel ? commit.labelBlock : undefined, ...commit.tagBlocks) })),
         // A branch is drawn, with its name, where branches are shown.
         ...model.showBranches ? model.branches.map(branch => ({ id: branchIds.get(branch.name)!, texts: blocks(branch.labelBlock) })) : [],
       ],
@@ -121,7 +124,10 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
     groups: readonly ArchitectureItem[]; services: readonly ArchitectureItem[]; junctions: readonly Readonly<{ id: string }>[]
     edges: readonly Readonly<{ source: Readonly<{ id: string }>; target: Readonly<{ id: string }>; hasArrowStart: boolean; hasArrowEnd: boolean; labelBlock?: Block }>[]
   }>) => ({
-    items: [...architectureGroups(model.groups), ...model.services].map(item => ({ id: item.id, texts: [...blocks(item.labelBlock, item.iconFallbackBlock), ...item.iconTextBlock ? blocks(item.iconTextBlock) : item.iconText !== undefined ? [item.iconText] : []] })).concat(model.junctions.map(junction => ({ id: junction.id, texts: [] }))),
+    items: [
+      ...architectureGroups(model.groups).map(group => architectureItem(group)),
+      ...model.services.map(service => architectureItem(service, architectureServiceOutlineId(service.id))),
+    ].concat(model.junctions.map(junction => ({ id: junction.id, texts: [] }))),
     relations: model.edges.map(edge => ({ from: edge.source.id, to: edge.target.id, start: edge.hasArrowStart, end: edge.hasArrowEnd, texts: blocks(edge.labelBlock) })),
   }),
   eventmodeling: (model: Readonly<{
@@ -150,7 +156,7 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
     nodes: readonly Readonly<{ id: string; label?: Readonly<{ block: Block }> }>[]
     edges: readonly Readonly<{ from: string; to: string; flow?: string }>[]
   }>, view) => ({
-    items: [...model.nodes.map(node => ({ id: node.id, texts: blocks(node.label?.block) })), ...view.groups.map(group => ({ id: group.id, texts: group.label ? [group.label] : [] }))],
+    items: [...model.nodes.map(node => ({ id: node.id, outline: wardleyMarkId(node.id), texts: blocks(node.label?.block) })), ...view.groups.map(group => ({ id: group.id, texts: group.label ? [group.label] : [] }))],
     relations: model.edges.map((edge, at) => ({ from: edge.from, to: edge.to, start: edge.flow === 'backward' || edge.flow === 'bidirectional', end: edge.flow === 'forward' || edge.flow === 'bidirectional', texts: view.edges[at]?.label?.text ? [view.edges[at]!.label!.text] : [] })),
   }),
   cynefin: (model: Readonly<{
@@ -270,6 +276,9 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
 type C4Group = Readonly<{ id: string; labelBlock?: Block; children: readonly C4Group[] }>
 type KanbanCard = Readonly<{ id: string; texts: readonly Readonly<{ block: Block }>[] }>
 type ArchitectureItem = Readonly<{ id: string; labelBlock?: Block; iconFallbackBlock?: Block; iconText?: string; iconTextBlock?: Block; children?: readonly ArchitectureItem[] }>
+const architectureItem = (item: ArchitectureItem, outline?: string): DrawnContentItem => ({
+  id: item.id, texts: [...blocks(item.labelBlock, item.iconFallbackBlock), ...item.iconTextBlock ? blocks(item.iconTextBlock) : item.iconText !== undefined ? [item.iconText] : []], ...(outline ? { outline } : {}),
+})
 const architectureGroups = (groups: readonly ArchitectureItem[]): ArchitectureItem[] => groups.flatMap(group => [group, ...architectureGroups(group.children ?? [])])
 const BLOCK_ARROWS: ReadonlySet<string> = new Set(['arrow_point', 'arrow_circle', 'arrow_cross'])
 

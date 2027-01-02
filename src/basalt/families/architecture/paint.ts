@@ -8,7 +8,7 @@ import type {
 } from '../../../architecture/types.ts'
 import type { ArchitectureVisualConfig } from '../../../architecture/config.ts'
 import { ARCHITECTURE_GROUP_ICON_TITLE_OFFSET, DEFAULT_ARCHITECTURE_VISUAL } from '../../../architecture/config.ts'
-import { ARCHITECTURE_TITLE_FONT_SIZE, ARCHITECTURE_TITLE_FONT_WEIGHT, EDGE_LABEL_PADDING } from './shared.ts'
+import { ARCHITECTURE_TITLE_FONT_SIZE, ARCHITECTURE_TITLE_FONT_WEIGHT, architectureServiceOutlineId, EDGE_LABEL_PADDING } from './shared.ts'
 import { edgeMidpoint } from './route.ts'
 import type { Point, RenderContext } from '../../../types.ts'
 import { svgOpenTag, buildStyleBlock, resolvedColorValue, type DiagramColors } from '../../../theme.ts'
@@ -285,7 +285,7 @@ function lowerService<T>(marks: DrawingFactory<T>, service: PositionedArchitectu
   children.push({
     indent: 2,
     node: marks.shape({
-      id: `service-outline:${service.id}`,
+      id: architectureServiceOutlineId(service.id),
       role: 'service',
       geometry: { kind: 'rect', x: service.x, y: service.y, width: service.width, height: service.height, rx: visual.serviceCornerRadius, ry: visual.serviceCornerRadius },
       paint: { fill: 'none', stroke: paints.serviceStroke, strokeWidth: String(visual.serviceLineWidth) },

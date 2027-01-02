@@ -162,6 +162,16 @@ describe('a Scene that does not draw its layout is refused', () => {
     ['ZenUML', 'zenuml\n  A->B: x\n  A->B: y'],
   ])('%s parallel relations that trade labels', (_family, source) => refusedScene(source, parts =>
     rewrite(parts, node => shows(node, 'x') ? painting(node, 'y') : shows(node, 'y') ? painting(node, 'x') : node)))
+  // An item whose outline is one of several marks of its own (a box with
+  // dividers, a service card under its outline) loses that mark alone.
+  test.each([
+    ['a Class box', 'classDiagram\n  class A {\n    +int x\n    +go()\n  }', 'class:A:box'],
+    ['an ER entity', 'erDiagram\n  A {\n    string x PK\n  }', 'entity-rect:A'],
+    ['a GitGraph commit', 'gitGraph\n  commit id:"a"\n  commit', 'a:shape'],
+    ['an Architecture service', 'architecture-beta\n  service a(server)[A]', 'service-outline:a'],
+    ['a Requirement', 'requirementDiagram\n  requirement r {\n    id: 1\n  }', 'frame:r'],
+    ['a Wardley component', 'wardley-beta\n  component A [0.5, 0.5]\n  anchor B [0.9, 0.2]\n  A -> B', 'A:mark'],
+  ])('%s drawn without its outline', (_name, source, outline) => refusedScene(source, parts => rewrite(parts, node => node.id === outline ? undefined : node)))
   // Every family that draws a title lists it: dropped or drawn twice, it is
   // refused.
   const titled = (body: string) => `---\ntitle: The Title\n---\n${body}`

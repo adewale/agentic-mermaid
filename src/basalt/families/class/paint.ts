@@ -27,7 +27,7 @@ import { diagramTitleFields, type ResolvedRenderStyle, STROKE_WIDTHS } from '../
 import { buildShadowDefs, buildStyleBlock, type DiagramColors, svgOpenTag } from '../../../theme.ts'
 import type { Point, RenderContext } from '../../../types.ts'
 import { type ClassModel, type ClassRelationText, roleText } from './model.ts'
-import { classNoteId, classPartIds, classRelationshipKeys } from './part-ids.ts'
+import { classBoxId, classNoteId, classPartIds, classRelationshipKeys } from './part-ids.ts'
 import { boxOf, type ClassPlacement, type ClassRoute, pointOf, routePoints } from './place.ts'
 
 const MEMBER_FONT_SIZE = 11
@@ -149,7 +149,7 @@ function drawCard<T>(marks: DrawingFactory<T>, part: PartIds, placement: ClassPl
   const parsedStrokeWidth = Number.parseFloat(local['stroke-width'] ?? '')
   const boxStrokeWidth = Number.isFinite(parsedStrokeWidth) && parsedStrokeWidth > 0 ? parsedStrokeWidth : style.nodeLineWidth
   const dash = local['stroke-dasharray'] !== undefined ? { strokeDasharray: local['stroke-dasharray'] } : {}
-  children.push({ indent: 2, node: marks.shape({ id: part(`class:${cls.id}:box`), role: 'class-box', geometry: { kind: 'rect', x, y, width, height, rx: style.cornerRadius ?? 0, ry: style.cornerRadius ?? 0 }, paint: { fill: local.fill ?? style.nodeFillColor ?? 'var(--_node-fill)', stroke: boxStroke, strokeWidth: String(boxStrokeWidth), ...dash } }) })
+  children.push({ indent: 2, node: marks.shape({ id: classBoxId(part, cls.id), role: 'class-box', geometry: { kind: 'rect', x, y, width, height, rx: style.cornerRadius ?? 0, ry: style.cornerRadius ?? 0 }, paint: { fill: local.fill ?? style.nodeFillColor ?? 'var(--_node-fill)', stroke: boxStroke, strokeWidth: String(boxStrokeWidth), ...dash } }) })
   children.push({ indent: 2, node: marks.shape({ id: part(`class:${cls.id}:header`), role: 'group-header', geometry: { kind: 'path', d: topRoundedRectPath(x, y, width, headerHeight, style.cornerRadius ?? 0) }, paint: { fill: local.fill ?? style.groupHeaderFillColor ?? 'var(--_group-hdr)', stroke: boxStroke, strokeWidth: String(boxStrokeWidth), ...dash } }) })
   let nameY = y + headerHeight / 2
   if (cls.annotation !== undefined) {

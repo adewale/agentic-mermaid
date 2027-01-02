@@ -563,7 +563,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     }
     occurrences++
     elements += node.elements
-    content.leaf({ kind: node.kind, role: node.role, identity: node.identity && { ...node.identity, ...node.ends }, owner: node.owner, text: node.shown?.text, block: node.shown, ...(node.shown ? { measurement: 'prepared' } : {}), markers: { start: node.markerStart, end: node.markerEnd },
+    content.leaf({ kind: node.kind, id: node.id, role: node.role, identity: node.identity && { ...node.identity, ...node.ends }, owner: node.owner, text: node.shown?.text, block: node.shown, ...(node.shown ? { measurement: 'prepared' } : {}), markers: { start: node.markerStart, end: node.markerEnd },
       ...(node.kind === 'connector' ? { lineStyle: node.hidden ? 'invisible' : 'solid', pathless: (node.points ?? 0) < 2 } : {}) }, owner)
     if (node.gaps) for (const message of node.gaps) gaps.push({ id: node.id, message })
     if (node.unmeasured) unmeasured.push({ id: node.id, ...node.unmeasured })

@@ -9,7 +9,7 @@ import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
 import type { DiagramColors } from '../theme.ts'
 import { buildShadowDefs, buildStyleBlock, opaqueFillValue, resolvedColorValue, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
-import { gitBranchIds } from './branch-ids.ts'
+import { gitBranchIds, gitCommitShapeId } from './branch-ids.ts'
 import { gitBranchBadge, gitCommitLabelTab, gitCommitLabelPlacement, gitGraphText, gitTagBadge } from './layout.ts'
 import { resolveGitGraphCommitLabelFontSize } from './position.ts'
 import type { PositionedGitGraphCommit, PositionedGitGraphDiagram } from './types.ts'
@@ -165,7 +165,7 @@ function renderCommit<T>(marks: DrawingFactory<T>, commit: PositionedGitGraphCom
   const branchPaint = paints.branches.get(commit.branch)!
   const fill = visualType === 'HIGHLIGHT' ? branchPaint.highlight : visualType === 'MERGE' ? branchPaint.line : branchPaint.normalFill
   const stroke = branchPaint.line
-  const children: Array<{ node: T; indent: number }> = [{ node: marks.shape({ id: semanticChildId(commit.id, 'shape'), role: 'chrome', geometry, paint: { fill, stroke, strokeWidth: '2' }, channels: { status: visualType.toLowerCase(), category: commit.branch } }), indent: 2 }]
+  const children: Array<{ node: T; indent: number }> = [{ node: marks.shape({ id: gitCommitShapeId(commit.id), role: 'chrome', geometry, paint: { fill, stroke, strokeWidth: '2' }, channels: { status: visualType.toLowerCase(), category: commit.branch } }), indent: 2 }]
   if (visualType === 'MERGE') {
     children.push({ node: marks.shape({ id: semanticChildId(commit.id, 'inner'), role: 'chrome', geometry: { kind: 'circle', cx: r(commit.x), cy: r(commit.y), r: 5 }, paint: { fill: 'none', stroke: 'var(--bg)', strokeWidth: '1.5' } }), indent: 2 })
   }

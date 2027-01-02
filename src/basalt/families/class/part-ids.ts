@@ -7,6 +7,9 @@ import { escapeClassRelationshipKeyPart } from '../../../shared/relationship-key
  * list (drawn-content-lists.ts) allocate from the same names. */
 export const classPartIds = (classIds: readonly string[], namespacePaths: readonly string[]) => generatedIds([...classIds, ...namespacePaths])
 
+/** The id of a class's box, its outline. */
+export const classBoxId = (part: ReturnType<typeof classPartIds>, id: string) => part(`class:${id}:box`)
+
 /** The id of the note at `index` in the layout's note order. */
 export const classNoteId = (part: ReturnType<typeof classPartIds>, index: number) => part(`class-note:${index}`)
 

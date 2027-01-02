@@ -63,3 +63,7 @@ export function rebaseWardleyPipelines(body: WardleyBuildResult): void {
   for (const trend of body.trends) trend.nodeId = rename(trend.nodeId)
   body.nodes = [...standalone, ...ordered]
 }
+
+/** The id of a component's or anchor's mark, its outline, as the drawing and
+ * the content list (drawn-content-lists.ts) name it. */
+export const wardleyMarkId = (id: string) => `${id}:mark`
