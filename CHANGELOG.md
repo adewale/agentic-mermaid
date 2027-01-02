@@ -1070,6 +1070,10 @@ read **Breaking changes** before upgrading.
   the mutation policy and the editing cookbook named site pages that are not
   built; they now name those documents on GitHub, and every site link in the
   package's Markdown is checked against the built site.
+- **`npm pack` refuses a checkout whose `dist` is missing or stale.** Without
+  a build it packed a 3.2 MB package with no `dist`. It now stops and asks for
+  `bun run build` when a file the package names is missing or a source the
+  build read has changed since; `npm publish` builds first, as before.
 - **`validateSerializableRenderOptions` accepts the settings rendering draws:
   module namespaces, compiled-module settings and computed settings.** Render
   options (through the sync and async entries), Style specs given to
