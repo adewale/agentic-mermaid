@@ -39,7 +39,8 @@ export interface UpstreamZenUMLRenderOptions {
   style?: StyleInput | StyleInput[]
 }
 export interface UpstreamZenUMLOptions extends UpstreamZenUMLRenderOptions {
-  /** URL of the shipped zenuml-frame.global.js, served by the consumer. */
+  /** Same-origin URL where the consumer serves the shipped frame script,
+   * exported as `agentic-mermaid/zenuml/frame`. */
   backendURL: string | URL
 }
 export interface UpstreamZenUMLRenderer {

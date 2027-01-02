@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 2 January 2027, about 13:45 UTC, by the integrator (owner's
+Updated 2 January 2027, about 16:10 UTC, by the integrator (owner's
 session). Decisions 1-120 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -110,6 +110,18 @@ the remaining lanes merge and the gates are measured again on the final head.
   diagrams identical in SVG, ASCII, typed body, written source and verify; link
   safety, call orders, layouts and Code Mode unchanged. Small generated-input
   gaps left for a follow-up are listed at the end of round 105.
+- **Merged 2 January 2027, about 16:10 UTC (`basalt/package-delivery`; review
+  round 117 and CI findings PD-1, PD-2; suite 22,631 pass, 0 fail; digest
+  unchanged; initial lazy gzip 8,106 B):** a Node bundle of any entry (esbuild,
+  webpack, Rollup; moved away from `node_modules`) draws the 657 real diagrams
+  as the installed package does (168 failed); a dependency that fails to load
+  throws `DependencyLoadError` instead of a silent fallback; pinned links name
+  main at a commit where every file exists, and site links name built pages;
+  `prepack` refuses a missing or stale build. CI machine 2: 78 bundles match on
+  2,070 outputs; provider removal gives the same output or the error; 590 links.
+  Open (low): outside the library the error is reported as RENDER_FAILED from
+  the source; the ELK solver is not a covered provider; the guard misses some
+  shipped-verbatim sources and missing chunks.
 - **Merged 2 January 2027, about 13:45 UTC (`basalt/cli-output-ascii`; review
   rounds 113-114 and CI findings CO5-1, CO5-2, CO6-1..3; suite 22,615 pass, 0
   fail; digest changes only usecase.md#14/#17/#22 arrowhead paint):** `am render

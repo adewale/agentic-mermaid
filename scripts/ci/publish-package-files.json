@@ -60,7 +60,7 @@
     "dist/mermaid-yaml-runtime.cjs",
     "dist/mermaid-yaml.js",
     "dist/mermaid-yaml.node.js",
-    "dist/optional-kernels.node.js",
+    "dist/optional-kernels.node.cjs",
     "dist/output-security-[hash].d.ts",
     "dist/paint-certification-[hash].d.ts",
     "dist/source-supervisor.js",

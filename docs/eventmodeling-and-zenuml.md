@@ -145,7 +145,11 @@ be resolved there and passed inline.
 
 The previous isolated browser renderer remains explicitly available as
 `createUpstreamZenUMLRenderer` and `renderUpstreamZenUMLSVG`, with
-`backendURL` pointing to the shipped `dist/zenuml-frame.global.js`. It retains
+`backendURL` pointing to where your site serves the shipped frame script. The
+package exports that script as `agentic-mermaid/zenuml/frame`
+(`dist/zenuml-frame.global.js`): resolve the file to serve with
+`import.meta.resolve('agentic-mermaid/zenuml/frame')`, or let your bundler
+emit it as an asset URL (Vite: `import frameURL from 'agentic-mermaid/zenuml/frame?url'`). It retains
 the upstream geometry and paint-only palette adapter; full Looks and
 checked editing belong to the built-in path. Passing `backendURL` to the built-in
 entry reports the migration rather than silently selecting the old renderer.
@@ -156,7 +160,7 @@ Historical benchmark results retain their recorded implementation and
 configuration. Built-in default-entry results, explicit upstream results and
 configured Mermaid reference results are separate measurements.
 
-See [Event Modeling composition and visual contract](https://github.com/adewale/agentic-mermaid/blob/f2b3fd0ab50af0841175681f87a0b40090b9c9f5/docs/design/families/eventmodeling.md)
+See [Event Modeling composition and visual contract](https://github.com/adewale/agentic-mermaid/blob/78dc5748747a2edad6675e96896144525a37ed7a/docs/design/families/eventmodeling.md)
 for the #409 reuse trace and Event style witnesses. Generous Event reads of
 missing or reordered Given/When/Then markers report `UNSUPPORTED_SYNTAX`;
 export writes the portable clause order. `EVENT_SOURCE_TYPE` warns when an

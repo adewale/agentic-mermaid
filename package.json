@@ -50,7 +50,8 @@
       "types": "./dist/zenuml.d.ts",
       "import": "./dist/zenuml.js",
       "default": "./dist/zenuml.js"
-    }
+    },
+    "./zenuml/frame": "./dist/zenuml-frame.global.js"
   },
   "unpkg": "./dist/browser.global.js",
   "jsdelivr": "./dist/browser.global.js",
@@ -79,7 +80,7 @@
       "node": "./dist/entities.node.js",
       "default": "./dist/entities.js"
     },
-    "#optional-kernels": "./dist/optional-kernels.node.js"
+    "#optional-kernels": "./dist/optional-kernels.node.cjs"
   },
   "bin": {
     "am": "dist/am.js",
@@ -213,6 +214,7 @@
     "website:payload:check": "bun run scripts/site/website-payload-report.ts --check",
     "website:dev": "cd website && WRANGLER_SEND_METRICS=false ../node_modules/.bin/wrangler dev --local --host 127.0.0.1 --port 9095 --ip 127.0.0.1",
     "deploy": "gh workflow run deploy-cloudflare.yml --ref main",
+    "prepack": "bun scripts/ci/prepack-guard.ts",
     "prepublishOnly": "npm run build",
     "goldens:ascii": "bun run scripts/update-ascii-goldens.ts",
     "hero": "bun run scripts/site/hero.ts",
@@ -225,7 +227,7 @@
     "flowchart-unicode-text": "bun run scripts/generate-flowchart-unicode-text.ts",
     "lint": "bun run lint:biome",
     "lint:biome": "biome lint .",
-    "lint:package": "publint --strict && attw --pack . --profile esm-only --exclude-entrypoints ./browser",
+    "lint:package": "publint --strict && attw --pack . --profile esm-only --exclude-entrypoints ./browser ./zenuml/frame",
     "eval:agent-live": "bun run eval/agent-usage/live.ts",
     "eval:agent-subagent": "bun run eval/agent-usage/capture-subagent-prompt-eval.ts",
     "eval:edit-arms": "bun run eval/edit-arms/run.ts",

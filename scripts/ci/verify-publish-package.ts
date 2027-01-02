@@ -14,7 +14,7 @@ interface ExpectedManifest { schemaVersion: 2; files: string[] }
 
 /** Metafiles of the code-splitting builds whose outputs ship in dist/:
  * Node/bundler ESM (tsup.config.ts), browser lazy and ZenUML browser ESM. */
-const BUILD_GRAPHS = ['dist/metafile-node.json', 'dist/metafile-esm.json', 'dist/metafile-zenuml.json'] as const
+export const BUILD_GRAPHS = ['dist/metafile-node.json', 'dist/metafile-esm.json', 'dist/metafile-zenuml.json'] as const
 
 const REQUIRED_PACKAGE_FILES = [
   'package.json',
