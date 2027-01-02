@@ -35,7 +35,19 @@ export type ExecutionTraceCall =
 type TraceMutationBody = Extract<ExecutionTraceCall, { verb: 'mutate' }>['body']
 type TraceNarrowFamily = Extract<ExecutionTraceCall, { verb: 'narrow' }>['family']
 
-export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxError?: (message: string) => Error, isClosed?: () => boolean, hostPolicy?: CodeModeHostPolicy, beforeSdkCall?: () => string | undefined, onTraceCall?: (call: ExecutionTraceCall) => void): typeof mermaid {
+/** An engine defect (INTERNAL_ERROR) an SDK call threw: its message and, for
+ * a drawing that does not show its layout's content, the check's findings.
+ * A runner reports one the agent's code leaves uncaught as INTERNAL_ERROR, as
+ * every other render surface does. */
+export interface EngineFault { readonly message: string; readonly findings?: readonly string[] }
+
+/** The result fields of an uncaught engine defect: INTERNAL_ERROR, with the
+ * findings of a drawing that does not show its content. */
+export function engineFaultResult(fault: EngineFault | undefined): { code?: 'INTERNAL_ERROR'; findings?: readonly string[] } {
+  return fault ? { code: 'INTERNAL_ERROR', ...(fault.findings ? { findings: fault.findings } : {}) } : {}
+}
+
+export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxError?: (message: string) => Error, isClosed?: () => boolean, hostPolicy?: CodeModeHostPolicy, beforeSdkCall?: () => string | undefined, onTraceCall?: (call: ExecutionTraceCall) => void, onEngineFault?: (wrapped: Error, fault: EngineFault) => void): typeof mermaid {
   const diagramIds = new WeakMap<object, number>()
   const trusted = new WeakSet<object>()
   const sourceResults = new WeakSet<object>()
@@ -130,6 +142,7 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
       const wrapped = sandboxError((fields?.message as string) ?? (e as Error).message)
       if (fields) {
         structuredErrorMetadata.set(wrapped, fields)
+        if (fields.code === 'INTERNAL_ERROR') onEngineFault?.(wrapped, { message: wrapped.message, ...(Array.isArray(fields.findings) ? { findings: [...fields.findings as string[]] } : {}) })
         for (const [field, value] of Object.entries(fields)) {
           Object.defineProperty(wrapped, field, {
             value: harden(value),

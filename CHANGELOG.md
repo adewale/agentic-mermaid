@@ -165,7 +165,9 @@ read **Breaking changes** before upgrading.
   and the staged Flowchart/State/Swimlane/Agentflow writer). A difference is
   an engine defect: the render throws `DrawnContentError`, every render
   surface (`am render`, `am batch`, MCP `render_svg`/`render_png`, Code Mode)
-  reports `INTERNAL_ERROR` with its `findings`, and `verifyMermaid` reports
+  reports `INTERNAL_ERROR` with its `findings` (a Code Mode `execute` whose
+  code leaves an engine defect uncaught fails with `INTERNAL_ERROR` and the
+  findings, not `EXECUTE_FAILED`), and `verifyMermaid` reports
   `INTERNAL_ERROR` with the `findings` and its `defaultRender`; `am render`
   and `am verify` exit 4. Before, a drawing with every part removed, a dropped
   edge, note, leader, member or caption, a dropped or added arrowhead, an empty path,
@@ -1066,8 +1068,9 @@ read **Breaking changes** before upgrading.
   names. 0 of the 657 real diagrams change.
 - **`am render a b` exits non-zero when an input fails.** A multi-input
   render wrote each input's result and exited 0 however many inputs failed
-  (since #959); it now exits 2 when any input fails, or 4 when every failure
-  is an engine defect. The inputs that render still render.
+  (since #959), and its answer said `"ok": true`; it now exits 2 when any
+  input fails, or 4 when every failure is an engine defect, and the answer's
+  `ok` is false. The inputs that render still render.
 
 - **GitGraph layout JSON names a branch as the SVG does.** Beside an authored
   commit named as a branch's id (`commit id:"branch:main"`), the SVG named

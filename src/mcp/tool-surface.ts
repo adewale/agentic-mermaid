@@ -265,13 +265,14 @@ export const EXECUTE_TIMEOUT_ERROR = 'execute timeoutMs must be a positive integ
  * and, when known, the failing { line, column } in the agent's own code. */
 export function executeToolPayload(result: ExecuteResult):
   | ExecuteResult
-  | { ok: false; error: { code: ExecuteErrorCode; message: string; location?: CodeModeLocation }; logs: string[] } {
+  | { ok: false; error: { code: ExecuteErrorCode; message: string; findings?: readonly string[]; location?: CodeModeLocation }; logs: string[] } {
   if (result.ok) return result
   return {
     ok: false,
     error: {
       code: result.code ?? 'EXECUTE_FAILED',
       message: result.error ?? 'sandbox returned no error message',
+      ...(result.findings ? { findings: result.findings } : {}),
       ...(result.location ? { location: { line: result.location.line, column: result.location.column } } : {}),
     },
     logs: result.logs ?? [],

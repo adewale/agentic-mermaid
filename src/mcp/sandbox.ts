@@ -6,12 +6,14 @@ import {
   agentCodeLocation,
   codeModeScreen,
   createTracingMermaid,
+  engineFaultResult,
   expressionFirstWraps,
   firstStackFrame,
   marshalCodeModeResult,
   CODE_MODE_RETURN_HINT,
   type CodeModeLocation,
   type CodeModeWrapForm,
+  type EngineFault,
 } from './facade.ts'
 import {
   DEFAULT_EXECUTE_TIMEOUT_MS,
@@ -38,8 +40,11 @@ export interface ExecuteResult {
   value?: unknown
   logs?: string[]
   error?: string
-  /** Set on a failure the runner's own time budget caused; absent means EXECUTE_FAILED. */
+  /** Set on a failure the runner's own time budget caused (EXECUTE_TIMEOUT)
+   * or on an uncaught engine defect (INTERNAL_ERROR); absent means EXECUTE_FAILED. */
   code?: ExecuteErrorCode
+  /** An uncaught DrawnContentError's findings. */
+  findings?: readonly string[]
   /** Where an uncaught error was thrown, or where unparseable code stopped,
    * in the agent's own code (1-based). Absent when no frame of the agent's
    * code is known (a thrown non-Error, a timeout). */
@@ -235,6 +240,9 @@ function runInSandbox(code: string, opts: ExecuteOptions = {}): ExecuteResult {
   // SDK function, wedging the source-checkout MCP instead of returning a tagged
   // timeout. Gate the actual SDK call rather than source spelling: ordinary
   // strings remain valid and computed access cannot bypass the budget check.
+  // Engine defects the SDK threw, by the error the agent's code received; read
+  // by identity on the host, never through the thrown value.
+  const engineFaults = new WeakMap<object, EngineFault>()
   sandbox.mermaid = createTracingMermaid(
     opts.trace ? trace : undefined,
     makeSandboxError,
@@ -249,6 +257,7 @@ function runInSandbox(code: string, opts: ExecuteOptions = {}): ExecuteResult {
         : undefined
     },
     opts.onTraceCall,
+    (wrapped, fault) => engineFaults.set(wrapped, fault),
   )
   const readLogs = (): string[] => {
     try {
@@ -305,7 +314,8 @@ function runInSandbox(code: string, opts: ExecuteOptions = {}): ExecuteResult {
     const error = errorMessage(runErr)
     if (RUN_TIMEOUT_MESSAGE.test(error)) return withTrace({ ok: false, error, ...TIMEOUT, logs: readLogs() })
     const location = started ? errorLocation(runErr, wrapped.form) : undefined
-    return withTrace({ ok: false, error, ...(location ? { location } : {}), logs: readLogs() })
+    const fault = typeof runErr === 'object' && runErr !== null ? engineFaults.get(runErr) : undefined
+    return withTrace({ ok: false, error, ...engineFaultResult(fault), ...(location ? { location } : {}), logs: readLogs() })
   }
 
   // `undefined` isn't valid JSON; promote it to null so code with no explicit

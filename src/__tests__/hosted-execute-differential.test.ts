@@ -12,11 +12,12 @@
 // Both runtimes use strict function-body semantics. Timeout wording and
 // host-owned render security still differ by execution environment.
 
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { executeInSandbox, type ExecuteResult } from '../mcp/sandbox.ts'
 import { unsupportedCodeReason } from '../mcp/facade.ts'
+import * as drawnContent from '../scene/drawn-content.ts'
 import { runUserCode, userModuleSources, formatHarnessError, MAX_LOG_ENTRIES, MAX_RESULT_BYTES, LOGS_TRUNCATED_MARKER } from '../mcp/harness-runtime.ts'
 import {
   renderMermaidASCIIWithReceipt,
@@ -467,23 +468,33 @@ async function hostedTool(code: string, timeoutMs = 5000, loader: WorkerLoaderBi
 
 describe('execute tool error envelope is one shape on stdio and hosted', () => {
   // Messages are each runner's own wording; the shape and the code are shared.
-  const cases: Array<{ label: string; code: string; expected: string; message?: string; location?: unknown; timeoutMs?: number; hostedLoader?: WorkerLoaderBinding }> = [
+  const cases: Array<{ label: string; code: string; expected: string; message?: string; findings?: string[]; location?: unknown; timeoutMs?: number; hostedLoader?: WorkerLoaderBinding }> = [
     { label: 'user throw', code: "throw new Error('boom')", expected: 'EXECUTE_FAILED', message: 'boom', location: { line: 1, column: expect.any(Number) } },
     { label: 'sync-only pre-screen', code: 'await 1', expected: 'EXECUTE_FAILED', message: 'Code Mode is synchronous; async/await, Promise jobs, finalizers, queueMicrotask, Array.fromAsync, and dynamic import are not supported' },
     { label: 'syntax error', code: 'return ) === (', expected: 'EXECUTE_FAILED', location: { line: 1, column: 8 } },
     { label: 'non-serializable result', code: 'const a = {}; a.self = a; return a', expected: 'EXECUTE_FAILED' },
     { label: 'time budget exhausted', code: 'while (true) {}', expected: 'EXECUTE_TIMEOUT', timeoutMs: 200, hostedLoader: cpuLimitLoader },
+    // An engine defect (injected below: the drawing does not show its
+    // layout's content) left uncaught is INTERNAL_ERROR with its findings, as
+    // on every other render surface.
+    {
+      label: 'uncaught engine defect', code: 'mermaid.renderMermaidSVG("flowchart LR\\n  Lost --> Uncaught")', expected: 'INTERNAL_ERROR',
+      findings: ['relation Lost -> Uncaught is not drawn'], location: { line: 1, column: expect.any(Number) },
+    },
   ]
-  for (const { label, code, expected, message, location, timeoutMs, hostedLoader } of cases) {
+  for (const { label, code, expected, message, findings, location, timeoutMs, hostedLoader } of cases) {
     test(label, async () => {
-      const channels = { stdio: await stdioTool(code, timeoutMs), hosted: await hostedTool(code, timeoutMs, hostedLoader) }
-      for (const [channel, { isError, payload }] of Object.entries(channels)) {
-        expect({ channel, isError, ok: payload.ok, logs: payload.logs }).toEqual({ channel, isError: true, ok: false, logs: [] })
-        expect({ channel, error: payload.error }).toEqual({
-          channel,
-          error: { code: expected, message: message ?? expect.any(String), ...(location ? { location } : {}) },
-        })
-      }
+      const fault = findings && spyOn(drawnContent, 'assertDrawnContent').mockImplementation(() => { throw new drawnContent.DrawnContentError(findings) })
+      try {
+        const channels = { stdio: await stdioTool(code, timeoutMs), hosted: await hostedTool(code, timeoutMs, hostedLoader) }
+        for (const [channel, { isError, payload }] of Object.entries(channels)) {
+          expect({ channel, isError, ok: payload.ok, logs: payload.logs }).toEqual({ channel, isError: true, ok: false, logs: [] })
+          expect({ channel, error: payload.error }).toEqual({
+            channel,
+            error: { code: expected, message: message ?? expect.any(String), ...(findings ? { findings } : {}), ...(location ? { location } : {}) },
+          })
+        }
+      } finally { fault?.mockRestore() }
     })
   }
 })

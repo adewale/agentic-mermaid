@@ -13,10 +13,12 @@ import {
   codeModeStatementBody,
   codeModeStatementWrap,
   createTracingMermaid,
+  engineFaultResult,
   firstStackFrame,
   marshalCodeModeResult,
   CODE_MODE_RETURN_HINT,
   type CodeModeWrapForm,
+  type EngineFault,
 } from './facade.ts'
 import type { ExecuteResult } from './sandbox.ts'
 import { HOSTED_CODE_MODE_HOST_POLICY } from '../render-host-policy.ts'
@@ -208,11 +210,15 @@ export function runUserCode(fn: unknown): HarnessResult {
     warn: (...a: unknown[]) => { append(a) },
   })
   let closed = false
+  const engineFaults = new WeakMap<object, EngineFault>()
   const mermaid = createTracingMermaid(
     undefined,
     message => new Error(String(message)),
     () => closed,
     HOSTED_CODE_MODE_HOST_POLICY,
+    undefined,
+    undefined,
+    (wrapped, fault) => engineFaults.set(wrapped, fault),
   )
   if (typeof fn !== 'function') return { ok: false, error: 'sandbox error: user module did not export a function', logs }
 
@@ -223,7 +229,8 @@ export function runUserCode(fn: unknown): HarnessResult {
     closed = true
     const error = formatHarnessError(e)
     const frame = firstStackFrame(thrownStack(e), 'user.js')
-    return frame ? { ok: false, error, logs, frame } : { ok: false, error, logs }
+    const fault = engineFaultResult(typeof e === 'object' && e !== null ? engineFaults.get(e) : undefined)
+    return frame ? { ok: false, error, ...fault, logs, frame } : { ok: false, error, ...fault, logs }
   }
   closed = true
 
