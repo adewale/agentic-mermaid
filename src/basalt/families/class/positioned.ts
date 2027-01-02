@@ -4,6 +4,7 @@
  * placement stays the owner of the geometry. The view goes to hosts while the
  * drawing reads the placement, so it shares no object a host could change. */
 import type { PositionedClassDiagram, PositionedClassNamespace, PositionedClassNode, PositionedClassNote, PositionedClassRelationship } from '../../../class/types.ts'
+import { shownClassMember } from '../../../class/parser.ts'
 import { cardPaint } from './paint.ts'
 import { boxOf, type ClassPlacement, frameTitleBlock, pointOf, routePoints } from './place.ts'
 
@@ -19,8 +20,9 @@ export function positionedClassView(placement: ClassPlacement): PositionedClassD
       label: cls.label,
       ...(cls.labelContent ? { labelContent: cls.labelContent } : {}),
       annotation: cls.annotation,
-      attributes: cls.attributes.map(member => ({ ...member })),
-      methods: cls.methods.map(member => ({ ...member })),
+      // Hosts read each member shown; the drawing keeps it marked.
+      attributes: cls.attributes.map(shownClassMember),
+      methods: cls.methods.map(shownClassMember),
       x: b.x, y: b.y, width: b.width, height: b.height,
       headerHeight: card.headerHeight, attrHeight: card.attrHeight, methodHeight: card.methodHeight,
       ...(cls.className ? { className: cls.className } : {}),

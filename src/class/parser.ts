@@ -12,7 +12,7 @@ import { parseClassLikeStyleDeclarations, parseClassLikeStyleProps } from '../sh
 import { mergeStyleProps } from '../shared/style-props.ts'
 import { locateSyntaxError, MermaidSyntaxError, syntaxError } from '../shared/syntax-error.ts'
 import { classInterfaceSide, createClassInterfaceAllocator } from './interface-occurrences.ts'
-import { classTextLabel, decodeClassText } from './text.ts'
+import { classTextLabel, showClassText } from './text.ts'
 import type { ClassDiagram, ClassMember, ClassNamespace, ClassNode, ClassRelationship, RelationshipType } from './types.ts'
 
 // ---- Shared namespace grammar ----------------------------------------------
@@ -257,8 +257,8 @@ function applyClassAnnotation(node: ClassNode, annotation: string): void {
       example: `class ${node.id} <<${annotation}>>`,
     })
   }
-  // The drawing's reading: the annotation shown once, after its codes.
-  node.annotation = projectCharacterReferenceMarkers(decodeClassText(annotation))
+  // The drawing's reading: the annotation shown once, with its codes.
+  node.annotation = showClassText(annotation)
 }
 
 /** Mermaid's class grammar is `classDiagram NEWLINE statements EOF`, so
@@ -1017,10 +1017,16 @@ export function readClassDrawingLines(lines: readonly string[]): ClassDiagram {
 /** A marked value shown, where a line break reads as a space. */
 const shown = (text: string): string => projectCharacterReferenceMarkers(text)
 
-/** A member the drawing reads: each of its text fields shown once. */
+/** A drawing member as a host reads it: each of its marked text fields read
+ * once, its entity codes and references in one pass (showClassText). The
+ * drawing keeps the marked member: memberToString pairs its generic tildes
+ * before it is read, so a tilde a code or reference spells is no bracket. */
 export function shownClassMember(member: ClassMember): ClassMember {
   const out: Record<string, unknown> = { ...member }
-  for (const [key, value] of Object.entries(out)) if (typeof value === 'string') out[key] = shown(value)
+  for (const [key, value] of Object.entries(out)) if (typeof value === 'string' && key !== 'visibility') out[key] = showClassText(value)
+  // The visibility is authored syntax at the start of the source text.
+  const { visibility, sourceText } = member
+  if (visibility && sourceText?.startsWith(visibility)) out.sourceText = visibility + showClassText(sourceText.slice(visibility.length))
   return out as unknown as ClassMember
 }
 
@@ -1029,12 +1035,26 @@ function shownRelationText(label: string, content: LabelContent | undefined): { 
   return content?.authored !== undefined ? classTextLabel(content.authored, true, true, true) : classTextLabel(label, false, false, true)
 }
 
+/** Relation text read from an unmarked line (parseClassRelationship), shown
+ * as the drawing shows it: a typed relation label holds this, as a note
+ * holds the text it shows, so its spelling does not change on writing. It
+ * keeps its display plan wherever the shown text, written as it is, would
+ * read as another (`&lt;br&gt;`, a `<br>` that shows as text). */
+export function shownAuthoredRelationText(label: string, content: LabelContent | undefined): { label: string; labelContent?: LabelContent } {
+  return content?.authored !== undefined ? classTextLabel(toCharacterReferenceMarkers(content.authored), true, true, true) : classTextLabel(toCharacterReferenceMarkers(label), false, true, true)
+}
+
 /**
  * Parse a Mermaid class diagram as the drawing reads it (readClassDrawingLines).
  * Expects the first line to be "classDiagram".
  */
 export function parseClassDiagram(lines: readonly string[]): ClassDiagram {
-  return readClassDrawingLines(lines)
+  return shownClassMembers(readClassDrawingLines(lines))
+}
+
+/** A drawing's diagram as a host reads it: each member shown (shownClassMember). */
+export function shownClassMembers<T extends ClassDiagram>(diagram: T): T {
+  return { ...diagram, classes: diagram.classes.map(node => ({ ...node, attributes: node.attributes.map(shownClassMember), methods: node.methods.map(shownClassMember) })) }
 }
 
 /** The drawing's grammar, over lines that hold each reference as a marker.
@@ -1105,9 +1125,9 @@ function readMarkedClassDiagram(lines: string[]): ClassDiagram {
     return path
   }
   const addMember = (node: ClassNode, text: string): void => {
+    // The member is held marked: memberToString shows it once.
     const member = parseClassMember(text)
     if (member) {
-      member.member = shownClassMember(member.member)
       ;(member.isMethod ? node.methods : node.attributes).push(member.member)
       if (parserObservationActive('class')) observeParserMutation('class', 'add-member', { id: node.id, method: member.isMethod, member: member.member })
     }

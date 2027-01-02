@@ -1,7 +1,7 @@
 import { writeLineBreaks } from '../multiline-utils.ts'
 import { encodeMermaidEntities, toEntityMarkers } from '../shared/mermaid-entities.ts'
-import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
-import { projectCharacterReferenceMarkers, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
+import { projectTextMarkers } from '../shared/mermaid-entity-display.ts'
+import { toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
 
 export type TimelineTextRole = 'title' | 'section' | 'period' | 'event' | 'accessibility'
 
@@ -26,7 +26,7 @@ export function normalizeTimelineBreaks(value: string): string {
 export function readTimelineText(value: string, role: TimelineTextRole): string {
   const lineBreaks = role !== 'title' && role !== 'accessibility'
   const text = lineBreaks ? normalizeTimelineBreaks(value) : value
-  return projectCharacterReferenceMarkers(projectEntityMarkers(text, { subject: 'Timeline text entity', example: '2025 : #35;' }), lineBreaks)
+  return projectTextMarkers(text, { subject: 'Timeline text entity', example: '2025 : #35;' }, lineBreaks)
 }
 
 /** A field's delimiters belong to the writer, never to its text value.

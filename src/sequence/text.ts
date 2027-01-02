@@ -1,12 +1,13 @@
 import { displayText, normalizeBrTags, writeLineBreaks } from '../multiline-utils.ts'
 import { isCharacterReference } from './family-source.ts'
 import { readOr } from '../shared/statement-reader.ts'
-import { encodeMermaidAuthoredEntities, encodeMermaidEntities, ENTITY_MARKER_RE, mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
+import { encodeMermaidAuthoredEntities, encodeMermaidEntities, mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, resolveLabelContent, writeDisplayText, type LabelContent } from '../shared/display-text.ts'
 
 const REFUSAL = { subject: 'Sequence text entity', example: 'A->>B: #35;' }
-const DISPLAY_ENTITY = new RegExp(`#\\w+;|${ENTITY_MARKER_RE.source}`, 'g')
+// Authored text shaped like a marker is text (toEntityMarkers).
+const DISPLAY_ENTITY = /#\w+;/g
 
 /** Controls are source syntax, read once before entity decoding. An encoded
  * colon or prefix therefore remains literal authored text. */
