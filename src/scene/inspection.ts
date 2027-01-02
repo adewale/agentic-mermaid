@@ -555,6 +555,9 @@ function inspectScene(scene: SceneDoc, retainText?: TextDetails, evidence?: Sket
         if (sketched) sketched.forEach((leaf, index) => record(leaf, `${key}.sketch.${index}`, parent, ancestors, conditional, groupOpacity, untransformed))
         else recorder.leaf(node, key, parent, ancestors, conditional, groupOpacity, undefined, untransformed)
       }
+      // A deferred marker twin sits outside the endpoint group, preserving
+      // the edge's root transform and ownership.
+      if (prefix === 'scene') evidence?.after?.get(index)?.forEach((leaf, i) => record(leaf, `${key}.twins.${i}`, parent, ancestors, conditional, groupOpacity, untransformed))
     })
   }
   walk(scene.parts, 'scene', IDENTITY_MATRIX, emptyAncestors)
