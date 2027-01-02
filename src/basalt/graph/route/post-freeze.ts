@@ -1,3 +1,4 @@
+import { reserveSketchClearance } from './sketch-clearance.ts'
 import { liveBoxViews } from './data.ts'
 import { rerouteObstacleGeometry, repairInwardApproachGeometry, endpointRepairMoves } from '../../../layout/passes/obstacle-routing.ts'
 import { repairMarkerTerminalGeometry, captionKeptOffMovedTurnGeometry, recertifyReroutedGeometry } from '../../../route-finishing.ts'
@@ -117,6 +118,9 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
       moved(kind) { endpointRepairMoves[kind]++ },
       publish(edge, route, source, target) { const at = owner(edge), saved = input.edges[at]!.presentation.routeCertificate; producer.setRoute(at, route); recertify(at, saved, source, target); settle(at) },
     })
+    if (state.setup.sketch) reserveSketchClearance(state, state.setup.sketch,
+      () => measureLabelGeometryConflicts(caption, input.style),
+      (at, source, target) => recertify(at, metadata(at).routeCertificate, source, target), chargeWork)
     return { ...rerouted, inwardRepairs }
   }
 }
