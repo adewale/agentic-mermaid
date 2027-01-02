@@ -7,11 +7,14 @@ import { repairRoutePostFreeze } from '../basalt/graph/route/post-freeze.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { graphLayout } from './helpers/placed-routes.ts'
 
-// The public request lays these sources out as the old pipeline did through
-// it (checked at the reference revision, eval/basalt/reference.ts); the
-// deleted bare layoutGraphSync entry measured mermaid-3739 differently, where
-// E arrived too steep and the repair paid 197 and 203.
-test('actual inward source repair retains both3739 attempts, exact local work and zero-work source controls', () => {
+// A departure that an earlier pass left off its own card (pele-110's A --> B
+// and beautiful-mermaid-64's A3 --> A, straightened towards the far card's
+// centre) is a broken end: the repair takes the first route that works and
+// pays no trial for it. mermaid-3739's links back enter Velero Controller on
+// the face that looks at them (#651), so no end wraps round it any more:
+// it and mermaid-3430 are zero-work controls.
+const MENDED: Readonly<Record<string, string>> = { 'pele-110': 'A->B', 'beautiful-mermaid-64': 'A3->A' }
+test('actual inward source repair mends real broken departures without trial work, and leaves clear sources alone', () => {
   const attempts: Array<{ name: string; changed: number; work: number }> = []
   const inward = obstacles.repairInwardApproachGeometry, endpointRepairMoves = obstacles.endpointRepairMoves
   let failure: unknown, name = '', state: RouteStorage | undefined
@@ -33,24 +36,18 @@ test('actual inward source repair retains both3739 attempts, exact local work an
       const changed = inward({ ...read, chargeWork: units => { work += units } })
       attempts.push({ name, changed, work })
       const altered = read.edges.filter((edge, at) => JSON.stringify(read.points(edge)) !== JSON.stringify(before[at]!.points)) as number[]
-      if (name === 'mermaid-3739') {
+      if (name in MENDED) {
         expect(changed).toBe(1)
-        // The attempts order their edges differently, so a refused trial stops
-        // at a different peer. A seat behind its own end is refused before
-        // its trial is paid for.
-        expect(work).toBe([465, 463][attempts.filter(row => row.name === name).length - 1]!)
+        expect(work).toBe(0)
         expect(altered).toHaveLength(1)
         const edge = altered[0]!, [source, target] = ends(edge), presentation = lanes.edges[edge]!.presentation
-        expect([presentation.source, presentation.target]).toEqual(['E', 'B'])
-        // E's arrival at the circle B reaches it from beyond its far face: a
-        // wrap, not a too-steep end.
-        expect(before[edge]!.steep).toBe(0)
-        expect(read.steep(edge, read.points(edge), source, target)).toBe(0)
+        expect(`${presentation.source}->${presentation.target}`).toBe(MENDED[name]!)
+        expect(read.invalid(edge, before[edge]!.points, source, target)).toBeGreaterThan(0)
         expect(read.invalid(edge, undefined, source, target)).toBe(0)
+        expect(read.steep(edge, read.points(edge), source, target)).toBe(0)
         expect(presentation.routeCertificate).not.toBe(before[edge]!.claim)
         expect(endpointRepairMoves.tooSteep - moves.tooSteep).toBe(0)
-        expect(endpointRepairMoves.broken - moves.broken).toBe(0)
-        expect(endpointRepairMoves.wrapped - moves.wrapped).toBe(1)
+        expect(endpointRepairMoves.broken - moves.broken).toBe(1)
       } else {
         expect(changed).toBe(0); expect(work).toBe(0); expect(altered).toEqual([])
       }
@@ -58,7 +55,7 @@ test('actual inward source repair retains both3739 attempts, exact local work an
     } catch (error) { failure ??= error; return 0 }
   }) as typeof inward)
   try {
-    for (const fixture of ['mermaid-3739', 'pele-110', 'mermaid-3430']) {
+    for (const fixture of ['mermaid-3739', 'pele-110', 'mermaid-3430', 'beautiful-mermaid-64']) {
       name = fixture
       const text = readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}.mmd`, import.meta.url), 'utf8')
       withRouteStageObserver((pass, observed) => {
@@ -71,6 +68,5 @@ test('actual inward source repair retains both3739 attempts, exact local work an
     }
   } finally { spy.mockRestore() }
   if (failure) throw failure
-  expect(attempts.filter(row => row.name === 'mermaid-3739')).toHaveLength(2)
-  expect(attempts).toHaveLength(4)
+  expect(attempts.map(row => [row.name, row.changed])).toEqual([['mermaid-3739', 0], ['pele-110', 1], ['pele-110', 1], ['mermaid-3430', 0], ['beautiful-mermaid-64', 1]])
 })

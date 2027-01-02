@@ -187,10 +187,6 @@ export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: P
     clearNodes: (points, near, except) => routeClearOfNodes(points, near, except),
     ownBorder: (points, source, target) => runsAlongOwnBorder(points, source, target),
     hook: (edge, end) => terminalHookLength(style, edge, end),
-    captionTrial(edge, route: Point[]) {
-      const trial = { ...edge, points: route, labelPosition: calculatePathMidpoint(route) }
-      return rest => measureLabelConflicts({ nodes, edges: [trial, ...rest] }, style, TRIAL_ROUTE).labelLabel
-    },
     approachTrial(edge, points) {
       const one = { ...edge, points }
       return (source, target) => invalidEndpointApproaches(one, source, target)

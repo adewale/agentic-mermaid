@@ -108,7 +108,6 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
       clearNodes: (route, near, except) => routeClearOfNodes(route, near.map(shape), except),
       ownBorder: (route, source, target) => runsAlongOwnBorder(route, source === undefined ? undefined : shape(source), target === undefined ? undefined : shape(target)),
       hook: (edge, end) => terminalHookLength(input.style, metadata(edge), end),
-      captionTrial(edge, route) { const trial = copy(edge, { points: route, labelPosition: calculatePathMidpoint(route) }); return rest => conflicts([trial, ...rest], nodes, TRIAL_ROUTE).labelLabel },
       approachTrial(edge, route) { const trial = copy(edge, { points: route }); return (source, target) => invalidEndpointApproaches({ points: points(trial) }, source === undefined ? undefined : shape(source), target === undefined ? undefined : shape(target)) },
       pill(edge) { return labelRectangle({ ...captionMetadata(edge), labelPosition: label(edge) ?? calculatePathMidpoint(points(edge)) }, input.style) },
       pairCrossings: (edge, route, other) => countEdgeCrossings([{ ...metadata(edge), points: [...route] }, { ...metadata(other), points: points(other) }]),
