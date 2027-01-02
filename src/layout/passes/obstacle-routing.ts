@@ -2,8 +2,8 @@ import type { MermaidGraph, Point, PositionedEdge, PositionedNode, PositionedGro
 import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
 import { routeBehindOwnEnd, routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { recertifyReroutedEdge, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
-import { layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
-import { seatCaption } from '../label-seat.ts'
+import { calculatePathMidpoint, layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
+import { labelHaloPadding, seatCaption } from '../label-seat.ts'
 import { resolveRenderStyle } from '../../styles.ts'
 import { routeBreaksHeader } from '../../graph-group-header.ts'
 import { doglegBetween, hookedElbow, routeClearOfNodes, segmentClearOfNodes, segmentClearOfGeometryNodes } from './shared.ts'
@@ -878,6 +878,18 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
       || read.ownBorder(route, source, target) || read.invalid(edge, route, source, target) || seatFaults(edge, route, source, target)
       || !read.clearNodes(route, local.nodesNear(route), new Set([read.id(source), read.id(target)])) || !routeClearsTitleBandsGeometry(route, read)) continue
     if (alternate) {
+      // The first caption seat is the route's midpoint. A shortcut that
+      // cannot carry the pill between its bends can push a wide caption
+      // beyond the drawing, increasing the canvas despite a shorter path.
+      if (read.edge(edge).label) {
+        const pill = read.pill(edge)
+        if (!pill) continue
+        const cross = along === 'x' ? 'y' : 'x'
+        const centre = calculatePathMidpoint(route)[cross]
+        const room = Math.min(Math.abs(centre - from[cross]), Math.abs(centre - end[cross]))
+        const half = (cross === 'x' ? pill.width : pill.height) / 2
+        if (half + labelHaloPadding(read.edge(edge), read.style) + (read.style.edgeBendRadius ?? 0) > room) continue
+      }
       const others = new Set([read.id(source), read.id(target)])
       const obstacles = { nodes, id: read.id, box: read.shape }
       if (route.some((b, i) => i && !segmentClearOfGeometryNodes(route[i - 1]!, b, obstacles, others, ROUTE_BORDER_CLEARANCE, chargeWork))) continue
