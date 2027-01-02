@@ -1072,17 +1072,23 @@ describe('route contracts — MFA/login regression (issue #25 acceptance criteri
   // ports, but there is room for the return between its left edge and the
   // steepest allowed approach to the circle. A line grazing the database
   // would lose the crossings while still reading as a link to that card.
+  // At other spacings the two returns compete. Moving the one from
+  // User must not leave Ke2's arrow crossing the path to ServerDB.
   it.each([
-    { look: 'default', style: undefined },
-    { look: 'Status Dashboard', style: 'status-dashboard' },
-  ])('mermaid-rs-renderer#29 keeps the labelled return to Forseti clear of the database in $look', ({ style }) => {
+    { look: 'default', options: { layerSpacing: 20 } },
+    { look: 'compact Status Dashboard', options: { style: 'status-dashboard', layerSpacing: 20 } },
+    { look: 'Status Dashboard', options: { style: 'status-dashboard' } },
+    { look: 'Accessible High Contrast', options: { style: 'accessible-high-contrast', nodeSpacing: 24, layerSpacing: 40 } },
+    { look: 'Chalkboard', options: { style: 'chalkboard', layerSpacing: 20 } },
+  ])('mermaid-rs-renderer#29 keeps the labelled returns to Forseti and Baldr clear in $look', ({ options }) => {
     const source = fixtureSource('mermaid-rs-renderer-29.mmd')
     const graph = parseMermaid(source)
-    const options = { layerSpacing: 20, style }
     const layout = layoutGraphSync(graph, options)
     const back = layout.edges.findIndex(edge => edge.source === 'User' && edge.target === 'Forseti')
+    const response = layout.edges.findIndex(edge => edge.source === 'Ke2' && edge.target === 'Baldr')
     expect(back).toBeGreaterThanOrEqual(0)
-    expect(countEdgeCrossings(layout.edges, new Set([back]))).toBe(0)
+    expect(response).toBeGreaterThanOrEqual(0)
+    expect(countEdgeCrossings(layout.edges, new Set([back, response]))).toBe(0)
     expect(countEdgeCrossings(layout.edges)).toBeLessThanOrEqual(1)
     expect(measureRouteReadability(layout)).toMatchObject({ borderRuns: 0, routeContacts: 0, terminalShafts: 0 })
     expect(layout.certification?.status).toBe('passed')
