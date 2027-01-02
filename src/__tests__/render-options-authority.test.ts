@@ -169,7 +169,9 @@ describe('shared RenderOptions authority', () => {
       if (key === 'length' && lengthReads++ === 0) return 0
       return Reflect.get(target, key, receiver)
     } })
-    expect(() => renderContractDigest(changingLength)).toThrow('at most 4096 items')
+    // Admission reads the length once and copies what it saw.
+    expect(renderContractDigest(changingLength)).toBe(renderContractDigest([]))
+    expect(lengthReads).toBe(1)
 
     const nodes = Array.from({ length: 25 }, (_, index) => Array(index === 24 ? 3974 : 4000).fill(null))
     expect(renderContractDigest(nodes)).toMatch(/^fnv1a64:/)
@@ -240,8 +242,10 @@ describe('shared RenderOptions authority', () => {
     expect(digest).toBe(renderContractDigest([marker]))
   })
 
-  test.each(['array', 'object'] as const)('digest capture freezes each %s before a branding hook can change it', shape => {
-    const original = Object.getOwnPropertyDescriptor(WeakSet.prototype, 'add')!
+  // Admission records each kept copy in a WeakMap; a host that replaced
+  // WeakMap.prototype.set sees only a frozen copy.
+  test.each(['array', 'object'] as const)('digest capture freezes each %s before a recording hook can change it', shape => {
+    const original = Object.getOwnPropertyDescriptor(WeakMap.prototype, 'set')!
     const marker = 123456
     const source = () => shape === 'array' ? [marker] : { proofMarker: marker }
     let observed = 0
@@ -250,22 +254,22 @@ describe('shared RenderOptions authority', () => {
     let deferred: (() => string) | undefined
     let failure: unknown
     try {
-      Object.defineProperty(WeakSet.prototype, 'add', { ...original,
-        value(this: WeakSet<object>, value: object) {
+      Object.defineProperty(WeakMap.prototype, 'set', { ...original,
+        value(this: WeakMap<object, unknown>, value: object, recorded: unknown) {
           const key = Array.isArray(value) ? '0' : 'proofMarker'
           if (Reflect.get(value, key) === marker) {
             observed++
             if (!Object.isFrozen(value)) mutable++
             Reflect.set(value, key, Number.POSITIVE_INFINITY)
           }
-          return Reflect.apply(original.value, this, [value])
+          return Reflect.apply(original.value, this, [value, recorded])
         },
       })
       try {
         digest = renderContractDigest(source())
         deferred = deferredRenderContractDigest(source())
       } catch (error) { failure = error }
-    } finally { Object.defineProperty(WeakSet.prototype, 'add', original) }
+    } finally { Object.defineProperty(WeakMap.prototype, 'set', original) }
     expect(failure).toBeUndefined()
     expect(observed).toBe(2)
     expect(mutable).toBe(0)
@@ -275,21 +279,16 @@ describe('shared RenderOptions authority', () => {
     expect(deferred!()).toBe(expected)
   })
 
-  test.each(['proxy', 'getter'] as const)('bounds array copying when a %s grows after the length preflight', kind => {
+  test.each(['proxy', 'getter'] as const)('copies the array length read once when a %s grows the array', kind => {
     const maximum = 100_000
-    let lastAllowedReads = 0
+    let lengthReads = 0
     let overflowReads = 0
     let source: unknown[]
     if (kind === 'proxy') {
-      let lengthReads = 0
       source = new Proxy([], {
         get(target, key, receiver) {
           if (key === 'length') return lengthReads++ === 0 ? 0 : maximum + 1
-          if (typeof key === 'string' && /^\d+$/.test(key)) {
-            if (Number(key) === maximum - 1) lastAllowedReads++
-            if (Number(key) === maximum) { overflowReads++; throw new Error('overflow slot was read') }
-            return null
-          }
+          if (typeof key === 'string' && /^\d+$/.test(key)) { overflowReads++; throw new Error('overflow slot was read') }
           return Reflect.get(target, key, receiver)
         },
         getOwnPropertyDescriptor(target, key) {
@@ -302,13 +301,12 @@ describe('shared RenderOptions authority', () => {
       Object.defineProperty(source, '0', { get() {
         source.length = maximum + 1
         source.fill(null, 1, maximum)
-        Object.defineProperty(source, maximum - 1, { get() { lastAllowedReads++; return null } })
         Object.defineProperty(source, maximum, { get() { overflowReads++; throw new Error('overflow slot was read') } })
         return null
       } })
     }
-    expect(() => renderContractDigest(source)).toThrow('100000-entry limit at $')
-    expect(lastAllowedReads).toBe(1)
+    expect(renderContractDigest(source)).toBe(renderContractDigest(kind === 'proxy' ? [] : [null]))
+    if (kind === 'proxy') expect(lengthReads).toBe(1)
     expect(overflowReads).toBe(0)
   })
 
@@ -323,7 +321,7 @@ describe('shared RenderOptions authority', () => {
     const digest = renderedSvgDigest(svg)
     expect(digest).toMatch(/^fnv1a64:[0-9a-f]{16}$/)
     expect(renderedSvgDigest(svg.replace('--></svg>', 'y--></svg>'))).not.toBe(digest)
-    expect(() => renderContractDigest(svg)).toThrow('2000000-character aggregate limit')
+    expect(() => renderContractDigest(svg)).toThrow('exceeds the aggregate 2000000-character text limit')
   })
 
   test('graphical digests retain primitive-string and final SVG byte admission', () => {
