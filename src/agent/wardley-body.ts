@@ -9,7 +9,6 @@ import { mermaidNumber } from '../shared/mermaid-number.ts'
 import { sameSourceMeaning } from './source-mutation.ts'
 import { grammarAccessibilityText } from './accessibility-envelope.ts'
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
-import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { rebaseWardleyPipelines, wardleyLabels, wardleyPipelineGroups, wardleyPipelineIds, wardleyReference } from '../wardley/identity.ts'
 import type { FamilyOperations } from './families.ts'
 import { err, ok, type LayoutWarning, type MutationError, type Result } from './types.ts'
@@ -175,8 +174,7 @@ export const WARDLEY_SOURCE_HOOKS: FamilyOperations = {
   parse: ctx => {
     try {
       const body = parseWardleyBody(ctx.source.authoredFamilyBody ?? ctx.source.familyBody)
-      const accessibility = readAuthoredGrammarAccessibility(ctx.meta.accessibility)
-      Object.assign(body, accessibilityFields(accessibility)); ctx.meta.accessibility = accessibility
+      Object.assign(body, accessibilityFields(ctx.meta.accessibility))
       if (body.title === undefined && typeof ctx.source.frontmatter.title === 'string') body.title = ctx.source.frontmatter.title
       if (!sameSourceMeaning(parseWardleyBody(renderWardley(body)), body)) throw new Error('Wardley source has no complete typed spelling')
       return ok(body)

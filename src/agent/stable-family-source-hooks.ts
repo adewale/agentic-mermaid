@@ -10,7 +10,6 @@ import { parseKanbanDiagram } from '../kanban/parser.ts'
 import { sourceLineStarts, sourceSpan } from '../family-detection.ts'
 import { readOr } from '../shared/statement-reader.ts'
 import { cleanupMermaidSource } from '../shared/mermaid-cleanup.ts'
-import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
 import { maskAccessibilityDirectivesForSourceMap } from '../family-detection.ts'
 import { type ParserObservation, withParserObservation } from '../shared/parser-observation.ts'
@@ -446,11 +445,7 @@ function sourceAdapter<K extends StableBody['kind']>(
       bodyAccessibility: ownBodyAccessibility(kind, kind === 'block' || kind === 'ishikawa' ? 'grammar' : 'statement'),
       parse: ctx => {
         const body = parseSource ? parseSource(ctx.source.familyBody, ctx.source, ctx.meta.accessibility) : parse(headerLines(ctx.source.familyBody), ctx.meta.accessibility)
-        if (body && ownsAccessibility) {
-          const logical = readAuthoredGrammarAccessibility(ctx.meta.accessibility)
-          ctx.meta.accessibility = logical
-          Object.assign(body, accessibilityFields(logical))
-        }
+        if (body && ownsAccessibility) Object.assign(body, accessibilityFields(ctx.meta.accessibility))
         return ok(body ?? { kind: 'opaque', family: kind, source: ctx.opaqueSource })
       },
       serialize: body => {

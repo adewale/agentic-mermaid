@@ -1,3 +1,4 @@
+import { readGrammarFieldText } from '../shared/grammar-text.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { assertC4DiagramWork } from '../shared/family-work-limits.ts'
 import { observeParserMutation, observeParserStatement, observeParserToken, parserObservationActive } from '../shared/parser-observation.ts'
@@ -510,14 +511,16 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
       observeC4Statement(statement, 'accessibility')
       if (parents.length) diagnostic(body, statement.id, 'c4_nested_header_directive', 'Metadata inside a boundary is read as global. Pinned Mermaid requires it at document scope; the writer moves it after the header')
       if (!accessibility.title && accessibility.form !== 'grammar' && accessibility.value === '') diagnostic(body, statement.id, 'c4_empty_accessibility_description', 'An empty accessibility description block is a reader extension; the writer preserves its value in an Agentic Mermaid metadata comment')
-      if (accessibility.title) body.accessibilityTitle = accessibility.value
-      else body.accessibilityDescription = accessibility.value
-      if (parserObservationActive('c4')) observeParserMutation('c4', accessibility.title ? 'set-accessibility-title' : 'set-accessibility-description', accessibility.value)
-      statement.kind = 'accessibility'; statement.entityId = accessibility.title ? 'title' : 'description'; statement.signature = accessibility.value; continue
+      // Accessibility text is held read, as every family holds it.
+      const value = readGrammarFieldText(accessibility.value)
+      if (accessibility.title) body.accessibilityTitle = value
+      else body.accessibilityDescription = value
+      if (parserObservationActive('c4')) observeParserMutation('c4', accessibility.title ? 'set-accessibility-title' : 'set-accessibility-description', value)
+      statement.kind = 'accessibility'; statement.entityId = accessibility.title ? 'title' : 'description'; statement.signature = value; continue
     }
     if (/^accDescription\s+/i.test(text)) {
       observeC4Statement(statement, 'accessibility')
-      body.accessibilityDescription = text.replace(/^accDescription\s+/i, '')
+      body.accessibilityDescription = readGrammarFieldText(text.replace(/^accDescription\s+/i, ''))
       if (parserObservationActive('c4')) observeParserMutation('c4', 'set-accessibility-description', body.accessibilityDescription)
       statement.kind = 'accessibility'; statement.entityId = 'description'; statement.signature = body.accessibilityDescription; continue
     }

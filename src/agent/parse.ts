@@ -10,7 +10,7 @@ import { authoredSyntaxLocation } from '../shared/parser-source.ts'
 // ============================================================================
 
 import { withAccessibilityColonsIn } from '../shared/accessibility-colon.ts'
-import { MermaidFrontmatterError, normalizeMermaidSource, preservedMermaidFamilySource, stripMermaidInitDirectives } from '../mermaid-source.ts'
+import { MermaidFrontmatterError, normalizeMermaidSource, preservedMermaidFamilySource, readSourceAccessibility, stripMermaidInitDirectives } from '../mermaid-source.ts'
 import { INIT_DIRECTIVE_REGEX, MERMAID_DIRECTIVE_REGEX, splitHeaderStatement } from '../mermaid-source-wrapper.ts'
 import { stripStateComment } from '../state/comment.ts'
 import { stripMindmapComment } from '../mindmap/parser.ts'
@@ -253,7 +253,7 @@ function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   // exact prefix is empty. Keeping the empty string distinguishes “parsed
   // source with no wrapper” from synthesized payloads, which omit
   // wrapperSource and therefore request canonical wrapper synthesis.
-  const meta = extractMeta(authoredEnvelope)
+  const meta = extractMeta(authoredEnvelope, capturedFamily?.id)
   // Indentation-sensitive families keep executable public source after copying
   // or transport without private model custody. The source-map builder uses
   // this exact published body.
@@ -581,11 +581,14 @@ function markDroppedComments(diagram: ValidDiagram, authoredSource: string, stat
 
 function extractMeta(
   normalized: ReturnType<typeof normalizeMermaidSource>,
+  family: string | undefined,
 ): ValidDiagramMeta {
   return {
     initDirectives: normalized.initDirectives as ValidDiagramMeta['initDirectives'],
     comments: normalized.comments,
-    accessibility: normalized.accessibility,
+    // Admission reads the accessibility text once, as the drawing reads it:
+    // every family holds the text read, and its writer spells it back.
+    accessibility: readSourceAccessibility(normalized.accessibility, family),
     wrapperSource: normalized.wrapperSource ?? '',
     ...(Object.keys(normalized.frontmatter).length > 0
       ? { frontmatter: normalized.frontmatter as ValidDiagramMeta['frontmatter'] }

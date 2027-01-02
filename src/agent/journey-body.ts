@@ -26,7 +26,7 @@ import { ok, err, DEFAULT_LABEL_CHAR_CAP } from './types.ts'
 import { indexedIdAllocator, labelOverflowCollector, resolveInsertIndex, setOptionalField } from './body-utils.ts'
 import { readOr } from '../shared/statement-reader.ts'
 import { encodeMermaidEntities, toEntityMarkers } from '../shared/mermaid-entities.ts'
-import { readAuthoredGrammarAccessibility, writeGrammarAccessibilityText } from '../shared/grammar-text.ts'
+import { writeGrammarAccessibilityText } from '../shared/grammar-text.ts'
 import { prepareDisplayText, resolveLabelContent, writeDisplayText, type LabelContent } from '../shared/display-text.ts'
 import {
   walkJourneyLines, normalizeJourneyText, normalizeJourneyActor,
@@ -61,7 +61,6 @@ function serializeJourneyLabel(value: string, content?: LabelContent): string {
  * opaque fallback can carry its reason.
  */
 export function parseJourneyBody(lines: string[], accessibility: import('./types.ts').Accessibility = {}): JourneyBodyParse {
-  accessibility = readAuthoredGrammarAccessibility(accessibility)
   const body: JourneyBody = {
     kind: 'journey',
     sections: [],

@@ -1,4 +1,3 @@
-import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
 import { withBodyTitleMeta } from './body-title-meta.ts'
 import { ownBodyAccessibility } from './accessibility-envelope.ts'
@@ -18,19 +17,9 @@ export const EVENTMODELING_SOURCE_HOOKS: Omit<FamilyOperations, 'mutate'> = {
   parse: ctx => {
     try {
       const body = parseEventModeling(ctx.source.familyBody)
-      const accessibility = readAuthoredGrammarAccessibility(ctx.meta.accessibility)
-      Object.assign(body, accessibilityFields(accessibility))
-      ctx.meta.accessibility = accessibility
+      Object.assign(body, accessibilityFields(ctx.meta.accessibility))
       if (body.title === undefined && typeof ctx.source.frontmatter.title === 'string') body.title = ctx.source.frontmatter.title
       if (eventNonportableIdentifiers(body).length) return ok({ kind: 'opaque', family: 'eventmodeling', source: ctx.opaqueSource })
-      // The envelope consumed grammar accessibility comments in their
-      // transport spelling; the body and meta carry the decoded text, as
-      // they do for every other family that owns accessibility.
-      if (body.accessibilityTitle === undefined && body.accessibilityDescription === undefined) {
-        const logical = readAuthoredGrammarAccessibility(ctx.meta.accessibility)
-        ctx.meta.accessibility = logical
-        Object.assign(body, accessibilityFields(logical))
-      }
       return ok(body)
     } catch {
       return ok({ kind: 'opaque', family: 'eventmodeling', source: ctx.opaqueSource })

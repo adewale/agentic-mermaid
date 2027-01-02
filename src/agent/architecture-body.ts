@@ -18,6 +18,7 @@
 // Other source falls back losslessly to an opaque body.
 // ============================================================================
 
+import { readGrammarFieldText } from '../shared/grammar-text.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import { serializeAlignDirective } from '../architecture/align.ts'
 import type {
@@ -27,7 +28,7 @@ import type {
 } from './types.ts'
 import { ok, err } from './types.ts'
 import { labelOverflowCollector, setOptionalField } from './body-utils.ts'
-import { appendAccessibilityLines } from './accessibility-envelope.ts'
+import { appendReadAccessibilityLines } from './accessibility-envelope.ts'
 import { resolveArchitectureIcon } from '../architecture/icons.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import {
@@ -74,8 +75,9 @@ export function parseArchitectureBody(
     if (statement.kind === 'invalid') return null
     if (statement.kind === 'blank' || statement.kind === 'comment') continue
     if (statement.kind === 'accessibility') {
-      if (statement.directive.title) accessibilityTitle = statement.directive.value
-      else accessibilityDescription = statement.directive.value
+      // Held read, as admission holds the envelope's (ValidDiagramMeta.accessibility).
+      if (statement.directive.title) accessibilityTitle = readGrammarFieldText(statement.directive.value)
+      else accessibilityDescription = readGrammarFieldText(statement.directive.value)
       continue
     }
     if (statement.kind === 'title') {
@@ -203,7 +205,7 @@ function renderArrow(edge: ArchitectureEdge): string {
 export function renderArchitecture(body: ArchitectureBody): string {
   const lines: string[] = ['architecture-beta']
   if (body.title !== undefined) lines.push(`  title ${body.title}`)
-  appendAccessibilityLines(lines, body)
+  appendReadAccessibilityLines(lines, body)
   for (const g of body.groups) lines.push(renderNode('group', g.id, g.label, g.icon, g.parentId))
   for (const s of body.services) lines.push(renderNode('service', s.id, s.label, s.icon, s.parentId, s.iconText))
   for (const j of body.junctions) {

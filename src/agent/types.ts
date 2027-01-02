@@ -936,6 +936,9 @@ export interface ValidDiagramMeta {
   frontmatter?: MermaidFrontmatterMap
   initDirectives: InitDirective[]
   comments: SourceComment[]
+  /** The accessibility text as the drawing's <title> and <desc> show it,
+   * read once at admission in every family (each reference and entity code
+   * read); the writer spells it back so it reads as this text. */
   accessibility: Accessibility
   /**
    * The leading source wrapper (frontmatter block, `%%{init}%%` directives,

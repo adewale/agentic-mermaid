@@ -798,6 +798,17 @@ read **Breaking changes** before upgrading.
   two-spellings refusal. A namespace name shows its references read (it
   drew the marker), and a class or namespace name shows a `<b>` a reference
   spells as text, where it drew it as markup.
+  Accessibility text is read once, at admission, in every family: the typed
+  `meta.accessibility` holds the text the SVG `<title>` and `<desc>` show
+  (`accTitle: R&amp;D` is `R&D`), facts state it as held, and each writer
+  spells it so it reads back the same. Before, most families held the
+  authored spelling and facts wrote and re-read it. A literal `%%{` in
+  accessibility text is text, written `&#37;%{`: a Flowchart, State, Class,
+  Sequence, ER, Gantt, Git Graph, Pie, Quadrant, XY Chart, Radar, Packet,
+  Architecture or Requirement diagram holding one kept its source only. A C4
+  diagram still does, as its writer keeps an unchanged statement as written.
+  Verify reports the authored form (`accessibility_directive_text`) whether
+  or not the body is typed.
   A declared State name shows its references read, as one named in a
   transition does: `state A&amp;B`, a bare `A&amp;B` and the written form
   of `note right of &#65;` drew `A&amp;B` and `&#65;`. An entity code is one

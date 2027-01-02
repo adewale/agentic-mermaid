@@ -163,13 +163,17 @@ test.each([
 })
 
 describe('#7254/#7255 SVG accessibility', () => {
-  test('literal directive openers in accessibility stay source-only and cannot escape through an edit', () => {
+  test('a literal directive opener in accessibility is text, written as a reference, and cannot escape through an edit', () => {
     const source = 'pie\naccDescr {\nReview %%{prose\n}\n"Share": 2'
     const parsed = parseMermaid(source)
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
-    expect(parsed.value.body.kind).toBe('opaque')
-    expect(serializeMermaid(parsed.value)).toBe(source + '\n')
-    expect(verifyMermaid(parsed.value).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'accessibility_directive_text' }))
+    expect(parsed.value.body.kind).toBe('pie')
+    expect(parsed.value.meta.accessibility).toEqual({ descr: 'Review %%{prose' })
+    const written = serializeMermaid(parsed.value)
+    expect(written).not.toContain('%%{')
+    const reread = parseMermaid(written)
+    expect(reread.ok && reread.value.meta.accessibility).toEqual({ descr: 'Review %%{prose' })
+    expect(verifyMermaid(source).warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'accessibility_directive_text' }))
     const editable = parseMermaid('pie\n"Share": 2')
     if (!editable.ok) throw new Error(JSON.stringify(editable.error))
     const edited = mutate(editable.value, { kind: 'set_accessibility_description', description: 'Review %%{prose' })

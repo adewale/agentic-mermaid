@@ -7,7 +7,7 @@ import { writeControlReferences } from '../shared/character-references.ts'
 import { hierarchyChildren, hierarchyDescendants, validateHierarchy } from '../shared/hierarchy-model.ts'
 import { treeviewRows } from '../treeview/hierarchy.ts'
 import { TREEVIEW_BOX_CHARACTERS } from '../treeview/box-characters.ts'
-import { parseTreeviewDiagram, readTreeviewAccessibility } from '../treeview/parser.ts'
+import { parseTreeviewDiagram } from '../treeview/parser.ts'
 import type { TreeviewBody, TreeviewMutationOp } from '../treeview/types.ts'
 import { accessibilityDescriptionText, accessibilityTitleText, appendAccessibilityLines } from './accessibility-envelope.ts'
 import { labelOverflowCollector } from './body-utils.ts'
@@ -145,9 +145,7 @@ export const TREEVIEW_SOURCE_HOOKS: FamilyOperations = {
   parse: ctx => {
     try {
       const body = parseTreeviewDiagram(ctx.source.authoredFamilyBody ?? ctx.source.familyBody)
-      const accessibility = readTreeviewAccessibility(ctx.meta.accessibility)
-      ctx.meta.accessibility = accessibility
-      Object.assign(body, accessibilityFields(accessibility))
+      Object.assign(body, accessibilityFields(ctx.meta.accessibility))
       if (body.title === undefined && typeof ctx.source.frontmatter.title === 'string') body.title = ctx.source.frontmatter.title
       return ok(body)
     } catch {

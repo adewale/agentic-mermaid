@@ -14,7 +14,7 @@ import type { Accessibility, LayoutWarning, MutationError, Result, SourceMap, Ve
 import { err, ok } from './types.ts'
 import { labelOverflowCollector } from './body-utils.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
-import { appendAccessibilityLines } from './accessibility-envelope.ts'
+import { appendReadAccessibilityLines } from './accessibility-envelope.ts'
 
 export { emptyC4Body }
 
@@ -199,7 +199,7 @@ function renderC4Unchecked(body: C4Body, portable = false): string {
       const value = statement.entityId === 'title' ? body.accessibilityTitle : body.accessibilityDescription
       if (value === undefined) continue
       const metadata: string[] = []
-      appendAccessibilityLines(metadata, statement.entityId === 'title' ? { accessibilityTitle: value } : { accessibilityDescription: value })
+      appendReadAccessibilityLines(metadata, statement.entityId === 'title' ? { accessibilityTitle: value } : { accessibilityDescription: value })
       current = metadata.join('\n').trimStart()
       signature = value
     } else if (statement.kind === 'boundary-close') {

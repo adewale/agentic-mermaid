@@ -14,7 +14,6 @@ import { LocatedParserError } from '../shared/syntax-error.ts'
 import { ZENUML_SOURCE_HOOKS } from './zenuml-body.ts'
 import { withBodyTitleMeta } from './body-title-meta.ts'
 import { EVENTMODELING_SOURCE_HOOKS } from './eventmodeling-body.ts'
-import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { parseMermaid as parseFlowchartGraph } from '../parser.ts'
 import { graphLabels } from './graph-labels.ts'
 import { C4AmbiguousArgumentError, parseC4Diagram } from '../c4/parser.ts'
@@ -1326,7 +1325,6 @@ export const MINDMAP_SOURCE_HOOKS = {
   extractLabels: extractLabelsGeneric,
   parse: ({ source, opaqueSource, meta }) => {
     try {
-      meta.accessibility = readAuthoredGrammarAccessibility(meta.accessibility)
       // The opaque source starts at the header, after the wrapper's lines.
       const body = parseMindmapBody(source.familyBody, opaqueSource)
       return ok(mindmapSerializationProblem(body, opaqueSource) ? { kind: 'opaque', family: 'mindmap', source: opaqueSource } : body)
@@ -1446,12 +1444,8 @@ export const SANKEY_SOURCE_HOOKS = {
   buildSourceMap: buildChartSourceMap,
   .../* @__PURE__ */ structuredFamilyHooks('sankey', {
     headerOk: h => /^sankey(?:-beta)?\s*$/i.test(h),
-    parseBody: (lines, accessibility) => {
-      // This family's metadata lives only in the universal envelope.
-      const logical = readAuthoredGrammarAccessibility(accessibility)
-      Object.assign(accessibility, logical)
-      return parseSankeyBody(lines)
-    },
+    // This family's metadata lives only in the universal envelope.
+    parseBody: lines => parseSankeyBody(lines),
     serialize: renderSankey,
   }),
 } satisfies Omit<FamilyOperations, 'mutate'>

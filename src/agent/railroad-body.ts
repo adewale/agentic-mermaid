@@ -1,7 +1,6 @@
 import { ownExistingBodyTitle } from './body-title-meta.ts'
 import { ownBodyAccessibility } from './accessibility-envelope.ts'
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
-import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { mapObservedSource } from './source-map-spans.ts'
 import { railroadRuleId, walkRailroadOwners } from '../railroad/identity.ts'
@@ -64,11 +63,7 @@ export const RAILROAD_SOURCE_HOOKS = {
   parse: ctx => {
     const result = parseRailroadBody(ctx.source.familyBody, ctx.opaqueSource)
     if (result.ok && result.value.kind === 'railroad') {
-      if (ctx.meta.accessibility.title !== undefined || ctx.meta.accessibility.descr !== undefined) {
-        const accessibility = readAuthoredGrammarAccessibility(ctx.meta.accessibility)
-        Object.assign(result.value, accessibilityFields(accessibility))
-        ctx.meta.accessibility = accessibility
-      }
+      if (ctx.meta.accessibility.title !== undefined || ctx.meta.accessibility.descr !== undefined) Object.assign(result.value, accessibilityFields(ctx.meta.accessibility))
       if (result.value.title === undefined && typeof ctx.source.frontmatter.title === 'string') result.value.title = ctx.source.frontmatter.title
     }
     return result

@@ -31,7 +31,7 @@ import type {
 } from './types.ts'
 import { ok, err } from './types.ts'
 import { indexedIdAllocator, labelOverflowCollector, setOptionalField } from './body-utils.ts'
-import { appendAccessibilityLines } from './accessibility-envelope.ts'
+import { appendReadAccessibilityLines } from './accessibility-envelope.ts'
 import { parsePieChart } from '../pie/parser.ts'
 import { mermaidNumber as formatNumber } from '../shared/mermaid-number.ts'
 
@@ -95,7 +95,7 @@ export function parsePieBody(lines: string[], header: { showData: boolean; title
 export function renderPie(body: PieBody): string {
   const header = body.showData ? 'pie showData' : 'pie'
   const lines: string[] = [header]
-  appendAccessibilityLines(lines, body)
+  appendReadAccessibilityLines(lines, body)
   if (body.title !== undefined) lines.push(`  title ${encodeMultilineText(body.title)}`)
   for (const s of body.slices) {
     lines.push(`  "${encodeLabel(s.label)}" : ${formatNumber(s.value)}`)

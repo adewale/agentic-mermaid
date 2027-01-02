@@ -1,7 +1,7 @@
 import { unknownOpMessage } from './mutation-ops.ts'
 import { parsePacketDiagram } from '../packet/parser.ts'
 import type { PacketBody, PacketMutationOp } from '../packet/types.ts'
-import { appendAccessibilityLines } from './accessibility-envelope.ts'
+import { appendReadAccessibilityLines } from './accessibility-envelope.ts'
 import { labelOverflowCollector } from './body-utils.ts'
 import type { LayoutWarning, MutationError, Result, VerifyOptions } from './types.ts'
 import { err, ok } from './types.ts'
@@ -15,7 +15,7 @@ export function parsePacketBody(lines: readonly string[] | string): PacketBody |
 }
 export function renderPacket(body: PacketBody): string {
   const lines = ['packet']
-  appendAccessibilityLines(lines, body)
+  appendReadAccessibilityLines(lines, body)
   if (body.title !== undefined) lines.push(`title ${body.title.replace(/\r?\n/g, '<br/>')}`)
   for (const field of body.fields) lines.push(`${field.start}${field.end === field.start ? '' : `-${field.end}`}: ${packetString(field.label)}`)
   return lines.join('\n') + '\n'

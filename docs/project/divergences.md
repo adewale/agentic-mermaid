@@ -44,10 +44,11 @@ next message would be read as metadata. Placement keywords cannot become typed
 message endpoints. State class assignments to non-word targets remain
 source-only, with a warning and atomic refusal of typed class edits.
 
-An init-directive opener inside ordinary accessibility text remains source-only
-and warns: its current authored-text representation cannot add a protective
-escape without changing the reloaded field. Comment-backed accessibility keeps
-its existing JSON transport. Invalid or unusually delimited YAML wrappers can
+An init-directive opener inside ordinary accessibility text is text, and
+verify warns: the typed field holds the text read once, and the writer spells
+the opener `&#37;%{`, which reads back to the same field (C4, whose writer
+keeps an unchanged statement as written, keeps that source). Comment-backed
+accessibility keeps its existing JSON transport. Invalid or unusually delimited YAML wrappers can
 remain verbatim on default export; canonical wrapper mode repairs those whose
 metadata and configuration can be represented. Source-preserving output is not
 a promise of external Mermaid acceptance.

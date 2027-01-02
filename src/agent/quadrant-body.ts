@@ -44,7 +44,7 @@ import type {
 } from './types.ts'
 import { ok, err } from './types.ts'
 import { labelOverflowCollector, setOptionalField } from './body-utils.ts'
-import { appendAccessibilityLines } from './accessibility-envelope.ts'
+import { appendReadAccessibilityLines } from './accessibility-envelope.ts'
 import { isValidPointClassName, renderPointStyleEntries } from '../quadrant/point-style.ts'
 import { parseQuadrantChart, QuadrantCoordinateError, quadrantPointIds, quadrantStatementEnds, quadrantTextSource, quadrantTextWritable } from '../quadrant/parser.ts'
 import { statementText } from '../shared/trailing-comment.ts'
@@ -171,7 +171,7 @@ export function renderQuadrant(body: QuadrantBody): string {
   const problem = quadrantWriteProblems(body)[0]
   if (problem) throw new Error(problem.message)
   const lines: string[] = ['quadrantChart']
-  appendAccessibilityLines(lines, body)
+  appendReadAccessibilityLines(lines, body)
   if (body.title !== undefined) lines.push(`  title ${encodeMultilineText(body.title)}`)
   if (body.xAxis) lines.push(renderAxis('x-axis', body.xAxis))
   if (body.yAxis) lines.push(renderAxis('y-axis', body.yAxis))

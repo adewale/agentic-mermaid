@@ -1320,9 +1320,10 @@ describe('written source reads back to the same body', () => {
   // A transition label is read once, and its sidecar keeps the spelling as
   // written; the drawing reads a label the same whether or not another line
   // needs the decoded reading.
-  // Facts state the accessibility text the drawing's <title> and <desc>
-  // show: each reference and entity code read once. A fact writes a line
-  // break as `\n` and a backslash as `\\`, so a text `\n` is told apart.
+  // Admission reads accessibility text once, as the drawing's <title> and
+  // <desc> show it: the typed meta holds that text in every family, facts
+  // state it, and the writer spells it back. A fact writes a line break as
+  // `\n` and a backslash as `\\`, so a text `\n` is told apart.
   it.each([
     ['flowchart LR\n  accTitle: a#35;b &amp; c&#92;n\n  accDescr: d&#10;e\n  A', 'a#b & c\\n', 'd\ne'],
     ['stateDiagram-v2\n  accTitle: q x#59;y caf&eacute;\n  A', 'q x;y café', undefined],
@@ -1333,10 +1334,16 @@ describe('written source reads back to the same body', () => {
       'kanban\n  T\n  a[x]', 'treemap-beta\n  T\n  "a": 1', 'sankey-beta\n  T\n  a,b,1', 'block-beta\n  T\n  a',
       'ishikawa-beta\n  T\n  P\n    c', 'treeView-beta\n  T\n  a', 'mindmap\n  T\n  root', 'timeline\n  T\n  2020 : x',
       'journey\n  T\n  section s\n    t: 5: Me', 'architecture-beta\n  T\n  service a(server)[A]', 'radar-beta\n  T\n  axis a, b, c\n  curve c{1,2,3}',
+      'classDiagram\n  T\n  class A', 'sequenceDiagram\n  T\n  A->>B: x', 'erDiagram\n  T\n  A ||--o{ B : r', 'gantt\n  T\n  section s\n    t :a, 2024-01-01, 1d',
+      'gitGraph\n  T\n  commit', 'quadrantChart\n  T\n  A: [0.3, 0.4]', 'xychart-beta\n  T\n  bar [1]', 'requirementDiagram\n  T\n  requirement r {\n  id: 1\n  }',
+      'C4Context\n  T\n  Person(a, "A")', 'packet-beta\n  T\n  0-7: "a"',
     ].map(form => [form.replace('T', 'accTitle: x&#35;59;y caf&eacute; q#59;r\n  accDescr: d&amp;e'), 'x#59;y café q;r', 'd&e'] as const),
-  ] as const)('facts read accessibility text as drawn: %s', (source, title, descr) => {
+  ] as const)('accessibility text is held as drawn: %s', (source, title, descr) => {
     const parsed = parseMermaid(source)
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(parsed.value.meta.accessibility).toEqual({ title, ...(descr === undefined ? {} : { descr }) })
+    const reread = parseMermaid(serializeMermaid(parsed.value))
+    expect(reread.ok && reread.value.meta.accessibility).toEqual(parsed.value.meta.accessibility)
     const fact = (text: string) => text.replace(/\\/g, '\\\\').replace(/\n/g, '\\n')
     const facts = describeMermaidFacts(parsed.value)
     expect(facts).toContain(`accessibility title ${fact(title)}`)

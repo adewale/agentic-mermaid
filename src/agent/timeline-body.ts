@@ -24,7 +24,7 @@ import { indexedIdAllocator, resolveInsertIndex, setOptionalField } from './body
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { sourceLineStarts } from '../shared/source-spans.ts'
 import { applySourceEdits, sameSourceMeaning, type SourceEdit } from './source-mutation.ts'
-import { readAuthoredGrammarAccessibility, writeGrammarAccessibilityText } from '../shared/grammar-text.ts'
+import { writeGrammarAccessibilityText } from '../shared/grammar-text.ts'
 
 // ---- Parser -----------------------------------------------------------------
 
@@ -48,7 +48,7 @@ function normalizeTimelineText(value: string): string {
  * and keyword contexts without removing the author's typed structure. */
 export function parseTimelineBody(lines: string[], accessibility: Accessibility = {}, source?: string): TimelineBody | null {
   try {
-    const diagram = parseTimelineDiagram(['timeline', ...lines], readAuthoredGrammarAccessibility(accessibility))
+    const diagram = parseTimelineDiagram(['timeline', ...lines], accessibility)
     return { kind: 'timeline', ...diagram, ...(source !== undefined ? { source } : {}) }
   } catch {
     return null

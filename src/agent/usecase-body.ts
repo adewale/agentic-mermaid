@@ -3,7 +3,6 @@ import { ownBodyAccessibility } from './accessibility-envelope.ts'
 export { USECASE_OP_KINDS, USECASE_OP_SCHEMAS } from '../usecase/ops.ts'
 
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
-import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { parseUsecase } from '../usecase/grammar/parser.ts'
 import type { UsecaseModel } from '../usecase/grammar/types.ts'
 import { authoredParserPositions } from '../shared/parser-source.ts'
@@ -159,9 +158,7 @@ export const USECASE_SOURCE_HOOKS: FamilyOperations = {
       let map: SourceMap | undefined
       const body = parseUsecaseDiagram(ctx.source.authoredFamilyBody ?? ctx.source.familyBody, model => { map = usecaseSourceMap(model, ctx.canonicalSource) })
       serializeUsecase(body, false)
-      const accessibility = readAuthoredGrammarAccessibility(ctx.meta.accessibility)
-      Object.assign(body, accessibilityFields(accessibility))
-      ctx.meta.accessibility = accessibility
+      Object.assign(body, accessibilityFields(ctx.meta.accessibility))
       if (typeof ctx.source.frontmatter.title === 'string') body.title = ctx.source.frontmatter.title
       if (map) parsedMaps.set(body, { source: ctx.canonicalSource, map })
       return ok(body)

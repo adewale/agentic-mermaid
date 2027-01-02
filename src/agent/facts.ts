@@ -26,12 +26,9 @@ import { displayText } from '../multiline-utils.ts'
 import { resolveLabelContent, type LabelContent } from '../shared/display-text.ts'
 import type { ArchitectureBody, ClassBody, ErBody, GanttBody, GitGraphBody, JourneyBody, MindmapBody, PieBody, QuadrantBody, SequenceBody, SequenceMessage, SequenceMessageArrow, StateBody, TimelineBody, XyChartBody } from './types.ts'
 import { err, ok, type ParsedDiagram, type ParseError, type Result } from './types.ts'
-import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { projectPieTitleDisplay } from '../pie/parser.ts'
 import { readArchitectureText } from '../architecture/parser.ts'
 import { sanitizeTextControls } from '../shared/text-controls.ts'
-import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { serializeMermaid } from './serialize.ts'
 
 export type MermaidFact = string
 
@@ -67,7 +64,8 @@ export interface CheckMermaidResult {
 export function describeMermaidFacts(d: ParsedDiagram): string[] {
   const out: string[] = []
   add(out, `family ${d.kind}`)
-  const accessibility = drawnAccessibility(d)
+  // The text admission read, as the drawing shows it (readSourceAccessibility).
+  const accessibility = d.meta.accessibility
   if (accessibility.title) add(out, `accessibility title ${clean(accessibility.title)}`)
   if (accessibility.descr) add(out, `accessibility descr ${clean(accessibility.descr)}`)
 
@@ -784,21 +782,6 @@ function clean(value: unknown): string {
 function json(value: unknown): string {
   return (JSON.stringify(value) ?? '').replace(/[\u007f-\u009f\u2028\u2029]/g, character =>
     `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`)
-}
-
-/** The accessibility text the drawing shows (its <title> and <desc>): the
- * written source's, read as the drawing reads it, each reference once. The
- * meta holds the authored spelling in some families and the text read in
- * others, so it is not read again here. */
-function drawnAccessibility(d: ParsedDiagram): { title?: string; descr?: string } {
-  if (d.meta.accessibility.title === undefined && d.meta.accessibility.descr === undefined) return {}
-  let written: string
-  try {
-    written = serializeMermaid(d)
-  } catch {
-    return readAuthoredGrammarAccessibility(d.meta.accessibility)
-  }
-  return normalizeMermaidSource(written, {}, 'render').accessibility
 }
 
 function dequote(value: string): string {

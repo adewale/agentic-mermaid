@@ -34,7 +34,7 @@ import type {
 } from './types.ts'
 import { ok, err } from './types.ts'
 import { indexedIdAllocator, labelOverflowCollector, setOptionalField } from './body-utils.ts'
-import { appendAccessibilityLines, statementAccessibilityConflicts } from './accessibility-envelope.ts'
+import { appendReadAccessibilityLines, statementAccessibilityConflicts } from './accessibility-envelope.ts'
 import { parseXYChart, renderXYChartText, xychartTextRejections } from '../xychart/parser.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { barBaselineValue } from '../xychart/axis-utils.ts'
@@ -123,7 +123,7 @@ export function renderXyChart(body: XyChartBody): string {
       ? 'xychart-beta vertical'
       : 'xychart-beta'
   const lines: string[] = [header]
-  appendAccessibilityLines(lines, body)
+  appendReadAccessibilityLines(lines, body)
   if (body.title !== undefined) lines.push(`  title ${renderXYChartText(body.title, 'free')}`)
   if (body.xAxis) lines.push(renderAxis('x-axis', body.xAxis))
   if (body.yAxis) lines.push(renderAxis('y-axis', body.yAxis))

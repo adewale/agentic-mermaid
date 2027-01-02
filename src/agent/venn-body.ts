@@ -5,7 +5,7 @@ import { mermaidNumber } from '../shared/mermaid-number.ts'
 import { sameSourceMeaning } from './source-mutation.ts'
 import type { VennBody, VennMutationOp } from '../venn/types.ts'
 import { parseVennDiagram, validateVenn, vennRegionId, vennRegionIdentities, vennStatementEnds } from '../venn/parser.ts'
-import { writeGrammarText, readGrammarText, readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
+import { writeGrammarText, readGrammarText } from '../shared/grammar-text.ts'
 import { appendGrammarAccessibilityLines, accessibilityFields } from '../shared/accessibility-directives.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { mapObservedSource } from './source-map-spans.ts'
@@ -143,9 +143,7 @@ export const VENN_SOURCE_HOOKS: FamilyOperations = {
   parse: ctx => {
     try {
       const body = parseVennDiagram(ctx.source.authoredFamilyBody ?? ctx.source.familyBody)
-      const accessibility = readAuthoredGrammarAccessibility(ctx.meta.accessibility)
-      Object.assign(body, accessibilityFields(accessibility))
-      ctx.meta.accessibility = accessibility
+      Object.assign(body, accessibilityFields(ctx.meta.accessibility))
       if (body.title === undefined && typeof ctx.source.frontmatter.title === 'string') body.title = ctx.source.frontmatter.title
       if (!sameSourceMeaning(parseVennDiagram(renderVenn(body)), body)) throw Error('Venn source has no complete typed spelling')
       return ok(body)

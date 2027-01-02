@@ -693,6 +693,16 @@ export function normalizeMermaidSource(
   return normalizeSource(text, baseConfig, view, cleanup, family)
 }
 
+/** Accessibility values as written, read once, as the drawing shows them
+ * (its <title> and <desc>) and as a parsed diagram holds them
+ * (ValidDiagramMeta.accessibility): each reference is content, never the
+ * end of its directive, and none is read again as an entity code
+ * (readGrammarFieldText). TreeView's writer spells box-drawing characters
+ * as entity codes. */
+export function readSourceAccessibility(value: { title?: string; descr?: string }, family?: string): { title?: string; descr?: string } {
+  return readAuthoredGrammarAccessibility(value, family === 'treeview' ? TREEVIEW_BOX_CHARACTERS : '')
+}
+
 /** The lines of `text` the family's accessibility directives take, as
  * offsets: every view reads their values as written (readAuthoredGrammarAccessibility). */
 function accessibilityDirectiveRanges(text: string, family: FamilyDescriptor): Array<{ start: number; end: number }> {
@@ -784,7 +794,7 @@ function normalizeSource(
   // again as an entity code (readGrammarFieldText). TreeView's writer
   // spells box-drawing characters as entity codes.
   const accessibility = view === 'render'
-    ? readAuthoredGrammarAccessibility(authored?.accessibility ?? envelope.accessibility, family?.id === 'treeview' ? TREEVIEW_BOX_CHARACTERS : '')
+    ? readSourceAccessibility(authored?.accessibility ?? envelope.accessibility, family?.id)
     : envelope.accessibility
 
   return {

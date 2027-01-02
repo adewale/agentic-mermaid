@@ -2,6 +2,7 @@ import { appendGrammarAccessibilityLines, parseAccessibilityDirective, scanAcces
 import type { Accessibility, DiagramBody, FamilyParsedBody, ValidDiagramMeta } from './types.ts'
 import type { FamilyOperations } from './family-registry.ts'
 import { familyDirectiveEnds } from '../shared/accessibility-colon.ts'
+import { readAuthoredGrammarAccessibility, writeAccessibilityText } from '../shared/grammar-text.ts'
 import { getInstalledFamilyDescriptor, installedFamilyStatementEnds } from '../shared/family-router.ts'
 
 export class AccessibilityTextError extends Error {}
@@ -13,7 +14,7 @@ export function accessibilitySerializationProblem(source: string, family?: Pick<
   if (!source.includes('%%{')) return undefined
   const lines = source.split(/\r?\n/)
   const value = scanAccessibilityDirectives(lines, familyDirectiveEnds(family, lines)).accessibility
-  return [value.title, value.descr].some(text => text?.includes('%%{')) ? 'Accessibility text contains an init-directive opener. Source is preserved for our parser; remove the literal opener before typed editing or portable export.' : undefined
+  return [value.title, value.descr].some(text => text?.includes('%%{')) ? 'Accessibility text contains a literal init-directive opener, which pinned Mermaid\'s preprocessing can read as a directive. It is read here as text; a portable source spells it `&#37;%{`.' : undefined
 }
 
 /** JSON-comment fields have no physical-line grammar restriction. */
@@ -63,7 +64,16 @@ export function normalizeBodyAccessibility<T extends DiagramBody>(body: T, retai
       }
 }
 
-/** Serialize universal Mermaid accessibility metadata for structured bodies. */
+/** Accessibility text as held, the text read (ValidDiagramMeta.accessibility),
+ * written as directive lines that read back as it (writeAccessibilityText). */
+export function appendReadAccessibilityLines(lines: string[], value: { accessibilityTitle?: string; accessibilityDescription?: string }): void {
+  appendAccessibilityLines(lines, {
+    ...(value.accessibilityTitle !== undefined ? { accessibilityTitle: value.accessibilityTitle.trim() ? writeAccessibilityText(value.accessibilityTitle) : value.accessibilityTitle } : {}),
+    ...(value.accessibilityDescription !== undefined ? { accessibilityDescription: value.accessibilityDescription.trim() ? writeAccessibilityText(value.accessibilityDescription, 'block') : value.accessibilityDescription } : {}),
+  })
+}
+
+/** Serialize accessibility directives already spelled for their lines. */
 export function appendAccessibilityLines(lines: string[], value: { accessibilityTitle?: string; accessibilityDescription?: string }): void {
   if (value.accessibilityTitle !== undefined) lines.push(`  accTitle: ${accessibilityTitleText(value.accessibilityTitle)}`)
   if (value.accessibilityDescription === undefined) return
@@ -105,7 +115,7 @@ export function ensureAccessibilityLines(source: string, accessibility: Accessib
     } else index = statementEndAt(ends, index, physical.length)
   }
   const missing: string[] = []
-  const append = usesGrammarFields ? appendGrammarAccessibilityLines : appendAccessibilityLines
+  const append = usesGrammarFields ? appendGrammarAccessibilityLines : appendReadAccessibilityLines
   if (accessibility.title !== undefined && !present.has('title')) {
     append(missing, { accessibilityTitle: accessibility.title })
   }
@@ -135,7 +145,9 @@ export function statementAccessibilityConflicts(read: Accessibility, held: Acces
  * family read after a statement on its line. When the envelope holds another
  * value for that directive, Mermaid keeps whichever is written last, which
  * neither reader can tell: false, and the caller keeps the source. */
-export function adoptStatementAccessibility(meta: { accessibility: Accessibility }, read: Accessibility): boolean {
+export function adoptStatementAccessibility(meta: { accessibility: Accessibility }, authored: Accessibility): boolean {
+  // The envelope holds the text read (ValidDiagramMeta.accessibility).
+  const read = readAuthoredGrammarAccessibility(authored)
   const held = meta.accessibility
   if (statementAccessibilityConflicts(read, held).length > 0) return false
   if ((read.title !== undefined && held.title === undefined) || (read.descr !== undefined && held.descr === undefined)) {

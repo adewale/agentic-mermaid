@@ -615,7 +615,11 @@ function treemapNumericExtensionWarnings(d: ValidDiagram): LayoutWarning[] {
 }
 
 function cleanupWarningsForDiagram(d: ParsedDiagram, authored?: string): LayoutWarning[] {
-  const accessibilityProblem = d.body.kind === 'opaque' ? accessibilitySerializationProblem(d.body.source, getFamily(d.kind)) : undefined
+  // A literal `%%{` in accessibility text is read as text and written as
+  // `&#37;%{`; pinned Mermaid's preprocessing can read it as a directive
+  // opener instead, so the authored form is reported.
+  const accessibilitySource = d.body.kind === 'opaque' ? d.body.source : authored
+  const accessibilityProblem = accessibilitySource === undefined ? undefined : accessibilitySerializationProblem(accessibilitySource, getFamily(d.kind))
   const wrapper = d.meta.wrapperSource ?? ''
   const frontmatter = matchMermaidFrontmatter(wrapper)
   const wrapperWarnings: LayoutWarning[] = frontmatter && frontmatter.yaml === '' ? [{

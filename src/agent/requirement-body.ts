@@ -6,7 +6,7 @@ import { RequirementType, Relationships, RiskLevel, VerifyType } from '../requir
 import type { RequirementBody, RequirementMutationOp, Requirement, RequirementElement } from '../requirement/types.ts'
 import type { Accessibility, LayoutWarning, MutationError, Result, VerifyOptions } from './types.ts'
 import { err, ok } from './types.ts'
-import { appendAccessibilityLines } from './accessibility-envelope.ts'
+import { appendReadAccessibilityLines } from './accessibility-envelope.ts'
 import { labelOverflowCollector } from './body-utils.ts'
 import { parseMutableStyleProps, parseStyleProps } from '../shared/style-props.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
@@ -52,7 +52,7 @@ export function renderRequirement(body: RequirementBody): string {
   const problem = requirementStyleProblem(body)
   if (problem) throw new Error(problem)
   const lines = ['requirementDiagram', `  direction ${body.direction}`]
-  appendAccessibilityLines(lines, body)
+  appendReadAccessibilityLines(lines, body)
   for (const def of body.classDefs) if (def.styles.length) lines.push(`  classDef ${def.id} ${def.styles.join(',')}`)
   const decorate = (node: Requirement | RequirementElement): void => {
     const classes = node.classes.filter(c => c !== 'default')

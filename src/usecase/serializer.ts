@@ -1,7 +1,7 @@
 import { appendAccessibilityLines } from '../agent/accessibility-envelope.ts'
 import { sameSourceMeaning } from '../agent/source-mutation.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
-import { writeGrammarText } from '../shared/grammar-text.ts'
+import { writeGrammarAccessibilityText, writeGrammarText } from '../shared/grammar-text.ts'
 import { Arrow } from './grammar/types.ts'
 import { parseUsecaseDiagram } from './parser.ts'
 import type { UsecaseBody, UsecaseNode } from './types.ts'
@@ -44,8 +44,8 @@ function orderedJson(value: unknown, order: ReadonlyMap<string, string[]>, point
 export function serializeUsecase(body: UsecaseBody, includeTitleWrapper = true): string {
   const lines = ['usecase-beta', `direction ${body.direction}`]
   appendAccessibilityLines(lines, {
-    ...(body.accessibilityTitle === undefined ? {} : { accessibilityTitle: writeGrammarText(body.accessibilityTitle, ':;,%{}') }),
-    ...(body.accessibilityDescription === undefined ? {} : { accessibilityDescription: writeGrammarText(body.accessibilityDescription, ':;,%{}') }),
+    ...(body.accessibilityTitle === undefined ? {} : { accessibilityTitle: writeGrammarAccessibilityText(body.accessibilityTitle) }),
+    ...(body.accessibilityDescription === undefined ? {} : { accessibilityDescription: writeGrammarAccessibilityText(body.accessibilityDescription, undefined, 'block') }),
   })
   const boundaryLine = (boundary: UsecaseBody['boundaries'][number]) => `systemBoundary ${id(boundary.id)}[${quoted(boundary.label, boundary.labelType)}]${metadata(boundary.type !== 'rect' ? [`type: ${boundary.type}`] : [])}${classes(boundary.classes)}`
   // Declare boundary order independently of node order. Reopening a boundary

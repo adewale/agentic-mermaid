@@ -1,4 +1,3 @@
-import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
 import { withBodyTitleMeta } from './body-title-meta.ts'
 import { ownBodyAccessibility } from './accessibility-envelope.ts'
@@ -20,9 +19,7 @@ export const ZENUML_SOURCE_HOOKS: Omit<FamilyOperations, 'mutate'> = {
   parse: ctx => {
     try {
       const body = parseZenUML(preservedMermaidFamilyText(ctx.source))
-      const accessibility = readAuthoredGrammarAccessibility(ctx.meta.accessibility)
-      Object.assign(body, accessibilityFields(accessibility))
-      ctx.meta.accessibility = accessibility
+      Object.assign(body, accessibilityFields(ctx.meta.accessibility))
       if (body.unsupportedSource !== undefined) return ok({ kind: 'opaque', family: 'zenuml', source: ctx.opaqueSource })
       if (body.title === undefined && typeof ctx.source.frontmatter.title === 'string') body.title = ctx.source.frontmatter.title
       return ok(body)

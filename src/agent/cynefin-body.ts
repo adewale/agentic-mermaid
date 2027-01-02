@@ -8,7 +8,6 @@ import { CYNEFIN_DOMAINS, type CynefinBody, type CynefinMutationOp, type DomainN
 import { sameSourceMeaning } from './source-mutation.ts'
 import { grammarAccessibilityText } from './accessibility-envelope.ts'
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
-import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import type { FamilyOperations } from './families.ts'
 import { err, ok, type LayoutWarning, type MutationError, type Result } from './types.ts'
 export { CYNEFIN_OP_SCHEMAS, CYNEFIN_OP_KINDS } from '../cynefin/ops.ts'
@@ -81,8 +80,8 @@ export const CYNEFIN_SOURCE_HOOKS: FamilyOperations = {
   bodyAccessibility: ownBodyAccessibility('cynefin'),
   parse: ctx => {
     try {
-      const body = parseCynefinBody(ctx.source.authoredFamilyBody ?? ctx.source.familyBody), accessibility = readAuthoredGrammarAccessibility(ctx.meta.accessibility)
-      Object.assign(body, accessibilityFields(accessibility)); ctx.meta.accessibility = accessibility
+      const body = parseCynefinBody(ctx.source.authoredFamilyBody ?? ctx.source.familyBody)
+      Object.assign(body, accessibilityFields(ctx.meta.accessibility))
       if (body.title === undefined && typeof ctx.source.frontmatter.title === 'string') body.title = ctx.source.frontmatter.title
       if (!sameSourceMeaning(parseCynefinBody(renderCynefin(body)), body)) throw new Error('Cynefin source has no complete typed spelling')
       return ok(body)

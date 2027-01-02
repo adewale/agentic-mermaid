@@ -1,6 +1,7 @@
 import { characterReferenceAt, referenceText, writeControlReferences } from '../shared/character-references.ts'
 import { LocatedParserError } from '../shared/syntax-error.ts'
 import { scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
+import { writeAccessibilityText } from '../shared/grammar-text.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
 import { observeParserMutation, observeParserStatement, parserObservationActive } from '../shared/parser-observation.ts'
 import { joinQuotedTextLines, type QuotedTextRule, quotedTextEnds, stripTrailingComment } from '../shared/trailing-comment.ts'
@@ -349,10 +350,11 @@ function reachableFrom(head: string, target: string, commits: Map<string, GitGra
 export function serializeGitGraph(diagram: GitGraphDiagram): string {
   const header = diagram.direction === 'LR' ? 'gitGraph' : `gitGraph ${diagram.direction}:`
   const lines = [header]
-  if (diagram.accessibilityTitle) lines.push(`  accTitle: ${diagram.accessibilityTitle}`)
+  // Accessibility text is held read; it is written as it reads back.
+  if (diagram.accessibilityTitle) lines.push(`  accTitle: ${writeAccessibilityText(diagram.accessibilityTitle)}`)
   if (diagram.accessibilityDescription?.includes('\n')) {
-    lines.push('  accDescr {', ...diagram.accessibilityDescription.split('\n').map(line => `    ${line}`), '  }')
-  } else if (diagram.accessibilityDescription) lines.push(`  accDescr: ${diagram.accessibilityDescription}`)
+    lines.push('  accDescr {', ...writeAccessibilityText(diagram.accessibilityDescription, 'block').split('\n').map(line => `    ${line}`), '  }')
+  } else if (diagram.accessibilityDescription) lines.push(`  accDescr: ${writeAccessibilityText(diagram.accessibilityDescription)}`)
   const commits = new Map(diagram.commits.map(commit => [commit.id, commit]))
   for (const statement of diagram.statements) {
     if (statement.kind === 'branch') lines.push(`  branch ${quoteToken(statement.name)}${statement.order !== undefined ? ` order: ${statement.order}` : ''}`)

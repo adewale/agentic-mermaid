@@ -19,7 +19,9 @@ import { writeBlockText } from '../block/text-codec.ts'
  * the keyword there (`block;`) as statements. */
 export function parseBlockBody(lines: string[], accessibility: Accessibility = {}): BlockBody | null {
   const scanned = scanAccessibilityDirectives(lines)
-  accessibility = readAuthoredGrammarAccessibility({ ...scanned.accessibility, ...accessibility })
+  // `accessibility` is held read (ValidDiagramMeta.accessibility); a
+  // directive these lines hold is read here.
+  accessibility = { ...readAuthoredGrammarAccessibility(scanned.accessibility), ...accessibility }
   try {
     const body = parseBlockDiagram(scanned.familyLines)
     // Validate structural syntax before comment retention invokes the writer.
