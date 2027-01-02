@@ -49,9 +49,16 @@ The npm package ships the root `docs/*.md` guides, not the repository's design
 notes, research, tests or review images. Link relatively to resources that ship
 together. For repository-only evidence, use a commit-pinned GitHub link; use a
 raw image URL when the guide embeds the image. Keep runnable code examples
-unchanged. The installed-tarball test discovers every shipped maintained
-Markdown document and checks its rendered local links and images, including
-reference-style links, rather than maintaining a list of guide entry points.
+unchanged. The installed-tarball test discovers every shipped Markdown
+document, the CHANGELOG and the copied Mermaid syntax references included, and
+checks its rendered local links and images, including reference-style links,
+rather than maintaining a list of guide entry points. The syntax references
+keep upstream's text; `scripts/docs/pin-upstream-syntax-links.ts` pins their
+links to files that do not ship, finding them with the Markdown parser the
+installed-tarball test uses and refusing a result that renders differently
+apart from link destinations. The sync workflow applies it before comparing
+them with the pinned upstream commit; `--check-targets` fetches every target
+it wrote, a one-off check for a sync rather than a suite test.
 
 ## Registry lists
 

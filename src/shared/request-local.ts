@@ -19,9 +19,31 @@ export class RequestLocalMap<K, V> {
   set(key: K, value: V): void { if (depth > 0) this.entries.set(key, value) }
 }
 
+// A packaged provider that fails to load (dependency-load-error.ts) is a
+// broken install or bundle, not a fact about the diagram, yet a family parser
+// that falls back on any error would read it as one. The failure is recorded
+// for the request, and the outermost request throws it whatever it returned.
+let dependencyFailure: Error | undefined
+
+/** Record a packaged provider's load failure for the current request. */
+export function recordDependencyLoadFailure(error: Error): void {
+  if (depth > 0) dependencyFailure ??= error
+}
+
 export function withRequestLocalCaches<T>(run: () => T): T {
-  depth++
-  try { return run() } finally { if (--depth === 0) for (const map of maps) map.clear() }
+  if (depth++ === 0) dependencyFailure = undefined
+  try {
+    const result = run()
+    if (depth === 1 && dependencyFailure) throw dependencyFailure
+    return result
+  } catch (error) {
+    throw depth === 1 && dependencyFailure ? dependencyFailure : error
+  } finally {
+    if (--depth === 0) {
+      dependencyFailure = undefined
+      for (const map of maps) map.clear()
+    }
+  }
 }
 
 // A module-level request scope (an ask, an observer, a budget, a depth) is
@@ -63,9 +85,10 @@ export function captureRequestScopes(): () => void {
 }
 
 scopes.push(() => {
-  const held = depth
+  const held = depth, failure = dependencyFailure
   return () => {
     depth = held
+    dependencyFailure = failure
     if (depth === 0) for (const map of maps) map.clear()
   }
 })

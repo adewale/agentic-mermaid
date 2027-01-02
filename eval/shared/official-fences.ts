@@ -24,7 +24,9 @@ export interface OfficialOccurrence extends OfficialFence {
 }
 
 /** Full external inventory, including duplicates and the mixed examples page.
- * Hash only the fetched upstream documents, not our generated manifest. */
+ * Each page's sha256 is of the shipped copy: the upstream page at the pinned
+ * commit with its links pinned by `upstream.transform`, which leaves every
+ * fence untouched. Our generated manifest is not hashed. */
 export function officialCorpusInventory() {
   const policy = JSON.parse(readFileSync(join(ROOT, 'docs/project/upstream-mermaid-policy.json'), 'utf8')) as {
     pin: { version: string; commit: string }
@@ -47,7 +49,7 @@ export function officialCorpusInventory() {
     return { file, family, sha256: createHash('sha256').update(bytes).digest('hex'), occurrences: occurrences.length - start, distinct: distinct.length, releaseGate: families.has(file) }
   })
   return {
-    upstream: { repository: 'mermaid-js/mermaid', ...policy.pin },
+    upstream: { repository: 'mermaid-js/mermaid', ...policy.pin, transform: 'scripts/docs/pin-upstream-syntax-links.ts' },
     occurrenceCount: occurrences.length,
     distinctCount: new Set(occurrences.map(input => input.source.trim())).size,
     releaseInputCount: pages.filter(page => page.releaseGate).reduce((n, page) => n + page.distinct, 0),

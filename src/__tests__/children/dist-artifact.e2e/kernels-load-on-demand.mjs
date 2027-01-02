@@ -2,7 +2,7 @@
 // Plain Node, against the built agent-core entry. argv: its path.
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
-const loaded = () => { const files = Object.keys(require.cache); return [files.some(path => path.endsWith('/elk-solver.cjs')), files.some(path => path.endsWith('/inter-metrics-kernel.cjs')), files.some(path => path.endsWith('/layout-optimization.cjs')), files.some(path => path.includes('/node_modules/yaml/')), files.some(path => path.includes('/node_modules/d3-sankey/')), files.some(path => path.includes('/node_modules/entities/'))] }
+const loaded = () => { const files = Object.keys(require.cache); return [files.some(path => path.endsWith('/elk-solver.cjs')), files.some(path => path.endsWith('/inter-metrics-kernel.cjs')), files.some(path => path.endsWith('/layout-optimization.cjs')), files.some(path => path.endsWith('/mermaid-yaml-runtime.cjs')), files.some(path => path.includes('/node_modules/d3-sankey/')), files.some(path => path.includes('/node_modules/entities/'))] }
 /** @type {typeof import('../../../agent/core.ts')} */
 const { renderMermaidSVG } = await import(String(process.argv[2]))
 const states = [loaded()]
