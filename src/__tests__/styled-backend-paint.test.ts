@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 
 import { renderAsync } from '@resvg/resvg-js'
+import { sketchEvidenceRendererOf } from '../scene/sketch-evidence.ts'
+import { inspectSketchedScenePaintGeometry } from '../scene/inspection.ts'
+import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import * as marks from '../scene/marks.ts'
 import type { StyleBackend } from '../scene/backend.ts'
 import { PAINT_MARGIN } from '../scene/paint-margin.ts'
@@ -525,8 +528,9 @@ describe('lines hidden behind markers', () => {
 // crisp: a sketched line must not cross its own head. Measured as drawn, on an
 // edge whose line (blue) and head (red) colours differ: where the head alone,
 // placed on the connector's route, fully covers a pixel, the drawn pixel is the
-// head's red. The tip meets the target's outline, which is rightly painted over
-// it, so a band (the outline's sketch wobble) around the target is left out.
+// head's red. A crisp endpoint can paint its border over the tip. A sketched
+// outline can wobble far enough inward to hide a large part of the head, so
+// check the entire marker, including the contact, in the sketched looks.
 describe('arrowheads over their own line', () => {
   const SCALE = 4, WOBBLE = 3
   const source = 'flowchart LR\n  a --> b'
@@ -544,7 +548,9 @@ describe('arrowheads over their own line', () => {
     const head = svg.match(new RegExp(`<marker id="${marker}"[\\s\\S]*?</marker>`))![0].match(/\sfill="(#[0-9a-f]{6})"/)![1]!
     const ink = [1, 3, 5].map(at => parseInt(head.slice(at, at + 2), 16))
     const alone = route.replace(/\s(?:stroke-opacity|marker-(?:start|mid|end))="[^"]*"/g, '').replace(/\s*\/>$/, ` stroke-opacity="0" marker-end="url(#${marker})" />`)
-    const probe = `${svg.slice(0, svg.indexOf('</defs>') + '</defs>'.length)}${alone}<rect x="${band.x}" y="${band.y}" width="${band.width}" height="${band.height}" fill="#fff" /></svg>`
+    const isSketch = knownStyleDescriptors().some(d => d.kind === 'look' && d.inputName === look && inferBackend(d.spec) !== 'default')
+    const mask = isSketch ? '' : `<rect x="${band.x}" y="${band.y}" width="${band.width}" height="${band.height}" fill="#fff" />`
+    const probe = `${svg.slice(0, svg.indexOf('</defs>') + '</defs>'.length)}${alone}${mask}</svg>`
     const drawn = (await canvasOf(svg, SCALE)).pixels, headOnly = (await rasterCanvas(probe, SCALE)).pixels
     let probed = 0, shown = 0
     for (let p = 0; p < headOnly.length; p += 4) {
@@ -555,6 +561,32 @@ describe('arrowheads over their own line', () => {
     expect(probed).toBeGreaterThan(0)
     expect({ shown, probed }).toEqual({ shown: 0, probed })
   })
+})
+
+// The arrow may move past its own sketch only. An unrelated obstacle
+// between the line and its node must stay on top and block certification.
+test('a sketched arrow keeps its paint order behind intervening artwork', () => {
+  const { scene } = familyScene('flowchart', 'flowchart LR\n  a --> b', { style: 'hand-drawn' })
+  const edge = scene.parts.find(n => n.kind === 'connector')!
+  const tip = edge.endpoints.end!.point!
+  for (const offset of [0, 30]) {
+    const obstacle = marks.shape({ id: 'foreign', role: 'node',
+      geometry: { kind: 'rect', x: tip.x - 15, y: tip.y - 8 + offset, width: 20, height: 16 },
+      paint: { fill: '#080', stroke: '#111', strokeWidth: '2' } })
+    const doc = { ...scene, parts: scene.parts.flatMap(node => node === edge ? [node, obstacle] : [node]) }
+    const { svg, evidence } = sketchEvidenceRendererOf(RoughBackend)!(doc, { seed: 7, style: { stroke: 'jittered', fill: 'solid' } })
+    const inspection = inspectSketchedScenePaintGeometry(doc, evidence)
+    const proof = certifyDirectPaint(doc, inspection, undefined, { outputGaps: evidence.unproved })
+    const marker = svg.indexOf('marker-end="url('), target = svg.indexOf('data-id="b"')
+    expect(marker).toBeGreaterThan(0)
+    expect(target).toBeGreaterThan(0)
+    expect(marker > target).toBe(offset !== 0)
+    if (offset) expect(proof.status).toBe('passed')
+    else {
+      expect(proof.status).not.toBe('passed')
+      expect(proof.issues).toContainEqual(expect.objectContaining({ id: 'a->b', by: 'foreign' }))
+    }
+  }
 })
 
 // A look that sketches strokes (its descriptor asks for jittered or freehand
