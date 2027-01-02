@@ -9,7 +9,9 @@
 //   - content conserved: every node and container of the family's source
 //     model is drawn exactly once (an SVG group with that data-id), and the
 //     drawn relations (data-from/data-to) equal the model's relations as a
-//     multiset;
+//     multiset; for Flowchart, Agentflow and Swimlane, each relation is drawn
+//     with the model's arrowheads (its marker references) and each node's
+//     group shows its label text;
 //   - hard rubric metrics zero: the family rubric's hard metrics over the
 //     public layout, and for Flowchart and State the route rubric's
 //     (src/layout-rubric.ts HARD_METRICS) over the geometry the pipeline
@@ -31,6 +33,7 @@ import { join } from 'node:path'
 import { detectRegisteredFamilyFromFirstLine } from '../../src/agent/families.ts'
 import type { RenderOptions } from '../../src/types.ts'
 import { mermaidFirstLine } from '../../src/mermaid-source-wrapper.ts'
+import { comparedText } from '../../src/scene/drawn-content.ts'
 
 type Api = typeof import('../../src/agent/index.ts')
 type ParsedDiagram = Extract<ReturnType<Api['parseRegisteredMermaid']>, { ok: true }>['value']
@@ -45,8 +48,10 @@ export function familyOf(diagram: { id: string; family?: string; source: string 
   return family
 }
 
-/** What the model says must be drawn: identities and relations. */
-export interface ExpectedContent { ids: string[]; edges: Array<[string, string]> }
+/** What the model says must be drawn: identities and relations, and, where
+ * the model states them, each relation's arrowheads (parallel to `edges`)
+ * and each identity's label text. */
+export interface ExpectedContent { ids: string[]; edges: Array<[string, string]>; heads?: Array<readonly [start: boolean, end: boolean]>; texts?: Map<string, string> }
 
 const decode = (value: string) => value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, '&')
@@ -56,20 +61,32 @@ const attribute = (tag: string, name: string) => { const m = tag.match(new RegEx
 const IDENTITY_ROLES = new Set(['node', 'group', 'class-box', 'entity', 'service', 'junction'])
 const RELATION_ROLES = new Set(['edge', 'relationship'])
 
-/** The identities and relations an SVG draws, read from its data attributes only. */
-export function drawnContent(svg: string): { ids: Map<string, number>; edges: Array<[string, string]> } {
-  const ids = new Map<string, number>(), edges: Array<[string, string]> = []
-  for (const match of svg.matchAll(/<(\w+)\b([^>]*\sdata-role="[^"]*"[^>]*)>/g)) {
-    const [, tag, attrs] = match, role = attribute(attrs!, 'data-role')!
-    if (tag === 'g' && IDENTITY_ROLES.has(role)) {
-      const id = attribute(attrs!, 'data-id')
-      if (id !== undefined) ids.set(id, (ids.get(id) ?? 0) + 1)
-    } else if (tag !== 'g' && RELATION_ROLES.has(role)) {
+/** The identities and relations an SVG draws, read from its data attributes,
+ * each relation's arrowheads from its marker references (the ink, not the
+ * `data-arrow-*` metadata), and the text each identity group holds. */
+export function drawnContent(svg: string): { ids: Map<string, number>; edges: Array<[string, string]>; heads: Array<readonly [boolean, boolean]>; texts: Map<string, string[]> } {
+  const ids = new Map<string, number>(), edges: Array<[string, string]> = [], heads: Array<readonly [boolean, boolean]> = [], texts = new Map<string, string[]>()
+  // The open groups, each with the identity it draws (or undefined).
+  const open: Array<string | undefined> = []
+  for (const match of svg.matchAll(/<(\/?)(\w+)\b([^>]*?)(\/?)>|([^<]+)/g)) {
+    const [, closing, tag, attrs, selfClosing, text] = match
+    if (text !== undefined) {
+      const owner = open.findLast(id => id !== undefined)
+      if (owner !== undefined && text.trim()) texts.get(owner)!.push(decode(text))
+      continue
+    }
+    if (tag === 'g' && closing) { open.pop(); continue }
+    const role = attribute(attrs!, 'data-role')
+    if (tag === 'g' && !selfClosing) {
+      const id = role && IDENTITY_ROLES.has(role) ? attribute(attrs!, 'data-id') : undefined
+      if (id !== undefined) { ids.set(id, (ids.get(id) ?? 0) + 1); if (!texts.has(id)) texts.set(id, []) }
+      open.push(id)
+    } else if (tag !== 'g' && role && RELATION_ROLES.has(role) && !closing) {
       const from = attribute(attrs!, 'data-from'), to = attribute(attrs!, 'data-to')
-      if (from !== undefined && to !== undefined) edges.push([from, to])
+      if (from !== undefined && to !== undefined) { edges.push([from, to]); heads.push([attribute(attrs!, 'marker-start') !== undefined, attribute(attrs!, 'marker-end') !== undefined]) }
     }
   }
-  return { ids, edges }
+  return { ids, edges, heads, texts }
 }
 
 type Graph = { nodes: Map<string, unknown>; edges: Array<{ source: string; target: string; style?: string }>; subgraphs: Array<{ id: string; children: unknown[] }> }
@@ -83,7 +100,7 @@ type Block = { id: string; type?: string; children?: Block[] }
  * `[*]` pseudo-states are not authored identities. Block `space` cells are
  * layout gaps, not drawn blocks. */
 export function expectedContent(body: Body): ExpectedContent | undefined {
-  const ids: string[] = [], edges: Array<[string, string]> = []
+  const ids: string[] = [], edges: Array<[string, string]> = [], heads: Array<readonly [boolean, boolean]> = [], texts = new Map<string, string>()
   switch (body.kind) {
     case 'flowchart': case 'agentflow': case 'swimlane': {
       const graph = (body as unknown as { graph: Graph }).graph
@@ -105,12 +122,13 @@ export function expectedContent(body: Body): ExpectedContent | undefined {
       visit(graph.subgraphs)
       ids.push(...[...graph.nodes.keys()].filter(id => !hiddenIn.has(id)))
       const shown = (id: string) => hiddenIn.get(id) ?? id
-      for (const e of graph.edges) {
+      for (const e of graph.edges as Array<Graph['edges'][number] & { hasArrowStart?: boolean; hasArrowEnd?: boolean }>) {
         if (e.style === 'invisible') continue
         const [from, to] = [shown(e.source), shown(e.target)]
         if (from === to && (hiddenIn.has(e.source) || hiddenIn.has(e.target))) continue
-        edges.push([from, to])
+        edges.push([from, to]); heads.push([!!e.hasArrowStart, !!e.hasArrowEnd])
       }
+      for (const [id, node] of graph.nodes as Map<string, { label?: string }>) if (!hiddenIn.has(id) && node.label) texts.set(id, node.label)
       break
     }
     case 'state': {
@@ -172,7 +190,7 @@ export function expectedContent(body: Body): ExpectedContent | undefined {
     }
     default: return undefined
   }
-  return { ids, edges }
+  return { ids, edges, ...(heads.length === edges.length && heads.length ? { heads } : {}), ...(texts.size ? { texts } : {}) }
 }
 
 /** Content findings: an identity not drawn exactly once, or relations that
@@ -190,6 +208,19 @@ export function contentFindings(expected: ExpectedContent, svg: string): string[
   for (const edge of expected.edges) tally.set(key(edge), (tally.get(key(edge)) ?? 0) + 1)
   for (const edge of drawn.edges) tally.set(key(edge), (tally.get(key(edge)) ?? 0) - 1)
   for (const [edge, n] of tally) if (n > 0) findings.push(`relation ${edge} missing ×${n}`); else if (n < 0) findings.push(`relation ${edge} extra ×${-n}`)
+  // Arrowheads, among relations drawn as often as the model has them.
+  if (expected.heads) {
+    const mark = ([start, end]: readonly [boolean, boolean]) => start && end ? 'both arrowheads' : start ? 'a start arrowhead' : end ? 'an end arrowhead' : 'no arrowhead'
+    const marked = new Map<string, number>()
+    expected.edges.forEach((edge, at) => { if (tally.get(key(edge)) === 0) { const k = `${key(edge)} with ${mark(expected.heads![at]!)}`; marked.set(k, (marked.get(k) ?? 0) + 1) } })
+    drawn.edges.forEach((edge, at) => { if (tally.get(key(edge)) === 0) { const k = `${key(edge)} with ${mark(drawn.heads[at]!)}`; marked.set(k, (marked.get(k) ?? 0) - 1) } })
+    for (const [edge, n] of marked) if (n > 0) findings.push(`relation ${edge} not drawn ×${n}`)
+  }
+  // Label text, in the identity's own group (compared as the engine compares it).
+  for (const [id, text] of expected.texts ?? []) {
+    const want = comparedText(text)
+    if (want && drawn.ids.get(id) === 1 && !comparedText((drawn.texts.get(id) ?? []).join('')).includes(want)) findings.push(`${id} does not show its text "${text}"`)
+  }
   return findings
 }
 

@@ -1,13 +1,14 @@
-// The quality scorer's same-target shared runs, border runs, group directions, authored cycle order, title strips, captions and covered text (eval/quality/score.ts), its certification verdicts (eval/quality/certification.ts) and its terminal jogs (eval/quality/terminal.ts).
+// The quality scorer's lost content, same-target shared runs, border runs, group directions, authored cycle order, title strips, captions and covered text (eval/quality/score.ts), its certification verdicts (eval/quality/certification.ts) and its terminal jogs (eval/quality/terminal.ts).
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { certificationApi, certificationVerdict, type Certificate } from '../../eval/quality/certification.ts'
-import { ambiguousCaptions, authoredOrderReversed, bentArrowheads, detachedCaptions, groupDirection, labelInkOverlaps, ownBorderRuns, score, sameTargetRuns, siblingRowSplit, underGroupTitle } from '../../eval/quality/score.ts'
+import { ambiguousCaptions, authoredOrderReversed, bentArrowheads, detachedCaptions, groupDirection, labelInkOverlaps, misleadingCount, ownBorderRuns, score, sameTargetRuns, siblingRowSplit, underGroupTitle } from '../../eval/quality/score.ts'
 import { needlessJogs } from '../../eval/quality/terminal.ts'
 import type { TerminalDocument } from '../ascii/terminal-document.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { paintedTextApi, textCollisions, type Painting } from '../../eval/shared/painted-text.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
+import { renderMermaidSVG } from '../index.ts'
 import type { RenderedLayout } from '../agent/types.ts'
 
 // Routes from A and B into T. A run shared back into one route's first
@@ -404,4 +405,19 @@ test('a route along its own end\'s border is a border run, in the look that draw
   expect(ownBorderRuns(along).map(edge => edge.id)).toEqual(['e'])
   expect(runs('official/state:stateDiagram.md#13')).toEqual([[], 0])
   for (const look of [undefined, 'status-dashboard']) expect([look, runs('official/usecase:usecase.md#4', look)]).toEqual([look, [[], 0]])
+})
+
+// A drawing that leaves out what its source holds has fewer routes and texts
+// to fault: it scores worse for the loss, never better.
+test.each([
+  ['every part removed', (svg: string) => svg.replace(/<g class="node"[\s\S]*<\/svg>/, '</svg>')],
+  ['an edge dropped', (svg: string) => svg.replace(/<polyline class="edge"[^>]*data-id="B-&gt;C"[^>]*\/>/, '')],
+  ['an arrowhead dropped', (svg: string) => svg.replace(/ marker-end="url\([^)]*\)"/, '')],
+  ['two labels swapped', (svg: string) => svg.replace('>Start<', '>\u0000<').replace('>Check<', '>Start<').replace('>\u0000<', '>Check<')],
+])('a drawing with %s scores lost content', (_name, lose) => {
+  const source = 'flowchart LR\n  A[Start] -->|go| B{Check}\n  B --> C[Done]\n  A --> C'
+  const { layout } = layoutMermaidWithReceipt(source), svg = renderMermaidSVG(source)
+  const [drawn, lost] = [svg, lose(svg)].map(each => score(layout, { svg: each, source }))
+  expect(lose(svg)).not.toBe(svg)
+  expect([drawn!.lostContent, lost!.lostContent > 0, misleadingCount(lost!) > misleadingCount(drawn!)]).toEqual([0, true, true])
 })

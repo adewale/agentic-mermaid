@@ -13,11 +13,14 @@ import { edgeSelectorIndices } from '../../src/shared/edge-selectors.ts'
 import { parseMermaid } from '../../src/parser.ts'
 import type { MermaidGraph, PositionedEdge, PositionedNode } from '../../src/types.ts'
 import { textCollisions, type Painting } from '../shared/painted-text.ts'
+import { contentFindings, expectedContent } from '../basalt/g1a.ts'
 
-/** Misleading-route classes, caption conflicts and hidden label text: each
- * makes a reader believe something false or lose content
- * (docs/contributing/diagram-quality.md, "What we detect"). */
-export const MISLEADING = ['touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'bentArrowheads', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'ambiguousCaptions', 'clippedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
+/** Lost content, misleading-route classes, caption conflicts and hidden
+ * label text: each makes a reader believe something false or lose content
+ * (docs/contributing/diagram-quality.md, "What we detect"). Lost content
+ * comes first: a drawing that leaves out what its source holds has fewer
+ * routes and texts to fault, and must not score better for it. */
+export const MISLEADING = ['lostContent', 'touches', 'sharedRuns', 'nearRuns', 'borderRuns', 'shortShafts', 'bentArrowheads', 'cornerEnds', 'captionConflicts', 'detachedCaptions', 'ambiguousCaptions', 'clippedCaptions', 'labelInkOverlaps', 'textOverText', 'textOverMark'] as const
 /** Placement defects: every route and label is still truthful, but the
  * drawing is harder to read than its structure allows (a subgraph drawn
  * against its authored direction, a cycle broken at another link than the
@@ -36,10 +39,10 @@ export interface Score extends Record<Finding, number> {
 
 /** What the scorer reads besides the layout: the rendered SVG, for paint the
  * layout does not retain (icon and image glyphs, arrowhead markers and the
- * rounded lines they sit on); the painting of that render
+ * rounded lines they sit on) and for the content it draws; the painting of that render
  * (eval/shared/painted-text.ts), for text covered by other text or by another
- * subject's mark in any family; and the source, for the authored direction
- * and Flowchart edge lengths. */
+ * subject's mark in any family; and the source, for the authored direction,
+ * Flowchart edge lengths and the content the SVG must draw. */
 export interface ScoreInput { svg?: string; painting?: Painting; source?: string }
 
 /** Families that paint an icon or image glyph inside a node beside its label:
@@ -807,12 +810,23 @@ function textOverlaps(painting: Painting | undefined): { textOverText: number; t
   return { textOverText: collisions.filter(c => c.kind === 'text-over-text').length, textOverMark: collisions.filter(c => c.kind === 'text-over-mark').length }
 }
 
+/** What the SVG leaves out of, or draws twice from, its source's model: G1a's
+ * content findings (eval/basalt/g1a.ts) for the families whose model it
+ * reads, over the source the layout was drawn from. None without both. */
+export function lostContent(input: ScoreInput): string[] {
+  if (input.svg === undefined || input.source === undefined) return []
+  const parsed = parseRegisteredMermaid(input.source)
+  const expected = parsed.ok ? expectedContent(parsed.value.body) : undefined
+  return expected ? contentFindings(expected, input.svg) : []
+}
+
 export function score(layout: RenderedLayout, input: ScoreInput = {}): Score {
-  if (UNROUTED.has(layout.kind)) return { ...Object.fromEntries(FINDINGS.map(key => [key, 0])) as Record<Finding, number>, ...textOverlaps(input.painting), crossings: 0, bends: 0, area: 0 }
+  if (UNROUTED.has(layout.kind)) return { ...Object.fromEntries(FINDINGS.map(key => [key, 0])) as Record<Finding, number>, ...textOverlaps(input.painting), lostContent: lostContent(input).length, crossings: 0, bends: 0, area: 0 }
   const q = measureQuality(layout)
   const bus = busPairs(layout, input.source), exempt = busContacts(layout, bus)
   return {
     ...textOverlaps(input.painting),
+    lostContent: lostContent(input).length,
     touches: (q.routeContacts?.touches ?? 0) - exempt.touches,
     sharedRuns: (q.routeContacts?.overlaps ?? 0) - exempt.overlaps + sameTargetRuns(layout),
     nearRuns: nearRuns(layout, bus),
