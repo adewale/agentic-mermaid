@@ -19,7 +19,7 @@ import { executeInSandbox } from '../mcp/sandbox.ts'
 import { resolveRenderRequest } from '../render-contract.ts'
 import { createUpstreamZenUMLRenderer } from '../zenuml/index.ts'
 import {
-  formatJsonConfigAdmissionPath,
+  formatJsonConfigPath,
   JSON_CONFIG_ADMISSION_LIMITS,
   snapshotJsonConfigAdmission,
   validateJsonConfigAdmission,
@@ -164,7 +164,7 @@ describe('shared JSON/config admission budget', () => {
       const drew = (svg: string): string => svg.includes('#ff0000') ? 'drew #ff0000' : 'drew without #ff0000'
       await observe('validate', () => {
         const problems = validateJsonConfigAdmission(make('primaryColor'))
-        return problems.length ? `refused ${problems.map(problem => `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`).join('; ')}` : 'accepted'
+        return problems.length ? `refused ${problems.map(problem => `${formatJsonConfigPath(problem.path)} ${problem.message}`).join('; ')}` : 'accepted'
       })
       await observe('copy', () => `copied ${JSON.stringify(snapshotJsonConfigAdmission(make('primaryColor'), 'test'))}`)
       await observe('render options', () => {
@@ -340,9 +340,11 @@ describe('shared JSON/config admission budget', () => {
   // it (a family's request, a receipt) are not charged to it.
   test('options and init directives are refused one level past the depth limit on every entry', async () => {
     const LIMIT = JSON_CONFIG_ADMISSION_LIMITS.maxDepth
-    // A colour `depth` levels below the options' root, or the init value's.
-    const deepOptions = (depth: number): RenderOptions => ({ mermaidConfig: { themeVariables: { x: chain(depth - 3) } } as RenderOptions['mermaidConfig'] })
-    const deepInit = (depth: number): string => `%%{init: ${JSON.stringify({ themeVariables: { x: chain(depth - 2) } })}}%%\n`
+    // A colour `depth` levels below the options' root, or the directive's:
+    // the configuration is its `mermaidConfig` field, or its `init` field.
+    const deepConfig = (depth: number) => ({ themeVariables: { x: chain(depth - 3) } })
+    const deepOptions = (depth: number): RenderOptions => ({ mermaidConfig: deepConfig(depth) as RenderOptions['mermaidConfig'] })
+    const deepInit = (depth: number): string => `%%{init: ${JSON.stringify(deepConfig(depth))}}%%\n`
     // Every built-in family: a family's request may carry the configuration
     // (its options, or config it copies), each one level further down.
     for (const { id } of BUILTIN_FAMILY_METADATA) {
@@ -354,11 +356,53 @@ describe('shared JSON/config admission budget', () => {
         const problem = depth > LIMIT ? `render option "mermaidConfig.themeVariables.x${'.a'.repeat(depth - 3)}" exceeds maximum nesting depth ${LIMIT}` : undefined
         expect([id, depth, validateSerializableRenderOptions(deepOptions(depth)), await renderEntries(example, deepOptions(depth))])
           .toEqual([id, depth, problem ? [problem] : [], problem ? everyEntry(problem) : plain])
-        const init = depth > LIMIT ? `Mermaid init directive failed JSON/config admission: $.themeVariables.x${'.a'.repeat(depth - 2)} exceeds maximum nesting depth ${LIMIT}` : undefined
+        const init = depth > LIMIT ? `Mermaid init directive failed JSON/config admission: $.init.themeVariables.x${'.a'.repeat(depth - 3)} exceeds maximum nesting depth ${LIMIT}` : undefined
         expect([id, 'init', depth, await renderEntries(deepInit(depth) + example, {})]).toEqual([id, 'init', depth, init ? everyEntry(init) : plain])
       }
     }
   }, 300_000)
+
+  // One definition of depth and one way to write a path: the same
+  // configuration is as deep, and named the same, whether the render options
+  // carry it (`mermaidConfig`), an init directive (`init`, `initialize`) or
+  // frontmatter (`config`).
+  test('the same configuration is refused at the same depth, by the same path, from options, init and frontmatter', () => {
+    const LIMIT = JSON_CONFIG_ADMISSION_LIMITS.maxDepth
+    // `levels` containers under themeVariables, the last an array.
+    const config = (levels: number) => {
+      let value: unknown = ['#ff0000']
+      for (let level = 1; level < levels; level++) value = { 'a:b': value }
+      return { themeVariables: { 'x-y': value } }
+    }
+    const body = 'flowchart LR\n  A --> B'
+    const answer = (render: () => unknown): string => {
+      try { render(); return 'drew' } catch (error) { return (error as Error).message }
+    }
+    for (let levels = 60; levels <= 66; levels++) {
+      const text = JSON.stringify(config(levels))
+      // From the field that holds the configuration, container `i` of the
+      // chain is `2 + i` deep and the colour `levels + 3`: the first value
+      // past the limit is named, the colour or the container it is in.
+      const tooDeep = levels + 3 > LIMIT
+      const firstTooDeep = LIMIT + 1 - 2
+      const at = firstTooDeep > levels
+        ? `themeVariables["x-y"]${'["a:b"]'.repeat(levels - 1)}[0]`
+        : `themeVariables["x-y"]${'["a:b"]'.repeat(firstTooDeep - 1)}`
+      const exceeds = `exceeds maximum nesting depth ${LIMIT}`
+      const problem = `${at} ${exceeds}`
+      expect([levels, {
+        options: answer(() => renderMermaidSVG(body, { mermaidConfig: config(levels) as RenderOptions['mermaidConfig'] })),
+        init: answer(() => renderMermaidSVG(`%%{init: ${text}}%%\n${body}`)),
+        initialize: answer(() => renderMermaidSVG(`%%{initialize: ${text}}%%\n${body}`)),
+        frontmatter: answer(() => renderMermaidSVG(`---\nconfig: ${text}\n---\n${body}`)),
+      }]).toEqual([levels, tooDeep ? {
+        options: `Invalid RenderOptions: render option "mermaidConfig.${at}" ${exceeds}`,
+        init: `Mermaid init directive failed JSON/config admission: $.init.${problem}`,
+        initialize: `Mermaid init directive failed JSON/config admission: $.initialize.${problem}`,
+        frontmatter: `Mermaid frontmatter failed JSON/config admission: $.config.${problem}`,
+      } : { options: 'drew', init: 'drew', initialize: 'drew', frontmatter: 'drew' }])
+    }
+  })
 
   // Code Mode's options cross into the host by the render's own admission,
   // not a JSON clone that turns a Map into {} and drops a function.

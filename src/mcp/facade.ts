@@ -16,7 +16,7 @@ import { projectKnownRenderErrorDiagnostic, projectRenderErrorDiagnostic } from 
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { withVerifyKeeping } from '../output-cache.ts'
 import { admitEntryRenderOptions, refusedRenderOptions, RenderConfigError } from '../render-options-snapshot.ts'
-import { captureJsonConfig, formatJsonConfigAdmissionPath } from '../shared/json-config-admission.ts'
+import { captureJsonConfig, formatJsonConfigPath } from '../shared/json-config-admission.ts'
 import { VerifyOptionsError } from '../agent/verify-options.ts'
 import type { CodeModeHostPolicy } from '../render-host-policy.ts'
 
@@ -539,7 +539,7 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
             take: (field, value) => field === 'renderOptions' && ((renderOptions = value), true),
           })
           if (problems.length > 0) {
-            throw new VerifyOptionsError('options', `verify options ${problems.map(problem => `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`).join('; ')}`)
+            throw new VerifyOptionsError('options', `verify options ${problems.map(problem => `${formatJsonConfigPath(problem.path)} ${problem.message}`).join('; ')}`)
           }
           if (renderOptions === undefined) return copy as Record<string, unknown>
           let admitted: Record<string, unknown>

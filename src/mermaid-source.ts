@@ -579,7 +579,15 @@ export function mermaidInitDirectives(text: string): MermaidSourceInitDirective[
 /** Distinguish a valid empty object from an unparsed directive payload. */
 export function mermaidInitDirectiveConfig(raw: string): MermaidFrontmatterMap | undefined {
   const match = new RegExp(INIT_DIRECTIVE_REGEX.source, 'm').exec(raw)
-  return match ? (match[1] !== undefined || match[2] !== undefined ? directiveConfig(match[1] ?? match[2]) : /%%\{\s*wrap\s*\}/.test(match[0]) ? { wrap: true } : {}) : undefined
+  return match ? (match[1] !== undefined || match[2] !== undefined ? directiveConfig(match[1] ?? match[2], initDirectiveAt(match[0])) : /%%\{\s*wrap\s*\}/.test(match[0]) ? { wrap: true } : {}) : undefined
+}
+
+/** Where an init directive's configuration sits: it is the `init` (or
+ * `initialize`) field of the directive its author wrote, `%%{init: {...}}%%`,
+ * as frontmatter's is its `config` field and the render options' is
+ * `mermaidConfig`. Its depth is counted, and its problems named, from there. */
+function initDirectiveAt(directive: string): readonly string[] {
+  return [/^[^%]*%%\{\s*(\w+)/.exec(directive)?.[1] ?? 'init']
 }
 
 /** Raw layer before our config flattening. Single scalar/array init payloads
@@ -593,14 +601,15 @@ export function mermaidInitDirectivePayload(raw: string): MermaidFrontmatterValu
   if (!payload.trim()) return {}
   // The pinned directive lexer captures bare words as strings, before JSON.
   if (/^\w+$/.test(payload.trim())) return payload.trim()
-  assertJsonConfigSourceTextAdmission(payload, 'Mermaid init directive', { trackFlowDepth: true })
+  const at = initDirectiveAt(match[0])
+  assertJsonConfigSourceTextAdmission(payload, 'Mermaid init directive', { trackFlowDepth: true, at })
   try {
     const value: unknown = JSON.parse(payload.replace(/'/g, '"'))
-    assertJsonConfigAdmission(value, 'Mermaid init directive')
+    assertJsonConfigAdmission(value, 'Mermaid init directive', { at })
     return toFrontmatterValue(value)
   } catch (error) {
     if (error instanceof JsonConfigAdmissionError) throw error
-    return directiveConfig(payload)
+    return directiveConfig(payload, at)
   }
 }
 
@@ -1236,20 +1245,20 @@ function extractInitDirectives(text: string, base: MermaidFrontmatterMap, family
 
 /** The configuration an init directive's payload sets, or a wrap
  *  directive's (which has none): `wrap: true`, as Mermaid applies it. */
-function directiveConfig(payload: string | undefined): MermaidFrontmatterMap | undefined {
-  return payload === undefined ? { wrap: true } : payload.trim() === '' ? {} : parseDirectiveMap(payload.trim())
+function directiveConfig(payload: string | undefined, at: readonly string[]): MermaidFrontmatterMap | undefined {
+  return payload === undefined ? { wrap: true } : payload.trim() === '' ? {} : parseDirectiveMap(payload.trim(), at)
 }
 
-function parseDirectiveMap(text: string): MermaidFrontmatterMap | undefined {
-  assertJsonConfigSourceTextAdmission(text, 'Mermaid init directive', { trackFlowDepth: true })
+function parseDirectiveMap(text: string, at: readonly string[]): MermaidFrontmatterMap | undefined {
+  assertJsonConfigSourceTextAdmission(text, 'Mermaid init directive', { trackFlowDepth: true, at })
   try {
     const parsed = parseDirectiveYaml(text)
-    assertJsonConfigAdmission(parsed, 'Mermaid init directive')
+    assertJsonConfigAdmission(parsed, 'Mermaid init directive', { at })
     return toFrontmatterMap(parsed)
   } catch (error) {
     if (error instanceof JsonConfigAdmissionError || error instanceof DeferredDependencyError) throw error
     const parsed = parseLooseObjectLiteral(text)
-    if (parsed !== undefined) assertJsonConfigAdmission(parsed, 'Mermaid init directive')
+    if (parsed !== undefined) assertJsonConfigAdmission(parsed, 'Mermaid init directive', { at })
     return parsed
   }
 }
