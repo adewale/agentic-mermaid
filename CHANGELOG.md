@@ -1074,6 +1074,10 @@ read **Breaking changes** before upgrading.
   a build it packed a 3.2 MB package with no `dist`. It now stops and asks for
   `bun run build` when a file the package names is missing or a source the
   build read has changed since; `npm publish` builds first, as before.
+- **The focused SVG entry names the import a sketch Look needs.** With only
+  `agentic-mermaid/svg` imported, `{ style: 'hand-drawn' }` threw a 2 KB
+  message listing 48 capability ids. It now says to import
+  `agentic-mermaid/svg/styles` (or use the root or agent entry).
 - **`validateSerializableRenderOptions` accepts the settings rendering draws:
   module namespaces, compiled-module settings and computed settings.** Render
   options (through the sync and async entries), Style specs given to
