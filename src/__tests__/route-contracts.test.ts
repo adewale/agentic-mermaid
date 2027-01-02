@@ -17,7 +17,7 @@ import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { layoutParsed as layoutGraphSync, parseMermaid } from './helpers/parsed-layout.ts'
 import { auditRouteContracts, hasBundleRouteExemption, classifyRoutes, diamondFacetPorts, findLabelSlot, findRouteHitches, laneContextFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairMarkerTerminals, separateEdgeLabelPills } from '../route-contracts.ts'
 import { applyRouteContracts, closeRouteContracts, directLaneBlockers, repairLabelsOnSharedTrunks, seatClippedGraphCaptions, straightLaneFor } from './helpers/positioned-route-contracts.ts'
-import { seatCaption } from '../layout/label-seat.ts'
+import { seatCaption, seatOnRoute } from '../layout/label-seat.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRouteReadability, measureRubricMetrics, onShapeOutline } from '../layout-rubric.ts'
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { measureMultilineText } from '../text-metrics.ts'
@@ -1075,12 +1075,12 @@ describe('route contracts — MFA/login regression (issue #25 acceptance criteri
   // At other spacings the two returns compete. Moving the one from
   // User must not leave Ke2's arrow crossing the path to ServerDB.
   it.each([
-    { look: 'default', options: { layerSpacing: 20 } },
-    { look: 'compact Status Dashboard', options: { style: 'status-dashboard', layerSpacing: 20 } },
-    { look: 'Status Dashboard', options: { style: 'status-dashboard' } },
-    { look: 'Accessible High Contrast', options: { style: 'accessible-high-contrast', nodeSpacing: 24, layerSpacing: 40 } },
-    { look: 'Chalkboard', options: { style: 'chalkboard', layerSpacing: 20 } },
-  ])('mermaid-rs-renderer#29 keeps the labelled returns to Forseti and Baldr clear in $look', ({ options }) => {
+    { look: 'default', facing: false, options: { layerSpacing: 20 } },
+    { look: 'compact Status Dashboard', facing: false, options: { style: 'status-dashboard', layerSpacing: 20 } },
+    { look: 'Status Dashboard', facing: true, options: { style: 'status-dashboard' } },
+    { look: 'Accessible High Contrast', facing: true, options: { style: 'accessible-high-contrast', nodeSpacing: 24, layerSpacing: 40 } },
+    { look: 'Chalkboard', facing: true, options: { style: 'chalkboard', layerSpacing: 20 } },
+  ])('mermaid-rs-renderer#29 keeps the labelled returns to Forseti and Baldr clear in $look', ({ options, facing }) => {
     const source = fixtureSource('mermaid-rs-renderer-29.mmd')
     const graph = parseMermaid(source)
     const layout = layoutGraphSync(graph, options)
@@ -1088,12 +1088,20 @@ describe('route contracts — MFA/login regression (issue #25 acceptance criteri
     const response = layout.edges.findIndex(edge => edge.source === 'Ke2' && edge.target === 'Baldr')
     expect(back).toBeGreaterThanOrEqual(0)
     expect(response).toBeGreaterThanOrEqual(0)
+    const reply = layout.edges[response]!
+    if (facing) expect(seatOnRoute(reply.labelPosition!, reply.points)).toBe(true)
     expect(countEdgeCrossings(layout.edges, new Set([back, response]))).toBe(0)
     expect(countEdgeCrossings(layout.edges)).toBeLessThanOrEqual(1)
     expect(measureRouteReadability(layout)).toMatchObject({ borderRuns: 0, routeContacts: 0, terminalShafts: 0 })
     expect(layout.certification?.status).toBe('passed')
     expect(hardViolations(assessLayout(graph, layout))).toEqual([])
     expect(renderMermaidSVG(source, { ...options, layoutSafety: 'strict' })).toContain('5. Enter master password and confirm sync')
+  })
+
+  it('mermaid-rs-renderer#29 keeps the return marker visible when a wider Baldr label shifts the database', () => {
+    const source = fixtureSource('mermaid-rs-renderer-29.mmd').replace('Baldr API', 'Baldr APIxx')
+    const svg = renderMermaidSVG(source, { style: 'chalkboard', layerSpacing: 20, layoutSafety: 'strict' })
+    expect(svg).toContain('5. Enter master password and confirm sync')
   })
 
   it('unlabeled reciprocal pairs straighten into two parallel lanes', () => {

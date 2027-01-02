@@ -868,8 +868,15 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
     const departure = shapeRoutingProfile(read.shape(source)).sides[side].preferred
     const along = normals[side].x === 0 ? 'y' : 'x', sign = normals[side][along]
     const old = points.at(-1)!, canonical = shapeRoutingProfile(read.shape(target)).sides[side].preferred
-    const keep = !alternate && old.x === canonical.x && old.y === canonical.y
-    const end = alternate || !keep && current.crossings < crossings ? openArrival(read, edge, departure, target, side, along, sign, incident.get(read.id(target)) ?? []) : old
+    const others = new Set([read.id(source), read.id(target)])
+    const obstacles = { nodes, id: read.id, box: read.shape }
+    const turn = points.at(-2)!
+    // Keep a clean final shaft. Moving a valid off-centre seat farther
+    // around the curve can turn the arrowhead into the painted outline.
+    const centred = old.x === canonical.x && old.y === canonical.y
+    const reseat = alternate || current.crossings < crossings && !centred
+      && !segmentClearOfGeometryNodes(turn, old, obstacles, others, ROUTE_BORDER_CLEARANCE, chargeWork)
+    const end = reseat ? openArrival(read, edge, departure, target, side, along, sign, incident.get(read.id(target)) ?? []) : old
     if (!end) continue
     const lane = sign * Math.max(sign * end[along] + read.hook(edge, 'end'), sign * departure[along] + read.hook(edge, 'start'))
     const facing = wrapped && facingReturn(read, edge, source, target, wrapped, incident.get(read.id(target)) ?? [])
@@ -899,12 +906,10 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
         const limit = along === 'x' ? pointBounds(points).maxX : pointBounds(points).maxY
         if (lane - depth < 0 || lane + depth > limit) continue
       }
-      const others = new Set([read.id(source), read.id(target)])
-      const obstacles = { nodes, id: read.id, box: read.shape }
       // A retained face centre already owns its last straight run. Check
       // the extension against the larger margin, preserving the old run.
-      const turn = points.at(-2)!, cross = along === 'x' ? 'y' : 'x'
-      const retained = keep && !facing && turn[cross] === old[cross] && sign * (turn[along] - old[along]) > 0
+      const cross = along === 'x' ? 'y' : 'x'
+      const retained = centred && !reseat && !facing && turn[cross] === old[cross] && sign * (turn[along] - old[along]) > 0
       if (route.some((b, i) => i && !segmentClearOfGeometryNodes(route[i - 1]!, retained && b === old ? turn : b, obstacles, others, ROUTE_BORDER_CLEARANCE, chargeWork))) continue
     }
     const found = local.findings(current, route, requireClear ? 0 : crossings - 1)
