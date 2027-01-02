@@ -34,7 +34,8 @@ import type {
   ExtensionRegistration,
 } from '../shared/extension-identity.ts'
 import { BUILTIN_PALETTE_DEFINITIONS, type BuiltinPaletteDefinition } from '../palette-catalog.ts'
-import { assertStyleRegistryMutationAllowed, snapshotDeclarativeStyleValue, withStyleAdmission } from '../shared/declarative-style.ts'
+import { assertStyleRegistryMutationAllowed, withStyleAdmission } from '../shared/declarative-style.ts'
+import { captureJsonConfig, formatJsonConfigAdmissionPath } from '../shared/json-config-admission.ts'
 import { BINDABLE_ROLE_STYLE_PROPERTIES } from './role-style-contract.ts'
 
 export {
@@ -162,19 +163,27 @@ export class StyleSpecError extends Error {
   }
 }
 
+/** A caller's Style data, admitted by the JSON/config rule into the frozen
+ * copy the registry and the render read; its problems name the field. */
+function admittedStyleData(value: unknown): { readonly copy: unknown; readonly problems: string[] } {
+  const { problems, copy } = captureJsonConfig(value, { keep: true })
+  return { copy, problems: problems.map(problem => `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`) }
+}
+
 function validatedStyleSpecSnapshot(spec: StyleSpec): StyleSpec {
-  const snapshot = snapshotDeclarativeStyleValue(spec) as StyleSpec
-  const problems = validateStyleSpec(snapshot)
+  const admitted = admittedStyleData(spec)
+  const problems = admitted.problems.length > 0 ? admitted.problems : validateStyleSpec(admitted.copy)
   if (problems.length) throw new StyleSpecError(`Invalid style spec: ${problems.join('; ')}`)
-  return snapshot
+  return admitted.copy as StyleSpec
 }
 
 function styleRegistrationOptionsSnapshot(options: StyleRegistrationOptions): StyleRegistrationOptions {
-  const snapshot = snapshotDeclarativeStyleValue(options)
-  if (!isPlainRecord(snapshot)) {
+  const admitted = admittedStyleData(options)
+  if (admitted.problems.length > 0) throw new TypeError(`Invalid registerStyle options: ${admitted.problems.join('; ')}`)
+  if (!isPlainRecord(admitted.copy)) {
     throw new TypeError('registerStyle options must be a plain object')
   }
-  return snapshot as StyleRegistrationOptions
+  return admitted.copy as StyleRegistrationOptions
 }
 
 function frozenRoleStyles(roles: RoleStyles | undefined): Readonly<RoleStyles> | undefined {
@@ -919,6 +928,6 @@ registerBuiltInStyle({
 // The lazy browser entry cannot eagerly load the registry. Once registrations
 // are possible, capture their exact style and receipt identity before imports.
 installOptionStyleCapture(input => Object.freeze({
-  resolved: snapshotDeclarativeStyleValue(resolveStyleStackWithFace(input)) as ReturnType<typeof resolveStyleStackWithFace>,
+  resolved: resolveStyleStackWithFace(input),
   references: resolveNamedStyleReferences(input),
 }))
