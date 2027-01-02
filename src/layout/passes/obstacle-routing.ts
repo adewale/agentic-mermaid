@@ -1,6 +1,6 @@
 import type { MermaidGraph, Point, PositionedEdge, PositionedNode, PositionedGroup, PortSide } from '../../types.ts'
-import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
-import { routeBehindOwnEnd, routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../shape-footprint-crossing.ts'
+import { countEdgeCrossings, onShapeOutline, routeSegmentThroughNode } from '../../layout-rubric.ts'
+import { routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { recertifyReroutedEdge, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import { calculatePathMidpoint, layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
 import { labelHaloPadding, seatCaption } from '../label-seat.ts'
@@ -750,10 +750,10 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
       // route, no run under a group's title, and no other caption newly met.
       // Every count is of pairs with this route; a trial re-measures only
       // the routes beside the runs it changes (localTrialScope).
+      // Joint terminal proposals assume a single drawing space. A group
+      // would also need to preserve portal crossings and containment.
+      const jointReturn = !start && wrapOnly && read.groups.length === 0 && source !== undefined && !read.edge(edge).hasArrowStart
       const before = steepOnly ? local.baseline(edge, points) : undefined
-      // The far end's node, unless the route already runs behind it.
-      const farNode = start ? target : source, farShape = farNode === undefined ? undefined : read.shape(farNode)
-      const farHeld = farShape !== undefined && routeBehindOwnEnd(points, start ? undefined : farShape, start ? farShape : undefined) ? undefined : farShape
       const others = new Set([start ? read.edge(edge).target : read.edge(edge).source])
       let repaired: Point[] | undefined
       // The end's own point re-entered square is kept whenever it works;
@@ -791,13 +791,10 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
             const near = local.nodesNear(route)
             if (!read.clearNodes(tail.slice(1), near, others)) continue
             if (near.some(other => read.id(other) !== read.edge(edge).source && read.id(other) !== read.edge(edge).target && route.some((point, index) => index > 0 && segmentThroughShape(route[index - 1]!, point, read.shape(other))))) continue
-            // Nor behind its own ends: only the segment at each port meets
-            // one. The end being seated answers for its own node, and for
-            // the far end's node when the route did not already run behind
-            // it. A route that did is the far end's to mend: its own seat
-            // (mermaid#5060's C --> D, whose source seat kept the old run
-            // behind D that D's seat then replaced), else certification.
-            if (routeBehindOwnEnd(route, start ? read.shape(node) : farHeld, start ? farHeld : read.shape(node))) continue
+            // The source is exempt from the local obstacle query. A
+            // wrapped arrival must not double back through it as it rejoins
+            // the original departure (the same proof as the final return).
+            if (jointReturn && routeSegmentThroughNode(route, read.shape(source), true, false)) continue
             if (!routeClearsTitleBandsGeometry(route, read)) continue
             // No seat may run the route along its own ends' borders or wrap
             // it round its own card (the audit's edge-along-own-border).
@@ -832,8 +829,8 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
         // the only opening beside a card can lie between two samples. If
         // the source lies wholly beyond a perpendicular face, consider a
         // joint departure and arrival there, after its peers settle.
-        if (!start && wrapOnly && before?.crossings && !invalid && !faults && points.length > 4
-          && source !== undefined && !read.edge(edge).hasArrowStart && read.edge(edge).hasArrowEnd) {
+        if (jointReturn && before?.crossings && !invalid && !faults && points.length > 4
+          && read.edge(edge).hasArrowEnd) {
           const a = read.shape(source), b = read.shape(node)
           const alternate = normals[own].x
             ? a.y + a.height < b.y ? 'N' : a.y > b.y + b.height ? 'S' : undefined
@@ -845,7 +842,7 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
       // Retain the original wrapped seat as a projection for the opposite
       // face. A shorter return can use that gap or the newly seated end
       // once peers settle (mermaid-rs-renderer#29).
-      if (!start && wrapOnly && best && best.crossings > 0 && repaired.length > 4 && source !== undefined && !read.edge(edge).hasArrowStart) {
+      if (jointReturn && best && best.crossings > 0 && repaired.length > 4) {
         returns.push({ edge, source, target: node, crossings: best.crossings, wrapped: { side: own, point: end } })
       }
       read.moved(wrapOnly ? 'wrapped' : steepOnly ? 'tooSteep' : 'broken')
@@ -886,7 +883,8 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
     chargeWork?.(points.length + route.length)
     if (routeLength(route) >= routeLength(points) || !simpleOrthogonal(route, chargeWork)) continue
     if (!returnSeatFree(read, edge, read.id(source), from, incident.get(read.id(source)) ?? [])) continue
-    if (read.farFaults(edge, route[1]!, from, source) || routeBehindOwnEnd(route, read.shape(source), read.shape(target))
+    if (read.farFaults(edge, route[1]!, from, source)
+      || routeSegmentThroughNode(route, read.shape(source), true, false) || routeSegmentThroughNode(route, read.shape(target), false, true)
       || read.ownBorder(route, source, target) || read.invalid(edge, route, source, target) || seatFaults(edge, route, source, target)
       || !read.clearNodes(route, local.nodesNear(route), new Set([read.id(source), read.id(target)])) || !routeClearsTitleBandsGeometry(route, read)) continue
     const requireClear = !!alternate || !!facing || current.crossings !== crossings
