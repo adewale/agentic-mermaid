@@ -273,9 +273,10 @@ relation with its endpoints, its arrowheads (an unstated head is a
 difference) and a path, and each shown text whole, as its label parser reads
 it, compared by identity, count and text (never by geometry). A relation's
 label counts only where the drawing paints it under that relation, and an
-item counts as drawn only with a mark of its own beside its text. The charts
-(Gantt, Pie, Quadrant, XYChart, Radar) list each text they show and count
-their data marks; Timeline keys its periods and events. The painter tallies
+item counts as drawn only with a mark of its own beside its text. A diagram
+title is drawn once, as the one text of role `title`, in every family that
+draws one. The charts (Gantt, Pie, Quadrant, XYChart, Radar) list each text
+they show and count their data marks; Timeline keys its periods and events. The painter tallies
 what it writes as it writes it (Scene lowering, the direct drawing, or
 Basalt's staged graph writer), so no second walk runs. A difference is an
 engine defect, not a certificate result: the render throws

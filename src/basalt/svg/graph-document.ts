@@ -563,7 +563,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     }
     occurrences++
     elements += node.elements
-    content.leaf({ kind: node.kind, identity: node.identity && { ...node.identity, ...node.ends }, owner: node.owner, text: node.shown?.text, block: node.shown, ...(node.shown ? { measurement: 'prepared' } : {}), markers: { start: node.markerStart, end: node.markerEnd },
+    content.leaf({ kind: node.kind, role: node.role, identity: node.identity && { ...node.identity, ...node.ends }, owner: node.owner, text: node.shown?.text, block: node.shown, ...(node.shown ? { measurement: 'prepared' } : {}), markers: { start: node.markerStart, end: node.markerEnd },
       ...(node.kind === 'connector' ? { lineStyle: node.hidden ? 'invisible' : 'solid', pathless: (node.points ?? 0) < 2 } : {}) }, owner)
     if (node.gaps) for (const message of node.gaps) gaps.push({ id: node.id, message })
     if (node.unmeasured) unmeasured.push({ id: node.id, ...node.unmeasured })
@@ -578,7 +578,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const backdrop = request.appearance.styled && request.appearance.style !== undefined && !recipe.transparent
   if (backdrop) plain += `\n<rect${attribute('width', recipe.width) + attribute('height', recipe.height) + attribute('fill', colour('var(--bg)')) + attribute('data-backdrop', 'page')} />`
   for (let at = 0; at < parts.length; at++) visit(parts[at]!, `scene.${at}`, 0, NO_ANCESTORS, undefined)
-  assertDrawnContent(routeDrawingContent(data.drawing), content)
+  assertDrawnContent(routeDrawingContent(data.drawing, data.title), content)
   chunks.push({ kind: 'plain', value: plain + '\n</svg>' })
   const paint = asked ? writtenPaint() : undefined
 

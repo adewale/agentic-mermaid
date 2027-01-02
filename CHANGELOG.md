@@ -148,6 +148,10 @@ read **Breaking changes** before upgrading.
 
 ### Added
 
+- `verifyMermaid` reports `UNSUPPORTED_SYNTAX` (`radar_curve_value_count`)
+  for a Radar curve whose value count differs from its axis count: as in
+  Mermaid, its area and points are not drawn and its legend entry stays.
+
 - **Every render checks that it draws its layout's content, exactly once.**
   Each item its family's content list holds (a node, container, note, or a
   chart's period or event) must appear in the painted drawing once, under its
@@ -156,9 +160,11 @@ read **Breaking changes** before upgrading.
   icon fallbacks included); each relation (a note's leader and a call from
   outside a ZenUML diagram included) with its endpoints, its arrowheads and a
   path, and its label only
-  where the drawing paints it under that relation; and a chart's other texts
+  where the drawing paints it under that relation, matched by its own identity
+  where two relations join the same ends; the diagram title in every family
+  that draws one; and a chart's other texts
   and its data marks (Gantt tasks and milestones, Pie slices, Quadrant points,
-  XYChart bars and lines, Radar curves). Texts are compared whole, as the
+  XYChart bars and lines, Radar curves a value per axis draws). Texts are compared whole, as the
   label parser reads them, under a case fold a text transform keeps. The SVG,
   PNG, sketch looks, receipts, the resolved Scene and `verifyMermaid` all
   check it where the drawing is produced (Scene lowering, the direct drawing,
@@ -170,7 +176,7 @@ read **Breaking changes** before upgrading.
   findings, not `EXECUTE_FAILED`), and `verifyMermaid` reports
   `INTERNAL_ERROR` with the `findings` and its `defaultRender`; `am render`
   and `am verify` exit 4. Before, a drawing with every part removed, a dropped
-  edge, note, leader, member or caption, a dropped or added arrowhead, an empty path,
+  edge, note, leader, member, caption or title, a dropped or added arrowhead, an empty path,
   a label drawn twice or extended, or two swapped labels passed paint
   certification and verify. Paint the author hid (`~~~`, `stroke:none`, a
   relation without an arrowhead) is not a difference, and a hover tooltip

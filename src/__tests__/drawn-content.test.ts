@@ -162,6 +162,48 @@ describe('a Scene that does not draw its layout is refused', () => {
     ['ZenUML', 'zenuml\n  A->B: x\n  A->B: y'],
   ])('%s parallel relations that trade labels', (_family, source) => refusedScene(source, parts =>
     rewrite(parts, node => shows(node, 'x') ? painting(node, 'y') : shows(node, 'y') ? painting(node, 'x') : node)))
+  // Every family that draws a title lists it: dropped or drawn twice, it is
+  // refused.
+  const titled = (body: string) => `---\ntitle: The Title\n---\n${body}`
+  test.each([
+    ['Flowchart', titled('flowchart LR\n  A --> B')],
+    ['State', titled('stateDiagram-v2\n  A --> B')],
+    ['Swimlane', titled('swimlane-beta LR\nsubgraph L1[Lane]\n  A --> B\nend')],
+    ['Agentflow', titled('agentflow-beta\n  A --> B')],
+    ['Class', titled('classDiagram\n  A --> B')],
+    ['ER', titled('erDiagram\n  A ||--o{ B : has')],
+    ['Sequence', titled('sequenceDiagram\n  A->>B: hi')],
+    ['ZenUML', titled('zenuml\n  A->B: hi')],
+    ['Mindmap', titled('mindmap\n  root\n    a')],
+    ['C4', 'C4Context\n  title The Title\n  Person(a, "A")'],
+    ['Kanban', titled('kanban\n  Todo\n    t[Task]')],
+    ['Wardley', 'wardley-beta\n  title The Title\n  component A [0.5, 0.5]'],
+    ['GitGraph', titled('gitGraph\n  commit')],
+    ['Journey', 'journey\n  title The Title\n  section S\n    Task: 3: Me'],
+    ['Timeline', 'timeline\n  title The Title\n  2020 : a'],
+    ['Pie', 'pie title The Title\n  "a" : 1'],
+    ['Quadrant', 'quadrantChart\n  title The Title\n  A: [0.3, 0.6]'],
+    ['XY chart', 'xychart\n  title "The Title"\n  x-axis [a, b]\n  bar [1, 2]'],
+    ['Radar', 'radar-beta\n  title The Title\n  axis a, b, c\n  curve k{1, 2, 3}'],
+    ['Sankey', titled('sankey-beta\n  A,B,1')],
+    ['Gantt', 'gantt\n  title The Title\n  dateFormat YYYY-MM-DD\n  section S\n  Task :a1, 2024-01-01, 3d'],
+    ['Architecture', 'architecture-beta\n  title The Title\n  service a(server)[A]'],
+    ['Requirement', titled('requirementDiagram\n  requirement r {\n    id: 1\n  }')],
+    ['Block', titled('block-beta\n  a b')],
+    ['Packet', titled('packet-beta\n  0-15: "Source"')],
+    ['Treemap', titled('treemap-beta\n  "a": 3')],
+    ['Venn', titled('venn-beta\n  set A')],
+    ['Ishikawa', titled('ishikawa-beta\n  Problem\n    Cause')],
+    ['Railroad', titled('railroad-beta\nentry = terminal("a");')],
+    ['Tree view', titled('treeView-beta\n  root\n    a')],
+    ['Cynefin', titled('cynefin-beta\ncomplex\n  "Explore"')],
+    ['Event modeling', titled('eventmodeling\n  tf 01 cmd Cmd')],
+    ['Use case', titled('usecase-beta\n  actor A\n  A --> U')],
+  ])('%s: its title dropped or drawn twice', (_family, source) => {
+    const title = (node: SceneNode) => node.kind === 'text' && node.role === 'title'
+    refusedScene(source, parts => rewrite(parts, node => title(node) ? undefined : node))
+    refusedScene(source, parts => rewrite(parts, node => title(node) ? [node, node] : node))
+  })
   // A note's leader and a call from outside a ZenUML diagram (the relation
   // with the end named here), dropped or drawn twice.
   test.each([

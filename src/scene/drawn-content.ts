@@ -33,6 +33,8 @@
  *   A relation the model keeps without ink is not inked. A connector whose
  *   ends are not both listed ends is not content.
  * - A part's identity (`PART_ROLES`) never draws an item, whatever its id.
+ * - The texts drawn with role `title` are the list's title, once, or none when the
+ *   list has none; they count for no item and for no chart text.
  *
  * The list of a positioned layout is taken once, at its first drawing inside
  * the call that laid it out (`positionedDrawnContent`). Parts a family leaves
@@ -92,11 +94,16 @@ export interface DrawnContentList {
   /** When given, how many marks other than text the drawing paints with each
    * of these roles (a chart's slices, bars and points). */
   readonly marks?: Readonly<Record<string, number>>
+  /** The diagram's title, when its layout draws one: the one text of role
+   * `title` the drawing shows. A list without it says no title is drawn. */
+  readonly title?: DrawnText
 }
 
 /** The fields of a painted leaf the tally reads. */
 export interface DrawnLeaf {
   readonly kind: 'shape' | 'text' | 'connector' | 'document'
+  /** The role the mark is drawn with. */
+  readonly role?: string
   readonly identity?: DrawnIdentity
   readonly owner?: SceneOwner
   /** A text's source text, its display mode and, when prepared, what its
@@ -200,14 +207,16 @@ export function createDrawnContentTally(): DrawnContentTally {
   /** The identity each non-text mark's ownership starts at. */
   const bodies: (string | undefined)[] = []
   const texts: Painted[] = []
+  /** The texts of role `title`. */
+  const titles: Painted[] = []
   const connectors: DrawnRelation[] = []
   const note = (identity: DrawnIdentity, owner: SceneOwner | undefined, enclosing: SceneOwner | undefined) => {
     if (!parent.has(identity.id)) parent.set(identity.id, owner && owner.id !== identity.id ? owner.id : enclosing?.id)
     if (RELATION_ROLES.has(identity.role)) relational.add(identity.id)
     if (!PART_ROLES.has(identity.role)) appearances.set(identity.id, (appearances.get(identity.id) ?? 0) + 1)
   }
-  const paint = (at: string | undefined, text: string, display: LabelDisplay | undefined, prepared?: PreparedDisplayText) =>
-    texts.push({ at, text, key: comparedText(prepared ?? text, display), ...(display ? { display } : {}) })
+  const paint = (at: string | undefined, text: string, display: LabelDisplay | undefined, prepared?: PreparedDisplayText, into = texts) =>
+    into.push({ at, text, key: comparedText(prepared ?? text, display), ...(display ? { display } : {}) })
   return {
     group(identity, owner, enclosing) { if (identity) { note(identity, owner, enclosing); roles.set(identity.role, (roles.get(identity.role) ?? 0) + 1) } },
     leaf(node, enclosing) {
@@ -223,8 +232,9 @@ export function createDrawnContentTally(): DrawnContentTally {
       }
       if (node.kind === 'text') {
         // What the writer writes: a mark's runs, its prepared block, or its text.
-        if (node.spans) paint(at, node.spans.map(span => span.text).join(''), 'literal')
-        else if (node.text !== undefined) paint(at, node.text, node.display, node.measurement === 'prepared' ? node.block?.prepared : undefined)
+        const into = node.role === 'title' ? titles : texts
+        if (node.spans) paint(at, node.spans.map(span => span.text).join(''), 'literal', undefined, into)
+        else if (node.text !== undefined) paint(at, node.text, node.display, node.measurement === 'prepared' ? node.block?.prepared : undefined, into)
         return
       }
       if (node.kind !== 'document') bodies.push(at)
@@ -320,6 +330,9 @@ export function createDrawnContentTally(): DrawnContentTally {
         for (const text of missing) add(`the drawing does not show the text ${quoted(text)}`)
         for (const text of extra) add(`the drawing shows the text ${quoted(text.text)}, which its layout does not hold`)
       }
+      const title = textDifference(list.title === undefined ? [] : [list.title], titles)
+      for (const text of title.missing) add(`the drawing does not show its title ${quoted(text)}`)
+      for (const text of title.extra) add(`the drawing shows the title ${quoted(text.text)}, which its layout does not hold`)
       for (const [role, want] of Object.entries(list.marks ?? {})) {
         const got = roles.get(role) ?? 0
         if (got !== want) add(`${got} mark${got === 1 ? '' : 's'} of role ${role} ${got === 1 ? 'is' : 'are'} drawn, not ${want}`)

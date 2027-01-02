@@ -213,7 +213,7 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
   // and events.
   pie: (model: Readonly<{ title?: Readonly<{ block: Block }>; slices: readonly Readonly<{ pctLabel?: Readonly<{ block: Block }> }>[]; legend: readonly Readonly<{ block: Block }>[] }>) => ({
     items: [], relations: [],
-    texts: blocks(model.title?.block, ...model.slices.map(slice => slice.pctLabel?.block), ...model.legend.map(entry => entry.block)),
+    texts: blocks(...model.slices.map(slice => slice.pctLabel?.block), ...model.legend.map(entry => entry.block)),
     marks: { 'pie-slice': model.slices.length, legend: model.legend.length },
   }),
   gantt: (model: Readonly<{
@@ -226,7 +226,8 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
     return {
       items: [], relations: [],
       // Each tick is labelled below the plot, and above it too under `topAxis`.
-      texts: blocks(model.titleBlock, model.emptyLabel, ...model.ticks.flatMap(tick => model.topAxis ? [tick.labelBlock, tick.labelBlock] : [tick.labelBlock]), ...model.sections.flatMap(section => lines(section.labelBlock)), ...model.bars.flatMap(bar => lines(bar.labelBlock, model.compact)), ...model.verts.map(vert => vert.labelBlock)),
+      ...(model.titleBlock ? { title: model.titleBlock.prepared } : {}),
+      texts: blocks(model.emptyLabel, ...model.ticks.flatMap(tick => model.topAxis ? [tick.labelBlock, tick.labelBlock] : [tick.labelBlock]), ...model.sections.flatMap(section => lines(section.labelBlock)), ...model.bars.flatMap(bar => lines(bar.labelBlock, model.compact)), ...model.verts.map(vert => vert.labelBlock)),
       marks: { task: model.bars.length - milestones, milestone: milestones },
     }
   },
@@ -235,7 +236,7 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
     title?: Readonly<{ block: Block }>; regions: readonly Readonly<{ labelBlock?: Block }>[]; points: readonly Readonly<{ labelBlock?: Block; labelHidden?: boolean }>[]; axisLabels: readonly Readonly<{ block: Block }>[]
   }>) => ({
     items: [], relations: [],
-    texts: blocks(model.title?.block, ...model.regions.map(region => region.labelBlock), ...model.points.map(point => point.labelHidden ? undefined : point.labelBlock), ...model.axisLabels.map(label => label.block)),
+    texts: blocks(...model.regions.map(region => region.labelBlock), ...model.points.map(point => point.labelHidden ? undefined : point.labelBlock), ...model.axisLabels.map(label => label.block)),
     marks: { point: model.points.length, plate: model.regions.length },
   }),
   xychart: (model: Readonly<{
@@ -243,7 +244,7 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
     legend: readonly Readonly<{ block?: Block }>[]; dataLabels: readonly Readonly<{ block?: Block }>[]
   }>) => ({
     items: [], relations: [],
-    texts: blocks(model.title?.block, ...[model.xAxis, model.yAxis].flatMap(axis => [...axis.ticks.map(tick => tick.block), axis.title?.block]), ...model.legend.map(entry => entry.block), ...model.dataLabels.map(label => label.block), ...model.lines.flatMap(line => line.points.map(point => point.textBlock))),
+    texts: blocks(...[model.xAxis, model.yAxis].flatMap(axis => [...axis.ticks.map(tick => tick.block), axis.title?.block]), ...model.legend.map(entry => entry.block), ...model.dataLabels.map(label => label.block), ...model.lines.flatMap(line => line.points.map(point => point.textBlock))),
     // A line of one point is its dot alone.
     marks: { bar: model.bars.length, series: model.lines.filter(line => line.points.length >= 2).length },
   }),
@@ -251,7 +252,7 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
     title?: Readonly<{ block: Block }>; axes: readonly Readonly<{ block: Block }>[]; curves: readonly Parameters<typeof radarCurveDrawn>[0][]; tickLabels: readonly Readonly<{ block: Block }>[]; legend: readonly Readonly<{ block: Block }>[]
   }>) => ({
     items: [], relations: [],
-    texts: blocks(model.title?.block, ...model.tickLabels.map(tick => tick.block), ...model.axes.map(axis => axis.block), ...model.legend.map(entry => entry.block)),
+    texts: blocks(...model.tickLabels.map(tick => tick.block), ...model.axes.map(axis => axis.block), ...model.legend.map(entry => entry.block)),
     marks: { 'pie-slice': model.curves.filter(radarCurveDrawn).length },
   }),
   timeline: (model: Readonly<{
@@ -260,7 +261,7 @@ const FAMILY_LISTS: Readonly<Record<string, (positioned: never, view: View) => D
   }>) => ({
     items: model.sections.flatMap(section => section.periods).flatMap(period => [{ id: period.id, texts: blocks(period.block) }, ...period.events.map(event => ({ id: event.id, texts: event.block ? blocks(event.block) : [event.text] }))]),
     relations: [],
-    texts: blocks(model.title?.block, ...model.sections.map(section => section.block)),
+    texts: blocks(...model.sections.map(section => section.block)),
   }),
   sequence: (model: SequenceModel) => sequenceList(model),
   zenuml: (model: SequenceModel) => sequenceList(model),
@@ -310,5 +311,16 @@ function projectedList(view: View): DrawnContentList {
 export function layoutContentList(family: string, view: View, positioned: unknown): DrawnContentList | undefined {
   if (family.startsWith('family:')) return undefined
   const list = FAMILY_LISTS[family]
-  return list ? list(positioned as never, view) : projectedList(view)
+  const title = layoutTitle((positioned as Readonly<{ title?: unknown }>).title)
+  return { ...(title === undefined ? {} : { title }), ...list ? list(positioned as never, view) : projectedList(view) }
+}
+
+/** The title a positioned layout holds, which its painter draws: every
+ * built-in family keeps it as `title`, with the block it measured, else its
+ * text (Gantt keeps its block beside it, and lists that). */
+function layoutTitle(title: unknown): DrawnText | undefined {
+  if (typeof title === 'string') return title
+  if (typeof title !== 'object' || title === null) return undefined
+  const { block, text } = title as Readonly<{ block?: Block; text?: unknown }>
+  return block ? block.prepared : typeof text === 'string' ? text : undefined
 }
