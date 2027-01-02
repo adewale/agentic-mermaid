@@ -519,6 +519,30 @@ test('a clipped round arrow at an oblique circle port keeps the distinction betw
   }
 })
 
+// mermaid-rs-renderer#29: the feedback paths graze LocalDB, ServerDB or
+// Ke1 once the look roughens the two outlines. Keep the arrows, crossing
+// budget and spaced nodes when making room for the drawn strokes.
+test.each([
+  { style: 'chalkboard', layerSpacing: 20 },
+  { style: 'ops-schematic', layerSpacing: 20 },
+  { style: 'patent-drawing', layerSpacing: 20 },
+  { style: 'risograph', layerSpacing: 20 },
+  { style: 'chalkboard', nodeSpacing: 24, layerSpacing: 40 },
+])('strict paint preserves all sixteen arrows beside the database and KE1 in $style at layer spacing $layerSpacing', options => {
+  const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-rs-renderer-29.mmd'), 'utf8')
+  const strict = { ...options, layoutSafety: 'strict' as const }
+  const { svg, receipt } = renderMermaidSVGWithReceipt(source, strict)
+  expect(receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [], outputDigest: renderedSvgDigest(svg), checks: { markers: 16 } })
+  expect(svg.match(/\smarker-end="url\(/g)).toHaveLength(16)
+  const { layout } = layoutMermaidWithReceipt(source, strict)
+  const metrics = measureQuality(layout)
+  expect(metrics.paintCertification?.status).toBe('passed')
+  expect(metrics.edgeCrossings).toBeLessThanOrEqual(options.layerSpacing === 20 ? 5 : 1)
+  expect(metrics.minimumNodeSpacing).toBeGreaterThanOrEqual(options.nodeSpacing ?? 28)
+  expect(metrics.labelConflicts?.total).toBe(0)
+  expect(metrics.routeClearance?.borderRuns).toBe(0)
+})
+
 // UseCase's circle and cross ends against a later ellipse, met aslant: with
 // its near side at the endpoint the end is wholly outside and proved; centred
 // on the endpoint (as before a09184b44), the ellipse hides half of it.
