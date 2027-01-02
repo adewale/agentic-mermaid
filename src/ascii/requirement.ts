@@ -11,6 +11,7 @@ import type { DisplayTextInput } from '../shared/display-text.ts'
 import { allocateChannelledBoxRoutes, bipartiteBuses, boxCaptionSpan, boxFaceSizes, type BusChoice, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, reverseBoxes, type TerminalBox, type BoxRelation } from './class-like-layout.ts'
 import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
+import { graphMarkerInk } from '../shared/edge-ink.ts'
 
 export function renderRequirementTerminal(lines: string[] | string, config: AsciiConfig, colorMode?: ColorMode, theme?: AsciiTheme, frontmatter: MermaidFrontmatterMap = {}, targetWidth?: number): TerminalArtifact {
   // A complete-bipartite block of relations of one type (one label, marker
@@ -19,6 +20,7 @@ export function renderRequirementTerminal(lines: string[] | string, config: Asci
 }
 
 function renderRequirementCells(lines: string[] | string, config: AsciiConfig, colorMode: ColorMode | undefined, theme: AsciiTheme | undefined, frontmatter: MermaidFrontmatterMap, targetWidth: number | undefined, choose: BusChoice): TerminalArtifact {
+  const heads = graphMarkerInk(config.edgeStroke)
   const model = parseRequirementDiagram(lines),
     direction = model.direction,
     horizontal = direction === 'LR' || direction === 'RL',
@@ -156,10 +158,12 @@ function renderRequirementCells(lines: string[] | string, config: AsciiConfig, c
     const end = markedEnd(edge.type),
       port = end === 'start' ? route.source : route.target,
       marker = { shape: edge.type === 'contains' ? ('circle' as const) : ('open-arrow' as const), direction: oppositeTerminalSide(port.side), ascii: config.useAscii }
-    doc.expectMarkers(owner, end, [marker])
+    doc.expectMarkers(owner, end, heads ? [marker] : [])
     doc.expectMarkers(owner, end === 'start' ? 'end' : 'start', [])
     joins.push({ owner, port: end === 'start' ? route.target : route.source })
-    doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
+    // A marker the SVG paints no colour for leaves its end joined to the box.
+    if (heads) doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
+    else joins.push({ owner, port })
     if (!bus) paintBoxText(doc, route.label, owner)
   }
   for (const box of boxes) {

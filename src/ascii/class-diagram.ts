@@ -21,6 +21,7 @@ import { visualWidth } from './width.ts'
 import { terminalKeyword, wrapText } from './wrap.ts'
 import { TerminalWorkLimitError } from './terminal-limits.ts'
 import { drawableLinkTarget } from '../output-security.ts'
+import { graphMarkerInk } from '../shared/edge-ink.ts'
 
 interface PlacedClass extends TerminalBox {
   cls: ClassNode
@@ -518,6 +519,8 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
   })
   const doc = new TerminalDocument()
   const ascii = config.useAscii
+  // An end draws its marker only where the SVG's marker paint puts colour down.
+  const heads = graphMarkerInk(config.edgeStroke)
   const frame = (box: TerminalBox, owner: TerminalOwner, opaque = false) => paintTerminalFrame(doc, box, owner, ascii, opaque)
   for (const box of namespaces.sort((a, b) => a.depth - b.depth || compareCodePointStrings(a.id, b.id))) {
     const owner = doc.element({ id: box.id, kind: 'cluster', parent: box.parentId === undefined ? undefined : { id: box.parentId, kind: 'cluster' }, members: box.members })
@@ -558,7 +561,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
     }
     for (const [end, type, enabled] of relationshipEnds(rel)) {
       const port = end === 'start' ? route.source : route.target
-      const marker = enabled ? classMarker(type, port.side, ascii) : undefined
+      const marker = enabled && heads ? classMarker(type, port.side, ascii) : undefined
       doc.expectMarkers(owner, end, marker ? [marker] : [])
       if (marker) doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
       else joins.push({ owner, port })

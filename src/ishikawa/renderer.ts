@@ -6,13 +6,16 @@ import { FLOWCHART_STYLE_DEFAULTS, resolveRenderStyle, diagramTitleFields } from
 import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { serializeMarkerResources, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import { createFillInkResolver } from '../color-resolver.ts'
+import { lineArrowheadPaint } from '../shared/edge-ink.ts'
 
 const arrow = tipAnchoredArrow('ishikawa-arrow', { width: 8, height: 8 }, 'end', { fill: 'var(--_line)' }, 'userSpaceOnUse')
 
 export function lowerIshikawaDrawing<T>(marks: DrawingFactory<T>, { positioned: diagram, colors, resolved }: RenderContext<PositionedIshikawa>): DrawingDocument<T> {
   const style = resolveRenderStyle(resolved.renderOptions, FLOWCHART_STYLE_DEFAULTS, resolved.styleFace)
   const inkOnFill = createFillInkResolver(colors)
-  const marker = style.edgeStrokeColor ? { ...arrow, paint: { ...arrow.paint, fill: style.edgeStrokeColor } } : arrow
+  // The spine's head in the theme's arrow colour once one is set, else the line's.
+  const head = style.edgeStrokeColor ?? lineArrowheadPaint(colors)
+  const marker = head === arrow.paint?.fill ? arrow : { ...arrow, paint: { ...arrow.paint, fill: head } }
   const parts: T[] = [drawingDocumentOpen(marks, diagram, colors, resolved.renderOptions.transparent ?? false)]
   parts.push(marks.definitions({ id: 'defs', markerResources: [marker] }, `<defs>${serializeMarkerResources([marker])}</defs>`))
   if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style)))

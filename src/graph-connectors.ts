@@ -10,12 +10,13 @@ import { roundedConnectorCommands, serializeConnectorPathCommands } from './scen
 import { connectorMarkerPaintRegions, type ConnectorMarkerPaintRegion } from './scene/bounds.ts'
 import { canonicalTextDigest } from './render-contract.ts'
 import { RequestLocalMap } from './shared/request-local.ts'
+import { GRAPH_EDGE_DEFAULT_MARKER_PAINT, graphEdgeStrokeColor, graphEdgeStrokeWidth, markersFixed } from './shared/edge-ink.ts'
 
 /**
  * Reusable arrow head markers — both forward (end) and pre-rotated start variants.
  * Start geometry points left in marker space and uses orient="auto". This avoids
  * renderer-dependent auto-start-reverse behavior in SVG rasterizers.
- * Arrow color uses var(--_arrow) CSS variable.
+ * Arrow color uses var(--_arrow) CSS variable (GRAPH_EDGE_DEFAULT_MARKER_PAINT).
  */
 function arrowMarkerResources(color?: string, fixed = false): readonly MarkerDescriptor[] {
   const w = ARROW_HEAD.width
@@ -25,7 +26,7 @@ function arrowMarkerResources(color?: string, fixed = false): readonly MarkerDes
   // SVG places this reference point at the route vertex. Anchor the polygon
   // tip itself so a correctly clipped route cannot push the visible arrow
   // through the target outline.
-  const stroke = color ?? 'var(--_arrow)'
+  const stroke = color ?? GRAPH_EDGE_DEFAULT_MARKER_PAINT
   const suffix = `${color ? `-${markerSuffix(color)}` : ''}${fixed ? '-fixed' : ''}`
   const paint = { fill: stroke, stroke, strokeWidth: String(ARROW_HEAD.strokeWidth), strokeLinejoin: 'round' as const }
   return [
@@ -41,7 +42,7 @@ function arrowMarkerResources(color?: string, fixed = false): readonly MarkerDes
 function circleMarkerResources(color?: string, fixed = false): readonly MarkerDescriptor[] {
   const size = ARROW_HEAD.width
   const suffix = `${color ? `-${markerSuffix(color)}` : ''}${fixed ? '-fixed' : ''}`
-  const stroke = color ?? 'var(--_arrow)'
+  const stroke = color ?? GRAPH_EDGE_DEFAULT_MARKER_PAINT
   const r = size / 2 - 0.75
   const common = { shape: 'circle' as const, size: { width: size, height: size }, ...(fixed ? { units: 'userSpaceOnUse' as const } : {}), orient: 'auto' as const, geometry: { kind: 'circle' as const, cx: size / 2, cy: size / 2, r }, paint: { fill: 'none', stroke, strokeWidth: '1' } }
   return [
@@ -53,7 +54,7 @@ function circleMarkerResources(color?: string, fixed = false): readonly MarkerDe
 function crossMarkerResources(color?: string, fixed = false): readonly MarkerDescriptor[] {
   const size = ARROW_HEAD.width
   const suffix = `${color ? `-${markerSuffix(color)}` : ''}${fixed ? '-fixed' : ''}`
-  const stroke = color ?? 'var(--_arrow)'
+  const stroke = color ?? GRAPH_EDGE_DEFAULT_MARKER_PAINT
   const pad = 1.25
   const strokeWidth = 1.25
   const a = pad
@@ -111,8 +112,9 @@ const terminalResources = flowchartMarkerResources(new Set(), new Set([undefined
 const markerTerminal = prepareMarkerTerminals(terminalResources)
 
 export function graphEdgeTerminalClearance(edge: Pick<PositionedEdge, 'style' | 'inlineStyle' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker'>, style: { lineWidth?: number }) {
-  const fixed = edge.inlineStyle?.['stroke-width'] ? '-fixed' : ''
-  const width = (style.lineWidth ?? 1) * (edge.style === 'thick' ? 2 : 1)
+  // A fixed marker ignores the width; otherwise it scales with the stroke's.
+  const fixed = markersFixed(edge) ? '-fixed' : ''
+  const width = Number(graphEdgeStrokeWidth(edge, style))
   return {
     start: edge.hasArrowStart ? markerTerminal(`${markerIdPrefix(edge.startMarker ?? 'arrow')}-start${fixed}`, width, 'start') : 0,
     end: edge.hasArrowEnd ? markerTerminal(`${markerIdPrefix(edge.endMarker ?? 'arrow')}${fixed}`, width, 'end') : 0,
@@ -170,8 +172,8 @@ function queryMarkerPair(kind: EdgeMarker = 'arrow', color: string | undefined, 
  * are the renderer's marker factories, including fixed custom-width heads. */
 export function graphEdgeMarkerPaintRegions(edge: GraphRouteInput, style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, includeHull = true, endpointOnly = false): ConnectorMarkerPaintRegion[] {
   if (edge.style === 'invisible' || edge.points.length < 2 || !edge.hasArrowStart && !edge.hasArrowEnd) return []
-  const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
-  const fixed = !!edge.inlineStyle?.['stroke-width']
+  const color = graphEdgeStrokeColor(edge, style)
+  const fixed = markersFixed(edge)
   const startPair = edge.hasArrowStart ? queryMarkerPair(edge.startMarker, fixed ? color : color || undefined, fixed) : undefined
   const start = startPair?.[1]
   const end = edge.hasArrowEnd ? queryMarkerPair(edge.endMarker, fixed ? color : color || undefined, fixed)[0] : undefined
@@ -187,7 +189,7 @@ export function graphEdgeMarkerPaintRegions(edge: GraphRouteInput, style: { line
   // (identity, hit geometry, terminal projection and immutable snapshots).
   return connectorMarkerPaintRegions({
     route: { geometry, closed: false, contours },
-    stroke: { width: edge.inlineStyle?.['stroke-width'] ?? String((style.lineWidth ?? 1) * (edge.style === 'thick' ? 2 : 1)) },
+    stroke: { width: graphEdgeStrokeWidth(edge, style) },
     markers: { start, mid: [], end },
   }, undefined, includeHull)
 }

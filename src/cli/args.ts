@@ -54,8 +54,14 @@ const FLAG_SPEC_TABLE = {
   'fit-width': { arg: 'PX' },
   'fit-height': { arg: 'PX' },
   'min-label-px': { arg: 'PX' },
-  o: { arg: 'FILE' },
 } as const satisfies Record<string, { readonly arg?: string }>
+
+/** Single-letter forms: `-o FILE` (or `-o=FILE`) is `--output FILE`, `-h` is
+ * `--help`, `-v` is `--version`.
+ * Any other single-dash word is an unknown flag, never an input path. The
+ * older long spelling `--o FILE` stays accepted as `--output FILE`. */
+export const SHORT_FLAGS: Readonly<Record<string, FlagName>> = Object.freeze({ h: 'help', o: 'output', v: 'version' })
+const LONG_ALIASES: Readonly<Record<string, FlagName>> = Object.freeze({ o: 'output' })
 
 export const FLAG_SPECS: Readonly<Record<string, { readonly arg?: string }>> = FLAG_SPEC_TABLE
 
@@ -115,7 +121,7 @@ export const REMOVED_FLAG_HINTS: Readonly<Record<string, string>> = Object.freez
 // Command ownership is the second half of the flag contract: recognizing a
 // name globally is not permission to ignore it on an unrelated command.
 export const COMMAND_FLAGS = {
-  render: ['help', 'json', 'certificates', 'watch', 'style', 'seed', 'options', 'output', 'format', 'security', 'gantt-today', 'target-width', ...PNG_RENDER_FLAGS, 'o', 'timeout'],
+  render: ['help', 'json', 'certificates', 'watch', 'style', 'seed', 'options', 'output', 'format', 'security', 'gantt-today', 'target-width', ...PNG_RENDER_FLAGS, 'timeout'],
   verify: ['help', 'json', 'suppress', 'label-cap', 'style', 'markdown', 'full', 'timeout'],
   parse: ['help', 'json'],
   serialize: ['help'],
@@ -169,10 +175,16 @@ export function parseArgs(argv: string[]): ParsedArgs {
       }
       break
     }
-    if (arg.startsWith('--')) {
+    // `-` alone is stdin; any other single-dash word is a short flag.
+    const short = arg.length > 1 && arg[0] === '-' && arg[1] !== '-' ? arg.slice(1) : undefined
+    if (arg.startsWith('--') || short !== undefined) {
+      // `--name=value` and `-o=value` alike.
       const eq = arg.indexOf('=')
-      const name = arg.slice(2, eq === -1 ? undefined : eq)
-      if (eq !== -1) {
+      const word = arg.slice(short === undefined ? 2 : 1, eq === -1 ? undefined : eq)
+      const name = short === undefined ? (Object.hasOwn(LONG_ALIASES, word) ? LONG_ALIASES[word] : word) : Object.hasOwn(SHORT_FLAGS, word) ? SHORT_FLAGS[word] : undefined
+      if (name === undefined) {
+        out.errors.push(`Unknown flag: ${arg}. Run \`am --help\` for the flag list.`)
+      } else if (eq !== -1) {
         if (BOOLEAN_FLAGS.has(name)) out.errors.push(`Flag --${name} does not accept a value.`)
         record(name, arg.slice(eq + 1))
       } else {
@@ -183,8 +195,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
           i++
         }
       }
-    } else if (arg === '-v')
-      record('version', true) // the only short alias
+    }
     else if (!out.command) out.command = arg
     else out.positional.push(arg)
     i++

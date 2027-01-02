@@ -1,7 +1,7 @@
 // `am init-agent` — repo-local, agent-agnostic onboarding drop-in.
 
 import { describe, test, expect } from 'bun:test'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { initAgentFiles, AGENTS_MARKER, MCP_CONFIG_SAMPLE } from '../cli/init-agent.ts'
 import { AGENT_INSTRUCTIONS } from '../cli/agent-instructions.ts'
@@ -53,6 +53,18 @@ describe('initAgentFiles', () => {
     const installedVersion = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version
     expect(mcpJson.mcpServers['agentic-mermaid'].args).toEqual(['-y', '--package', `agentic-mermaid@${installedVersion}`, 'agentic-mermaid-mcp'])
     expect(readFileSync(mcp, 'utf8')).toBe(MCP_CONFIG_SAMPLE)
+  })
+
+  test.skipIf(process.platform === 'win32')('a dangling symlink is absent: the file is created at its target', () => {
+    const dir = tmp()
+    const agents = join(dir, 'AGENTS.md'), mcp = join(dir, '.mcp.json')
+    symlinkSync(join(dir, 'agents-target.md'), agents)
+    symlinkSync(join(dir, 'mcp-target.json'), mcp)
+    const r = initAgentFiles({ dir })
+    expect({ written: r.written.includes(agents) && r.written.includes(mcp), skipped: r.skipped }).toEqual({ written: true, skipped: [] })
+    expect(readFileSync(join(dir, 'agents-target.md'), 'utf8')).toContain(AGENTS_MARKER)
+    expect(readFileSync(join(dir, 'mcp-target.json'), 'utf8')).toBe(MCP_CONFIG_SAMPLE)
+    expect(lstatSync(agents).isSymbolicLink()).toBe(true)
   })
 
   test('appends to an existing AGENTS.md exactly once', () => {
