@@ -677,7 +677,7 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
       const depth = normal.x === 0 ? read.shape(node).height : read.shape(node).width
       return oriented.some(point => (point.x - end.x) * normal.x + (point.y - end.y) * normal.y < -depth - 1)
     }).length
-  // The other captions `edge`'s caption meets at the middle of `route`,
+  // The other captions this caption meets at its preferred seat or midpoint,
   // where the caption pass first seats it and from where it parts pills
   // that meet (measureLabelConflicts).
   const captionClashes = (edge: Edge, route: readonly Point[], preferred?: Point): number => {
@@ -876,12 +876,9 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
     const route = facing ?? [departure, { ...departure, [along]: lane }, { ...end, [along]: lane }, end]
     const from = route[0]!
     const preferred = facing && calculatePathMidpoint(facing.slice(2, 4))
-    const peers = incident.get(read.id(source)) ?? []
-    const apart = (point: Point) => Math.hypot(point.x - from.x, point.y - from.y) >= MIN_ARRIVAL_SLOT_PITCH
-    chargeWork?.(points.length + route.length + peers.length)
+    chargeWork?.(points.length + route.length)
     if (routeLength(route) >= routeLength(points) || !simpleOrthogonal(route, chargeWork)) continue
-    if (peers.some(other => other !== edge && read.edge(other).style !== 'invisible' && read.points(other).length >= 2
-      && (read.edge(other).source === read.id(source) && !apart(read.points(other)[0]!) || read.edge(other).target === read.id(source) && !apart(read.points(other).at(-1)!)))) continue
+    if (!returnSeatFree(read, edge, read.id(source), from, incident.get(read.id(source)) ?? [])) continue
     if (read.farFaults(edge, route[1]!, from, source) || routeBehindOwnEnd(route, read.shape(source), read.shape(target))
       || read.ownBorder(route, source, target) || read.invalid(edge, route, source, target) || seatFaults(edge, route, source, target)
       || !read.clearNodes(route, local.nodesNear(route), new Set([read.id(source), read.id(target)])) || !routeClearsTitleBandsGeometry(route, read)) continue
@@ -917,6 +914,19 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
     if (alternate) { read.moved('wrapped'); repairs++ }
   }
   return repairs
+}
+
+// An arrival and a departure can share a face. Check both ends of every
+// incident route, including ends without an arrow or a straight first run.
+function returnSeatFree<Node, Edge, Group>(read: InwardApproachRead<Node, Edge, Group>, edge: Edge,
+  node: string, seat: Point, peers: readonly Edge[]): boolean {
+  read.chargeWork?.(peers.length)
+  const apart = (point: Point) => Math.hypot(point.x - seat.x, point.y - seat.y) >= MIN_ARRIVAL_SLOT_PITCH
+  return peers.every(other => {
+    if (other === edge || read.edge(other).style === 'invisible') return true
+    const route = read.points(other)
+    return route.length < 2 || (read.edge(other).source !== node || apart(route[0]!)) && (read.edge(other).target !== node || apart(route.at(-1)!))
+  })
 }
 
 /** A wrapped return can face its source between two outgoing runs instead.
@@ -956,12 +966,7 @@ function facingReturn<Node, Edge, Group>(read: InwardApproachRead<Node, Edge, Gr
   const to = pointOnRoutingBoundary(far.boundary, facing, centre)
   const lane = (limit + outer[along]) / 2, out = from[cross] + step * read.hook(edge, 'start')
   if (!to || sign * (lane - to[along]) < read.hook(edge, 'end')) return
-  read.chargeWork?.(peers.length)
-  if (peers.some(peer => {
-    if (peer === edge || read.edge(peer).target !== data.target || read.edge(peer).style === 'invisible') return false
-    const other = read.points(peer).at(-1)
-    return other && Math.hypot(other.x - to.x, other.y - to.y) < MIN_ARRIVAL_SLOT_PITCH
-  })) return
+  if (!returnSeatFree(read, edge, data.target, to, peers)) return
   if (data.label) {
     const pill = read.pill(edge), halo = labelHaloPadding(data, read.style)
     if (!pill || Math.abs(out - centre) < (cross === 'x' ? pill.width : pill.height) + 2 * (halo + (read.style.edgeBendRadius ?? 0))
