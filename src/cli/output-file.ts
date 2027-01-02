@@ -13,7 +13,7 @@
 // renamed over (a writable file in a read-only directory, a bind-mounted
 // file). A symlink is followed, so it keeps pointing at the new output.
 
-import { accessSync, closeSync, constants, fchmodSync, fchownSync, fstatSync, fsyncSync, lstatSync, openSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync, type Stats } from 'node:fs'
+import { accessSync, closeSync, constants, fchmodSync, fchownSync, fstatSync, fsyncSync, lstatSync, openSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync, type Stats } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { dirname, join } from 'node:path'
 
@@ -47,7 +47,7 @@ function errorCode(error: unknown): string | undefined {
  * process's stdout (/dev/stdout) writes to the stream: under the deadline
  * supervisor stdout is a socket, which cannot be opened by name. Throws
  * CliOutputError when the file cannot be written. */
-export function writeOutputFile(path: string, data: string | Uint8Array): void {
+export function writeOutputFile(path: string, data: string | Uint8Array, hold: OutputSignalHold = 'process'): void {
   let target: Stats | undefined, stdout: Stats | undefined
   try { target = statSync(path); stdout = fstatSync(1) } catch { /* a new file or no stdout */ }
   if (target && stdout?.isSocket() && target.dev === stdout.dev && target.ino === stdout.ino) {
@@ -55,13 +55,13 @@ export function writeOutputFile(path: string, data: string | Uint8Array): void {
     return
   }
   try {
-    publish(path, data)
+    publish(path, data, hold)
   } catch (error) {
     throw error instanceof CliOutputError ? error : new CliOutputError(path, error)
   }
 }
 
-function publish(path: string, data: string | Uint8Array): void {
+function publish(path: string, data: string | Uint8Array, hold: OutputSignalHold): void {
   let destination = path
   let existing: Stats | undefined
   try {
@@ -76,7 +76,7 @@ function publish(path: string, data: string | Uint8Array): void {
     existing = undefined
   }
   if (existing && !replaceableByRename(destination, existing)) return writeInPlace(path, data)
-  const release = holdStopSignals()
+  const release = holdStopSignals(hold)
   try {
     publishBySibling(path, destination, existing, data)
   } finally {
@@ -86,24 +86,57 @@ function publish(path: string, data: string | Uint8Array): void {
 
 /** Signals that ask the CLI to stop. Their default action would end the
  * process between creating the sibling and renaming it, leaving the sibling
- * beside the destination. While a sibling exists one is held: the
+ * beside the destination. Once a sibling is made one is held: the
  * publication finishes (the new file renamed into place, or the sibling
- * removed and the old file kept), then the signal takes effect. SIGKILL
- * cannot be held; it can leave a hidden `.am-<pid>-<hex>.tmp`. */
+ * removed and the old file kept). A single-shot command then runs to its end
+ * (a few writes to stdout), so its status and report say what became of the
+ * file; a deadline supervisor waits for it. `--watch` releases the signal as
+ * soon as the publication has finished, and it takes effect. SIGKILL cannot
+ * be held; it can leave a hidden `.am-<pid>-<hex>.tmp` (abandonedSiblings). */
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
-function holdStopSignals(): () => void {
+/** How long a held stop signal waits: the publication, or the process. */
+export type OutputSignalHold = 'publication' | 'process'
+
+let heldForProcess = false
+const holdForProcess = () => {}
+
+function holdStopSignals(hold: OutputSignalHold): () => void {
+  if (hold === 'process') {
+    if (!heldForProcess) for (const signal of STOP_SIGNALS) process.on(signal, holdForProcess)
+    heldForProcess = true
+    return () => {}
+  }
   let received: NodeJS.Signals | undefined
-  const hold = (signal: NodeJS.Signals) => { received ??= signal }
-  for (const signal of STOP_SIGNALS) process.on(signal, hold)
+  const held = (signal: NodeJS.Signals) => { received ??= signal }
+  for (const signal of STOP_SIGNALS) process.on(signal, held)
   // A signal that arrived during the synchronous publication is dispatched
   // on the event loop's next turn, and removing the listener before that
   // loses it; release after it. Another listener already saw the signal;
   // otherwise it is raised again for its default action.
   return () => setImmediate(() => {
-    for (const signal of STOP_SIGNALS) process.off(signal, hold)
+    for (const signal of STOP_SIGNALS) process.off(signal, held)
     if (received && process.listenerCount(received) === 0) process.kill(process.pid, received)
   })
+}
+
+const SIBLING = /^\.am-(\d+)-[\da-f]{12}\.tmp$/
+
+/** The directory a publication to `path` makes its sibling in. */
+function publicationDirectory(path: string): string {
+  try {
+    if (lstatSync(path).isSymbolicLink()) return dirname(realpathSync(path))
+  } catch { /* a new or dangling path: its own directory */ }
+  return dirname(path)
+}
+
+/** Remove the siblings that writer `pid`, killed before it could finish, left
+ * for an output at `path`. Only that process's siblings are touched. */
+export function removeAbandonedSiblings(path: string, pid: number): void {
+  const directory = publicationDirectory(path)
+  try {
+    for (const name of readdirSync(directory)) if (SIBLING.exec(name)?.[1] === String(pid)) rmSync(join(directory, name), { force: true })
+  } catch { /* nothing to remove */ }
 }
 
 function publishBySibling(path: string, destination: string, existing: Stats | undefined, data: string | Uint8Array): void {

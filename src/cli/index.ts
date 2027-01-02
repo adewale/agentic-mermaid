@@ -564,7 +564,7 @@ function cmdRenderWatch(file: string, format: string, args: ParsedArgs, json: bo
     const text = frame.output
     try {
       if (outFile) {
-        writeOutputFile(outFile, text)
+        writeOutputFile(outFile, text, 'publication')
         process.stderr.write(`rendered → ${outFile}\n`)
       } else process.stdout.write(text + (text.endsWith('\n') ? '' : '\n'))
     } catch (e) {

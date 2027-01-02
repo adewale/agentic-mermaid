@@ -177,6 +177,28 @@ describe('--timeout deadline', () => {
     expect(result.stdout).toContain('| A |')
   }, 30_000)
 
+  // The outcome follows the child: one that ends by itself at the deadline
+  // (it was finishing its --output) reports its own result; one the
+  // deadline's signal ends reports RENDER_TIMEOUT.
+  test.each([[{ code: 0, signal: null }, 0, '{"ok":true}\n'], [{ code: null, signal: 'SIGTERM' }, 124, 'RENDER_TIMEOUT']] as const)('a child stopped at the deadline that ends with %j reports exit %d', async (end, status, written) => {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), kill: (signal: NodeJS.Signals) => {
+      if (signal !== 'SIGTERM') return true
+      if (end.code === 0) child.stdout.emit('data', Buffer.from('{"ok":true}\n'))
+      queueMicrotask(() => child.emit('close', end.code, end.signal))
+      return true
+    } })
+    const timers: Array<() => void> = [], out: string[] = []
+    const host: DeadlineHost = {
+      spawn: () => child,
+      setTimeout: callback => { timers.push(callback); return timers.length - 1 }, clearTimeout: () => {},
+      stdout: { write: (data, callback) => { out.push(String(data)); callback?.() } }, stderr: { write: data => out.push(data) },
+    }
+    const result = runCliWithDeadline(['render', 'x.mmd', '--json'], 'render', 1_000, true, host)
+    timers[0]!() // the deadline
+    expect(await result).toBe(status)
+    expect(out.join('')).toContain(written)
+  })
+
   test.each([true, false])('the supervised child learns whether the terminal is its stdout (%p)', async isTTY => {
     let env: NodeJS.ProcessEnv | undefined
     const child = Object.assign(new EventEmitter(), { stdout: null, kill: () => true })
@@ -387,13 +409,73 @@ describe('--output publication', () => {
     expect({ destination: readFileSync(output, 'utf8') === svg, entries: readdirSync(dir) }).toEqual({ destination: true, entries: ['out.svg'] })
   }, 60_000)
 
+  // The supervisor (the process the caller started) is signalled while its
+  // child is held at its rename: it passes the signal on and waits, so when
+  // it has ended the file is settled. Before, it ended at once and the child
+  // renamed the file after the command had exited.
+  test.skipIf(!traced)('a stop signal to the supervisor mid-write ends the command only once the file is settled', async () => {
+    const file = temp.file('parent-signalled.mmd', 'flowchart TD\nA --> B\n')
+    const svg = am(['render', file, '--timeout', '0']).stdout
+    const dir = temp.dir('am-parent-signalled-')
+    const output = join(dir, 'out.svg')
+    writeFileSync(output, 'previous output\n')
+    const command = Bun.spawn(['strace', '-f', '-qq', '-o', '/dev/null', '-e', 'trace=rename,renameat,renameat2', '-e', 'inject=rename,renameat,renameat2:delay_enter=2000000',
+      process.execPath, AM_ENTRY, 'render', file, '--output', output, '--json'], { stdout: 'pipe', stderr: 'ignore', env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' } })
+    const deadline = Date.now() + 20_000
+    let sibling: string | undefined
+    while (!(sibling = readdirSync(dir).find(name => name.endsWith('.tmp'))) && command.exitCode === null && Date.now() < deadline) await Bun.sleep(10)
+    const child = Number(/^\.am-(\d+)-/.exec(sibling ?? '')?.[1])
+    const supervisor = Number(/^PPid:\s*(\d+)$/m.exec(readFileSync(`/proc/${child}/status`, 'utf8'))?.[1])
+    process.kill(supervisor, 'SIGTERM')
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+    while (alive(supervisor) && Date.now() < deadline) await Bun.sleep(5)
+    expect({ supervisor: alive(supervisor), child: alive(child), destination: readFileSync(output, 'utf8') === svg, entries: readdirSync(dir) }).toEqual({ supervisor: false, child: false, destination: true, entries: ['out.svg'] })
+    // The child finished the command, so the command reports the write.
+    expect({ status: await command.exited, ok: JSON.parse(await new Response(command.stdout).text()).ok }).toEqual({ status: 0, ok: true })
+  }, 60_000)
+
+  test.skipIf(process.platform !== 'linux')('a stop signal to the supervisor during layout stops the child and leaves the output untouched', async () => {
+    const file = temp.file('layout-signalled.mmd', `flowchart TD\n${Array.from({ length: 200 }, (_, index) => `  n${index} --> n${index + 1}`).join('\n')}\n`)
+    const dir = temp.dir('am-layout-signalled-')
+    const output = join(dir, 'out.svg')
+    writeFileSync(output, 'previous output\n')
+    const command = Bun.spawn([process.execPath, AM_ENTRY, 'render', file, '--output', output], { stdout: 'ignore', stderr: 'ignore' })
+    const deadline = Date.now() + 20_000
+    let child = Number.NaN
+    while (!Number.isInteger(child) && command.exitCode === null && Date.now() < deadline) {
+      child = Number.parseInt(readFileSync(`/proc/${command.pid}/task/${command.pid}/children`, 'utf8'), 10)
+      await Bun.sleep(5)
+    }
+    command.kill('SIGTERM')
+    expect(await command.exited).toBe(143)
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+    while (alive(child) && Date.now() < deadline) await Bun.sleep(10)
+    expect({ child: alive(child), destination: readFileSync(output, 'utf8'), entries: readdirSync(dir) }).toEqual({ child: false, destination: 'previous output\n', entries: ['out.svg'] })
+  }, 60_000)
+
+  // A deadline that falls while the child is held in its write: the child
+  // holds the deadline's SIGTERM and is killed after the grace, so the
+  // command times out; the file is the old one and the killed child's sibling
+  // is removed. (Had the write finished inside the grace, the command would
+  // report it: the supervisor rows under --timeout deadline.)
+  test.skipIf(!traced)('a deadline during the write times out with the old file and no sibling', () => {
+    const file = temp.file('deadline-write.mmd', 'flowchart TD\nA --> B\n')
+    const dir = temp.dir('am-deadline-write-')
+    const output = join(dir, 'out.svg')
+    writeFileSync(output, 'previous output\n')
+    const result = spawnSync('strace', ['-f', '-qq', '-o', '/dev/null', '-e', 'trace=fsync', '-e', 'inject=fsync:delay_enter=20000000',
+      process.execPath, AM_ENTRY, 'render', file, '--output', output, '--timeout', '4'], { encoding: 'utf8', timeout: 30_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' } })
+    expect({ status: result.status, timeout: result.stderr.includes('RENDER_TIMEOUT'), destination: readFileSync(output, 'utf8'), entries: readdirSync(dir) }).toEqual({ status: 124, timeout: true, destination: 'previous output\n', entries: ['out.svg'] })
+  }, 60_000)
+
   test.skipIf(process.platform === 'win32')('an input and an output named by descriptor (/dev/fd/N) mean the same under the deadline supervisor', () => {
     const file = temp.file('by-descriptor.mmd', 'flowchart TD\nA --> B\n')
     const output = join(temp.dir('am-descriptor-'), 'out.txt')
     const result = spawnSync('bash', ['-c', 'exec "$@" 7>"$OUT" 8<"$IN"', '--', process.execPath, AM_ENTRY, 'render', '/dev/fd/8', '--format', 'ascii', '--output', '/dev/fd/7'],
       { encoding: 'utf8', timeout: 30_000, env: { ...process.env, OUT: output, IN: file } })
     expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' })
-    expect(readFileSync(output, 'utf8')).toBe(am(['render', file, '--format', 'ascii', '--timeout', '0']).stdout)
+    const ascii = am(['render', file, '--format', 'ascii', '--timeout', '0']).stdout
+    expect(readFileSync(output, 'utf8')).toBe(ascii)
   })
 })
 

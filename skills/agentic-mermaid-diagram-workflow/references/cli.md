@@ -62,17 +62,23 @@ whose owner or group the caller cannot give a new file, is written in place. A
 write the environment refuses (missing directory, permissions, a full disk)
 fails with `OUTPUT_WRITE_FAILED`, exit 2; `--json` carries `details.path` and
 the system's `details.reason` (for example `ENOSPC`). SIGINT, SIGTERM or SIGHUP
-arriving while FILE is being written takes effect once FILE is replaced or left
-as it was. SIGKILL cannot wait: one sent at that moment can leave a hidden
-`.am-<pid>-<hex>.tmp` beside FILE (the old FILE is intact), which is safe to
-delete. Input and output paths a shell gives for `<(…)` and `>(…)`
-(`/dev/fd/N`) work as any other path.
+sent to the command (to `am`, or to its process group) while it lays out stops
+it with FILE untouched; once FILE is being written, the write finishes and the
+command reports it, so the exit status says what became of FILE (`--watch`
+stops after the write). The command does not exit while any part of it can
+still write FILE. SIGKILL cannot wait: one sent during the write can leave a
+hidden `.am-<pid>-<hex>.tmp` beside FILE (the old FILE is intact), which is
+safe to delete; a SIGKILL to `am` itself leaves the layout running to its end.
+Input and output paths a shell gives for `<(…)` and `>(…)` (`/dev/fd/N`) work
+as any other path.
 
 Commands that lay out a diagram (`render`, `verify`, `mutate`, `describe`,
 `preview`, `render-markdown`) stop after 120 s by default; pass `--timeout
 <seconds>` to change it or `--timeout 0` for no limit. At the deadline the
-command is sent SIGTERM, then SIGKILL if it has not ended 2 s later. `--watch`
-and `batch` take no deadline.
+layout is sent SIGTERM, then SIGKILL if it has not ended 2 s later: exit 124
+`RENDER_TIMEOUT` means FILE was left as it was, and a write that finished
+inside those 2 s is reported as the success it is. `--watch` and `batch` take
+no deadline.
 
 PNG emits `BELOW_READABLE_SIZE` when the smallest measurable configured text
 lands below `--min-label-px` after final raster sizing. The provisional default
