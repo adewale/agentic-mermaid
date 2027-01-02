@@ -15,6 +15,8 @@ import type { MermaidSubgraph } from '../types.ts'
 import { AsciiWidthError } from './width-error.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
 import { graphEdgePublicIds } from '../shared/edge-selectors.ts'
+import { graphEdgeInk } from '../shared/edge-ink.ts'
+import { resolveEdgeInlineStyle } from '../color-resolver.ts'
 
 interface Item extends TerminalBox {
   children: Item[]
@@ -304,18 +306,25 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
   const joins: Array<{ owner: TerminalOwner; port: (typeof routes)[number]['source'] }> = []
   for (const [index, route] of routes.entries()) {
     const edge = parsed.edges[index]!
-    if (edge.style === 'invisible') continue
-    const owner: TerminalOwner = { id: route.relation.id, kind: 'edge', from: edge.source, to: edge.target, route: 'connected' }
-    paintBoxRoute(document, route, owner, config.useAscii, terminalEdgeLineStyle(edge.style))
-    for (const end of ['start', 'end'] as const) {
-      const enabled = end === 'start' ? edge.hasArrowStart : edge.hasArrowEnd
+    // The SVG's decisions, as the grid layout takes them (graphEdgeInk).
+    const ink = graphEdgeInk({ style: edge.style, inlineStyle: resolveEdgeInlineStyle(index, parsed), label: edge.label }, config.edgeStroke)
+    if (!ink.line && !ink.markers && !ink.caption) continue
+    const owner: TerminalOwner = { id: route.relation.id, kind: 'edge', from: edge.source, to: edge.target, ...(ink.line ? { route: 'connected' as const } : {}) }
+    if (ink.line) paintBoxRoute(document, route, owner, config.useAscii, terminalEdgeLineStyle(edge.style))
+    else if (ink.markers) {
+      // Markers without their line stand at the route's ports.
+      const element = document.element(owner)
+      document.port(element, route.path.source); document.port(element, route.path.target)
+    }
+    if (ink.line || ink.markers) for (const end of ['start', 'end'] as const) {
+      const enabled = ink.markers && (end === 'start' ? edge.hasArrowStart : edge.hasArrowEnd)
       const port = end === 'start' ? route.source : route.target
       const marker = terminalEdgeMarker(end === 'start' ? edge.startMarker : edge.endMarker, oppositeTerminalSide(port.side), config.useAscii)
       document.expectMarkers(owner, end, enabled ? [marker] : [])
       if (enabled) document.marker(port.x, port.y, marker, { owner, role: 'arrow' })
-      else joins.push({ owner, port })
+      else if (ink.line) joins.push({ owner, port })
     }
-    paintBoxText(document, route.label, owner)
+    if (ink.caption) paintBoxText(document, route.label, owner)
   }
   for (const box of boxes.filter(box => !box.container)) {
     const node = asciiNodes.get(box.id)!

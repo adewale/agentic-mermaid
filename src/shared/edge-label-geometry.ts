@@ -4,6 +4,7 @@ import type { Point, PositionedEdge } from '../types.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from './display-text.ts'
 import { ARROW_HEAD } from '../styles.ts'
+import { graphEdgeStrokeWidth, markersFixed } from './edge-ink.ts'
 import { rectangleFromSize, type Rectangle } from './rectangle.ts'
 
 export const LABEL_HALO_RADIUS = 4
@@ -69,7 +70,7 @@ export function captionCentredOnRun(point: Point, block: { width: number; height
  * the head with the carrier stroke; an authored stroke width selects the
  * fixed user-space head. */
 export function edgeMarkerLength(edge: Pick<PositionedEdge, 'style' | 'inlineStyle'>, lineWidth: number): number {
-  return edge.inlineStyle?.['stroke-width'] ? ARROW_HEAD.width : ARROW_HEAD.width * lineWidth * (edge.style === 'thick' ? 2 : 1)
+  return markersFixed(edge) ? ARROW_HEAD.width : ARROW_HEAD.width * Number(graphEdgeStrokeWidth(edge, { lineWidth }))
 }
 
 /** Line left visible between painted pieces that meet along an edge: a

@@ -11,7 +11,9 @@ import { terminalArtifact } from './terminal-artifact.ts'
 export function renderUsecaseTerminal(ctx: AsciiContext) {
   const body = parseUsecaseDiagram(ctx.source.authoredFamilyBody ?? ctx.source.familyBody),
     model = projectUsecaseGraph(body, terminalLabelPunctuation(ctx.config.useAscii))
-  const graph = convertToAsciiGraph(model, { ...ctx.config, title: body.title ?? ctx.config.title,
+  // Heads in the theme's arrow colour once one is set, else the line's.
+  const edgeStroke = { ...ctx.config.edgeStroke, markerPaint: ctx.config.lineArrowheadPaint }
+  const graph = convertToAsciiGraph(model, { ...ctx.config, edgeStroke, title: body.title ?? ctx.config.title,
     graphDirection: body.direction === 'LR' || body.direction === 'RL' ? 'LR' : 'TD', reverseDirection: body.direction === 'RL',
   }, 'cluster')
   createMapping(graph)

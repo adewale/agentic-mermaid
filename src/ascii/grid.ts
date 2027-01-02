@@ -1244,7 +1244,7 @@ function shareSiblingEdgeTrunks(graph: AsciiGraph): void {
     // Bundled edges already share a routed trunk via processBundles; sharing
     // again here would fight that routing (issues #111/#113).
     if (edge.bundle) continue
-    const key = `${edge.from.name}:${edge.startDir.x},${edge.startDir.y}:${edge.style}:${edge.inlineStyle?.stroke ?? ''}`
+    const key = `${edge.from.name}:${edge.startDir.x},${edge.startDir.y}:${edge.style}${edge.markersOnly ? ':markers-only' : ''}:${edge.inlineStyle?.stroke ?? ''}`
     const list = groups.get(key) ?? []
     list.push(edge)
     groups.set(key, list)

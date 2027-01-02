@@ -1035,6 +1035,90 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **ASCII and Unicode draw a Flowchart link's line, arrowhead and
+  caption when the SVG does, and only then.** A hidden link's caption
+  (`A ~~~|CAPTION| B`, with or without a `linkStyle`, alone or in a chain) is
+  drawn in the SVG but was dropped from the terminal, leaving an empty gap. A
+  link whose `linkStyle` paints nothing (`stroke:none`, `stroke:transparent`,
+  a zero-alpha colour) has no line or arrowhead in the SVG but was drawn as a
+  full arrow; `stroke-width:0` draws the fixed-size arrowhead without its
+  line. A transparent theme line colour (`themeVariables.lineColor`) hides
+  every default line in the SVG but keeps its arrowheads, which take the
+  theme's arrow colour; a transparent `arrowheadColor` leaves lines without
+  heads. The terminal now takes these decisions from the stroke
+  the SVG painter writes (one shared function, given the SVG's resolved theme
+  colours), draws such a link as hidden (with only its arrowheads where the
+  SVG keeps them), and places its caption where the layout put it, clear of
+  any arrowhead. Opacity, `display` and `visibility` are not read: a link they
+  hide is drawn whole in both. Flowcharts laid out in lanes
+  (`layout: swimlane`) take the same decisions. Over the 656 real diagrams,
+  SVG, ASCII and Unicode output is unchanged.
+
+- **`arrowheadColor` is the arrowhead colour in every family, and the
+  terminal draws a head only where the SVG does.** Use Case, Event
+  Modeling and Ishikawa drew their SVG heads in the line colour whatever
+  `arrowheadColor` said (Ishikawa's terminal tree draws no head), so a transparent `arrowheadColor` left their SVG heads painted (and
+  the terminal dropped them), and a transparent `lineColor` hid the SVG heads
+  while the terminal drew them. Their heads now take the theme's arrow colour
+  once one is set (`arrowheadColor`, or a theme's accent), else the line
+  colour as before; a Use Case relationship's own stroke (`style` or a
+  `classDef`) colours its heads too, as in Flowchart and C4. The Class,
+  Sequence, Requirement, Block, Architecture and C4 terminals drew every head
+  even where the SVG's head paint is transparent; they now leave that end
+  joined to its box. Over the 656 real diagrams, ASCII and Unicode output is
+  unchanged; three Use Case diagrams whose relationships are stroked by
+  `style` or `classDef` now draw their heads in that colour, not the line
+  grey (the geometry is unchanged). Under a built-in colour theme, which sets
+  an arrow colour, Use Case, Event Modeling and Ishikawa heads take it, as
+  Flowchart heads do.
+
+- **`am render` and `am preview` replace an `--output` file whole or not at
+  all, and report a refused write as the caller's.** The file was truncated and
+  rewritten in place: a write that failed part-way (a full disk, a file-size
+  limit) destroyed the old file and left a partial one, and two runs writing
+  one path could leave one run's file followed by the other's tail. The
+  artifact is now written beside the destination and renamed over it, so a
+  failed write leaves the old file as it was with no temporary file behind, and
+  racing runs each leave a complete file (the last one wins). The replacement
+  keeps the file's owner, group and mode; extended attributes and ACLs are not
+  carried. Hard-linked and non-regular files, files whose owner or group the
+  caller cannot give a new file, and files a rename cannot replace (a writable
+  file in a read-only directory, a bind mount), are still written in place.
+  `--output` with more than one input, which wrote nothing and exited 0, is
+  now refused (exit 2). SIGINT, SIGTERM or SIGHUP to `am` or its process
+  group during layout stops the command with the file untouched; during the
+  write, the write finishes, the command reports it and then ends by that
+  signal (so a shell loop stops), instead of leaving a hidden sibling beside
+  the file or replacing it after the command exited (SIGKILL still can leave
+  the sibling). A command the caller's signal stopped before it wrote a
+  result says so with `--json` (it said "ended with status 137"). The
+  command ends by the caller's signal in every case: when a signal sent to
+  the process group ended the deadline child first, or when the signal came
+  after the `--timeout` deadline, it exited with a status instead (130, 0
+  or 124), and a shell loop ran on. The
+  `--timeout` deadline stops the layout, then kills it 2 s later; `RENDER_TIMEOUT` now always means the file
+  was left as it was. `/dev/fd/N` input and output paths (a shell's `<(…)`
+  and `>(…)`) failed with ENOENT on Bun and the standalone binary, whose
+  deadline child did not have the descriptor; it now inherits any descriptor
+  named. An input path that cannot be read (a directory, a descriptor not
+  given) is an argument error, exit 2, not `INTERNAL_ERROR`. A write the environment refuses (missing directory, a directory at the
+  path, permissions, a full disk) was reported as `INTERNAL_ERROR`, "report it
+  with the source", exit 4; it is now `OUTPUT_WRITE_FAILED`, exit 2, naming the
+  path and the system's reason (`details.path`, `details.reason` under
+  `--json`). `am init-agent` creates each file with one exclusive open instead
+  of checking first, so a file that appears in between is kept (a dangling
+  symlink still gets its target created), and appends its `AGENTS.md` section
+  instead of rewriting the file.
+
+- **`-o FILE` is `--output FILE`.** `am render d.mmd -o out.svg` read `-o` and
+  `out.svg` as two more input files, printed a results array, wrote nothing
+  and exited 0. `-o` (also `-o=FILE`) is now the short form of `--output` for
+  `am render` and `am preview`, `-h` is `--help` for every command, and any
+  other single-dash word (except `-` for stdin and `-v`) is an unknown flag,
+  exit 2, instead of an input path. The older `--o FILE`
+  spelling is the same flag, so it now also works for `am preview` and
+  `am render --watch`, which ignored it.
+
 - **`validateSerializableRenderOptions` accepts the settings rendering draws:
   module namespaces, compiled-module settings and computed settings.** Render
   options (through the sync and async entries), Style specs given to

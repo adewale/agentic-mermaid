@@ -33,6 +33,7 @@ import { AsciiWidthError } from './width-error.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import type { RenderOptions } from '../types.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
+import { graphMarkerInk } from '../shared/edge-ink.ts'
 
 interface CellBox {
   id: string
@@ -75,6 +76,8 @@ export function renderArchitectureTerminal(
   options: ArchitectureAsciiOptions = {},
 ): TerminalArtifact {
   const diagram = parseArchitectureDiagram(lines)
+  // Arrowheads the SVG paints no colour for are not drawn, or laid out.
+  if (!graphMarkerInk(config.edgeStroke)) for (const edge of diagram.edges) edge.hasArrowStart = edge.hasArrowEnd = false
   diagram.title ??= config.title === undefined ? undefined : normalizeBrTags(config.title)
   const generated = terminalIds([...diagram.services.map(service => service.id), ...diagram.groups.map(group => group.id), ...diagram.junctions.map(junction => junction.id)])
   const positioned = withTextMeasurementExecution(TERMINAL_CELL_MEASUREMENT, () => placeArchitectureOnBasalt(diagram, options))
