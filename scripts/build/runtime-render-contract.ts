@@ -434,7 +434,7 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
           // Async option admission (the JSON/config walk) needs these before
           // any layout code. Keep their leaves separate for it instead of
           // promoting the backend to startup.
-          build.onResolve({ filter: new RegExp('[\\\\/]' + name + '\\.ts$') }, args => !/[\\/]shared[\\/]json-config-admission\.ts$/.test(args.importer ?? '') && resolve(args.resolveDir, args.path) === leafPath ? { path: backendPath } : undefined)
+          build.onResolve({ filter: new RegExp('[\\\\/]' + name + '\\.ts$') }, args => !/[\\/]shared[\\/]json-config-walk\.ts$/.test(args.importer ?? '') && resolve(args.resolveDir, args.path) === leafPath ? { path: backendPath } : undefined)
         }
         build.onResolve({ filter: /[\\/]link-rank-gap\.ts$/ }, args => resolve(args.resolveDir, args.path) === gapPath ? { path: backendPath } : undefined)
         build.onResolve({ filter: /[\\/]generated-identity\.ts$/ }, args => resolve(args.resolveDir, args.path) === identityPath ? { path: backendPath } : undefined)

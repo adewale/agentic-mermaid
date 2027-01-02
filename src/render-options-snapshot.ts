@@ -5,11 +5,9 @@ import type { OutputSecurityDiagnostic } from './output-security.ts'
 // Async entry admission stays independent of the rendering/family graph.
 import type { RenderOptions } from './types.ts'
 import type { resolveStyleStackWithFace, ResolvedStyleReference } from './scene/style-registry.ts'
-import {
-  captureJsonConfig,
-  limitJsonConfigDiagnostics,
-  type JsonConfigAdmissionProblem,
-} from './shared/json-config-admission.ts'
+// The walk alone, not the admission module's errors and source checks.
+import { captureJsonConfig, type JsonConfigAdmissionProblem } from './shared/json-config-walk.ts'
+import { limitJsonConfigDiagnostics } from './shared/json-config-limits.ts'
 import { withRenderStageContinuation } from './render-stages.ts'
 
 /** Typed configuration refusal shared by early async admission and the
