@@ -76,7 +76,7 @@ export function describeMermaidFacts(d: ParsedDiagram): string[] {
     case 'swimlane':
     case 'flowchart': {
       if (d.body.kind === 'agentflow') {
-        for (const [id, value] of d.body.metadata) add(out, `metadata ${clean(id)} ${clean(JSON.stringify(value))}`)
+        for (const [id, value] of d.body.metadata) add(out, `metadata ${clean(id)} ${json(value)}`)
         for (const [id, role] of d.body.roles) add(out, `role ${clean(id)} ${role}`)
         for (const id of d.body.connectors) add(out, `connector ${clean(id)}`)
         for (const id of d.body.globals) add(out, `global ${clean(id)}`)
@@ -109,29 +109,29 @@ export function describeMermaidFacts(d: ParsedDiagram): string[] {
     case 'usecase':
       if (d.body.title !== undefined) add(out, `title ${clean(d.body.title)}`)
       add(out, `direction ${d.body.direction}`)
-      for (const node of d.body.nodes) add(out, `${node.kind} ${clean(node.id)} ${clean(JSON.stringify(node))}`)
-      for (const boundary of d.body.boundaries) add(out, `boundary ${clean(boundary.id)} ${clean(JSON.stringify(boundary))}`)
-      for (const relation of d.body.relationships) add(out, `relation ${clean(JSON.stringify(relation))}`)
-      for (const node of d.body.jsonNodes) add(out, `json ${clean(JSON.stringify(node))}`)
-      for (const note of d.body.notes) add(out, `note ${clean(JSON.stringify(note))}`)
-      for (const style of d.body.classDefs) add(out, `class ${clean(JSON.stringify(style))}`)
+      for (const node of d.body.nodes) add(out, `${node.kind} ${clean(node.id)} ${json(node)}`)
+      for (const boundary of d.body.boundaries) add(out, `boundary ${clean(boundary.id)} ${json(boundary)}`)
+      for (const relation of d.body.relationships) add(out, `relation ${json(relation)}`)
+      for (const node of d.body.jsonNodes) add(out, `json ${json(node)}`)
+      for (const note of d.body.notes) add(out, `note ${json(note)}`)
+      for (const style of d.body.classDefs) add(out, `class ${json(style)}`)
       break
     case 'wardley':
       if (d.body.title !== undefined) add(out, `title ${clean(d.body.title)}`)
-      for (const node of d.body.nodes) add(out, `component ${clean(node.id)} visibility ${node.y} evolution ${node.x} ${clean(JSON.stringify(node))}`)
-      d.body.links.forEach((link,index) => add(out, `dependency#${index} ${clean(JSON.stringify(link))}`))
-      d.body.trends.forEach(trend => add(out, `evolution ${clean(JSON.stringify(trend))}`))
-      d.body.pipelines.forEach(pipeline => add(out, `pipeline ${clean(JSON.stringify(pipeline))}`))
-      for (const [kind, records] of [['note',d.body.notes],['annotation',d.body.annotations],['accelerator',d.body.accelerators],['deaccelerator',d.body.deaccelerators]] as const) records.forEach((value,index) => add(out, `${kind}#${index} ${clean(JSON.stringify(value))}`))
-      add(out, `axes ${clean(JSON.stringify(d.body.axes))}`)
-      if (d.body.size) add(out, `size ${clean(JSON.stringify(d.body.size))}`)
-      if (d.body.annotationsBox) add(out, `annotationsBox ${clean(JSON.stringify(d.body.annotationsBox))}`)
+      for (const node of d.body.nodes) add(out, `component ${clean(node.id)} visibility ${node.y} evolution ${node.x} ${json(node)}`)
+      d.body.links.forEach((link,index) => add(out, `dependency#${index} ${json(link)}`))
+      d.body.trends.forEach(trend => add(out, `evolution ${json(trend)}`))
+      d.body.pipelines.forEach(pipeline => add(out, `pipeline ${json(pipeline)}`))
+      for (const [kind, records] of [['note',d.body.notes],['annotation',d.body.annotations],['accelerator',d.body.accelerators],['deaccelerator',d.body.deaccelerators]] as const) records.forEach((value,index) => add(out, `${kind}#${index} ${json(value)}`))
+      add(out, `axes ${json(d.body.axes)}`)
+      if (d.body.size) add(out, `size ${json(d.body.size)}`)
+      if (d.body.annotationsBox) add(out, `annotationsBox ${json(d.body.annotationsBox)}`)
       break
     case 'venn':
       if (d.body.title !== undefined) add(out, `title ${clean(d.body.title)}`)
-      for (const subset of d.body.subsets) add(out, `region ${clean(JSON.stringify(subset.sets))} size ${subset.size}${subset.label === undefined ? '' : ` : ${clean(subset.label)}`}`)
-      for (const node of d.body.textNodes) add(out, `text ${clean(node.id)} in ${clean(JSON.stringify(node.sets))} : ${clean(node.label ?? node.id)}`)
-      for (const style of d.body.styles) add(out, `style ${clean(JSON.stringify(style))}`)
+      for (const subset of d.body.subsets) add(out, `region ${json(subset.sets)} size ${subset.size}${subset.label === undefined ? '' : ` : ${clean(subset.label)}`}`)
+      for (const node of d.body.textNodes) add(out, `text ${clean(node.id)} in ${json(node.sets)} : ${clean(node.label ?? node.id)}`)
+      for (const style of d.body.styles) add(out, `style ${json(style)}`)
       break
     case 'cynefin':
       if (d.body.title !== undefined) add(out, `title ${clean(d.body.title)}`)
@@ -141,7 +141,7 @@ export function describeMermaidFacts(d: ParsedDiagram): string[] {
     case 'railroad':
       if (d.body.title !== undefined) add(out, `title ${clean(d.body.title)}`)
       add(out, `notation ${d.body.notation}`)
-      d.body.rules.forEach((rule, index) => add(out, `rule#${index} ${clean(rule.name)} ${clean(JSON.stringify(rule.definition))}`))
+      d.body.rules.forEach((rule, index) => add(out, `rule#${index} ${clean(rule.name)} ${json(rule.definition)}`))
       break
     case 'treeview':
       if (d.body.title !== undefined) add(out, `title ${clean(d.body.title)}`)
@@ -202,7 +202,7 @@ export function describeMermaidFacts(d: ParsedDiagram): string[] {
     case 'c4': {
       const body = d.body
       // Alias whitespace is identity, even when display whitespace is folded.
-      const identity = (value: string): string => (/^[A-Za-z_][A-Za-z_0-9-]*$/.test(value) ? value : JSON.stringify(value))
+      const identity = (value: string): string => (/^[A-Za-z_][A-Za-z_0-9-]*$/.test(value) ? value : json(value))
       add(out, `variant ${body.variant}`)
       if (body.title !== undefined) add(out, `title ${clean(body.title)}`)
       for (const boundary of body.boundaries) {
@@ -227,10 +227,10 @@ export function describeMermaidFacts(d: ParsedDiagram): string[] {
       }
       for (const record of [...body.elements, ...body.boundaries, ...body.relationships]) {
         if (record.tags.length) add(out, `c4 ${identity(record.id)} tags ${record.tags.map(identity).join(',')}`)
-        if (record.link !== undefined) add(out, `c4 ${identity(record.id)} link ${JSON.stringify(record.link)}`)
-        if (record.effectiveLink !== undefined) add(out, `c4 ${identity(record.id)} effective link ${JSON.stringify(record.effectiveLink)}`)
-        if (record.sprite !== undefined) add(out, `c4 ${identity(record.id)} sprite ${JSON.stringify(record.sprite)}`)
-        for (const key of Object.keys(record.style).sort()) add(out, `c4 ${identity(record.id)} style ${key} ${JSON.stringify(record.style[key])}`)
+        if (record.link !== undefined) add(out, `c4 ${identity(record.id)} link ${json(record.link)}`)
+        if (record.effectiveLink !== undefined) add(out, `c4 ${identity(record.id)} effective link ${json(record.effectiveLink)}`)
+        if (record.sprite !== undefined) add(out, `c4 ${identity(record.id)} sprite ${json(record.sprite)}`)
+        for (const key of Object.keys(record.style).sort()) add(out, `c4 ${identity(record.id)} style ${key} ${json(record.style[key])}`)
       }
       break
     }
@@ -239,7 +239,7 @@ export function describeMermaidFacts(d: ParsedDiagram): string[] {
       break
     }
     case 'zenuml': {
-      if (d.body.title !== undefined) add(out, `title ${JSON.stringify(d.body.title)}`)
+      if (d.body.title !== undefined) add(out, `title ${json(d.body.title)}`)
       const model = projectZenUMLSequence(d.body, {
         message: ({ message, kind, callAncestors, scopes }) => {
           add(out, `message#${clean(message.id!)} kind ${kind}`)
@@ -247,7 +247,7 @@ export function describeMermaidFacts(d: ParsedDiagram): string[] {
           for (const scope of scopes) add(out, `message#${clean(message.id!)} fragment#${clean(scope.fragmentId)} branch#${scope.branchIndex}`)
         },
         note: ({ note, callAncestors, scopes }) => {
-          add(out, `note#${clean(note.id!)} ${note.position} ${note.actorIds.map(id => JSON.stringify(id)).join(',')} after-index ${note.afterIndex} : ${clean(displayText(resolveLabelContent(note.text, note.textContent)))}`)
+          add(out, `note#${clean(note.id!)} ${note.position} ${note.actorIds.map(id => json(id)).join(',')} after-index ${note.afterIndex} : ${clean(displayText(resolveLabelContent(note.text, note.textContent)))}`)
           if (callAncestors.length) add(out, `note#${clean(note.id!)} call-parent ${clean(callAncestors.at(-1)!)}`)
           for (const scope of scopes) add(out, `note#${clean(note.id!)} fragment#${clean(scope.fragmentId)} branch#${scope.branchIndex}`)
         },
@@ -276,13 +276,13 @@ export function describeMermaidFacts(d: ParsedDiagram): string[] {
       break
     }
     case 'eventmodeling':
-      if (d.body.title !== undefined) add(out, `title ${JSON.stringify(d.body.title)}`)
-      d.body.entities.forEach(entity => add(out, `entity ${JSON.stringify(entity)}`))
-      d.body.frames.forEach((frame, index) => add(out, `frame#${index} ${JSON.stringify(frame)}`))
+      if (d.body.title !== undefined) add(out, `title ${json(d.body.title)}`)
+      d.body.entities.forEach(entity => add(out, `entity ${json(entity)}`))
+      d.body.frames.forEach((frame, index) => add(out, `frame#${index} ${json(frame)}`))
       eventRelations(d.body).forEach(edge => add(out, `relation ${edge.from} -> ${edge.to} ${edge.explicit ? 'explicit' : 'inferred'}`))
-      Object.entries(d.body.data).forEach(([id, data]) => add(out, `data ${id} ${JSON.stringify(data)}`))
-      d.body.notes.forEach(note => add(out, `note ${JSON.stringify(note)}`))
-      d.body.specifications.forEach(spec => add(out, `specification ${JSON.stringify(spec)}`))
+      Object.entries(d.body.data).forEach(([id, data]) => add(out, `data ${id} ${json(data)}`))
+      d.body.notes.forEach(note => add(out, `note ${json(note)}`))
+      d.body.specifications.forEach(spec => add(out, `specification ${json(spec)}`))
       break
     case 'packet':
     case 'kanban':
@@ -504,7 +504,7 @@ function branchName(place: Pick<SequenceBranchPlace, 'fragmentPath' | 'fragmentI
 /** The fields the fragment ops take for a fragment: `fragmentPath` (as
  * JSON, for a nested fragment) and its `fragmentIndex`. */
 function fragmentAddress({ fragmentPath, fragmentIndex }: Pick<SequenceFragmentPlace, 'fragmentPath' | 'fragmentIndex'>): string {
-  return `${fragmentPath.length ? `fragmentPath ${JSON.stringify(fragmentPath.map(({ fragmentIndex, branchIndex }) => ({ fragmentIndex, branchIndex })))} ` : ''}fragmentIndex ${fragmentIndex}`
+  return `${fragmentPath.length ? `fragmentPath ${json(fragmentPath.map(({ fragmentIndex, branchIndex }) => ({ fragmentIndex, branchIndex })))} ` : ''}fragmentIndex ${fragmentIndex}`
 }
 
 function branchAddress(place: Pick<SequenceBranchPlace, 'fragmentPath' | 'fragmentIndex' | 'branchIndex'>): string {
@@ -775,6 +775,15 @@ function clean(value: unknown): string {
     .replace(/\r/g, '\n')
     .replace(/\n/g, '\\n')
     .replace(/\t/g, '\\t'))
+}
+
+/** A JSON fact value: JSON.stringify's text, with the characters JSON
+ * leaves raw but a fact line may not hold (DEL, the C1 controls, the Unicode
+ * line and paragraph separators) written as `\uXXXX` escapes, so the value
+ * parses back exactly. Facts write JSON here only, never through clean(). */
+function json(value: unknown): string {
+  return (JSON.stringify(value) ?? '').replace(/[\u007f-\u009f\u2028\u2029]/g, character =>
+    `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`)
 }
 
 /** The accessibility text the drawing shows (its <title> and <desc>): the

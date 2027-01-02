@@ -1331,6 +1331,19 @@ describe('written source reads back to the same body', () => {
     expect(describeMermaidFacts(parsed.value)).toEqual(expect.arrayContaining([...expected]))
   })
 
+  // A JSON fact is JSON written once: it parses back to the typed record,
+  // quotes, line breaks and backslashes included (usecase.md#7 and #23).
+  it('JSON facts parse back to the typed records', () => {
+    const parsed = parseMermaid('usecase-beta\nactor R("`*R*`")\nF("`**F**\nwith a line break`")\nQuoted("Show #quot;quoted#quot; text a&#92;nb")\nR --> F\nR --> Quoted')
+    if (!parsed.ok || parsed.value.body.kind !== 'usecase') throw new Error(JSON.stringify(parsed.ok || parsed.error))
+    const facts = describeMermaidFacts(parsed.value)
+    for (const node of parsed.value.body.nodes) {
+      const prefix = `${node.kind} ${node.id} `
+      expect(JSON.parse(facts.find(fact => fact.startsWith(prefix))!.slice(prefix.length))).toEqual(JSON.parse(JSON.stringify(node)))
+    }
+    expect(parsed.value.body.nodes.map(node => node.label)).toEqual(['*R*', '**F**\nwith a line break', 'Show "quoted" text a\\nb'])
+  })
+
   it('a State label is read once, as written', () => {
     const parsed = parseMermaid('stateDiagram-v2\n  A --> B : x &amp; y')
     if (!parsed.ok || parsed.value.body.kind !== 'state') throw new Error('state')

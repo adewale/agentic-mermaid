@@ -786,7 +786,9 @@ read **Breaking changes** before upgrading.
   (`pie title R&#38;D&#10;x` is a title of two lines, as on a line of its
   own), where admission refused it. Facts write a backslash as `\\`, so a
   text `\n` (`q&#92;nr`, fact `q\\nr`) is told apart from a line break
-  (`q\nr`), and state a Pie title as drawn.
+  (`q\nr`), and state a Pie title as drawn. A JSON fact (Use Case, Wardley,
+  Venn, Railroad, C4, Event Modeling) is JSON.stringify's text alone and
+  parses back to the typed record.
   A declared State name shows its references read, as one named in a
   transition does: `state A&amp;B`, a bare `A&amp;B` and the written form
   of `note right of &#65;` drew `A&amp;B` and `&#65;`. An entity code is one
