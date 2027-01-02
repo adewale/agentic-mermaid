@@ -1,6 +1,6 @@
 import { LocatedParserError } from '../shared/syntax-error.ts'
 import { readAuthoredGrammarAccessibility, readMarkedGrammarText } from '../shared/grammar-text.ts'
-import { toCharacterReferenceMarkers, writeTextSyntaxReferences } from '../shared/character-references.ts'
+import { characterReferences, toCharacterReferenceMarkers, writeControlReferences, writeTextSyntaxReferences } from '../shared/character-references.ts'
 import { encodeMermaidEntities, mermaidEntityPrepass, protectMermaidEntityPrepass, toEntityMarkers } from '../shared/mermaid-entities.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
@@ -414,7 +414,8 @@ function writeMindmapText(value: string, mode: 'bare' | 'quoted' | 'unquoted' | 
     // A `<br>` tag and a `\n` in the text are line breaks to the reader:
     // they are written as references (writeTextSyntaxReferences), and each
     // line break as the reader's one spelling of it.
-    let written = part.split('\n').map(line => writeTextSyntaxReferences(encodeMermaidEntities(line, reserved), false)).join(mode === 'markdown' ? '\n' : '<br/>')
+    // A control is written as its reference.
+    let written = part.split('\n').map(line => writeControlReferences(writeTextSyntaxReferences(encodeMermaidEntities(line, reserved), false))).join(mode === 'markdown' ? '\n' : '<br/>')
     if (mode === 'bare' && /^mindmap\b/i.test(written)) written = `#${written.codePointAt(0)!};${written.slice(1)}`
     return written
   }
@@ -475,9 +476,14 @@ export function mindmapSerializationProblem(diagram: MindmapDiagram, authoredSou
     // The pinned DB's HTML sanitizer canonicalizes each actual br tag to
     // <br>. Entity tokens stay protected and cannot become a tag here.
     const tokenIdentity = (value: string): string => toEntityMarkers(mermaidEntityPrepass(value)).replace(/<br\s*\/?>/gi, '<br>')
-    const originalIdentity = tokenIdentity(text)
-    const writtenIdentity = tokenIdentity(writeMindmapNode({ ...node, children: [] }))
-    if (writtenIdentity !== originalIdentity) return `Mindmap default node "${node.id}" has an authored identity that cannot be reconstructed without changing its token; its source remains preserved`
+    const written = writeMindmapNode({ ...node, children: [] })
+    // A reference is content (owner decision 110): a token holding one is
+    // the node its reading names, which the written token must name again.
+    // Mermaid keeps the token's spelling as its id (docs/project/divergences.md).
+    const rebuilt = characterReferences(text).length
+      ? readNode(written)?.node.id === node.id && readNode(written)?.node.label === node.label
+      : tokenIdentity(written) === tokenIdentity(text)
+    if (!rebuilt) return `Mindmap default node "${node.id}" has an authored identity that cannot be reconstructed without changing its token; its source remains preserved`
   }
   return undefined
 }

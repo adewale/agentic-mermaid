@@ -3,7 +3,7 @@ import type { PositionedQuadrantChart, PositionedQuadrantPoint } from './types.t
 import type { RenderContext } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs } from '../theme.ts'
-import { escapeAccessibleText, escapeXml } from '../multiline-utils.ts'
+import { escapeDisplayText, escapeXml } from '../multiline-utils.ts'
 import { quadrantStyleDefaults } from './layout.ts'
 import { quadrantPointIds } from './parser.ts'
 import { resolveRenderStyle } from '../styles.ts'
@@ -83,8 +83,8 @@ export function lowerQuadrantDrawing<T>(
   const preludeSegments = [
     openQuadrantSvgTag(chart, colors, transparent, accessibility, namespace, titleId, descId),
   ]
-  if (accessibility.title) preludeSegments.push(`<title id="${titleId}">${escapeAccessibleText(accessibility.title)}</title>`)
-  if (accessibility.description) preludeSegments.push(`<desc id="${descId}">${escapeAccessibleText(accessibility.description)}</desc>`)
+  if (accessibility.title) preludeSegments.push(`<title id="${titleId}">${escapeDisplayText(accessibility.title)}</title>`)
+  if (accessibility.description) preludeSegments.push(`<desc id="${descId}">${escapeDisplayText(accessibility.description)}</desc>`)
   preludeSegments.push(buildStyleBlock(font, false, colors.shadow, colors.embedFontImport))
   const shadowDefs = buildShadowDefs(colors)
   if (shadowDefs) preludeSegments.push(`<defs>${shadowDefs}</defs>`)

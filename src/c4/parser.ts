@@ -4,6 +4,7 @@ import { observeParserMutation, observeParserStatement, observeParserToken, pars
 import { generatedIds } from '../shared/generated-identity.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
+import { readReferencesAndCodes } from '../shared/character-references.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { withAccessibilityColonsIn } from '../shared/accessibility-colon.ts'
 import { colonlessWord, type FamilyStatement } from '../shared/statement-reader.ts'
@@ -134,6 +135,15 @@ function statements(source: string): C4Statement[] {
   return result
 }
 
+/** C4 text as shown: its references and entity codes read once, in one
+ * pass (owner decision 110), so a character one spells (`&#92;n`, `&#38;`)
+ * is never read again; a line break a reference spells is a line break
+ * where the field holds one. Mermaid's pre-parser reads `&#38;` as `&` and
+ * the code `#38;` (docs/project/divergences.md). */
+export function readC4Text(text: string, lineBreaks = true): string {
+  return readReferencesAndCodes(text, code => decodeMermaidEntities(code), lineBreaks)
+}
+
 /** Mermaid's C4 grammar trims every argument, quoted or not, before its
  * entity codes are displayed, so whitespace inside the quotes at either end
  * is dropped and an encoded one (`#32;`) is kept. */
@@ -141,9 +151,9 @@ function argumentValue(raw: string, decode = true): string {
   const text = raw.trim()
   if (text.length >= 2 && (text[0] === '"' || text[0] === "'") && text.at(-1) === text[0]) {
     const inner = text.slice(1, -1).trim()
-    return decode ? decodeMermaidEntities(inner) : inner
+    return decode ? readC4Text(inner, false) : inner
   }
-  return decode ? decodeMermaidEntities(text) : text
+  return decode ? readC4Text(text, false) : text
 }
 
 /** The last argument named `key` (by `$key=` or by position), trimmed and
@@ -159,7 +169,7 @@ function c4RawArgument(args: readonly C4Argument[], names: readonly string[], ke
  * after interpreting those tags, so encoded tag-like characters stay literal. */
 export function c4DisplayArgument(args: readonly C4Argument[], names: readonly string[], key: string): string | undefined {
   const raw = c4RawArgument(args, names, key)
-  return raw === undefined ? undefined : decodeMermaidEntities(breakLineTags(raw))
+  return raw === undefined ? undefined : readC4Text(breakLineTags(raw))
 }
 
 /** HTML numeric character references, split out of a link's text. */
@@ -490,7 +500,7 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
       observeC4Statement(statement, 'title')
       if (parents.length) diagnostic(body, statement.id, 'c4_nested_header_directive', 'Metadata inside a boundary is read as global. Pinned Mermaid requires it at document scope; the writer moves it after the header')
       if (/[#;]/.test(mermaidEntityPrepass(text.replace(/^title\s+/i, '')))) diagnostic(body, statement.id, 'c4_title_token', 'The title contains literal token delimiters; serialization writes entity escapes for pinned Mermaid')
-      body.title = decodeMermaidEntities(breakLineTags(text.replace(/^title\s+/i, '')))
+      body.title = readC4Text(breakLineTags(text.replace(/^title\s+/i, '')))
       if (parserObservationActive('c4')) observeParserMutation('c4', 'set-title', body.title)
       statement.kind = 'title'; statement.signature = body.title; continue
     }

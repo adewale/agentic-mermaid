@@ -677,3 +677,28 @@ UpdateElementStyle(g,$borderColor="navy")`
     expect(map.groups.get('g')).toEqual({ line: 3, col: 1 })
   })
 })
+
+// A reference in C4 text is read once, as content (decision 110): what it
+// spells is never read again, and a line break it spells is a line break.
+// An edit writes each value so that it reads back as held.
+test('C4 text reads each reference once, and edits write it back', () => {
+  const source = 'C4Context\n  title x&#92;ny\n  Person(p, "R&#38;D", "q&#10;z")\n  System(s, "A&amp;B", $descr="a&#9;b")\n  Rel(p, s, "u&#92;ns", "t&#92;nh")'
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok || parsed.value.body.kind !== 'c4') throw new Error('C4 must parse')
+  const body = parsed.value.body
+  expect([body.title, body.elements[0]!.label, body.elements[0]!.description, body.elements[1]!.label, body.elements[1]!.description, body.relationships[0]!.label, body.relationships[0]!.technology])
+    .toEqual(['x\\ny', 'R&D', 'q\nz', 'A&B', 'a\tb', 'u\\ns', 't\\nh'])
+  const drawn = [...renderMermaidSVG(source).matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => match[1]!.replace(/<\/?tspan\b[^>]*>/g, '|').replace(/<[^>]*>/g, ''))
+  for (const shown of ['x\\ny', '|R&amp;D|', '|q||z|', '|A&amp;B|', '|a b|', '|u\\ns|']) expect(drawn.some(text => text.includes(shown))).toBe(true)
+  const ascii = renderMermaidASCII(source)
+  for (const shown of ['x\\ny', 'R&D', 'A&B', 'u\\ns']) expect(ascii).toContain(shown)
+  for (const value of ['x&amp;y', 'a&#92;nb', 'a\\nb', 'a\u0007b', '\tlead', 'x #35; y']) {
+    const edited = mutateC4(body, { kind: 'update_element', id: 'p', changes: { label: value, description: value } })
+    if (!edited.ok) throw new Error(edited.error.message)
+    const titled = mutateC4(edited.value, { kind: 'set_title', title: value })
+    if (!titled.ok) throw new Error(titled.error.message)
+    const reread = parseRegisteredMermaid(renderC4(titled.value))
+    if (!reread.ok || reread.value.body.kind !== 'c4') throw new Error(value)
+    expect({ value, read: [reread.value.body.title, reread.value.body.elements[0]!.label, reread.value.body.elements[0]!.description] }).toEqual({ value, read: [value, value, value] })
+  }
+})

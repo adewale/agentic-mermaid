@@ -20,6 +20,21 @@ function keys(map: SourceMap['nodes']): string[] {
 }
 
 describe('stable-family authored declaration source maps', () => {
+  // A reference is one unit of the text it stands in (decision 110): its
+  // `;` ends no statement, and a label it spells is found as written.
+  test.each([
+    ['sankey-beta\nR&amp;D,B,1\nB,C,2', 'labels', 'sankey:link#0', 'R&amp;D,B,1'],
+    ['erDiagram\n  A ||--o{ B : "x&amp;y"', 'labels', 'rel#0:A->B', 'x&amp;y'],
+    ['erDiagram\n  A ||--o{ C : x&#59;y', 'labels', 'rel#0:A->C', 'x&#59;y'],
+    ['classDiagram\n  A --> B : x&amp;y', 'labels', 'rel#0:A->B', 'x&amp;y'],
+    ['classDiagram\n  A --> B : x&amp;y', 'edges', 'rel#0:A->B', 'A --> B : x&amp;y'],
+    ['gantt\n  dateFormat YYYY-MM-DD\n  section R&amp;D\n  t1 :a1, 2024-01-01, 3d', 'labels', 'gantt:section-0:label', 'R&amp;D'],
+    ['requirementDiagram\n  requirement R&amp;D {\n    id: 1\n  }', 'labels', 'node:R&D', 'R&amp;D'],
+    ['ishikawa-beta\n  R&amp;D\n    x&#59;y', 'nodes', 'effect', 'R&amp;D'],
+    ['ishikawa-beta\n  R&amp;D\n    x&#59;y', 'labels', 'node:cause-1', 'x&#59;y'],
+  ] as const)('%j maps %s %s to the reference whole', (source, category, key, expected) => {
+    expect(span(source, parsed(source), category, key)).toBe(expected)
+  })
   test('Kanban typed label offsets retain metadata-looking text and leading payload newlines', () => {
     const source = 'kanban\ncol["A@{B\nC"]\n  task["\nA"]@{ assigned: "A" }', diagram = parsed(source)
     expect(span(source, diagram, 'labels', 'group:col')).toBe('A@{B\nC')
@@ -72,7 +87,9 @@ describe('stable-family authored declaration source maps', () => {
     const source = ['---', 'title: Delivery', '---', '%% wrapper', 'kanban', '  Todo', '%%{init: {"theme":"base"}}%%', `    ${card}`, '  Done', '    card[Review]@{ assigned: "Iris" }'].join('\n').replaceAll('\n', newline)
     const diagram = parsed(source)
     if (diagram.body.kind !== 'kanban') throw new Error('Expected Kanban body')
-    expect(diagram.body.columns[0]!.tasks[0]!.metadata).toEqual({ folded: 'one two three', nested: { note: 'keep\n\n' }, alias: { note: 'keep\n\n' }, scalar: '23', scalarAlias: '23', 'quoted #quot;': 'A&amp; B' })
+    // YAML reads the authored block; a reference in a scalar is then read
+    // once, as content, so `&#10;` is a line break folding leaves alone.
+    expect(diagram.body.columns[0]!.tasks[0]!.metadata).toEqual({ folded: 'one two\n        three', nested: { note: 'keep\n\n' }, alias: { note: 'keep\n\n' }, scalar: '23', scalarAlias: '23', 'quoted #quot;': 'A&amp; B' })
     expect(span(source, diagram, 'nodes', 'card')).toBe(card.replaceAll('\n', newline))
     expect(span(source, diagram, 'labels', 'node:card')).toBe('Work')
     expect(span(source, diagram, 'nodes', 'card#2')).toBe('card[Review]@{ assigned: "Iris" }')
@@ -99,13 +116,13 @@ describe('stable-family authored declaration source maps', () => {
     const source = 'kanban\r\nTodo%%{init: {}}%%%%{init: {}}%%\r\n  card["A &amp; B"]@{ assigned: &person !!str "Iris&#10;Lee", "key&#10;name": value, alias: *person }'
     const diagram = parsed(source)
     if (diagram.body.kind !== 'kanban') throw new Error('Expected Kanban body')
-    expect(diagram.body.columns[0]!.tasks[0]).toMatchObject({ id: 'card', label: 'A & B', metadata: { assigned: 'Iris<br/>Lee', 'key<br/>name': 'value', alias: 'Iris<br/>Lee' } })
+    expect(diagram.body.columns[0]!.tasks[0]).toMatchObject({ id: 'card', label: 'A & B', metadata: { assigned: 'Iris\nLee', 'key\nname': 'value', alias: 'Iris\nLee' } })
     expect(span(source, diagram, 'groups', 'Todo')).toBe('Todo')
     expect(span(source, diagram, 'nodes', 'card')).toBe('card["A &amp; B"]@{ assigned: &person !!str "Iris&#10;Lee", "key&#10;name": value, alias: *person }')
     expect(span(source, diagram, 'labels', 'node:card')).toBe('A &amp; B')
     const fields = diagram.source.spans?.metadata?.get('card')
     expect(text(source, fields?.get('assigned')?.value)).toBe('&person !!str "Iris&#10;Lee"')
-    expect(text(source, fields?.get('key<br/>name')?.key)).toBe('"key&#10;name"')
+    expect(text(source, fields?.get('key\nname')?.key)).toBe('"key&#10;name"')
     expect(text(source, fields?.get('alias')?.value)).toBe('*person')
   })
   // A line break a reference spells is content (owner decision 110): it

@@ -155,6 +155,26 @@ export function decodeCharacterReferences(text: string, lineBreaks = false): str
   return decoded + text.slice(from)
 }
 
+/** Where `text`, as read (decodeCharacterReferences), stands in the
+ * authored `line` at or after `from`: the authored range, each reference a
+ * whole unit of it. A source map locates read text with this alone. */
+export function indexOfReadText(line: string, text: string, from = 0, lineBreaks = false): { start: number; end: number } | undefined {
+  const plain = line.indexOf(text, from)
+  if (plain >= 0 || !line.includes('&', from)) return plain >= 0 ? { start: plain, end: plain + text.length } : undefined
+  let read = ''
+  const starts: number[] = [], ends: number[] = []
+  for (let at = from; at < line.length;) {
+    const reference = line[at] === '&' ? characterReferenceAt(line, at) : undefined
+    const next = reference ? reference.end : at + 1
+    const value = reference ? referenceText(reference, lineBreaks) : line[at]!
+    for (let unit = 0; unit < value.length; unit++) { starts.push(at); ends.push(next) }
+    read += value
+    at = next
+  }
+  const found = text ? read.indexOf(text) : -1
+  return found < 0 ? undefined : { start: starts[found]!, end: ends[found + text.length - 1]! }
+}
+
 // The marker alphabet, owned by markCharacterReferences alone. A reference
 // is held as the code points it spells, `ﬂ¤41¶ß`, in a spelling no grammar
 // reads as syntax and no entity-code pass reads (it holds no `#`). An

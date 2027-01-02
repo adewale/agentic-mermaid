@@ -39,8 +39,9 @@ export function splitAuthoredPieTitleLine(
 ): { decodedPrefix: string; authoredTitle: string } | null {
   const decoded = decodeXML(line)
   const match = kind === 'header'
-    ? decoded.match(/^(\s*pie\b(?:\s+showData\b)?\s+title)(\s+)(.+)$/i)
-    : decoded.match(/^(\s*title)(\s+)(.+)$/i)
+    // A line break a reference in the title spells is title text.
+    ? decoded.match(/^(\s*pie\b(?:\s+showData\b)?\s+title)(\s+)([\s\S]+)$/i)
+    : decoded.match(/^(\s*title)(\s+)([\s\S]+)$/i)
   if (!match) return null
   const keywordEnd = match[1]!.length
   const whitespaceEnd = keywordEnd + match[2]!.length

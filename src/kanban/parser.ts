@@ -4,8 +4,7 @@ import { preservedMermaidFamilyText, type NormalizedMermaidSource } from '../mer
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
-import { decodeXML } from 'entities'
-import { readReferencesAndCodes } from '../shared/character-references.ts'
+import { characterReferences, readReferencesAndCodes, referenceText } from '../shared/character-references.ts'
 import { encodeMermaidAuthoredEntities } from '../shared/mermaid-entities.ts'
 import { protectMetadataEntities, readMetadataBlock } from '../shared/metadata-yaml.ts'
 import { scanMetadataBlock } from '../shared/metadata-block-scan.ts'
@@ -23,24 +22,43 @@ export function kanbanMetadataLabel(value: unknown): string | undefined {
   return value ? decodeMermaidEntities(encodeMermaidAuthoredEntities(String(value))) : undefined
 }
 
-/** A metadata block's YAML, its references decoded first, as the decoded
- * view read it (the writer spells an `&` there as a YAML escape), and the
- * authored offset of each of its offsets. */
-function metadataYaml(block: string): { text: string; authored: (at: number) => number } {
-  const edits: Array<{ start: number; end: number; sourceStart: number; sourceEnd: number }> = []
-  let delta = 0
-  const text = block.includes('&') ? block.replace(/&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g, (reference: string, at: number) => {
-    const value = decodeXML(reference)
-    edits.push({ start: at + delta, end: at + delta + value.length, sourceStart: at, sourceEnd: at + reference.length })
-    delta += value.length - reference.length
-    return value
-  }) : block
-  return { text, authored: at => {
-    let low = 0, high = edits.length
-    while (low < high) { const middle = (low + high) >>> 1; if (edits[middle]!.start <= at) low = middle + 1; else high = middle }
-    const edit = edits[low - 1]
-    return edit ? at < edit.end ? edit.sourceStart : at - edit.end + edit.sourceEnd : at
-  } }
+/** A metadata scalar as written in the YAML, each reference read once by
+ * the one reader; entity codes stay for the label codec
+ * (kanbanMetadataLabel), so in a label a `#` or `;` a reference spells is
+ * held as its code, and no code is made of it (`x&#35;59;y` shows `x#59;y`). */
+function readMetadataScalar(text: string, label: boolean): string {
+  if (!text.includes('&')) return text
+  let out = '', at = 0
+  for (const reference of characterReferences(text)) {
+    const value = referenceText(reference, true)
+    out += text.slice(at, reference.start) + (label && (value === '#' || value === ';') ? `#${value.codePointAt(0)};` : value)
+    at = reference.end
+  }
+  return out + text.slice(at)
+}
+
+/** Metadata as written, each string (key or value) read by
+ * readMetadataScalar; a value an alias shares is read once and stays shared. */
+function readMetadataValue(value: unknown, label: boolean, read: Map<object, unknown>): unknown {
+  if (typeof value === 'string') return readMetadataScalar(value, label)
+  if (!value || typeof value !== 'object') return value
+  if (read.has(value)) return read.get(value)
+  if (Array.isArray(value)) {
+    const copy: unknown[] = []
+    read.set(value, copy)
+    for (const item of value) copy.push(readMetadataValue(item, false, read))
+    return copy
+  }
+  const copy: Record<string, unknown> = {}
+  read.set(value, copy)
+  for (const [key, item] of Object.entries(value)) assignMetadataEntry(copy, key, item, read)
+  return copy
+}
+
+function assignMetadataEntry(target: Record<string, unknown>, key: string, value: unknown, read: Map<object, unknown>, top = false): void {
+  const name = readMetadataScalar(key, false)
+  if (Object.hasOwn(target, name)) throw new Error(`duplicate metadata key ${JSON.stringify(name)}`)
+  Object.defineProperty(target, name, { value: readMetadataValue(value, top && name === 'label', read), enumerable: true, writable: true, configurable: true })
 }
 
 /** Kanban text as written, its references and entity codes read once, in
@@ -52,7 +70,7 @@ function readKanbanText(authored: string): string {
 
 /** Lexical ranges are observed only when a caller requests parser provenance.
  * YAML still has one semantic authority: readMetadataBlock above. */
-function metadataRanges(block: string, offset: number, source: (at: number) => number = at => at): Array<{ name: string; keyStart: number; keyEnd: number; valueStart: number; valueEnd: number }> {
+function metadataRanges(block: string, offset: number): Array<{ name: string; keyStart: number; keyEnd: number; valueStart: number; valueEnd: number }> {
   let edits: Array<{ start: number; end: number; sourceStart: number; sourceEnd: number }> | undefined, delta = 0
   const scanned = scanMetadataBlock(block, 1, 'flowchart', (start, end, length) => {
     const at = start - 2 + delta
@@ -73,10 +91,10 @@ function metadataRanges(block: string, offset: number, source: (at: number) => n
     let low = 0, high = edits?.length ?? 0
     while (low < high) { const middle = (low + high) >>> 1; if (edits![middle]!.start <= position) low = middle + 1; else high = middle }
     const edit = edits?.[low - 1]
-    return offset + source(2 + (edit ? position < edit.end ? edit.sourceStart : position - edit.end + edit.sourceEnd : position))
+    return offset + 2 + (edit ? position < edit.end ? edit.sourceStart : position - edit.end + edit.sourceEnd : position)
   }
   for (const range of readYamlMappingRanges(yaml)) {
-    result.push({ name: protectedBody.restore(range.name), keyStart: authored(range.keyStart), keyEnd: authored(range.keyEnd), valueStart: authored(range.valueStart), valueEnd: authored(range.valueEnd) })
+    result.push({ name: readMetadataScalar(protectedBody.restore(range.name), false), keyStart: authored(range.keyStart), keyEnd: authored(range.keyEnd), valueStart: authored(range.valueStart), valueEnd: authored(range.valueEnd) })
   }
   return result
 }
@@ -228,12 +246,10 @@ export function parseKanbanDiagram(input: readonly string[] | string, accessibil
       const before = lines.slice(startIndex, index + 1).join('\n'),
         metadataOffset = before.lastIndexOf(suffix)
       let block = suffix,
-        yaml = metadataYaml(block),
-        parsed = readMetadataBlock(yaml.text, 1, 'flowchart')
+        parsed = readMetadataBlock(block, 1, 'flowchart')
       while (!parsed.ok && parsed.unclosed && index + 1 < lines.length) {
         block += '\n' + lines[++index]!
-        yaml = metadataYaml(block)
-        parsed = readMetadataBlock(yaml.text, 1, 'flowchart')
+        parsed = readMetadataBlock(block, 1, 'flowchart')
       }
       if (!parsed.ok) {
         const prefix = before.slice(0, metadataOffset),
@@ -241,9 +257,15 @@ export function parseKanbanDiagram(input: readonly string[] | string, accessibil
           metadataCol = metadataOffset - (prefix.lastIndexOf('\n') + 1)
         throw fail(`Invalid Kanban metadata (${parsed.message})`, metadataCol, 'a closed @{ key: value } metadata mapping', startIndex + metadataLine)
       }
-      metadata = Object.fromEntries(parsed.entries)
-      if (parserObservationActive('kanban')) ranges = metadataRanges(yaml.text, metadataOffset, yaml.authored)
-      suffix = block.slice(yaml.authored(parsed.end + 1)).trim()
+      const read = new Map<object, unknown>()
+      metadata = {}
+      try {
+        for (const [key, value] of parsed.entries) assignMetadataEntry(metadata, key, value, read, true)
+      } catch (error) {
+        throw fail(`Invalid Kanban metadata (${error instanceof Error ? error.message : String(error)})`, indent, 'a closed @{ key: value } metadata mapping')
+      }
+      if (parserObservationActive('kanban')) ranges = metadataRanges(block, metadataOffset)
+      suffix = block.slice(parsed.end + 1).trim()
       if (metadata.shape && (typeof metadata.shape !== 'string' || metadata.shape !== metadata.shape.toLowerCase() || metadata.shape.includes('_'))) throw fail('Invalid Kanban metadata shape', indent, 'a lowercase shape without underscores')
       if (metadata.label) label = String(metadata.label)
     }

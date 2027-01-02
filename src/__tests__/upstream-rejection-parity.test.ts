@@ -149,9 +149,9 @@ const MINDMAP_READ_GENEROUSLY: ReadonlyArray<GenerousRow> = [
   // Mermaid's mindmap has no accessibility statements: before the root, the line is a second root.
   ['an accTitle before the root', 'mindmap\n  accTitle: Ideas\n  root', 'root', 'mindmap_accessibility', 2],
   // A quote Mermaid's reading leaves open on the line is read with escapes there too.
-  ['an accTitle with an escaped quote before %%', 'mindmap\n  accTitle: a "b \\" %% c"\n  root', 'b \\&quot; %% c', 'mindmap_accessibility', 2],
+  ['an accTitle with an escaped quote before %%', 'mindmap\n  accTitle: a "b \\" %% c"\n  root', 'b \\" %% c', 'mindmap_accessibility', 2],
   // An accessibility value keeps %%, as the shared reader reads it.
-  ['an accTitle with an open quote before %%', 'mindmap\n  accTitle: "a \\" %% b\n  root', '\\&quot; %% b', 'mindmap_accessibility', 2],
+  ['an accTitle with an open quote before %%', 'mindmap\n  accTitle: "a \\" %% b\n  root', '\\" %% b', 'mindmap_accessibility', 2],
   ['an accTitle with %% in it', 'mindmap\n  accTitle: a %% b\n  root', 'a %% b', 'mindmap_accessibility', 2],
   ['an accDescr block before the root', 'mindmap\n  accDescr {\n    About\n  }\n  root', 'root', 'mindmap_accessibility', 2],
 ]

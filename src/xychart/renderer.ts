@@ -5,7 +5,7 @@ import { svgOpenTag, buildStyleBlock, buildShadowDefs } from '../theme.ts'
 import { TEXT_BASELINE_SHIFT, applyTextTransform, estimateTextWidth, STROKE_WIDTHS, resolveRenderStyle } from '../styles.ts'
 import type { RenderStyleDefaults } from '../styles.ts'
 import { LEGEND_SWATCH_GAP, LEGEND_SWATCH_SIZE, XY_DOT_RADIUS, XY_STYLE_DEFAULTS, segmentMeetsBox } from './layout.ts'
-import { escapeAccessibleText, escapeXml } from '../multiline-utils.ts'
+import { escapeDisplayText, escapeXml } from '../multiline-utils.ts'
 import { CHART_ACCENT_FALLBACK } from '../shared/series-colors.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
 import { contrastTextColor } from '../color-resolver.ts'
@@ -728,10 +728,10 @@ function buildSvgMetadata(chart: PositionedXYChart): {
       },
     },
     title: chart.accessibility?.title
-      ? `<title id="${accTitleId}">${escapeAccessibleText(chart.accessibility.title)}</title>`
+      ? `<title id="${accTitleId}">${escapeDisplayText(chart.accessibility.title)}</title>`
       : undefined,
     description: chart.accessibility?.description
-      ? `<desc id="${accDescId}">${escapeAccessibleText(chart.accessibility.description)}</desc>`
+      ? `<desc id="${accDescId}">${escapeDisplayText(chart.accessibility.description)}</desc>`
       : undefined,
   }
 }

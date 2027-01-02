@@ -452,3 +452,33 @@ test('Kanban universal accessibility respects family-consumed payload records wi
   expect(body.accessibilityTitle).toBeUndefined()
   expect(body.accessibilityDescription).toBe('Real description')
 })
+
+// A Kanban identity or label reads back whole: white space the reader trims
+// at its edges, a control, and a space beside a line break are written as
+// references; metadata is read on the YAML as written, each scalar read once.
+test('Kanban text and metadata read back as written, each reference read once', () => {
+  const body = (source: string) => {
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw Error(source)
+    return asKanban(parsed.value)!
+  }
+  for (const [source, id, label] of [
+    ['kanban\n  &#32;x', ' x', ' x'], ['kanban\n  x&#32;', 'x ', 'x '], ['kanban\n  &#9;x', '\tx', '\tx'], ['kanban\n  &#160;x', '\u00A0x', '\u00A0x'],
+    ['kanban\n &#32;  c1', '   c1', '   c1'],
+    ['kanban\n  Todo\n    t&#32;[T]', 't ', 'T'], ['kanban\n  Todo\n    c1["q &#10;z"]', 'c1', 'q \nz'], ['kanban\n  Todo\n    c1[a&#7;b&#127;c]', 'c1', 'a\u0007b\u007Fc'],
+    ['kanban\n  Todo\n    c1@{ label: "x&#35;59;y" }', 'c1', 'x#59;y'], ['kanban\n  Todo\n    c1@{ label: "x&eacute;y" }', 'c1', 'x\u00E9y'],
+  ] as const) {
+    const diagram = body(source)
+    const item = diagram.body.columns[0]!.tasks[0] ?? diagram.body.columns[0]!
+    expect({ source, id: item.id, label: item.label }).toEqual({ source, id, label })
+    const written = body(serializeMermaid(diagram))
+    expect(written.body).toEqual(diagram.body)
+  }
+  expect(body('kanban\n  Todo\n    c1@{ label: "x&#35;59;y", assigned: "A&amp;amp; B" }').body.columns[0]!.tasks[0]!.metadata).toEqual({ label: 'x#35;59;y', assigned: 'A&amp; B' })
+  for (const character of [':', ',', ';', '&', '#', '%']) {
+    const diagram = body(`kanban\n  accTitle: Sprint board${character} week 12\n  accDescr: d${character}e\n  Todo`)
+    const edited = mutate(diagram, { kind: 'add_column', id: 'Done', label: 'Done' })
+    if (!edited.ok) throw Error(`${character}: ${edited.error.message}`)
+    expect(body(serializeMermaid(edited.value)).body).toMatchObject({ accessibilityTitle: `Sprint board${character} week 12`, accessibilityDescription: `d${character}e` })
+  }
+})

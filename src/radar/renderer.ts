@@ -3,7 +3,7 @@ import type { PositionedRadarChart } from './types.ts'
 import type { RenderContext } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs } from '../theme.ts'
-import { escapeAccessibleText } from '../multiline-utils.ts'
+import { escapeDisplayText } from '../multiline-utils.ts'
 import { radarStyleDefaults } from './layout.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { radarSeriesColors } from './colors.ts'
@@ -112,8 +112,8 @@ export function lowerRadarDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   const preludeSegments = [
     openRadarSvgTag(chart, colors, transparent, accessibility, namespace, titleId, descId),
   ]
-  if (accessibility.title) preludeSegments.push(`<title id="${titleId}">${escapeAccessibleText(accessibility.title)}</title>`)
-  if (accessibility.description) preludeSegments.push(`<desc id="${descId}">${escapeAccessibleText(accessibility.description)}</desc>`)
+  if (accessibility.title) preludeSegments.push(`<title id="${titleId}">${escapeDisplayText(accessibility.title)}</title>`)
+  if (accessibility.description) preludeSegments.push(`<desc id="${descId}">${escapeDisplayText(accessibility.description)}</desc>`)
   preludeSegments.push(buildStyleBlock(font, false, colors.shadow, colors.embedFontImport))
   const shadowDefs = buildShadowDefs(colors)
   if (shadowDefs) preludeSegments.push(`<defs>${shadowDefs}</defs>`)

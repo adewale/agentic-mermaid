@@ -18,7 +18,7 @@ import type { JourneyRequestAppearance, JourneyVisualConfig } from './layout.ts'
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
 import { JOURNEY_ACTOR_COLOR_LIMIT, journeyActorKey } from './parse-core.ts'
 import { semanticNamespacedId } from '../scene/identity.ts'
-import { escapeAttr, escapeDisplayAttr, escapeAccessibleText } from '../multiline-utils.ts'
+import { escapeAttr, escapeDisplayAttr, escapeDisplayText } from '../multiline-utils.ts'
 import { applyTextTransform, resolveRenderStyle } from '../styles.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import type { MarkerDescriptor, SemanticChannels } from '../scene/ir.ts'
@@ -127,11 +127,11 @@ export function lowerJourneyDrawing<T>(
   ))
   if (accessibility.title) {
     parts.push(marks.documentContent({ id: 'a11y-title', role: 'chrome', nonPaint: 'accessibility' },
-      `<title id="${titleId}">${escapeAccessibleText(accessibility.title)}</title>`))
+      `<title id="${titleId}">${escapeDisplayText(accessibility.title)}</title>`))
   }
   if (accessibility.description) {
     parts.push(marks.documentContent({ id: 'a11y-desc', role: 'chrome', nonPaint: 'accessibility' },
-      `<desc id="${descId}">${escapeAccessibleText(accessibility.description)}</desc>`))
+      `<desc id="${descId}">${escapeDisplayText(accessibility.description)}</desc>`))
   }
   parts.push(marks.documentContent({ id: 'style', role: 'chrome', nonPaint: 'stylesheet' },
     buildStyleBlock(font, false, colors.shadow, colors.embedFontImport)))

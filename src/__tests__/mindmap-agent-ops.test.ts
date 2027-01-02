@@ -283,6 +283,17 @@ describe('Mindmap grammar escapes keep identity and direct drawing', () => {
     }
   })
 
+  test('an unbracketed node holding a reference keeps its identity and text through an edit', async () => {
+    const source = 'mindmap\n  root\n    q&comma;z\n    Caf&eacute;\n    &copy; 2026\n    R &amp; D\n    c&#44;d'
+    const nodes = ['q,z', 'Café', '© 2026', 'R & D', 'c,d'].map(id => ({ id, label: id, shape: 'default' as const, children: [] }))
+    const edited = applyOps({ source, ops: [{ kind: 'add_node', parent: 'root', id: 'n', label: 'N', shape: 'rect' }] })
+    if (!edited.ok) throw new Error(JSON.stringify(edited.error))
+    const reread = parseRegisteredMermaid(edited.source)
+    if (!reread.ok || reread.value.body.kind !== 'mindmap') throw new Error('Expected typed Mindmap')
+    expect(reread.value.body.root.children).toEqual([...nodes, { id: 'n', label: 'N', shape: 'rect' as const, children: [] }])
+    expect(await upstream.publicAccepts(edited.source)).toBe(true)
+  })
+
   test('complete node productions protect style prepasses across identity and label fields', async () => {
     for (const [id, originalLabel, label] of [
       ['n', 'Child', 'style:a&'],
@@ -352,7 +363,9 @@ describe('Mindmap grammar escapes keep identity and direct drawing', () => {
   })
 
   test('unreconstructable bare identities retain source and refuse typed renaming', async () => {
-    for (const name of ['R #35; D', 'R &amp; D', '**Bold**']) {
+    // A character reference is content (decision 110): `R &amp; D` is the
+    // node `R & D` (the test above); an entity code keeps its token.
+    for (const name of ['R #35; D', '**Bold**']) {
       const source = `mindmap\nroot\n  ${name}\n`
       expect(await upstream.publicAccepts(source)).toBe(true)
       const parsed = parseRegisteredMermaid(source)

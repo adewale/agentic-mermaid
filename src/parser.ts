@@ -1,7 +1,9 @@
 import { parseClassLikeStyleProps } from './shared/class-like-style.ts'
 import { spelledCharacters } from './shared/character-references.ts'
 import { scanStateComments } from './state/comment.ts'
-import { isStateTextRefusal, readStateLabel, readStateText } from './state/text.ts'
+import { readStateLabel, readStateText } from './state/text.ts'
+import { characterReferences } from './shared/character-references.ts'
+import { stateName } from './state/name.ts'
 import { resolveStateIdentities, type StateIdentities } from './state/identity.ts'
 import type { LabelContent } from './shared/display-text.ts'
 import { parseFlowchartLabel, unquoteFlowchartLabel } from './flowchart-labels.ts'
@@ -36,7 +38,7 @@ import { consumeClassShorthandPrefix,
   MERMAID_IDENTIFIER_SOURCE } from './shared/mermaid-identifiers.ts'
 import { metadataText, readMetadataBlock } from './shared/metadata-yaml.ts'
 import { DeferredDependencyError } from './layout/certification-error.ts'
-import { locateSyntaxError, MermaidSyntaxError, syntaxError, type MermaidSyntaxErrorLocation } from './shared/syntax-error.ts'
+import { locateSyntaxError, MermaidReferenceSyntaxError, MermaidSyntaxError, syntaxError, type MermaidSyntaxErrorLocation } from './shared/syntax-error.ts'
 
 // ============================================================================
 // Mermaid parser — flowcharts and state diagrams
@@ -76,9 +78,10 @@ export function parseFlowchartRenderSource(authoredFamilyText: string, decodedFa
 /**
  * The State graph a render view draws: its authored lines, each reference
  * read once with the text that holds it (readStateText), as the typed body
- * reads them; where ours cannot read the authored lines, the decoded ones,
- * as a page hands HTML-escaped Mermaid (`A --&gt; B`) to Mermaid's browser
- * runner. A reference State refuses is refused from either.
+ * reads them; where ours cannot read the authored lines (a syntax error),
+ * the lines with each reference decoded, as a page hands HTML-escaped
+ * Mermaid (`A --&gt; B`) to Mermaid's browser runner. A reference refused
+ * as syntax is refused from either.
  */
 export function parseStateDrawing(source: { readonly familyText: string; readonly authoredFamilyLines?: string[] }): MermaidGraph {
   const authored = source.authoredFamilyLines?.join('\n')
@@ -86,9 +89,21 @@ export function parseStateDrawing(source: { readonly familyText: string; readonl
   try {
     return parseMermaid(authored)
   } catch (error) {
-    if (error instanceof DeferredDependencyError || isStateTextRefusal(error)) throw error
-    return parseMermaid(source.familyText)
+    if (!(error instanceof MermaidSyntaxError) || error instanceof MermaidReferenceSyntaxError) throw error
+    return parseMermaid(decodedOnce(authored))
   }
+}
+
+/** `text` with each reference as the character it spells, read once: a `#`
+ * or `&` one spells is written as its entity code, so no code or reference
+ * is made of it and its neighbours (`&#35;59;` reads `#59;`, not `;`). */
+function decodedOnce(text: string): string {
+  let out = '', at = 0
+  for (const reference of characterReferences(text)) {
+    out += text.slice(at, reference.start) + (reference.value === '#' || reference.value === '&' ? `#${reference.value.codePointAt(0)};` : reference.value)
+    at = reference.end
+  }
+  return out + text.slice(at)
 }
 
 /** The flowchart a render view draws: the one reading of its source that
@@ -906,7 +921,7 @@ function parseStateDiagram(lines: string[]): MermaidGraph {
       if (parserObservationActive('state')) observeParserMutation('state', 'set-label', { id, label: graph.nodes.get(id)!.label })
     }
     if (!existing) labelPieces.set(id, pieces)
-    registerStateNode(graph, compositeStack, stateLabel({ id, label: id, shape: 'rounded' }, pieces))
+    registerStateNode(graph, compositeStack, stateLabel({ id, label: stateName(id), shape: 'rounded' }, pieces))
     labeledStateIds.add(id)
   }
   // Per-composite region counter (for stable region ids `X__r1`, `X__r2`, …).
@@ -1171,7 +1186,7 @@ function parseStateDiagram(lines: string[]): MermaidGraph {
       // Its label is one more line, under any descriptions before the block.
       if (compositeMatch[1] !== undefined) labelComposite(id, compositeMatch[1])
       const pieces = labeledStateIds.has(id) ? labelPieces.get(id) : undefined
-      const sg: MermaidSubgraph = { id, label: id, nodeIds: [], children: [], stateComposite: true }
+      const sg: MermaidSubgraph = { id, label: stateName(id), nodeIds: [], children: [], stateComposite: true }
       if (pieces !== undefined) Object.assign(sg, stateLabel(sg, pieces))
       const label = sg.label
       assertDiagramWorkLimit('nodes', graph.nodes.size - Number(graph.nodes.has(id)) + ++stateGroupCount)
@@ -1395,7 +1410,7 @@ function ensureStateNode(
   id: string
 ): void {
   if (!graph.nodes.has(id)) {
-    registerStateNode(graph, compositeStack, { id, label: id, shape: 'rounded' })
+    registerStateNode(graph, compositeStack, { id, label: stateName(id), shape: 'rounded' })
   } else {
     trackInStateScope(graph, compositeStack, id)
   }

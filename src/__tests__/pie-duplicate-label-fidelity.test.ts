@@ -97,18 +97,20 @@ test('pinned Mermaid converts escaped controls before Pie label identity while a
   }
 })
 
+// A reference is content (decision 110): `A&amp;B` shows `A&B`, and stays
+// its own slice beside an authored `A&B`, as in Mermaid's DB.
 test('entity spelling remains part of the upstream Pie key through public render and typed mutation', async () => {
   const encoded = `pie showData\n  "A&amp;B" : 1\n  "A&B" : 2\n`
   const sections: Array<[string, number]> = [['A&amp;B', 1], ['A&B', 2]]
   expect(await upstreamSections(encoded)).toEqual(sections)
-  expect(parsePieChart(encoded.trim().split('\n')).entries).toEqual(sections.map(([label, value]) => ({ label, value })))
+  expect(parsePieChart(encoded.trim().split('\n')).entries).toEqual([{ label: 'A&amp;B', displayLabel: 'A&B', value: 1 }, { label: 'A&B', value: 2 }])
   expect(drawnSlices(encoded)).toEqual(sections)
   const parsed = parseRegisteredMermaid(encoded)
   expect(parsed.ok).toBe(true)
   if (!parsed.ok) return
   expect(parsed.value.body.kind).toBe('pie')
-  expect(parsePieChart(serializeMermaid(parsed.value).trim().split('\n')).entries)
-    .toEqual(sections.map(([label, value]) => ({ label, value })))
+  expect(parsePieChart(serializeMermaid(parsed.value).trim().split('\n')).entries.map(entry => [entry.label, entry.value]))
+    .toEqual(sections)
   const changed = mutate(parsed.value, { kind: 'set_slice_value', label: 'A&B', value: 3 })
   expect(changed.ok).toBe(true)
   if (changed.ok) expect(drawnSlices(serializeMermaid(changed.value))).toEqual([['A&amp;B', 1], ['A&B', 3]])
@@ -134,21 +136,21 @@ test('Pie terminal, width, HTML and metadata projections keep entity-distinct ro
     { colorMode: 'none' as const, targetWidth: 60 }]) {
     const rows = renderMermaidASCII(encoded, options).split('\n')
     expect(rows).toHaveLength(2)
-    expect(rows[0]).toStartWith('A&amp;B  ')
+    expect(rows[0]).toStartWith('A&B  ')
     expect(rows[1]).toStartWith('A&B  ')
     expect(rows[0]).toContain('33.3%  [1]')
     expect(rows[1]).toContain('66.7%  [2]')
   }
   const htmlRows = renderMermaidASCII(encoded, { colorMode: 'html' }).split('\n')
-  expect(withoutTerminalColor(htmlRows[0]!)).toStartWith('A&amp;amp;B  ')
+  expect(withoutTerminalColor(htmlRows[0]!)).toStartWith('A&amp;B  ')
   expect(withoutTerminalColor(htmlRows[1]!)).toStartWith('A&amp;B  ')
   const meta = renderMermaidASCIIWithMeta(encoded, { colorMode: 'none' })
   expect(meta.regions.filter(region => region.kind === 'node' || region.id === 'title').map(region => [region.id, region.projectedText, region.canvasRow]))
-    .toEqual([['slice-0', 'A&amp;B', 0], ['slice-1', 'A&B', 1]])
+    .toEqual([['slice-0', 'A&B', 0], ['slice-1', 'A&B', 1]])
   const htmlMeta = renderMermaidASCIIWithMeta(encoded, { colorMode: 'html' })
   expect(htmlMeta.ascii).toBe(htmlRows.join('\n'))
   expect(htmlMeta.regions.filter(region => region.kind === 'node' || region.id === 'title').map(region => [region.id, region.projectedText, region.canvasRow]))
-    .toEqual([['slice-0', 'A&amp;B', 0], ['slice-1', 'A&B', 1]])
+    .toEqual([['slice-0', 'A&B', 0], ['slice-1', 'A&B', 1]])
   const configDiagnostics: string[] = []
   renderMermaidASCIIWithMeta(encoded, {
     colorMode: 'html', mermaidConfig: { pie: { unknownField: true } },
@@ -169,7 +171,7 @@ test('Pie grammar entities remain decoded while section-label entity spelling re
     const encoded = `pie\n  "${label}" : 1`
     expect(await upstreamSections(encoded)).toEqual([[label, 1]])
     expect(drawnSlices(encoded)).toEqual([[label, 1]])
-    expect(renderMermaidASCII(encoded, { colorMode: 'none' })).toStartWith(`${label}  `)
+    expect(renderMermaidASCII(encoded, { colorMode: 'none' })).toStartWith('A"B  ')
   }
 })
 

@@ -8,7 +8,7 @@ import { classRelationshipLineStyle } from '../../../class/parser.ts'
 import { classMarkerResources, classRelationshipTerminalClearance, getMarkerDefId, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y } from '../../../class/relationship-paint.ts'
 import { memberToString, showClassText } from '../../../class/text.ts'
 import type { ClassMember, ClassNode, PositionedClassDiagram } from '../../../class/types.ts'
-import { escapeAttr, escapeDisplayAttr, escapeAccessibleText, escapeXml } from '../../../multiline-utils.ts'
+import { escapeAttr, escapeDisplayAttr, escapeDisplayText, escapeXml } from '../../../multiline-utils.ts'
 import { noteOutline } from '../../../note-outline.ts'
 import type { DrawingDocument, DrawingFactory } from '../../../scene/drawing.ts'
 import type { ConnectorDirection, MarkAttributes, MarkerDescriptor, TextMark } from '../../../scene/ir.ts'
@@ -95,8 +95,8 @@ export function drawBasaltClass<T>(marks: DrawingFactory<T>, placement: ClassPla
   parts.push(marks.documentOpen({ id: 'prelude', width, height, colors, transparent, font, hasMonoFont: true }, svgOpenTag(width, height, colors, transparent, rootAttrs) + '\n' + buildStyleBlock(font, true, colors.shadow, colors.embedFontImport)))
   const resources = classMarkerResources(style), shadow = buildShadowDefs(colors)
   parts.push(marks.definitions({ id: 'defs', markerResources: resources }, ['<defs>', serializeMarkerResources(resources), ...(shadow ? [shadow] : []), '</defs>'].join('\n')))
-  if (diagram.accessibilityTitle) parts.push(marks.documentContent({ id: 'title', role: 'chrome', nonPaint: 'accessibility' }, `<title id="${titleId}">${escapeAccessibleText(diagram.accessibilityTitle)}</title>`))
-  if (diagram.accessibilityDescription) parts.push(marks.documentContent({ id: 'desc', role: 'chrome', nonPaint: 'accessibility' }, `<desc id="${descId}">${escapeAccessibleText(diagram.accessibilityDescription)}</desc>`))
+  if (diagram.accessibilityTitle) parts.push(marks.documentContent({ id: 'title', role: 'chrome', nonPaint: 'accessibility' }, `<title id="${titleId}">${escapeDisplayText(diagram.accessibilityTitle)}</title>`))
+  if (diagram.accessibilityDescription) parts.push(marks.documentContent({ id: 'desc', role: 'chrome', nonPaint: 'accessibility' }, `<desc id="${descId}">${escapeDisplayText(diagram.accessibilityDescription)}</desc>`))
   if (placement.title) parts.push(marks.text(diagramTitleFields(placement.title, style)))
 
   for (const frame of placement.frames) parts.push(drawFrame(marks, placement, frame))

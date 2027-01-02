@@ -128,6 +128,17 @@ test('public layout reports each interface circle at its actual marker geometry,
   }
 })
 
+test('add_interface holds the name and label the written statement reads back as', () => {
+  const original = classDiagram('classDiagram\nclass A')
+  for (const relationLabel of ['%%x', 'a\u0007b', 'a<br/>b', 'a\u00a0', 'x\\n', 'a&#65;b']) {
+    const next = apply(original, { kind: 'add_interface', class: 'A', label: 'I', relationLabel })
+    expect(classDiagram(serializeMermaid(next)).body.relations.at(-1)?.label).toBe(relationLabel)
+  }
+  // A backtick name does not read its references: a control it would be
+  // written as is refused, not held as the reference's spelling.
+  expect(mutate(original, { kind: 'add_interface', class: 'A', label: 'I\u0007' })).toMatchObject({ ok: false, error: { code: 'INVALID_OP' } })
+})
+
 test('add_interface explicitly creates independent portable endpoints without retargeting existing classes', async () => {
   const original = classDiagram('classDiagram\nnamespace Domain {\nclass Service\n}\nclass Shared\nclass interface0')
   const mistaken = mutate(original, { kind: 'add_relation', from: 'Service', to: 'Shared', relKind: 'lollipop', markerAt: 'to' })

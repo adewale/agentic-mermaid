@@ -1,3 +1,4 @@
+import { decodeCharacterReferences, indexOfReadText } from '../shared/character-references.ts'
 import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
 import { RAILROAD_SOURCE_HOOKS } from './railroad-body.ts'
 import { CYNEFIN_SOURCE_HOOKS } from './cynefin-body.ts'
@@ -504,8 +505,8 @@ function buildClassSourceMap(body: DiagramBody, canonicalSource: string): Source
     const arrow = classArrowIndex(source.trimmed)
     const colon = arrow >= 0 ? source.trimmed.indexOf(':', arrow) : -1
     if (r.label && colon >= 0) {
-      const labelCol = source.trimmed.indexOf(r.label, colon + 1)
-      if (labelCol >= 0) map.labels.set(key, loc(source.lineIndex + 1, source.start + labelCol + 1))
+      const found = indexOfReadText(source.trimmed, r.label, colon + 1)
+      if (found) map.labels.set(key, loc(source.lineIndex + 1, source.start + found.start + 1))
     }
     const quoted = quotedContentLocations(source.trimmed)
     if (r.fromCardinality && arrow >= 0) {
@@ -601,11 +602,11 @@ function buildErSourceMap(body: DiagramBody, canonicalSource: string): SourceMap
     }
     if (r.label) {
       const colon = source.line.indexOf(':', Math.max(source.start, operatorStart))
-      const labelCol = colon >= 0 ? source.line.indexOf(r.label, colon + 1) : -1
-      if (labelCol >= 0) {
-        // The label is that text, without a quote or comment after it.
-        map.labels.set(key, loc(source.lineIndex + 1, labelCol + 1))
-        ends.labels.set(key, loc(source.lineIndex + 1, labelCol + r.label.length + 1))
+      const found = colon >= 0 ? indexOfReadText(source.line, r.label, colon + 1) : undefined
+      if (found) {
+        // The label is that text as written, without a quote or comment after it.
+        map.labels.set(key, loc(source.lineIndex + 1, found.start + 1))
+        ends.labels.set(key, loc(source.lineIndex + 1, found.end + 1))
       }
     }
   })
@@ -709,7 +710,7 @@ function buildGanttSourceMap(body: DiagramBody, canonicalSource: string): Source
       const wanted = nextOccurrence(sectionOccurrences, section.label)
       let seen = 0
       for (const statement of statements) {
-        if (statement.kind !== 'section' || statement.value !== section.label || seen++ !== wanted) continue
+        if (statement.kind !== 'section' || decodeCharacterReferences(statement.value!) !== section.label || seen++ !== wanted) continue
         const location = loc(statement.startLine, statement.valueColumn!)
         map.groups.set(section.id, location)
         map.labels.set(`gantt:${section.id}:label`, location)

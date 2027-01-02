@@ -1009,8 +1009,21 @@ describe('written source reads back to the same body', () => {
     ['state description quote references', 'stateDiagram-v2\n  A : say &#34;hi&#34;\n  B : say &quot;hi&quot;', body => body.states.map((state: any) => state.label)],
     // A transition label's references are read once; one the label cannot
     // hold is written as the entity codes of what it spells, which read back
-    // to the same label.
-    ['state transition references', 'stateDiagram-v2\n  A --> B : x&#60;br/&#62;y\n  B --> C : x&#92;ny\n  C --> D : &#32;x\n  D --> E : q&#58;z\n  E --> F : R&amp;D\n  F --> G : x&amp;:\n  G --> H : caf&eacute;', body => body],
+    // to the same shown text (the sidecar keeps each spelling as written).
+    ['state transition references', 'stateDiagram-v2\n  A --> B : x&#60;br/&#62;y\n  B --> C : x&#92;ny\n  C --> D : &#32;x\n  D --> E : q&#58;z\n  E --> F : R&amp;D\n  F --> G : x&amp;:\n  G --> H : caf&eacute;', body => JSON.parse(JSON.stringify(body, (key, value) => key === 'labelContent' ? undefined : value))],
+    // A control a State reference or code spells is held, drawn as every
+    // family draws one, and written as a reference.
+    ['state control references', 'stateDiagram-v2\n  A --> B : a&#9;b&#127;c #7; d\n  state "a&#10;b" as C\n  note left of C\n    a&#10;b&#13;c\n  end note', body => JSON.parse(JSON.stringify(body, (key, value) => key === 'labelContent' || key === 'textContent' ? undefined : value))],
+    // A control a reference spells is written as a reference by each
+    // family's label writer, never raw.
+    ['label writer control references', 'sequenceDiagram\n  participant C as c&#127;d\n  A->>B: a&#7;b\n  Note over A: n&#27;o', body => body],
+    ['treemap control references', 'treemap-beta\n  "a&#7;b": 1', body => body],
+    ['treeView control references', 'treeView-beta\n  a&#7;b', body => body],
+    ['mindmap control references', 'mindmap\n  root((r&#7;s))\n    a[a&#7;b]', body => body],
+    ['ishikawa control and edge references', 'ishikawa-beta\n  &#32;E\n    a&#7;b\n    x&#32;', body => body],
+    // An unbracketed Mindmap node holding a reference is the node its
+    // reading names, and its written token names it again.
+    ['mindmap unbracketed references', 'mindmap\n  root\n    q&comma;z\n    Caf&eacute;\n    &copy; 2026\n    a&amp;b\n    c&#44;d', body => body],
     // A line break or a backslash a Sequence reference spells is text in
     // its field, never the end of its statement or the start of a `\n`.
     ['sequence line-break references', 'sequenceDiagram\n  participant A as a&#10;b\n  participant B as c&#13;&#10;d\n  loop e&#x0A;f\n    A->>B: q&#10;z\n  end\n  Note over A: g&#13;h', body => body],
@@ -1108,12 +1121,82 @@ describe('written source reads back to the same body', () => {
       if (!edited.ok) throw new Error(JSON.stringify(edited))
       expect({ label, drawn: drawn(edited.source) }).toEqual({ label, drawn: drawn(source) })
     }
-    for (const reference of ['&#7;', '&#9;', '&#10;', '&#13;', '&#13;&#10;', '&#27;', '&#127;']) {
-      for (const form of ['A --> B : aRb', 'A : aRb', 'state "aRb" as S', 'note "aRb" as N1', 'A\n  note right of A : aRb']) {
-        const source = `stateDiagram-v2\n  ${form.replace('R', reference)}`
-        expect({ source, parsed: parseMermaid(source).ok, verified: verifyMermaid(source).ok, edited: applyOps({ source, ops: [{ kind: 'add_state', id: 'Z' }] }).ok }).toEqual({ source, parsed: false, verified: false, edited: false })
-      }
+    // A control a reference or code spells is drawn as every family draws
+    // one: a tab as a space, a line break as one, another control as `?`.
+    const lines = (source: string) => [...renderMermaidSVGWithReceipt(source).svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => [...match[1]!.matchAll(/<tspan\b[^>]*>([^<]*)<\/tspan>/g)].map(span => decodeXML(span[1]!)).join('|') || decodeXML(match[1]!))
+    for (const [form, shown] of [['A --> B : a&#9;b&#127;c', 'a b?c'], ['A --> B : a #9;b#7;c', 'a  b?c'], ['A : a&#27;b', 'a?b'], ['state "a&#10;b" as A', 'a|b'], ['note "a&#13;b" as N1', 'a|b'], ['A\n  note left of A\n    a&#10;b\n  end note', 'a|b'], ['A --> B; accTitle: R&amp;D&#10;Z', 'R&D|Z']] as const) {
+      const source = `stateDiagram-v2\n  ${form}`
+      const edited = applyOps({ source, ops: [{ kind: 'add_state', id: 'Z' }] })
+      if (!edited.ok) throw new Error(JSON.stringify(edited))
+      expect({ source, parsed: parseMermaid(source).ok, verified: verifyMermaid(source).ok, drawn: lines(source).includes(shown), edited: lines(edited.source).includes(shown) }).toEqual({ source, parsed: true, verified: true, drawn: true, edited: true })
     }
+  })
+
+  // Architecture and Packet read the authored text on every surface, each
+  // reference once: what one spells is no escape or tag, and a line break it
+  // spells breaks, as every family draws one.
+  it('Architecture and Packet text reads each reference once', () => {
+    const drawn = (source: string) => [...renderMermaidSVGWithReceipt(source).svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<\/?tspan\b[^>]*>/g, '|').replace(/<[^>]*>/g, '')))
+    for (const [source, shown, terminal] of [
+      ['architecture-beta\n  service a(server)[x&#92;ny]\n  service b(disk)[caf&eacute;]', ['x\\ny', '|café|'], ['x\\ny', 'café']],
+      ['architecture-beta\n  group g(cloud)[R&#38;D]\n  service a(server)[q&#10;z] in g', ['R&D', '|q||z|'], ['R&D', 'q ']],
+      ['packet-beta\n  0-7: "x&#92;ny"\n  8-15: "a&lt;b&gt;B&lt;/b&gt;"\n  16-23: "q&#10;z"', ['x\\ny', 'a<b>B</b>', '|q||z|'], ['x\\ny', 'a<b>B</b>']],
+    ] as const) {
+      const texts = drawn(source)
+      for (const text of shown) expect({ source, text, drawn: texts.includes(text) }).toEqual({ source, text, drawn: true })
+      const ascii = renderMermaidASCIIWithReceipt(source).text
+      for (const text of terminal) expect({ source, text, terminal: ascii.includes(text) }).toEqual({ source, text, terminal: true })
+      const parsed = parseMermaid(source)
+      if (parsed.ok) expect(serializeMermaid(parsed.value)).toContain(source.includes('x&#92;ny') ? 'x&#92;ny' : 'q&#10;z')
+    }
+  })
+
+  // A reference is one unit of a State name: its `;` separates nothing, and
+  // the name shows it read. One standing for syntax is refused, naming it.
+  it('a State name holds a reference whole', () => {
+    const drawn = (source: string) => [...renderMermaidSVGWithReceipt(source).svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
+    for (const [source, id, shown] of [['stateDiagram-v2\n  A&amp;B --> C', 'A&amp;B', 'A&B'], ['stateDiagram-v2\n  [*] --> A&#35;1', 'A&#35;1', 'A#1']] as const) {
+      const parsed = parseMermaid(source)
+      if (!parsed.ok || parsed.value.body.kind !== 'state') throw new Error(source)
+      expect(parsed.value.body.states.map(state => state.id)).toEqual(id === 'A&amp;B' ? [id, 'C'] : [id])
+      expect(drawn(source)).toContain(shown)
+      expect(describeMermaidFacts(parsed.value)).toContain(`state ${id} : ${shown}`)
+      expect(verifyMermaid(source).warnings.map(warning => warning.code)).toEqual([])
+      expect(serializeMermaid(parsed.value)).toContain(id)
+    }
+    for (const source of ['stateDiagram-v2\n  state c &lt;&lt;choice&gt;&gt;', 'stateDiagram-v2\n  state fork_state &lt;&lt;fork&gt;&gt;']) {
+      const parsed = parseMermaid(source)
+      expect(parsed.ok ? [] : parsed.error.map(error => error.message)).toEqual([expect.stringContaining('Character reference &lt; on line 2')])
+      expect(() => renderMermaidSVGWithReceipt(source)).toThrow('Character reference &lt;')
+    }
+  })
+
+  // A transition label is read once, and its sidecar keeps the spelling as
+  // written; the drawing reads a label the same whether or not another line
+  // needs the decoded reading.
+  // Facts state the accessibility text the drawing's <title> and <desc>
+  // show: each reference and entity code read once, a spelled backslash kept.
+  it.each([
+    ['flowchart LR\n  accTitle: a#35;b &amp; c&#92;n\n  accDescr: d&#10;e\n  A', 'a#b & c\\n', 'd\\ne'],
+    ['stateDiagram-v2\n  accTitle: q x#59;y caf&eacute;\n  A', 'q x;y café', undefined],
+    ['pie\n  accTitle: x&#35;59;y\n  "a": 1', 'x#59;y', undefined],
+  ] as const)('facts read accessibility text as drawn: %s', (source, title, descr) => {
+    const parsed = parseMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    const facts = describeMermaidFacts(parsed.value)
+    expect(facts).toContain(`accessibility title ${title}`)
+    if (descr) expect(facts).toContain(`accessibility descr ${descr}`)
+    const svg = renderMermaidSVGWithReceipt(source).svg
+    expect(decodeXML(svg.match(/<title[^>]*>([^<]*)<\/title>/)![1]!)).toBe(title)
+  })
+
+  it('a State label is read once, as written', () => {
+    const parsed = parseMermaid('stateDiagram-v2\n  A --> B : x &amp; y')
+    if (!parsed.ok || parsed.value.body.kind !== 'state') throw new Error('state')
+    expect(parsed.value.body.transitions[0]!.labelContent?.authored).toBe('x &amp; y')
+    const drawn = (source: string) => [...renderMermaidSVGWithReceipt(source).svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(match => decodeXML(match[1]!.replace(/<[^>]*>/g, '')))
+    expect(drawn('stateDiagram-v2\n  A --> B : x &#35;59; y\n  C --&gt; D')).toContain('x #59; y')
+    expect(drawn('stateDiagram-v2\n  A --> B : x &#35;59; y')).toContain('x #59; y')
   })
 
   // A Journey edit is refused, never thrown, where its written source would

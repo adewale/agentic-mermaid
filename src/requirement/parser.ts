@@ -83,7 +83,7 @@ export function readRequirementDiagram(input: string | string[], onStyle?: (dire
  * string or spells a keyword, arrow or quote. Each token keeps its authored
  * offsets and carries the value it shows, a line-break reference as a line
  * break; an accessibility value is read as written. */
-function contentTokens(src: string): Tokens & { ends: number[] } {
+export function contentTokens(src: string): Tokens & { ends: number[] } {
   const { marked, unmarked: authored } = markCharacterReferences(src)
   const { types, texts, starts } = tokenize(marked)
   if (marked === src) return { types, texts, starts, ends: starts.map((start, k) => start + texts[k]!.length) }

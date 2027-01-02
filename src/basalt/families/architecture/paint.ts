@@ -14,7 +14,7 @@ import type { Point, RenderContext } from '../../../types.ts'
 import { svgOpenTag, buildStyleBlock, resolvedColorValue, type DiagramColors } from '../../../theme.ts'
 import { toneOnFill } from '../../../color-resolver.ts'
 import { mixHex } from '../../../shared/color-math.ts'
-import { escapeAttr, escapeDisplayAttr, escapeAccessibleText } from '../../../multiline-utils.ts'
+import { escapeAttr, escapeDisplayAttr, escapeDisplayText } from '../../../multiline-utils.ts'
 import { sanitizeDisplayLines } from '../../../shared/text-controls.ts'
 import { preparePixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { fallbackIconGlyph, normalizeIconName } from '../../../architecture/icon-layout.ts'
@@ -66,8 +66,8 @@ export function drawArchitectureOnBasalt<T>(
   // block. Every mark is painted from its typed fields.
   const preludeParts: string[] = []
   preludeParts.push(svgOpenTag(diagram.width, diagram.height, colors, transparent, { attrs: a11yAttrs }))
-  if (hasTitle) preludeParts.push(`<title id="${titleId}">${escapeAccessibleText(accessibleTitle!)}</title>`)
-  if (hasDesc) preludeParts.push(`<desc id="${descId}">${escapeAccessibleText(diagram.accessibilityDescription!)}</desc>`)
+  if (hasTitle) preludeParts.push(`<title id="${titleId}">${escapeDisplayText(accessibleTitle!)}</title>`)
+  if (hasDesc) preludeParts.push(`<desc id="${descId}">${escapeDisplayText(diagram.accessibilityDescription!)}</desc>`)
   preludeParts.push(buildStyleBlock(font, false, undefined, colors.embedFontImport))
   parts.push(marks.documentOpen({
     id: 'prelude',

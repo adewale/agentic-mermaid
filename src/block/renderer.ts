@@ -2,7 +2,7 @@ import type { MarkerDescriptor } from '../scene/ir.ts'
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import { createFillInkResolver } from '../color-resolver.ts'
-import { escapeAttr, escapeAccessibleText } from '../multiline-utils.ts'
+import { escapeAttr, escapeDisplayText } from '../multiline-utils.ts'
 import { canvasOf, f, labelContainerBounds, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
 import { projectRoundedConnectorPath } from '../scene/rounded-connector-path.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
@@ -28,8 +28,8 @@ export function lowerBlockDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
     resources = Object.values(markerSet)
   const fillInk = createFillInkResolver(colors)
   let open = svgOpenTag(p.width, p.height, colors, transparent)
-  if (p.model.accessibilityTitle) open += `<title>${escapeAccessibleText(p.model.accessibilityTitle)}</title>`
-  if (p.model.accessibilityDescription) open += `<desc>${escapeAccessibleText(p.model.accessibilityDescription)}</desc>`
+  if (p.model.accessibilityTitle) open += `<title>${escapeDisplayText(p.model.accessibilityTitle)}</title>`
+  if (p.model.accessibilityDescription) open += `<desc>${escapeDisplayText(p.model.accessibilityDescription)}</desc>`
   open += buildStyleBlock(font, false, undefined, colors.embedFontImport)
   parts.push(marks.documentOpen({ id: 'prelude', width: p.width, height: p.height, colors, transparent, font, hasMonoFont: false }, open), marks.definitions({ id: 'defs', markerResources: resources }, `<defs>${serializeMarkerResources(resources)}</defs>`))
   const lowerNode = (node: (typeof p.nodes)[number], children: T[]): T => {

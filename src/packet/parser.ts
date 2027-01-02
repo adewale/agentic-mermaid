@@ -5,6 +5,12 @@ import { observeParserMutation, observeParserStatement, parserObservationActive 
 import { syntaxError } from '../shared/syntax-error.ts'
 import { stripTrailingComment } from '../shared/trailing-comment.ts'
 import type { PacketBody } from './types.ts'
+import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
+import { withFrontmatterTitle } from '../mermaid-source.ts'
+import { authoredFamilySource } from '../shared/family-parser-lines.ts'
+import { decodeCharacterReferences, readReferenceToken, REFERENCE_TOKEN_RE } from '../shared/character-references.ts'
+import { prepareDisplayText, replaceDisplayTextTokens } from '../shared/display-text.ts'
+import type { DisplayTextInput } from '../shared/display-text-reading.ts'
 
 /** Packet's grammar is intentionally independent of its word projection.
  * Inclusive authored ranges remain whole fields even when a field spans rows. */
@@ -61,4 +67,21 @@ export function parsePacketDiagram(input: readonly string[] | string, accessibil
     lastBit = end
   }
   return body
+}
+
+/** The packet a drawing shows: the authored body the typed parse reads, so
+ * a reference is content on every surface (owner decision 110); its title
+ * read once, before a frontmatter title stands in for a missing one. */
+export function parsePacketDrawing(source: Parameters<typeof authoredFamilySource>[0] & { readonly frontmatter: MermaidFrontmatterMap }, accessibility: Accessibility = {}): PacketBody {
+  const body = parsePacketDiagram(authoredFamilySource(source).familyBody, accessibility)
+  return withFrontmatterTitle(body.title === undefined ? body : { ...body, title: decodeCharacterReferences(body.title, true) }, source.frontmatter)
+}
+
+/** A field label as drawn: its escapes were read by the parser, and each
+ * reference is read once, after its formatting, so one never spells a tag
+ * or an escape (`&#92;n` shows `\n`); a line break one spells breaks. */
+export function packetLabelText(label: string): DisplayTextInput {
+  if (!label.includes('&')) return label
+  const lines = label.replace(REFERENCE_TOKEN_RE, token => readReferenceToken(token, true) === '\n' ? '\n' : token)
+  return replaceDisplayTextTokens(prepareDisplayText(lines), REFERENCE_TOKEN_RE, token => readReferenceToken(token, true))
 }

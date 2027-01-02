@@ -5,18 +5,20 @@ import { kanbanMetadataLabel, parseKanbanDiagram } from '../kanban/parser.ts'
 import type { KanbanBody, KanbanItem, KanbanMutationOp } from '../kanban/types.ts'
 import { encodeMermaidEntities } from '../shared/mermaid-entities.ts'
 import { quoteMetadataString } from '../shared/metadata-yaml.ts'
+import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { isPlainRecord } from '../shared/plain-data.ts'
 import { appendGrammarAccessibilityLines, parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { labelOverflowCollector } from './body-utils.ts'
 import type { LayoutWarning, MutationError, Result, VerifyOptions } from './types.ts'
 import { err, ok } from './types.ts'
-import { writeControlReferences } from '../shared/character-references.ts'
+import { characterReferenceAt, writeControlReferences, writeEdgeWhiteSpace } from '../shared/character-references.ts'
 
 export function parseKanbanBody(lines: readonly string[] | string, source?: NormalizedMermaidSource): KanbanBody | null {
   try {
     const input = source ? preservedMermaidFamilyText(source, 'authored').replace(/^[^\r\n]*/, 'kanban') : lines
-    return parseKanbanDiagram(input, source?.accessibility, source)
+    // Accessibility travels in grammar comments, read as every such family's.
+    return parseKanbanDiagram(input, source && readAuthoredGrammarAccessibility(source.accessibility), source)
   } catch (error) {
     if (error instanceof DiagramWorkLimitError && error.resource === 'sourceCharacters') throw error
     return null
@@ -36,10 +38,13 @@ export function renderKanban(body: KanbanBody): string {
     // A quoted node label cannot contain a physical quote in Mermaid's Jison
     // lexer. Entity spelling also shields global directive openers; IDs keep
     // the original authored text after the shared entity decoder.
-    const label = encodeMermaidEntities(implicitId ? item.sourceId : item.label, '"%&').replace(/\r\n/g, '\r\r\n')
+    // A control is written as its reference, and the white space the reader
+    // trims around each line as references, so the label reads back whole.
+    const label = writeControlReferences(encodeMermaidEntities(implicitId ? item.sourceId : item.label, '"%&')).split(/(\r\n|\r|\n)/).map((part, index) => index % 2 ? part : writeEdgeWhiteSpace(part)).join('').replace(/\r\n/g, '\r\r\n')
     // A line break an identity holds is written as the reference it was
-    // read from: written raw, it would end the statement.
-    const identifier = implicitId ? '' : writeControlReferences(encodeMermaidEntities(item.sourceId, '()[]{}@%&')).replace(/\r|\n/g, character => `&#${character.charCodeAt(0)};`)
+    // read from: written raw, it would end the statement; white space at its
+    // edges, which the reader trims, is written as references too.
+    const identifier = implicitId ? '' : writeEdgeWhiteSpace(writeControlReferences(encodeMermaidEntities(item.sourceId, '()[]{}@%&')).replace(/\r|\n/g, character => `&#${character.charCodeAt(0)};`))
     // A markdown string keeps its backtick delimiters; a plain label must not
     // open one, so its leading backtick is written as an entity.
     const markdown = item.markdown === true && !implicitId
@@ -53,8 +58,10 @@ export function renderKanban(body: KanbanBody): string {
       // Block YAML also represents metadata whose values contain commas or
       // braces; scalar quotes use the same lexer-safe codec as flowcharts.
       const entries = Object.entries(metadata)
+      // The reader reads a reference in a scalar once: an `&` that would
+      // start one is written as `&amp;`.
       const quoted = (value: string, authoredLabel = false) => {
-        const scalar = quoteMetadataString(value).replaceAll('&', '\\x26')
+        const scalar = quoteMetadataString(value.replace(/&/g, (amp, at: number) => characterReferenceAt(value, at) ? '&amp;' : amp)).replaceAll('&', '\\x26')
         return authoredLabel ? scalar : scalar.replaceAll('#', '\\x23')
       }
       if (entries.every(([, value]) => value === null || ['string', 'number', 'boolean'].includes(typeof value))) {

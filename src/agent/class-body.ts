@@ -1118,12 +1118,19 @@ function mutateClassBody(body: ClassBody, op: ClassMutationOp): Result<ClassBody
       const endpoints = side === 'from' ? `${quoteIfNeeded(op.label)} ()${shaft} ${quoteIfNeeded(target.id)}` : `${quoteIfNeeded(target.id)} ${shaft}() ${quoteIfNeeded(op.label)}`
       const statement = endpoints + (op.relationLabel !== undefined ? ` : ${writeClassText(op.relationLabel, undefined, ':;"', true)}` : '')
       const syntax = parseClassRelationship(statement)
-      if (!syntax || syntax[side] !== op.label || (side === 'from' ? syntax.fromGeneric : syntax.toGeneric) || (op.relationLabel !== undefined && syntax.label !== op.relationLabel)) {
+      if (!syntax || (side === 'from' ? syntax.fromGeneric : syntax.toGeneric)) {
         return err({ code: 'INVALID_OP', message: 'Interface label cannot be represented as an exact pinned Mermaid endpoint name' })
       }
       const parsed = parseClassBody((renderClass(b).trimEnd() + `\n  ${statement}`).split('\n').slice(1))
       if (!parsed || parsed.classes.filter(node => node.isInterface).length !== b.classes.filter(node => node.isInterface).length + 1) {
         return err({ code: 'INVALID_OP', message: 'add_interface could not retain the new interface occurrence in Mermaid source' })
+      }
+      // The written statement as the reader reads it back, references
+      // included: the new occurrence must hold the name and label asked for.
+      const added = parsed.relations.at(-1)
+      const held = parsed.classes.find(node => node.isInterface && node.id === (side === 'from' ? added?.from : added?.to))
+      if (!added || (held?.label ?? held?.id) !== op.label || (op.relationLabel !== undefined && added.label !== op.relationLabel)) {
+        return err({ code: 'INVALID_OP', message: 'Interface label cannot be represented as an exact pinned Mermaid endpoint name' })
       }
       return ok(parsed)
     }

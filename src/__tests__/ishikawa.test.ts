@@ -173,7 +173,10 @@ describe('built-in Ishikawa', () => {
       expect(mutate(diagram, { kind: 'set_label', id: 'cause-3', label }).ok).toBe(false)
       expect(mutate(diagram, { kind: 'set_effect', label }).ok).toBe(false)
       expect(mutate(diagram, { kind: 'add_cause', label }).ok).toBe(false)
-      expect(() => renderIshikawa({ ...diagram.body, nodes: diagram.body.nodes.map(node => node.id === 'cause-3' ? { ...node, label } : node) })).toThrow('without surrounding whitespace')
+      // A label held with white space at its edges (one read from `&#32;`)
+      // is written as references, and reads back as held.
+      const held = renderIshikawa({ ...diagram.body, nodes: diagram.body.nodes.map(node => node.id === 'cause-3' ? { ...node, label } : node) })
+      expect(parseIshikawaDiagram(held.split('\n')).nodes.find(node => node.id === 'cause-3')?.label).toBe(label)
     }
     expect(() => renderIshikawa({ ...diagram.body, nodes: [...diagram.body.nodes, { id: 'other-effect', label: 'Other effect' }] })).toThrow('one effect first')
     expect(() => renderIshikawa({ ...diagram.body, nodes: [diagram.body.nodes[1]!, diagram.body.nodes[0]!, ...diagram.body.nodes.slice(2)] })).toThrow('one effect first')

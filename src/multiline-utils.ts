@@ -136,16 +136,12 @@ export function escapeDisplayAttr(text: string, observe: XmlScalarObserver | und
   return escapeAttr(sanitizeDisplayLines(text), observe)
 }
 
-/** Display element text keeps quotes and line breaks; only XML &<> escape. */
+/** Display element text keeps quotes and line breaks; only XML &<> escape.
+ * The one writer of drawn text and of an accessible `<title>`/`<desc>`. */
 export function escapeDisplayText(text: string, observe: XmlScalarObserver | undefined = undefined): string {
   return escapeXml(sanitizeDisplayLines(text), observe, 'text')
 }
 
-/** An accessible title or description as a family's SVG writer writes it:
- * the characters drawn text shows (sanitizeDisplayLines), XML-escaped. */
-export function escapeAccessibleText(text: string): string {
-  return escapeXml(sanitizeDisplayLines(text))
-}
 
 // ============================================================================
 // Inline formatting: <b>, <i>, <u>, <s> → SVG tspan attributes

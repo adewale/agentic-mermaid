@@ -4,6 +4,7 @@ import { readOr } from '../shared/statement-reader.ts'
 import { encodeMermaidAuthoredEntities, encodeMermaidEntities, mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, resolveLabelContent, writeDisplayText, type LabelContent } from '../shared/display-text.ts'
+import { writeControlReferences } from '../shared/character-references.ts'
 
 const REFUSAL = { subject: 'Sequence text entity', example: 'A->>B: #35;' }
 // Authored text shaped like a marker is text (toEntityMarkers).
@@ -99,6 +100,8 @@ export function writeSequenceText(value: string, content?: LabelContent, prefix 
   // (./family-source.ts) is written as its entity.
   source = source.replace(/&(?=#\d+;|#[xX][0-9a-fA-F]+;|([a-zA-Z][a-zA-Z\d]{0,31});)/g, (amp, name: string | undefined) =>
     name === undefined || isCharacterReference(name) ? '#38;' : amp)
+  // A control is written as its reference, which the readers read back.
+  source = writeControlReferences(source)
   // A line break is written `<br/>`, a space beside it as a code the reader
   // keeps. The readers trim statement text before decoding entities. Preserve
   // typed boundary spaces without turning them into statement indentation.

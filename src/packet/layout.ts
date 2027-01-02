@@ -4,6 +4,7 @@ import { preparePixelText } from '../shared/prepared-text.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
 import type { RenderOptions } from '../types.ts'
 import { resolvePacketConfig } from './config.ts'
+import { packetLabelText } from './parser.ts'
 import type { PacketBody, PacketVisualConfig, PositionedPacketDiagram, PositionedPacketField } from './types.ts'
 
 /** Geometry encodes inclusive bit counts. Text changes row height, never widths. */
@@ -21,6 +22,7 @@ export function layoutPacketDiagram(body: PacketBody, options: Readonly<RenderOp
   const textOptions = { display: 'formatted' as const, transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, fontFamily: options.font }
   for (const field of body.fields) {
     let measured: ReturnType<typeof preparePixelText> | undefined
+    const shown = packetLabelText(field.label)
     for (let start = field.start; start <= field.end; ) {
       const row = Math.floor(start / visual.bitsPerRow),
         rowStart = row * visual.bitsPerRow
@@ -30,11 +32,11 @@ export function layoutPacketDiagram(body: PacketBody, options: Readonly<RenderOp
         width = slotWidth - gap
       // A one-bit flag commonly carries an acronym (URG, ACK, SYN). Fit that
       // short label as a unit before wrapping; never widen its encoded bit.
-      if (start === end) measured ??= preparePixelText(field.label, textOptions)
+      if (start === end) measured ??= preparePixelText(shown, textOptions)
       const compactFlag = start === end && measured!.lines.length === 1 && measured!.text.length <= 4
       const availableWidth = Math.max(1, width - (textPaddingX === undefined ? compactFlag ? 2 : 8 : textPaddingX * 2))
       const fontSize = compactFlag ? Math.max(9, Math.min(textOptions.fontSize, Math.floor((textOptions.fontSize * availableWidth) / Math.max(1, measured!.width)))) : textOptions.fontSize
-      const labelBlock = preparePixelText(field.label, { ...textOptions, fontSize, maxWidth: availableWidth })
+      const labelBlock = preparePixelText(shown, { ...textOptions, fontSize, maxWidth: availableWidth })
       const x = pad + (visual.bitOrder === 'descending' ? visual.bitsPerRow - (end - rowStart + 1) : start - rowStart) * visual.bitWidth + gap / 2
       fields.push({ ...field, id: `${field.id}:row-${row}`, fieldId: field.id, start, end, row, x, y: 0, width, slotWidth, height: 0, labelBlock, bitLabels: [] })
       rowHeights[row] = Math.max(rowHeights[row]!, labelBlock.height + textPaddingY * 2)

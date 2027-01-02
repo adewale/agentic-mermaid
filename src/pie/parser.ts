@@ -3,8 +3,9 @@ import { scanAccessibilityDirectives } from '../shared/accessibility-directives.
 import { syntaxError } from '../shared/syntax-error.ts'
 import { joinQuotedTextLines, quotedTextEnds, stripTrailingComment } from '../shared/trailing-comment.ts'
 import { PIE_QUOTED_TEXT } from './source-title.ts'
-import { mermaidEntityPrepass, TERMINAL_CONTROL_RE, toEntityMarkers } from '../shared/mermaid-entities.ts'
-import { projectEntityMarkers, type EntityRefusal } from '../shared/mermaid-entity-display.ts'
+import { mermaidEntityPrepass, toEntityMarkers } from '../shared/mermaid-entities.ts'
+import { projectTextMarkers, type EntityRefusal } from '../shared/mermaid-entity-display.ts'
+import { markCharacterReferences } from '../shared/character-references.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 
 // ============================================================================
@@ -154,31 +155,17 @@ export function parsePieChart(lines: string[]): PieChart {
       const preprocessedLine = mermaidEntityPrepass(line)
       const preprocessedLabel = ENTRY_RE.exec(preprocessedLine)?.[1] ?? entryMatch[1]!
       const sourceKey = decodeEscapes(toEntityMarkers(preprocessedLabel))
-      // Mermaid's grammar consumes source escapes while entity markers are
-      // still opaque tokens. Expand those markers only afterward: a backslash
-      // produced by #92; is visible text, not a new source escape.
-      const projectedLabel = projectEntityMarkers(sourceKey, PIE_ENTITY_REFUSAL)
-      if (parserObservationActive('pie')) observeParserMutation('pie', 'resolveEntryDisplay', { sourceKey, label: projectedLabel }, { line: i + 1, unit: 'normalized' })
-      if (hasNewTerminalControl(label, projectedLabel)) {
-        throw syntaxError({
-          what: 'Pie entity projection creates a terminal control character after escape decoding',
-          expectedForm: 'an entity that displays printable text',
-          example: '"Alpha&#35;" : 10',
-        })
-      }
-      if (XML_DISALLOWED_CONTROL_RE.test(projectedLabel)) {
-        throw syntaxError({
-          what: 'Pie slice display label contains an XML-disallowed control character',
-          expectedForm: 'a label without XML-disallowed control characters',
-          example: '"Alpha" : 10',
-        })
-      }
+      // The label shown reads each reference once, as content (decision
+      // 110): a reference is held as a marker through the grammar, its
+      // escapes and entity codes, and shown last, so it spells no code, no
+      // escape and nothing the pre-parser strips. Mermaid's pre-parser reads
+      // `&#35;` as `&` and the code `#35;` (docs/project/divergences.md).
       // Mermaid keeps an escaped LF in its Pie DB and SVG text node, where
-      // browser whitespace collapsing paints it as one space. Keep that LF
-      // in source identity, but use the painted form on output surfaces.
-      // Do this after checking entity-produced controls above: an entity must
-      // not gain a route around the terminal-control safety boundary.
-      const displayLabel = collapsePieEscapedNewlines(projectedLabel)
+      // browser whitespace collapsing paints it as one space; a line break a
+      // reference spells is a line break.
+      const markedLabel = ENTRY_RE.exec(mermaidEntityPrepass(markCharacterReferences(line).marked))?.[1] ?? entryMatch[1]!
+      const displayLabel = projectTextMarkers(collapsePieEscapedNewlines(decodeEscapes(toEntityMarkers(markedLabel))), PIE_ENTITY_REFUSAL, true)
+      if (parserObservationActive('pie')) observeParserMutation('pie', 'resolveEntryDisplay', { sourceKey, label: displayLabel }, { line: i + 1, unit: 'normalized' })
       if (seenSourceLabels.has(sourceKey)) {
         hasDuplicateSourceLabels = true
         if (parserObservationActive('pie')) observeParserMutation('pie', 'setHasDuplicateSourceLabels', true, { line: i + 1, unit: 'normalized' })
@@ -241,44 +228,17 @@ function collapsePieEscapedNewlines(text: string): string {
 }
 
 function projectPieTitleDisplay(authoredTitle: string): string {
-  // Mermaid's entity prepass runs before Pie grammar, but title source text
-  // must remain available to the agent and serializer unchanged. Expand only
-  // the renderer-facing title after the source prepass. Authored markup-like
-  // text is literal in Pie too; do not apply other families' <br>/Markdown
-  // normalization before or after expanding entity markers.
-  const display = projectEntityMarkers(toEntityMarkers(mermaidEntityPrepass(authoredTitle)), PIE_ENTITY_REFUSAL)
-  if (XML_DISALLOWED_CONTROL_RE.test(display)) {
-    throw syntaxError({
-      what: 'Pie title display contains an XML-disallowed control character',
-      expectedForm: 'a title without XML-disallowed control characters',
-      example: 'title Safe chart',
-    })
-  }
-  return display
+  // The title source text stays available to the agent and serializer
+  // unchanged; the renderer-facing title reads its references once, as its
+  // labels do. Authored markup-like text is literal in Pie too; do not apply
+  // other families' <br>/Markdown normalization.
+  return projectTextMarkers(toEntityMarkers(mermaidEntityPrepass(markCharacterReferences(authoredTitle).marked)), PIE_ENTITY_REFUSAL, true)
 }
 
 /** Pinned Mermaid expands the preprocessor's entity markers in final SVG
  * (shared/mermaid-entities.ts). Keep display separate from the authored
  * label used for IDs, mutation, and source provenance. */
 const PIE_ENTITY_REFUSAL: EntityRefusal = { subject: 'Pie entity', example: '"Alpha&#35;" : 10' }
-
-function hasNewTerminalControl(authoredLabel: string, displayLabel: string): boolean {
-  if (!TERMINAL_CONTROL_RE.test(displayLabel)) return false
-  const authoredCounts = new Uint32Array(160)
-  for (const character of authoredLabel) {
-    const code = character.charCodeAt(0)
-    if (code < 160 && TERMINAL_CONTROL_RE.test(character)) {
-      authoredCounts[code] = authoredCounts[code]! + 1
-    }
-  }
-  for (const character of displayLabel) {
-    const code = character.charCodeAt(0)
-    if (code >= 160 || !TERMINAL_CONTROL_RE.test(character)) continue
-    if (authoredCounts[code] === 0) return true
-    authoredCounts[code] = authoredCounts[code]! - 1
-  }
-  return false
-}
 
 function decodeEscapes(raw: string): string {
   // Mermaid's Pie STRING converter uses JS-style single-letter control
@@ -287,5 +247,7 @@ function decodeEscapes(raw: string): string {
   const controls: Record<string, string> = {
     n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', '0': '\0',
   }
-  return raw.replace(/\\(.)/g, (_, escaped: string) => controls[escaped] ?? escaped)
+  // A reference held as a marker is one unit: an escape before it escapes
+  // the character it spells.
+  return raw.replace(/\\(ﬂ¤[0-9a-f.]*¶ß|.)/g, (_, escaped: string) => controls[escaped] ?? escaped)
 }

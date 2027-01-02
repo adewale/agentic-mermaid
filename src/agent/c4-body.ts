@@ -1,5 +1,6 @@
 import { writeLineBreaks } from '../multiline-utils.ts'
 import { encodeMermaidEntities, protectMermaidEntityPrepass, TERMINAL_CONTROL_RE } from '../shared/mermaid-entities.ts'
+import { characterReferenceAt, writeControlReferences } from '../shared/character-references.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
 import {
   C4_VARIANTS, C4AmbiguousArgumentError, c4ArgumentFields, c4ArgumentsArePortable, c4BoundaryFields, c4DiagnosticMessage, c4DirectiveArgumentsArePortable, c4DirectiveCategory, c4DirectiveFields, c4ElementFields,
@@ -40,10 +41,10 @@ function quote(value: string, reserved = ''): string {
 }
 
 /** Mermaid's C4 grammar, and ours, trim each argument, so whitespace at
- * either end is written as an entity code, which neither trims. A control
- * character has no entity spelling: the serialized-model check refuses it. */
+ * either end is written as an entity code, which neither trims; a control
+ * as its reference, which ours reads and Mermaid keeps as text. */
 function edgeWhitespace(text: string): string {
-  return text.replace(/^\s+|\s+$/g, run => [...run].map(character => TERMINAL_CONTROL_RE.test(character) ? character : `#${character.codePointAt(0)};`).join(''))
+  return text.replace(/^\s+|\s+$/g, run => [...run].map(character => `${TERMINAL_CONTROL_RE.test(character) ? '&' : ''}#${character.codePointAt(0)};`).join(''))
 }
 
 /** A link is written for readC4Link (character references kept whole). */
@@ -54,7 +55,15 @@ function linkQuote(value: string, reserved = ''): string {
 function alias(value: string, reserved = ''): string {
   return /^[A-Za-z_][A-Za-z_0-9]*$/.test(value) ? value : quote(value, reserved)
 }
-function displayQuote(value: string, reserved = ''): string { return `"${edgeWhitespace(writeLineBreaks(encodeMermaidEntities(value, '"\\<>' + reserved).replace(/%%\{/g, '%#37;{'), '<br/>'))}"` }
+/** C4 display text as readC4Text reads it back: an `&` the written text
+ * would read as a reference's start is written as the code `#38;`, and a
+ * control as its reference; a line break is written as `<br/>`. */
+function writeC4Text(value: string, reserved: string): string {
+  const encoded = encodeMermaidEntities(value, reserved).replace(/%%\{/g, '%#37;{')
+  const amps = encoded.includes('&') ? encoded.replace(/&/g, (amp, at: number) => characterReferenceAt(encoded, at) ? '#38;' : amp) : encoded
+  return writeLineBreaks(writeControlReferences(amps), '<br/>')
+}
+function displayQuote(value: string, reserved = ''): string { return `"${edgeWhitespace(writeC4Text(value, '"\\<>' + reserved))}"` }
 
 function call(name: string, fields: Record<string, string | undefined>, slots: readonly string[], required: number): string {
   return protectMermaidEntityPrepass(reserved => {
@@ -185,7 +194,7 @@ function renderC4Unchecked(body: C4Body, portable = false): string {
     else if (statement.kind === 'trivia' && canonical.has(statement.id)) current = 'UpdateLayoutConfig("")'
     else if (statement.kind === 'title') {
       if (body.title === undefined) continue
-      current = protectMermaidEntityPrepass(reserved => `title ${writeLineBreaks(encodeMermaidEntities(body.title!, '#;<>' + reserved).replace(/%%\{/g, '%#37;{'), '<br/>')}`); signature = body.title
+      current = protectMermaidEntityPrepass(reserved => `title ${edgeWhitespace(writeC4Text(body.title!, '#;<>' + reserved))}`); signature = body.title
     } else if (statement.kind === 'accessibility') {
       const value = statement.entityId === 'title' ? body.accessibilityTitle : body.accessibilityDescription
       if (value === undefined) continue

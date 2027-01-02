@@ -1,7 +1,6 @@
 import type { AsciiContext } from '../agent/families.ts'
-import { withFrontmatterTitle } from '../mermaid-source.ts'
 import { resolvePacketConfig } from '../packet/config.ts'
-import { parsePacketDiagram } from '../packet/parser.ts'
+import { packetLabelText, parsePacketDrawing } from '../packet/parser.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { prepareCellText } from './prepared-text.ts'
 import { type TerminalArtifact, terminalArtifact } from './terminal-artifact.ts'
@@ -11,7 +10,7 @@ import { AsciiWidthError } from './width-error.ts'
 import { assertTerminalCanvas } from './terminal-limits.ts'
 
 export function renderPacketTerminal(context: AsciiContext): TerminalArtifact {
-  const body = withFrontmatterTitle(parsePacketDiagram(context.source.familyBody), context.source.frontmatter)
+  const body = parsePacketDrawing(context.source)
   const visual = (context.familyConfig as { visual?: ReturnType<typeof resolvePacketConfig> } | undefined)?.visual ?? resolvePacketConfig(context.source.frontmatter)
   const rows = body.fields.length ? Math.floor(body.fields.at(-1)!.end / visual.bitsPerRow) + 1 : 0
   assertDiagramWorkLimit('nodes', rows + body.fields.length)
@@ -40,7 +39,7 @@ export function renderPacketTerminal(context: AsciiContext): TerminalArtifact {
         high = Math.min(end, field.end)
       const left = visual.bitOrder === 'descending' ? visual.bitsPerRow - (high - start + 1) : low - start
       const width = (high - low + 1) * bitWidth + 1
-      fields.push({ field, low, high, x: left * bitWidth, width, block: prepareCellText(field.label, { display: 'formatted', maxWidth: width - 2 }) })
+      fields.push({ field, low, high, x: left * bitWidth, width, block: prepareCellText(packetLabelText(field.label), { display: 'formatted', maxWidth: width - 2 }) })
     }
     const height = Math.max(3, ...fields.map(field => field.block.height + 2))
     if (visual.showBits) y++

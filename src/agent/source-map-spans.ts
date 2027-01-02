@@ -5,6 +5,7 @@ import type { PreservedSourceSpans, SourceLocation, SourceMap, SourceMapSpans, S
 import type { MermaidCleanup } from '../shared/mermaid-cleanup.ts'
 import { sourceLineStarts, sourcePointAt, sourceSpan } from '../family-detection.ts'
 import { preservedMermaidFamilySource } from '../mermaid-source.ts'
+import { characterReferences } from '../shared/character-references.ts'
 
 interface PhysicalLine {
   text: string
@@ -296,6 +297,9 @@ function indexStatementBounds(line: string, textArrowLabelRanges: readonly Flowc
   let textArrowRangeIndex = 0
   const stack: string[] = []
   let pipeLabel = false
+  // A reference is content (decision 110): the `;` that ends one separates
+  // no statement.
+  const referenceEnds = 'quoted' in lexed && line.includes('&') ? new Set(characterReferences(line).map(reference => reference.end - 1)) : undefined
   for (let index = 0; 'quoted' in lexed && index < line.length; index++) {
     const char = line[index]!
     if (lexed.quoted[index]) continue
@@ -315,7 +319,7 @@ function indexStatementBounds(line: string, textArrowLabelRanges: readonly Flowc
       continue
     }
     const statementDepth = inlineNamespace && stack.length === 1 && stack[0] === '{'
-    if (char === ';' && (stack.length === 0 || statementDepth) && !pipeLabel && index > prefixEnd) {
+    if (char === ';' && (stack.length === 0 || statementDepth) && !pipeLabel && index > prefixEnd && !referenceEnds?.has(index)) {
       while (textArrowLabelRanges[textArrowRangeIndex] && textArrowLabelRanges[textArrowRangeIndex]!.end <= index) textArrowRangeIndex++
       const range = textArrowLabelRanges[textArrowRangeIndex]
       if (!range || index < range.start || index >= range.end) separators.push(index)

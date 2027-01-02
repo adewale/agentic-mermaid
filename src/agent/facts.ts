@@ -19,12 +19,14 @@ import { extractLabelsGeneric, getFamily } from './family-registry.ts'
 import { parseRegisteredMermaid } from './parse.ts'
 import { sequenceActivationEvents, sequenceActivationSpans, sequenceFragmentName, sequenceMessageActivation, sequenceMessageArrow, sequenceMessageContexts, sequenceMessageStyle, sequenceTimeline, type SequenceActivationEvent, type SequenceBranchPlace, type SequenceFragmentPlace } from './sequence-body.ts'
 import { readSequenceStatements } from '../sequence/parser.ts'
+import { stateName } from '../state/name.ts'
 import { sequenceDisplayText, sequencePayloadDisplayText } from '../sequence/text.ts'
 import { journeyActorKey } from '../journey/parse-core.ts'
 import { displayText } from '../multiline-utils.ts'
 import { resolveLabelContent, type LabelContent } from '../shared/display-text.ts'
 import type { ArchitectureBody, ClassBody, ErBody, GanttBody, GitGraphBody, JourneyBody, MindmapBody, PieBody, QuadrantBody, SequenceBody, SequenceMessage, SequenceMessageArrow, StateBody, TimelineBody, XyChartBody } from './types.ts'
 import { err, ok, type ParsedDiagram, type ParseError, type Result } from './types.ts'
+import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 
 export type MermaidFact = string
 
@@ -60,8 +62,11 @@ export interface CheckMermaidResult {
 export function describeMermaidFacts(d: ParsedDiagram): string[] {
   const out: string[] = []
   add(out, `family ${d.kind}`)
-  if (d.meta.accessibility.title) add(out, `accessibility title ${clean(d.meta.accessibility.title)}`)
-  if (d.meta.accessibility.descr) add(out, `accessibility descr ${clean(d.meta.accessibility.descr)}`)
+  // The meta keeps the authored spelling; facts state the text the drawing
+  // shows (its <title> and <desc>), each reference read once.
+  const accessibility = readAuthoredGrammarAccessibility(d.meta.accessibility)
+  if (accessibility.title) add(out, `accessibility title ${clean(accessibility.title)}`)
+  if (accessibility.descr) add(out, `accessibility descr ${clean(accessibility.descr)}`)
 
   switch (d.body.kind) {
     case 'agentflow':
@@ -340,7 +345,9 @@ function factsState(out: string[], body: StateBody): void {
   const visit = (states: StateBody['states'], transitions: StateBody['transitions'], path?: string) => {
     for (const s of states) {
       add(out, `state ${clean(s.id)}`)
-      if (s.label) add(out, `state ${clean(s.id)} : ${clean(s.label)}`)
+      // A name holding a reference shows it read (stateName), as drawn.
+      const shown = s.label || (stateName(s.id) !== s.id ? stateName(s.id) : undefined)
+      if (shown) add(out, `state ${clean(s.id)} : ${clean(shown)}`)
       if (s.stereotype) add(out, `state ${clean(s.id)} stereotype ${clean(s.stereotype)}`)
       if (path) add(out, `state ${clean(s.id)} parent ${clean(path)}`)
       if (s.states !== undefined || s.regions !== undefined) {

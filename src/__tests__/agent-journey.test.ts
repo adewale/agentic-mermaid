@@ -562,7 +562,8 @@ describe('Journey field escapes preserve literal text', () => {
     ['journey\n  journey review: 4: Me', 'journey_nonportable_text', { title: '', sections: [], tasks: [{ text: 'journey review', score: 4, actors: ['Me'] }] }],
     ['journey\n  Review &amp; revise: 3: Me', 'journey_entity_semicolon', { title: '', sections: [], tasks: [{ text: 'Review & revise', score: 3, actors: ['Me'] }] }],
     ['journey\n  title &lt;', 'journey_entity_semicolon', { title: '<', sections: [], tasks: [] }],
-    ['journey\n  section &mp;\n  Read: 4: Editor', 'journey_entity_semicolon', { title: '', sections: ['&mp;'], tasks: [{ text: 'Read', score: 4, actors: ['Editor'] }] }],
+    // `&mp;` is an HTML name (∓), read by the one decoder (decision 110).
+    ['journey\n  section &mp;\n  Read: 4: Editor', 'journey_entity_semicolon', { title: '', sections: ['\u2213'], tasks: [{ text: 'Read', score: 4, actors: ['Editor'] }] }],
     ['journey\n  Read: 4: &lt;', 'journey_entity_semicolon', { title: '', sections: [], tasks: [{ text: 'Read', score: 4, actors: ['<'] }] }],
   ])('retains literal grammar text through editable portable output: %s', async (source, syntax, expected) => {
     expect(await upstream.accepts(source)).toBe(false)

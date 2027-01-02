@@ -1,3 +1,5 @@
+import { decodeCharacterReferences } from '../shared/character-references.ts'
+
 // The State name grammar both State parsers, the comment scan and the writer
 // read. Pinned Mermaid's State lexer reads a name as `[^:\n\s\-\{]+`
 // (stateDiagram.jison): any run of characters but a colon, a blank, a hyphen
@@ -10,8 +12,10 @@
 // comment in Mermaid, or with `//`, which starts a line ours reads as a
 // comment, and holds no control character.
 
-/** One character of a name, other than a hyphen. */
-const NAME_CHARACTER = String.raw`[^\s:;,{}\[\]"<>\p{Cc}-]`
+/** One unit of a name, other than a hyphen: a character, or a character
+ *  reference, read whole so its `;` ends no statement (owner decision 110:
+ *  a reference is content). */
+const NAME_CHARACTER = String.raw`(?:&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);|[^\s:;,{}\[\]"<>\p{Cc}-])`
 
 /** A whole state name; a hyphen may appear anywhere in it. Needs the `u` flag. */
 export const STATE_NAME_SOURCE = String.raw`(?!#|//)(?:${NAME_CHARACTER}|-)+`
@@ -23,3 +27,10 @@ export const STATE_STATEMENT_NAME_SOURCE = String.raw`(?!#|//)${NAME_CHARACTER}(
 
 /** The names a `style` statement lists, separated by commas. Needs the `u` flag. */
 export const STATE_NAME_LIST_SOURCE = String.raw`(?!#|//)(?:${NAME_CHARACTER}|[-,])+`
+
+/** A state's name as shown where it has no label: a reference in it is
+ *  content, read once (`A&amp;B` shows `A&B`); the name as written is its
+ *  identity. */
+export function stateName(id: string): string {
+  return id.includes('&') ? decodeCharacterReferences(id) : id
+}

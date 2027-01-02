@@ -9,6 +9,7 @@ import { grammarAccessibilityText } from './accessibility-envelope.ts'
 import { appendGrammarAccessibilityLines, parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { hierarchyChildren, hierarchyDescendants, validateHierarchy } from '../shared/hierarchy-model.ts'
 import { writeGrammarText } from '../shared/grammar-text.ts'
+import { writeControlReferences, writeEdgeWhiteSpace } from '../shared/character-references.ts'
 
 // The header token takes this prefix at every node, before the free-text rule.
 // Quotes remain literal label text, so they cannot shield the same label.
@@ -22,8 +23,16 @@ export function parseIshikawaBody(lines: string[]): IshikawaBody | null {
   }
 }
 
+/** An edit's label: nonempty, on one line and trimmed, as a label typed in
+ * source reads (white space around one would read as indentation). */
 function assertIshikawaLabel(label: unknown): asserts label is string {
   if (typeof label !== 'string' || !label || label !== label.trim() || /[\r\n]/.test(label)) throw new Error('Ishikawa labels must be nonempty single-line text without surrounding whitespace')
+}
+
+/** A label as held: one read from a reference may hold white space at its
+ * edges or a control, which the writer writes as references. */
+function assertWritableIshikawaLabel(label: unknown): asserts label is string {
+  if (typeof label !== 'string' || !label.trim() || /[\r\n]/.test(label)) throw new Error('Ishikawa labels must be nonempty single-line text')
 }
 
 export function ishikawaUnsupportedSyntaxWarnings(source: string): LayoutWarning[] {
@@ -58,9 +67,11 @@ export function renderIshikawa(body: IshikawaBody): string {
   let written = 0
   while (pending.length) {
     const { node, depth } = pending.pop()!
-    assertIshikawaLabel(node.label)
+    assertWritableIshikawaLabel(node.label)
     written++
-    lines.push(`${'  '.repeat(depth)}${writeGrammarText(node.label, '%', /^(?:ishikawa\b|accTitle\b|accDescr\b)/i)}`)
+    // A control, and the white space the reader trims at the edges, are
+    // written as references, which it reads back (decision 110).
+    lines.push(`${'  '.repeat(depth)}${writeEdgeWhiteSpace(writeControlReferences(writeGrammarText(node.label, '%', /^(?:ishikawa\b|accTitle\b|accDescr\b)/i)))}`)
     for (const child of [...(children.get(node.id) ?? [])].reverse()) pending.push({ node: child, depth: depth + 1 })
   }
   if (written !== body.nodes.length) throw new Error('Ishikawa causes must be connected below the effect')
@@ -77,6 +88,7 @@ export function mutateIshikawa(body: IshikawaBody, op: IshikawaMutationOp): Resu
     }
     switch (op.kind) {
       case 'set_effect':
+        assertIshikawaLabel(op.label)
         if (next.nodes.length) next.nodes[0]!.label = op.label
         else next.nodes.push({ id: 'effect', label: op.label })
         break
@@ -90,6 +102,7 @@ export function mutateIshikawa(body: IshikawaBody, op: IshikawaMutationOp): Resu
         const parentId = op.parentId ?? next.nodes[0]?.id
         if (!parentId) throw new Error('Set the effect before adding a cause')
         find(parentId)
+        assertIshikawaLabel(op.label)
         let n = 1
         while (next.nodes.some(node => node.id === `cause-${n}`)) n++
         next.nodes.push({ id: `cause-${n}`, label: op.label, parentId })
@@ -103,6 +116,7 @@ export function mutateIshikawa(body: IshikawaBody, op: IshikawaMutationOp): Resu
         break
       }
       case 'set_label':
+        assertIshikawaLabel(op.label)
         find(op.id).label = op.label
         break
       case 'move_cause': {

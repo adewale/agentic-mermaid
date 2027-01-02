@@ -385,11 +385,9 @@ export function parseStateBody(lines: string[]): StateBody | null {
     const tr = matchTransitionLine(line)
     if (tr) {
       const { from, to } = tr
-      // A `;` ends a transition label in Mermaid, so a named reference there
-      // has no spelling of its own: its label keeps the one it is written
-      // with (the entity codes of what it spells), and reads back the same.
-      const read = tr.label ? readStateText(tr.label) : undefined
-      const label = read?.content ? readStateText(writeStateDescription(read.text, read.content, transitionPrefix(tr).labelled)) : read
+      // The label is read once; its sidecar keeps the spelling it is
+      // written with, which the writer alone respells (writeStateDescription).
+      const label = tr.label ? readStateText(tr.label) : undefined
       if (!isEndpointId(from) || !isEndpointId(to)) return null
       // A `[*]` or history endpoint is no state, so its class stays on the
       // transition: `[*]:::c --> A` is its only Mermaid spelling. Mermaid's

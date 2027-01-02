@@ -18,23 +18,23 @@
 // ============================================================================
 
 import { normalizeBrTags, writeLineBreaks } from '../multiline-utils.ts'
-import { encodeMermaidAuthoredEntities, encodeMermaidEntities, mermaidEntityPrepass, TERMINAL_CONTROL_RE } from '../shared/mermaid-entities.ts'
+import { encodeMermaidAuthoredEntities, encodeMermaidEntities, mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities, type EntityRefusal } from '../shared/mermaid-entity-display.ts'
-import { REFERENCE_OR_CODE_RE, readReferenceOrCode } from '../shared/character-references.ts'
+import { characterReferenceAt, REFERENCE_OR_CODE_RE, readReferenceOrCode, referenceText } from '../shared/character-references.ts'
 import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, type LabelContent } from '../shared/display-text.ts'
 
 const STATE_ENTITY_REFUSAL: EntityRefusal = { subject: 'State text entity', example: 'A : I #9829; states' }
 const decodeStateEntity = (token: string): string => decodeMermaidEntities(token, STATE_ENTITY_REFUSAL)
 
-/** Whether `error` is State text's refusal of a code or reference. */
-export function isStateTextRefusal(error: unknown): boolean {
-  return error instanceof Error && error.message.startsWith(`${STATE_ENTITY_REFUSAL.subject} `)
-}
-// A reference reads as the character it spells, as its code does: one that
-// spells a control (a tab or a line break too) is refused as its code is.
+// A reference reads as the character it spells, and a code as the
+// reference it spells, a control too: the text holds the character, and
+// display shows it as every family does (a tab as a space, a line break as
+// one, another control as `?`). A code no reference spells (`#notit;`, an
+// unknown name) reads as Mermaid's entity display reads it.
 const readStateToken = (token: string): string => {
-  const shown = readReferenceOrCode(token, decodeStateEntity, true)
-  return token.startsWith('&') && TERMINAL_CONTROL_RE.test(shown) ? decodeStateEntity(`#${shown.codePointAt(0)!};`) : shown
+  if (token.startsWith('&')) return readReferenceOrCode(token, decodeStateEntity, true)
+  const reference = characterReferenceAt(`&${token}`, 0)
+  return reference?.end === token.length + 1 ? referenceText(reference, true) : decodeStateEntity(token)
 }
 
 /** State text as written (a transition label, a note's lines joined with
@@ -58,7 +58,10 @@ export function readStateLabel(pieces: readonly string[]): { text: string; conte
 function read(normalized: string, authored: string): { text: string; content?: LabelContent } {
   const text = normalized.replace(REFERENCE_OR_CODE_RE, readStateToken)
   if (authored.search(REFERENCE_OR_CODE_RE) < 0) return { text }
-  const prepared = replaceDisplayTextTokens(prepareDisplayText(normalized), REFERENCE_OR_CODE_RE, readStateToken)
+  // A line break a reference or code spells breaks the display's line, as
+  // `<br>` does; every other token is read inside its line.
+  const lines = normalized.replace(REFERENCE_OR_CODE_RE, token => readStateToken(token) === '\n' ? '\n' : token)
+  const prepared = replaceDisplayTextTokens(prepareDisplayText(lines), REFERENCE_OR_CODE_RE, readStateToken)
   return { text, content: Object.freeze({ value: text, prepared: freezeDisplayPlan(prepared), authored }) }
 }
 

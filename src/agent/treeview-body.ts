@@ -3,6 +3,7 @@ import { ownBodyAccessibility } from './accessibility-envelope.ts'
 export { TREEVIEW_OP_KINDS, TREEVIEW_OP_SCHEMAS } from '../treeview/ops.ts'
 
 import { writeGrammarAccessibilityText, writeGrammarText } from '../shared/grammar-text.ts'
+import { writeControlReferences } from '../shared/character-references.ts'
 import { hierarchyChildren, hierarchyDescendants, validateHierarchy } from '../shared/hierarchy-model.ts'
 import { treeviewRows } from '../treeview/hierarchy.ts'
 import { TREEVIEW_BOX_CHARACTERS } from '../treeview/box-characters.ts'
@@ -16,7 +17,7 @@ import type { LayoutWarning, MutationError, Result, VerifyOptions } from './type
 import { err, ok } from './types.ts'
 
 const text = (value: string, reserved = '') =>
-  writeGrammarText(value, reserved + '%' + TREEVIEW_BOX_CHARACTERS, undefined, TREEVIEW_BOX_CHARACTERS)
+  writeControlReferences(writeGrammarText(value, reserved + '%' + TREEVIEW_BOX_CHARACTERS, undefined, TREEVIEW_BOX_CHARACTERS))
     .replace(/\r/g, '#13;')
     .replace(/\n/g, '#10;')
 export function renderTreeview(body: TreeviewBody): string {

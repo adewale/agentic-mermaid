@@ -1,11 +1,13 @@
 // Independently authored Pie entity display expectations shared by source and browser consumers.
 export const PIE_ENTITY_FIXTURES = [
-  { sourceLabel: 'A&#35;B', display: 'A&#B', xml: 'A&amp;#B' },
-  { sourceLabel: 'A&#65;B', display: 'A&AB', xml: 'A&amp;AB' },
-  { sourceLabel: 'A&#128;B', display: 'A&€B', xml: 'A&amp;€B' },
-  { sourceLabel: 'A&#x23;B', display: 'A&&x23;B', xml: 'A&amp;&amp;x23;B' },
+  // A reference is read once, as content (owner decision 110); Mermaid's
+  // pre-parser reads `&#35;` as `&` and the code `#35;` (docs/project/divergences.md).
+  { sourceLabel: 'A&#35;B', display: 'A#B', xml: 'A#B' },
+  { sourceLabel: 'A&#65;B', display: 'AAB', xml: 'AAB' },
+  { sourceLabel: 'A&#128;B', display: 'A€B', xml: 'A€B' },
+  { sourceLabel: 'A&#x23;B', display: 'A#B', xml: 'A#B' },
   { sourceLabel: 'A&#amp;B', display: 'A&&B', xml: 'A&amp;&amp;B' },
-  { sourceLabel: 'A&amp;B', display: 'A&amp;B', xml: 'A&amp;amp;B' },
+  { sourceLabel: 'A&amp;B', display: 'A&B', xml: 'A&amp;B' },
   { sourceLabel: 'A#copy;B', display: 'A©B', xml: 'A©B' },
   { sourceLabel: 'A#92;rB', display: 'A\\rB', xml: 'A\\rB' },
   { sourceLabel: 'A#92;#35;B', display: 'A\\#B', xml: 'A\\#B' },

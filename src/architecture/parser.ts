@@ -3,6 +3,9 @@ import { assertArchitectureDiagramWork } from '../shared/family-work-limits.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 import type { MermaidGraph, MermaidSubgraph, Direction } from '../types.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
+import { familyParserLines } from '../shared/parser-source.ts'
+import { authoredFamilySource } from '../shared/family-parser-lines.ts'
+import { markCharacterReferences, projectCharacterReferenceMarkers } from '../shared/character-references.ts'
 import { syntaxError } from '../shared/syntax-error.ts'
 import { parseAccessibilityDirective, type ParsedAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { quotedTextEnds, stripTrailingComment } from '../shared/trailing-comment.ts'
@@ -63,7 +66,19 @@ export function architectureStatementEnds(lines: readonly string[]): number[] {
   return quotedTextEnds(lines, QUOTED_TEXT)
 }
 
-export { familyParserLines as architectureSourceLines } from '../shared/parser-source.ts'
+/** Architecture's grammar lines: the authored lines, which the typed parse
+ * reads too, so a reference is content on every surface (decision 110). */
+export function architectureSourceLines(source: Parameters<typeof authoredFamilySource>[0]): string[] {
+  return familyParserLines(authoredFamilySource(source))
+}
+
+/** Architecture text as shown: its `<br>` tags and `\n` escapes are line
+ * breaks, and each reference is read once, as content, after them, so one
+ * never spells a tag or an escape (`&#92;n` shows `\n`). */
+function readArchitectureText(text: string): string {
+  if (!text.includes('&')) return normalizeBrTags(text)
+  return projectCharacterReferenceMarkers(normalizeBrTags(markCharacterReferences(text).marked), true)
+}
 
 // Mermaid's architecture lexer terminals. An id is word characters with
 // dashes only inside (ID); an icon is word characters, `-` and `:`
@@ -278,13 +293,13 @@ export function parseArchitectureDiagram(lines: string[]): ArchitectureDiagram {
     if (statement.kind === 'invalid') throw statement.error
     if (statement.kind === 'blank' || statement.kind === 'comment') continue
     if (statement.kind === 'accessibility') {
-      if (statement.directive.title) accessibilityTitle = normalizeBrTags(statement.directive.value)
-      else accessibilityDescription = normalizeBrTags(statement.directive.value)
+      if (statement.directive.title) accessibilityTitle = readArchitectureText(statement.directive.value)
+      else accessibilityDescription = readArchitectureText(statement.directive.value)
       if (parserObservationActive('architecture')) observeParserMutation('architecture', statement.directive.title ? 'setAccessibilityTitle' : 'setAccessibilityDescription', statement.directive.title ? accessibilityTitle : accessibilityDescription, { line: statement.startLine + 1, unit: 'normalized' })
       continue
     }
     if (statement.kind === 'title') {
-      title = normalizeBrTags(statement.value)
+      title = readArchitectureText(statement.value)
       if (parserObservationActive('architecture')) observeParserMutation('architecture', 'setTitle', title, { line: statement.startLine + 1, unit: 'normalized' })
       continue
     }
@@ -292,7 +307,7 @@ export function parseArchitectureDiagram(lines: string[]): ArchitectureDiagram {
     if (statement.kind === 'group') {
       const declared = statement.declaration
       const { id, icon, parentId } = declared
-      const label = normalizeBrTags(declared.title)
+      const label = readArchitectureText(declared.title)
       ensureIdentifierAvailable(id, groups, services, junctions)
       const group: ArchitectureGroup = { id, label, icon, parentId, children: [] }
       ensureParentGroup(parentId, groups, line)
@@ -306,7 +321,7 @@ export function parseArchitectureDiagram(lines: string[]): ArchitectureDiagram {
     if (statement.kind === 'service') {
       const declared = statement.declaration
       const { id, icon, iconText, parentId } = declared
-      const label = normalizeBrTags(declared.title)
+      const label = readArchitectureText(declared.title)
       ensureIdentifierAvailable(id, groups, services, junctions)
       const service: ArchitectureService = { id, label, icon, ...(iconText !== undefined ? { iconText } : {}), parentId }
       ensureParentGroup(parentId, groups, line)
@@ -341,7 +356,7 @@ export function parseArchitectureDiagram(lines: string[]): ArchitectureDiagram {
     if (statement.kind === 'edge') {
       validateEndpoint(statement.edge.source, services, junctions, line)
       validateEndpoint(statement.edge.target, services, junctions, line)
-      edges.push({ ...statement.edge, label: statement.edge.label === undefined ? undefined : normalizeBrTags(statement.edge.label) })
+      edges.push({ ...statement.edge, label: statement.edge.label === undefined ? undefined : readArchitectureText(statement.edge.label) })
       if (parserObservationActive('architecture')) observeParserMutation('architecture', 'addEdge', edges.at(-1), { line: statement.startLine + 1, unit: 'normalized' })
     }
   }

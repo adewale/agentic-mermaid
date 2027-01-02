@@ -10,6 +10,7 @@ import { hierarchyDescendants, validateHierarchy } from '../shared/hierarchy-mod
 import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
 import { writeGrammarAccessibilityText, writeGrammarText } from '../shared/grammar-text.ts'
 import { mermaidNumber } from '../shared/mermaid-number.ts'
+import { writeControlReferences } from '../shared/character-references.ts'
 
 export function parseTreemapBody(lines: string[]): TreemapBody | null {
   try {
@@ -28,7 +29,7 @@ function quoted(value: string): string {
 function treemapText(value: string, reserved: string): string {
   // Newlines are text, as are authored <br/> and entity-looking strings.
   // Escape after the hash layer, then read once after token classification.
-  return writeGrammarText(value, reserved).replace(/\r/g, '#13;').replace(/\n/g, '#10;')
+  return writeControlReferences(writeGrammarText(value, reserved)).replace(/\r/g, '#13;').replace(/\n/g, '#10;')
 }
 
 export function renderTreemap(body: TreemapBody): string {

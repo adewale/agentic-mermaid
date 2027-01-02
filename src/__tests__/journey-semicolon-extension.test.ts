@@ -96,7 +96,10 @@ describe('Journey semicolon statements are a diagnosed Agentic extension', () =>
   })
 
   test.each([
-    { authored: '&mp;', text: '&mp;' },
+    // An HTML name is read by the one decoder, as in every family.
+    { authored: '&mp;', text: '\u2213' },
+    { authored: 'caf&eacute;', text: 'café' },
+    { authored: '&nosuch;', text: '&nosuch;' },
     { authored: 'Me&amp;', text: 'Me&' },
     { authored: '&amp;amp;', text: '&amp;' },
     { authored: '&amp;amp;amp;', text: '&amp;amp;' },

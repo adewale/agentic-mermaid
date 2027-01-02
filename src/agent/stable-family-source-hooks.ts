@@ -3,7 +3,7 @@ import { ownBodyAccessibility } from './accessibility-envelope.ts'
 import { tokenize as tokenizeBlock } from '../block/lexer.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
 import { T as BlockToken } from '../block/tokens.ts'
-import { tokenize as tokenizeRequirement } from '../requirement/lexer.ts'
+import { contentTokens as requirementContentTokens } from '../requirement/parser.ts'
 import { T as RequirementToken, TOKEN_NAMES as requirementTokenNames } from '../requirement/tokens.ts'
 import { normalizeMermaidSource, preservedMermaidFamilySource, preservedMermaidFamilyText, type NormalizedMermaidSource } from '../mermaid-source.ts'
 import { parseKanbanDiagram } from '../kanban/parser.ts'
@@ -224,7 +224,8 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
       canonicalRows.set(row + 1, found + 1)
       cursor = found + 1
     }
-    const tokens = tokenizeRequirement(lexerSource)
+    // The parser's own tokens: a reference is one unit of the text it is in.
+    const tokens = requirementContentTokens(lexerSource)
     const locationAt = (offset: number): SourceLocation => {
       const raw = at(offset, positions), canonical = canonicalRows.get(raw.line)
       if (canonical === undefined) return raw
@@ -235,7 +236,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
     const tokenLabel = (key: string, index: number): void => {
       if (map.labels.has(key)) return
       label(key, locationAt(tokens.starts[index]!))
-      labelEnds.set(key, locationAt(tokens.starts[index]! + tokens.texts[index]!.length))
+      labelEnds.set(key, locationAt(tokens.ends[index]!))
     }
     const location = (index: number): SourceLocation => locationAt(tokens.starts[index]!)
     let owner: string | undefined,

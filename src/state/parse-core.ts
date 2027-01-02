@@ -18,6 +18,8 @@
 import { STATE_NOTE_OPEN_RE, STATE_NOTE_OPEN_TEXT_RE, STATE_NOTE_END_RE, scanStateComments, type StateSourceLine } from './comment.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { STATE_NAME_LIST_SOURCE, STATE_NAME_SOURCE, STATE_STATEMENT_NAME_SOURCE } from './name.ts'
+import { characterReferenceAt } from '../shared/character-references.ts'
+import { MermaidReferenceSyntaxError } from '../shared/syntax-error.ts'
 
 export type StateNoteSide = 'left' | 'right'
 
@@ -562,6 +564,10 @@ export function readStateStatements(lines: readonly StateSourceLine[]): StateSta
     const brace = matchAt(OPEN_BRACE_AT, text, index)
     let opens = brace !== null
     const next = skipBlank(text, index)
+    // A reference spelling a stereotype's or block's opener is content, so it
+    // opens none (`state c &lt;&lt;choice&gt;&gt;`): refused, naming it.
+    const reference = marker === null && brace === null ? characterReferenceAt(text, next) : undefined
+    if (reference !== undefined && '<[{'.includes(reference.value)) throw new MermaidReferenceSyntaxError(text.slice(reference.start, reference.end), logical[row]!.line + 2)
     if (brace !== null) index += brace.length
     else if (index < text.length && !' \t;}'.includes(text[index]!)) return null
     else if (stereotype === null && next === text.length && statementRowAfter(row) && logical[row + 1]!.text.startsWith('{')) {

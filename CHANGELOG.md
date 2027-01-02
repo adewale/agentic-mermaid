@@ -697,9 +697,9 @@ read **Breaking changes** before upgrading.
   by the drawing (which reads the lines as written), the typed body and its
   facts alike: `x&#35;65;y` drew `xAy` and `x&#35;59;y` `x;y` (each is now
   `x#65;y`, `x#59;y`), `a&#92;nb` drew two lines, and `caf&eacute;` is
-  `café` as in Class. A reference to a control (`&#9;`, `&#10;`, `&#13;`,
-  `&#127;`) is refused, as its entity code is, by the parse, the drawing,
-  verify and every edit. An edit wrote `A --> B : R&amp;D` as `R&amp#59;D`,
+  `café` as in Class. A reference or entity code for a control (`&#9;`,
+  `&#10;`, `&#13;`, `&#127;`, `#7;`) is held and drawn as every family
+  draws one, and written as a reference. An edit wrote `A --> B : R&amp;D` as `R&amp#59;D`,
   which draws `R&amp;D` (pinned Mermaid ends the label at the raw `;`):
   where a `;` would end the label, or a quoted name holds the quote a
   reference spells, a reference is written as the entity codes of what it
@@ -729,7 +729,8 @@ read **Breaking changes** before upgrading.
   character. A `&#13;` in these fields is a line break, as `&#10;` is; an
   Ishikawa label, which holds none, shows either as a space. Kanban reads
   its source as written, as its typed parse does, so a `&#10;` in a column
-  name is no new statement; its metadata YAML is still read decoded.
+  name is no new statement; its metadata YAML is parsed as written, each
+  value read once (`label: "x&eacute;y"` showed `x&eacute;y`).
   A line break a
   Sequence reference spells (`&#10;`, `&#13;`) is a line break in its
   field: `A->>B: q&#10;z` was read as a message `q` and a statement `z`, so
@@ -743,6 +744,35 @@ read **Breaking changes** before upgrading.
   as a reference. A Class note holds a `\n` its drawing reads as a line
   break as `<br>`: `note for A "q\nz"` was written `q&#92;nz`, which draws
   `q\nz`.
+  A State name holds a reference whole: `state A&#59;B` is one state
+  `A;B` (the reference's `;` split it), and a reference where the grammar
+  needs `<`, `[` or `{` is refused by every surface. The State drawing
+  refuses only a syntax error and no longer hides others, and an edit keeps
+  a transition label's spelling. Pie, C4, Architecture and Packet text
+  reads each reference once on every surface: `R&#38;D` is `R&D` (Pie and
+  C4 showed `R&&D`), a `&#10;` in a Pie or C4 label breaks the line as in
+  other families, a Pie body title holding one no longer stops the render,
+  and an Architecture or Packet `&#92;n` is text (it drew a line break). A
+  Pie slice is still keyed by its label as written. Journey reads an HTML
+  name (`caf&eacute;`, `&mp;`) as every family does; it showed it as
+  written. An unbracketed Mindmap node holding a reference
+  (`Caf&eacute;`, `q&comma;z`, `R &amp; D`) is typed, and edits keep its
+  identity; it was kept as source, refusing every edit. Writers write
+  a control as a reference in Sequence, Treemap, treeView, Mindmap,
+  Ishikawa and Kanban text, and Ishikawa and Kanban write white space at a
+  label's or id's edges as references (an Ishikawa label read from
+  `&#32;x` threw on writing; a Kanban space before `&#10;` was dropped).
+  Kanban accessibility text holding `:`, `,`, `;`, `&`, `#` or `%` no
+  longer makes an edit that leaves it alone refuse. Class `add_interface`
+  checks the written statement as the reader reads it back: a relation
+  label holding `%%`, a control or a text `\n` was refused, and a name
+  holding a control was accepted and read back as its reference's
+  spelling. Facts state accessibility text as the drawing's title reads it
+  (they showed `q&#92;nr` and `a&amp;b` as written). A `;` that ends a
+  reference ends no Sankey, ER, Class, Gantt, Requirement or Ishikawa
+  statement or label in the source map. The SVG `<title>` and `<desc>`
+  are written by the drawn-text writer, which leaves `"` and `'` as they
+  are.
 
 - **Drawing is faster.** Building and writing the drawn marks costs less:
   mark fields are set directly, identity attributes are read with fixed

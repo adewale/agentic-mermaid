@@ -1,4 +1,4 @@
-import { decodeXML } from 'entities'
+import { characterReferenceAt } from '../shared/character-references.ts'
 import { encodeMermaidEntities, TERMINAL_CONTROL_RE } from '../shared/mermaid-entities.ts'
 import { syntaxError } from '../shared/syntax-error.ts'
 
@@ -9,7 +9,9 @@ const XML_REFERENCE = /&amp;((?:amp;)*(?:#\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z\
  * start a comment. Projection happens only after those decisions. */
 export function journeyGrammarText(authored: string): string {
   return authored.replace(XML_REFERENCE, (reference, doubled: string | undefined) => {
-    const decoded = doubled === undefined ? decodeXML(reference) : `&${doubled}`
+    // The one decoder (characterReferenceAt) reads an HTML name too
+    // (`&eacute;`); text that names no character stays as written.
+    const decoded = doubled === undefined ? characterReferenceAt(reference, 0)?.value ?? reference : `&${doubled}`
     if (TERMINAL_CONTROL_RE.test(decoded)) throw syntaxError({
       what: 'Journey text entity projects a terminal control character',
       expectedForm: 'an entity that displays printable text',

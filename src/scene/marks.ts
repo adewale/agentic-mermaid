@@ -22,7 +22,7 @@ import type { DiagramColors } from '../theme.ts'
 import type { SvgSemanticIdentity } from './identity.ts'
 import { ensureSvgIdentity, semanticChildId, semanticIdentityForSvg } from './identity.ts'
 import { relationAccessibility } from './accessibility.ts'
-import { displayText, escapeAttr, escapeXml } from '../multiline-utils.ts'
+import { displayText, escapeAttr, escapeDisplayText } from '../multiline-utils.ts'
 import { resolveLabelContent } from '../shared/display-text-reading.ts'
 import type { LabelDisplay } from '../multiline-utils.ts'
 import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
@@ -848,11 +848,12 @@ export function documentText(fields: {
 }): DocumentMark {
   const tag = fields.element === 'title' ? 'title' : 'desc'
   const idAttr = fields.domId ? ` id="${escapeAttr(fields.domId)}"` : ''
-  // An accessible name reads as every drawn text does (sanitizeDisplayLines).
+  // An accessible name reads as every drawn text does, written by the one
+  // display-text writer.
   const shown = { ...fields, text: sanitizeDisplayLines(fields.text) }
   return attachSceneNodeSerialization(
     collectMarkFields<DocumentMark>(write => visitDocumentTextFields(shown, write)),
-    `<${tag}${idAttr}>${escapeXml(shown.text)}</${tag}>`,
+    `<${tag}${idAttr}>${escapeDisplayText(fields.text)}</${tag}>`,
   )
 }
 

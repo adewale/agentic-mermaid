@@ -72,7 +72,7 @@ test('Pie title entities follow authored display expectations while source and a
     { sourceTitle: 'A#copy;B', display: 'A©B', xml: 'A©B' },
     { sourceTitle: 'A#reg;B', display: 'A®B', xml: 'A®B' },
     { sourceTitle: 'A#euro;B', display: 'A€B', xml: 'A€B' },
-    { sourceTitle: 'A&#65;B', display: 'A&AB', xml: 'A&amp;AB' },
+    { sourceTitle: 'A&#65;B', display: 'AAB', xml: 'AAB' },
     { sourceTitle: 'A#92;rB', display: 'A\\rB', xml: 'A\\rB' },
   ] as const) {
     for (const inline of [false, true]) {
@@ -144,9 +144,9 @@ test('entity-encoded Pie directive grammar does not consume authored title entit
   for (const [source, authoredTitle, visible] of [
     ['pie title A#65;B\n  "X" : 1\n', 'A#65;B', 'AAB'],
     ['pie title A;B\n  "X" : 1\n', 'A;B', 'A;B'],
-    ['pie\n  t&#105;tle A&#65;B\n  "X" : 1\n', 'A&#65;B', 'A&AB'],
-    ['pie title &#32;X\n  "X" : 1\n', '&#32;X', '& X'],
-    ['pie\n  title &#32;X\n  "X" : 1\n', '&#32;X', '& X'],
+    ['pie\n  t&#105;tle A&#65;B\n  "X" : 1\n', 'A&#65;B', 'AAB'],
+    ['pie title &#32;X\n  "X" : 1\n', '&#32;X', ' X'],
+    ['pie\n  title &#32;X\n  "X" : 1\n', '&#32;X', ' X'],
   ] as const) {
     const agent = parseRegisteredMermaid(source)
     expect(agent.ok).toBe(true)
@@ -224,16 +224,16 @@ test('Pie entity display follows authored expectations while preserving section 
 })
 
 test('Pie entity display transformation does not replace section keys or merge different spellings', () => {
-  const source = 'pie\n  "A&#35;B" : 1\n  "A&#B" : 2\n'
+  const source = 'pie\n  "A&#35;B" : 1\n  "A#B" : 2\n'
   const entries = parsePieChart(source.trim().split('\n')).entries
   expect(entries.map(entry => [entry.label, entry.displayLabel ?? entry.label, entry.value]))
-    .toEqual([['A&#35;B', 'A&#B', 1], ['A&#B', 'A&#B', 2]])
+    .toEqual([['A&#35;B', 'A#B', 1], ['A#B', 'A#B', 2]])
   const svg = renderMermaidSVG(source)
   expect([...svg.matchAll(/data-label="([^"]+)" data-value="([^"]+)"/g)].map(match => [decodeXML(match[1]!), Number(match[2])]))
-    .toEqual([['A&#35;B', 1], ['A&#B', 2]])
+    .toEqual([['A&#35;B', 1], ['A#B', 2]])
   const regions = renderMermaidASCIIWithMeta(source, { colorMode: 'none' }).regions
   expect(regions.filter(region => region.kind === 'node' || region.id === 'title').map(region => [region.id, region.projectedText, region.canvasRow]))
-    .toEqual([['slice-0', 'A&#B', 0], ['slice-1', 'A&#B', 1]])
+    .toEqual([['slice-0', 'A#B', 0], ['slice-1', 'A#B', 1]])
 })
 
 test('Pie style/classDef prepass changes visible text only where pinned Mermaid strips the semicolon', () => {
@@ -308,7 +308,7 @@ test('entity-produced tag lookalikes remain literal Pie legend and metadata text
   for (const [sourceLabel, visible] of [
     ['A#60;br#62;B', 'A<br>B'],
     ['A#60;b#62;X#60;/b#62;B', 'A<b>X</b>B'],
-    ['A&#60;b>B', 'A&<b>B'],
+    ['A&#60;b>B', 'A<b>B'],
   ] as const) {
     const source = `pie\n  "${sourceLabel}" : 1\n`
     const svg = renderMermaidSVG(source)
@@ -331,15 +331,37 @@ test('a pre-existing authored escape remains accepted beside printable entity te
   const source = 'pie\n  "A\\nB&#35;" : 1\n'
   const entry = parsePieChart(source.trim().split('\n')).entries[0]!
   expect(entry.label).toBe('A\nB&#35;')
-  expect(entry.displayLabel).toBe('A B&#')
+  expect(entry.displayLabel).toBe('A B#')
 })
 
 test('projected Pie entity text remains escaped in SVG and HTML terminal output', () => {
   const source = 'pie\n  "A&#60;img src=x onerror=alert(1)&#62;B" : 1\n'
   const svg = renderMermaidSVG(source)
   expect(svg).not.toContain('<img')
-  expect(svg).toContain('A&amp;&lt;img src=x onerror=alert(1)&amp;&gt;B')
+  expect(svg).toContain('A&lt;img src=x onerror=alert(1)&gt;B')
   const html = renderMermaidASCII(source, { colorMode: 'html' })
   expect(html).not.toContain('<img')
-  expect(withoutTerminalColor(html)).toContain('A&amp;&lt;img src=x onerror=alert(1)&amp;&gt;B')
+  expect(withoutTerminalColor(html)).toContain('A&lt;img src=x onerror=alert(1)&gt;B')
+})
+
+// A reference is read once, as content: a line break one spells is a line
+// break, as in every family; what one spells is never read again.
+test('a Pie reference is read once on every surface', () => {
+  for (const [source, lines] of [
+    ['pie\n  "q&#10;z" : 1\n', ['q', 'z (100.0%)']],
+    ['pie\n  "x&#92;ny" : 1\n', ['x\\ny (100.0%)']],
+    ['pie\n  "a&#9;b&#7;c" : 1\n', ['a b?c (100.0%)']],
+    ['pie\n  "R&#38;D" : 1\n', ['R&D (100.0%)']],
+  ] as const) {
+    const legend = renderMermaidSVG(source).match(/class="pie-legend-text"[^>]*>([\s\S]*?)<\/text>/)![1]!
+    const shown = [...legend.matchAll(/<tspan\b[^>]*>([^<]*)<\/tspan>/g)].map(match => decodeXML(match[1]!))
+    expect({ source, shown: shown.length ? shown : [decodeXML(legend)] }).toEqual({ source, shown: [...lines] })
+    expect(renderMermaidASCII(source, { colorMode: 'none' })).toStartWith(lines[0].replace(' (100.0%)', ''))
+    const agent = parseRegisteredMermaid(source)
+    expect(agent.ok && agent.value.body.kind).toBe('pie')
+    if (agent.ok) expect(serializeMermaid(agent.value)).toBe(source)
+  }
+  const title = 'pie\n  title R&amp;D&#10;Z\n  "X" : 1\n'
+  expect(renderMermaidASCII(title, { colorMode: 'none' })).toStartWith('R&D\nZ\n')
+  expect(parseRegisteredMermaid(title).ok).toBe(true)
 })
