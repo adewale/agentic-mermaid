@@ -56,10 +56,11 @@ const FLAG_SPEC_TABLE = {
   'min-label-px': { arg: 'PX' },
 } as const satisfies Record<string, { readonly arg?: string }>
 
-/** Single-letter forms: `-o FILE` is `--output FILE`, `-v` is `--version`.
+/** Single-letter forms: `-o FILE` (or `-o=FILE`) is `--output FILE`, `-h` is
+ * `--help`, `-v` is `--version`.
  * Any other single-dash word is an unknown flag, never an input path. The
  * older long spelling `--o FILE` stays accepted as `--output FILE`. */
-export const SHORT_FLAGS: Readonly<Record<string, FlagName>> = Object.freeze({ o: 'output', v: 'version' })
+export const SHORT_FLAGS: Readonly<Record<string, FlagName>> = Object.freeze({ h: 'help', o: 'output', v: 'version' })
 const LONG_ALIASES: Readonly<Record<string, FlagName>> = Object.freeze({ o: 'output' })
 
 export const FLAG_SPECS: Readonly<Record<string, { readonly arg?: string }>> = FLAG_SPEC_TABLE
@@ -177,9 +178,10 @@ export function parseArgs(argv: string[]): ParsedArgs {
     // `-` alone is stdin; any other single-dash word is a short flag.
     const short = arg.length > 1 && arg[0] === '-' && arg[1] !== '-' ? arg.slice(1) : undefined
     if (arg.startsWith('--') || short !== undefined) {
+      // `--name=value` and `-o=value` alike.
       const eq = arg.indexOf('=')
-      const long = short === undefined ? arg.slice(2, eq === -1 ? undefined : eq) : undefined
-      const name = long !== undefined ? (Object.hasOwn(LONG_ALIASES, long) ? LONG_ALIASES[long] : long) : Object.hasOwn(SHORT_FLAGS, short!) ? SHORT_FLAGS[short!] : undefined
+      const word = arg.slice(short === undefined ? 2 : 1, eq === -1 ? undefined : eq)
+      const name = short === undefined ? (Object.hasOwn(LONG_ALIASES, word) ? LONG_ALIASES[word] : word) : Object.hasOwn(SHORT_FLAGS, word) ? SHORT_FLAGS[word] : undefined
       if (name === undefined) {
         out.errors.push(`Unknown flag: ${arg}. Run \`am --help\` for the flag list.`)
       } else if (eq !== -1) {

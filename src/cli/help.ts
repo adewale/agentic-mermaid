@@ -50,7 +50,7 @@ Flags:
                          command after SECONDS and exit 124 (default 120; 0 = no limit; not with --watch)
   --agent-instructions   Print the canonical agent-use guide
   --version, -v          Print the package version (with --json: {"ok":true,"version":...})
-  --help                 Show this message (or per-command help: am <cmd> --help)
+  --help, -h             Show this message (or per-command help: am <cmd> --help)
 
 Exit codes:
   0  ok

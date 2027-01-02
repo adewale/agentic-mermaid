@@ -22,7 +22,7 @@ am render-markdown <file.md> [--ascii]  render fenced Mermaid blocks
 am llms-txt                   agent discovery digest
 am init-agent [--dir .] [--force]  write AGENTS.md, root skills/ bundle, and .mcp.json sample
 am --agent-instructions       canonical agent guide
-am <cmd> --help               per-command help
+am <cmd> --help               per-command help (-h too)
 ```
 
 `am verify` always emits JSON: the compact verify payload by default, the full

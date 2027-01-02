@@ -241,6 +241,9 @@ describe('--output publication', () => {
     expect(readFileSync(short, 'utf8')).toBe(readFileSync(long, 'utf8'))
     expect(captureCli(() => runCli(['preview', file, '-o', preview])).code).toBe(0)
     expect(readFileSync(preview, 'utf8')).toStartWith('<!doctype html>')
+    rmSync(short)
+    expect(captureCli(() => runCli(['render', file, `-o=${short}`])).code).toBe(0)
+    expect(readFileSync(short, 'utf8')).toBe(readFileSync(long, 'utf8'))
     for (const [argv, message] of [
       [['render', file, '-x', join(dir, 'x.svg')], 'Unknown flag: -x.'],
       [['render', file, '-out', join(dir, 'x.svg')], 'Unknown flag: -out.'],
@@ -371,12 +374,14 @@ describe('parseArgs: a boolean flag before a positional keeps the positional', (
 })
 
 describe('command help', () => {
-  test('every command answers --help with its own usage', () => {
+  test('every command answers --help and -h with its own usage', () => {
     for (const command of Object.keys(COMMAND_FLAGS)) {
       const result = captureCli(() => runCli([command, '--help']))
       expect({ command, code: result.code, err: result.err }).toEqual({ command, code: 0, err: '' })
       expect(result.out, command).toContain(`am ${command}`)
+      expect(captureCli(() => runCli([command, '-h'])), command).toEqual(result)
     }
+    expect(captureCli(() => runCli(['-h']))).toEqual(captureCli(() => runCli(['--help'])))
   })
 
   test('help names the preview, batch-mutation, edit-policy, and skill-bundle affordances', () => {

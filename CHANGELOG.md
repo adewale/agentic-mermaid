@@ -1086,9 +1086,10 @@ read **Breaking changes** before upgrading.
 
 - **`-o FILE` is `--output FILE`.** `am render d.mmd -o out.svg` read `-o` and
   `out.svg` as two more input files, printed a results array, wrote nothing
-  and exited 0. `-o` is now the short form of `--output` for `am render` and
-  `am preview`, and any other single-dash word (except `-` for stdin and `-v`)
-  is an unknown flag, exit 2, instead of an input path. The older `--o FILE`
+  and exited 0. `-o` (also `-o=FILE`) is now the short form of `--output` for
+  `am render` and `am preview`, `-h` is `--help` for every command, and any
+  other single-dash word (except `-` for stdin and `-v`) is an unknown flag,
+  exit 2, instead of an input path. The older `--o FILE`
   spelling is the same flag, so it now also works for `am preview` and
   `am render --watch`, which ignored it.
 
