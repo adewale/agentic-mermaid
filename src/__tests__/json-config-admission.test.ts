@@ -1,9 +1,19 @@
 import { describe, expect, test } from 'bun:test'
+import { type ExternalFamilyId, parseRegisteredMermaid, registerFamily } from '../agent/index.ts'
+import { ok } from '../agent/types.ts'
+import { renderMermaidSVGAsync } from '../browser-lazy.ts'
+import { getStyle, registerStyle, renderMermaidSVG, type RenderOptions, type StyleSpec, validateSerializableRenderOptions } from '../index.ts'
+import { createUpstreamZenUMLRenderer } from '../zenuml/index.ts'
 import {
+  formatJsonConfigAdmissionPath,
   JSON_CONFIG_ADMISSION_LIMITS,
+  snapshotJsonConfigAdmission,
   validateJsonConfigAdmission,
 } from '../shared/json-config-admission.ts'
-import { snapshotJsonConfigAdmission } from '../shared/json-config-snapshot.ts'
+import { extensionDescriptor } from './helpers/extension-descriptor.ts'
+import { useTempDirs } from './helpers/temp-dir.ts'
+
+const temp = useTempDirs()
 
 describe('shared JSON/config admission budget', () => {
   test('accepts normal recursive Mermaid configuration', () => {
@@ -77,31 +87,156 @@ describe('shared JSON/config admission budget', () => {
     }))
   })
 
-  // Validating and snapshotting are one rule: a value that cannot be copied
-  // as own JSON data is refused by both, whether or not a copy is kept.
-  test('validation reports an issue exactly when a snapshot refuses', () => {
-    const ROWS: Array<[name: string, make: () => unknown, refused: boolean]> = [
-      ['plain data', () => ({ list: [1, 'two', null], nested: { ok: true } }), false],
-      ['a getter', () => Object.defineProperty({}, 'value', { enumerable: true, get: () => 1 }), true],
-      ['a symbol key', () => ({ [Symbol('key')]: 1, value: 1 }), true],
-      ['a non-enumerable property', () => Object.defineProperty({ value: 1 }, 'hidden', { value: 2, enumerable: false }), true],
-      ['a custom array property', () => Object.assign([1, 2], { extra: true }), true],
-      ['a getter answering differently on its second read', () => {
-        let reads = 0
-        const cyclic: Record<string, unknown> = {}
-        cyclic.self = cyclic
-        return Object.defineProperty({}, 'value', { enumerable: true, get: () => reads++ === 0 ? 1 : cyclic })
-      }, true],
-    ]
-    const seen = ROWS.map(([name, make]) => {
-      let snapshotRefused = false
-      try {
-        snapshotJsonConfigAdmission(make(), 'test')
-      } catch {
-        snapshotRefused = true
-      }
-      return [name, validateJsonConfigAdmission(make()).length > 0, snapshotRefused]
+  // One admission rule for caller settings and extension results: each own
+  // enumerable string-keyed field is read once into a frozen copy, and only
+  // the value decides a refusal. Every surface that admits such data agrees:
+  // the shared validation and copy, validateSerializableRenderOptions, a
+  // render and the async entry (which draw the admitted colour), a registered
+  // family's parse result, registerStyle and the ZenUML backend's style.
+  test('every admission surface copies what it sees, reading each field once, and refuses the same values', async () => {
+    const namespaces: Record<string, object> = {
+      primaryColor: await import(temp.file('theme.mjs', "export const primaryColor = '#ff0000'\n")),
+      accent: await import(temp.file('palette.mjs', "export const accent = '#ff0000'\n")),
+    }
+    let reads = 0
+    let trapHits = new Map<string, number>()
+    const counting = (target: object): object => new Proxy(target, {
+      get: (inner, key, receiver) => { trapHits.set(`get ${String(key)}`, (trapHits.get(`get ${String(key)}`) ?? 0) + 1); return Reflect.get(inner, key, receiver) },
+      getOwnPropertyDescriptor: (inner, key) => { trapHits.set(`descriptor ${String(key)}`, (trapHits.get(`descriptor ${String(key)}`) ?? 0) + 1); return Reflect.getOwnPropertyDescriptor(inner, key) },
+      ownKeys: inner => { trapHits.set('keys', (trapHits.get('keys') ?? 0) + 1); return Reflect.ownKeys(inner) },
     })
-    expect(seen).toEqual(ROWS.map(([name, , refused]) => [name, refused, refused]))
+    // A value given the fixed `Module` tag a namespace carries.
+    const disguised = <T extends object>(value: T): T => Object.preventExtensions(Object.defineProperty(value, Symbol.toStringTag, { value: 'Module' }))
+    class Theme {}
+    // Each row makes its value with the colour under `key`; a refused row
+    // names the field below the value (`KEY` stands for the key) and why.
+    const COPIED = undefined
+    const ROWS: Array<[name: string, make: (key: string) => object, refusal: readonly [field: string, reason: string] | undefined]> = [
+      ['plain data', key => ({ [key]: '#ff0000' }), COPIED],
+      ['a getter', key => ({ get [key]() { reads++; return '#ff0000' } }), COPIED],
+      ['a hidden __esModule', key => Object.defineProperty({ [key]: '#ff0000' }, '__esModule', { value: true, enumerable: false }), COPIED],
+      ['a module namespace', key => namespaces[key]!, COPIED],
+      ['a symbol key', key => ({ [key]: '#ff0000', [Symbol('meta')]: 'ignored' }), COPIED],
+      ['an undefined field', key => ({ [key]: '#ff0000', unused: undefined }), COPIED],
+      ['a Proxy', key => counting({ [key]: '#ff0000' }), COPIED],
+      ['a throwing getter', key => ({ get [key](): string { throw new Error('colour exploded') } }), ['.KEY', 'could not be read: colour exploded']],
+      ['a class instance', key => Object.assign(new Theme(), { [key]: '#ff0000' }), ['', 'must be a plain JSON object']],
+      ['a class instance with a Module tag', key => disguised(Object.assign(new Theme(), { [key]: '#ff0000' })), ['', 'must be a plain JSON object']],
+      ['a Map with a Module tag', key => disguised(new Map([[key, '#ff0000']])), ['', 'must be a plain JSON object']],
+    ]
+    const family = extensionDescriptor('admission-table', 'admissionTableDiagram')
+    let data: () => object = () => ({})
+    const unregister = registerFamily({
+      ...family,
+      capabilityEvidence: family.capabilityEvidence.map(claim => claim.capability === 'parse' || claim.capability === 'source-preservation' ? { ...claim, state: 'native' } : claim),
+      parse: context => ok({ kind: 'extension', family: family.id as ExternalFamilyId, source: context.opaqueSource, data: data() }),
+    })
+    const documentGlobal = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    // The ZenUML backend captures its style before it needs a frame.
+    Object.defineProperty(globalThis, 'document', { value: { baseURI: 'https://example.test/' }, configurable: true, writable: true })
+    let styles = 0
+    // Each surface's outcome, how often it ran the getter, and the most any
+    // Proxy trap was hit for one field.
+    const surfaces = async (make: (key: string) => object): Promise<string[]> => {
+      const outcomes: string[] = []
+      const observe = async (name: string, run: () => string | Promise<string>): Promise<void> => {
+        reads = 0
+        trapHits = new Map()
+        let outcome: string
+        try { outcome = await run() } catch (error) { outcome = `threw ${(error as Error).message}` }
+        outcomes.push(`${name}: ${outcome}; reads ${reads}, trap hits ${Math.max(0, ...trapHits.values())}`)
+      }
+      const themed = (): RenderOptions => ({ mermaidConfig: { themeVariables: make('primaryColor') as Record<string, string> } })
+      const drew = (svg: string): string => svg.includes('#ff0000') ? 'drew #ff0000' : 'drew without #ff0000'
+      await observe('validate', () => {
+        const problems = validateJsonConfigAdmission(make('primaryColor'))
+        return problems.length ? `refused ${problems.map(problem => `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`).join('; ')}` : 'accepted'
+      })
+      await observe('copy', () => `copied ${JSON.stringify(snapshotJsonConfigAdmission(make('primaryColor'), 'test'))}`)
+      await observe('render options', () => {
+        const problems = validateSerializableRenderOptions(themed())
+        return problems.length ? `refused ${problems.join('; ')}` : 'accepted'
+      })
+      await observe('render', () => drew(renderMermaidSVG('flowchart LR\n  A --> B', themed())))
+      await observe('async render', async () => drew(await renderMermaidSVGAsync('flowchart LR\n  A --> B', themed())))
+      await observe('extension parse', () => {
+        data = () => make('primaryColor')
+        const parsed = parseRegisteredMermaid('admissionTableDiagram\n  payload')
+        if (!parsed.ok) return `refused ${parsed.error.map(error => error.message).join('; ')}`
+        const copy = (parsed.value.body as { readonly data?: unknown }).data
+        return `copied ${JSON.stringify(copy)}${Object.isFrozen(copy) ? '' : ' (not frozen)'}`
+      })
+      await observe('registerStyle', () => {
+        const name = `palette:admission-table-${styles++}`
+        const dispose = registerStyle({ name, colors: make('accent') as StyleSpec['colors'] })
+        try {
+          const colors = getStyle(name)?.colors
+          return `registered ${JSON.stringify(colors)}${Object.isFrozen(colors) ? '' : ' (not frozen)'}`
+        } finally { dispose() }
+      })
+      await observe('ZenUML style', () => {
+        createUpstreamZenUMLRenderer({ backendURL: 'https://example.test/frame.js', style: { colors: make('accent') as StyleSpec['colors'] } }).dispose()
+        return 'accepted'
+      })
+      return outcomes
+    }
+    try {
+      const seen: Array<[string, string[]]> = []
+      for (const [name, make] of ROWS) seen.push([name, await surfaces(make)])
+      const expected = ROWS.map(([name, , refusal]): [string, string[]] => {
+        const counts = `reads ${name === 'a getter' ? 1 : 0}, trap hits ${name === 'a Proxy' ? 1 : 0}`
+        if (refusal === COPIED) {
+          const copied = 'copied {"primaryColor":"#ff0000"}'
+          return [name, [`validate: accepted; ${counts}`, `copy: ${copied}; ${counts}`, `render options: accepted; ${counts}`, `render: drew #ff0000; ${counts}`,
+            `async render: drew #ff0000; ${counts}`, `extension parse: ${copied}; ${counts}`, `registerStyle: registered {"accent":"#ff0000"}; ${counts}`, `ZenUML style: accepted; ${counts}`]]
+        }
+        const [field, reason] = refusal
+        const theme = field.replace('KEY', 'primaryColor')
+        const colors = field.replace('KEY', 'accent')
+        const option = `render option "mermaidConfig.themeVariables${theme}" ${reason}`
+        return [name, [
+          `validate: refused $${theme} ${reason}; ${counts}`,
+          `copy: threw test failed JSON/config admission: $${theme} ${reason}; ${counts}`,
+          `render options: refused ${option}; ${counts}`,
+          `render: threw Invalid RenderOptions: ${option}; ${counts}`,
+          `async render: threw Invalid RenderOptions: ${option}; ${counts}`,
+          `extension parse: refused Family "${family.id}" parse hook returned invalid body.data: Family "${family.id}" parse body.data failed JSON/config admission: $${theme} ${reason}; ${counts}`,
+          `registerStyle: threw Invalid style spec: $.colors${colors} ${reason}; ${counts}`,
+          `ZenUML style: threw ZenUML style failed JSON/config admission: $.colors${colors} ${reason}; ${counts}`,
+        ]]
+      })
+      expect(seen).toEqual(expected)
+    } finally {
+      unregister()
+      if (documentGlobal) Object.defineProperty(globalThis, 'document', documentGlobal)
+      else delete (globalThis as { document?: unknown }).document
+    }
   })
+
+  // The options object itself may be any object: its own enumerable fields
+  // are the options, as a plain object holding just those fields gives.
+  test('render options may be any object at the root: its own fields are the options', async () => {
+    class Options { padding = 7; nodeSpacing = 90 }
+    const withDefaults = Object.assign(Object.create({ padding: 50 }), { padding: 7, nodeSpacing: 90 })
+    const callable = Object.assign(() => undefined, { padding: 7, nodeSpacing: 90 })
+    const taggedMap = Object.preventExtensions(Object.defineProperty(new Map([['padding', 50]]), Symbol.toStringTag, { value: 'Module' }))
+    const source = 'flowchart LR\n  A --> B'
+    const ROOTS: Array<[name: string, make: () => object, twin: RenderOptions]> = [
+      ['a class instance', () => new Options(), { padding: 7, nodeSpacing: 90 }],
+      ['an object with defaults on its prototype', () => withDefaults, { padding: 7, nodeSpacing: 90 }],
+      ['a function with option fields', () => callable, { padding: 7, nodeSpacing: 90 }],
+      // A Map has no own enumerable fields: it gives no options.
+      ['a Map with a Module tag', () => taggedMap, {}],
+    ]
+    const outcomes = async (options: RenderOptions) => ({
+      validate: validateSerializableRenderOptions(options),
+      render: renderMermaidSVG(source, options),
+      async: await renderMermaidSVGAsync(source, options),
+    })
+    for (const [name, make, twin] of ROOTS) {
+      expect([name, await outcomes(make() as RenderOptions)]).toEqual([name, await outcomes(twin)])
+    }
+    expect(renderMermaidSVG(source, new Options())).not.toBe(renderMermaidSVG(source, {}))
+  })
+
 })

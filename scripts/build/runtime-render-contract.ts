@@ -431,9 +431,10 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
         build.onResolve({ filter: /[\\/]deterministic-order\.ts$/ }, args => resolve(args.resolveDir, args.path) === orderPath ? { path: backendPath } : undefined)
         for (const name of ['plain-data', 'utf8']) {
           const leafPath = resolve(dirname(backendPath), '../shared/' + name + '.ts')
-          // Async option admission needs this predicate before any layout code.
-          // Keep its leaf separate instead of promoting the backend to startup.
-          build.onResolve({ filter: new RegExp('[\\\\/]' + name + '\\.ts$') }, args => !/[\\/]shared[\\/]declarative-style\.ts$/.test(args.importer ?? '') && resolve(args.resolveDir, args.path) === leafPath ? { path: backendPath } : undefined)
+          // Async option admission (the JSON/config walk) needs these before
+          // any layout code. Keep their leaves separate for it instead of
+          // promoting the backend to startup.
+          build.onResolve({ filter: new RegExp('[\\\\/]' + name + '\\.ts$') }, args => !/[\\/]shared[\\/]json-config-walk\.ts$/.test(args.importer ?? '') && resolve(args.resolveDir, args.path) === leafPath ? { path: backendPath } : undefined)
         }
         build.onResolve({ filter: /[\\/]link-rank-gap\.ts$/ }, args => resolve(args.resolveDir, args.path) === gapPath ? { path: backendPath } : undefined)
         build.onResolve({ filter: /[\\/]generated-identity\.ts$/ }, args => resolve(args.resolveDir, args.path) === identityPath ? { path: backendPath } : undefined)

@@ -101,12 +101,10 @@ describe('graph work admission', () => {
   // Output options are the last field of the request receipt, so their
   // containers share its node budget with the receipt's internal fields, and
   // crossing it names the node limit, not the source.
-  test.each([
-    [99_925, /JSON\/config admission: \$\.outputOptions\.regions\[24\]\[3924\] exceeds the aggregate 100000-node limit/],
-    [100_500, /could not be snapshotted: data exceeds the 100000-node aggregate limit at \$\.outputOptions\.regions/],
-  ])('layout output options of %i empty objects cross the receipt node limit', (count, error) => {
+  test.each([99_925, 100_500])('layout output options of %i empty objects cross the receipt node limit', count => {
     const regions = Array.from({ length: Math.ceil(count / 4000) }, (_, chunk) => Array.from({ length: Math.min(4000, count - chunk * 4000) }, () => ({})))
-    expect(() => layoutMermaidWithReceipt('flowchart TD\nA-->B', { regions } as never)).toThrow(error)
+    expect(() => layoutMermaidWithReceipt('flowchart TD\nA-->B', { regions } as never))
+      .toThrow(/JSON\/config admission: \$\.outputOptions\.regions\[24\]\[3924\] exceeds the aggregate 100000-node limit/)
   })
 
   test('metadata YAML expansion shares the source budget and retains its resource error', () => {

@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 1 January 2027, about 22:45 UTC, by the integrator (owner's
+Updated 2 January 2027, about 03:00 UTC, by the integrator (owner's
 session). Decisions 1-113 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -110,6 +110,18 @@ the remaining lanes merge and the gates are measured again on the final head.
   diagrams identical in SVG, ASCII, typed body, written source and verify; link
   safety, call orders, layouts and Code Mode unchanged. Small generated-input
   gaps left for a follow-up are listed at the end of round 105.
+- **Merged 2 January 2027, about 03:00 UTC (`basalt/one-admission`; decision
+  116; review round 112; suite 22,570 tests, 0 fail on rerun (a first run
+  under memory pressure reported 96 failures that did not reproduce); digest
+  unchanged; initial lazy gzip +1.8 KB):** one admission walk for callers'
+  settings and extension results, on every surface; validate equals what the
+  render reads. Decisions 117 and 118 recorded; lanes assigned.
+- **Merged 2 January 2027, about 00:50 UTC (`basalt/cli-exit-drain`; review
+  round 111; suite 22,569 tests, 0 fail; digest unchanged; CI machine 2:
+  watch, 495 early-close, 498 stdin and 339 large-answer runs on Node, Bun and
+  the binary pass):** a failing `am` or `agentic-mermaid-mcp` command writes
+  its whole answer; the published Node `am` reads a slow pipe; a reader that
+  closes early ends the output, not the command, and `--watch` stops.
 - **Merged 1 January 2027, about 22:45 UTC (`basalt/reference-reading-3`;
   review rounds 108 and 109; suite 22,474 pass, 0 fail; digest unchanged;
   CI machine 2: the 657 real diagrams identical on every surface, 5,130
