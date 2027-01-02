@@ -9,7 +9,9 @@
 // ============================================================================
 
 import { describe, it, expect } from 'bun:test'
+import fc from 'fast-check'
 import * as marks from '../scene/marks.ts'
+import { fcParameters } from './helpers/fc-parameters.ts'
 import { sceneFidelityProblems, nodeProblems } from '../scene/fidelity.ts'
 import { lowerQuadrantScene } from '../quadrant/renderer.ts'
 import { parseQuadrantChart } from '../quadrant/parser.ts'
@@ -84,6 +86,26 @@ describe('text marks', () => {
     expect((outer.children[0]!.node as typeof inner).children[0]!.node.owner).toEqual({ id: 'authored-inner', role: 'node' })
     expect(sibling.children[0]!.node.owner).toEqual({ id: 'sibling', role: 'node' })
     expect(sceneNodeSerialization(sibling.children[0]!.node)).toBe(sceneNodeSerialization(child))
+  })
+
+  it('keeps the own data fields, key order and prototype of a spread for every extra text field', () => {
+    // A text mark carries its caller's other fields as an object spread
+    // would: own, writable, enumerable data properties in the spread's key
+    // order, with keys Object.prototype also names (`__proto__` included)
+    // kept as fields rather than assigned through the prototype.
+    const key = fc.constantFrom('__proto__', 'toString', 'constructor', 'hasOwnProperty', '0', '7', '12', 'custom', 'z-field', Symbol.for('mark-extra'))
+    fc.assert(fc.property(fc.array(fc.tuple(key, fc.integer()), { maxLength: 8 }), extras => {
+      const fields: Record<PropertyKey, unknown> = { id: 't', role: 'label', text: 'Hi', fontSize: 12, paint: {}, x: 1, y: 2, anchor: 'start' }
+      for (const [name, value] of extras) Object.defineProperty(fields, name, { value, enumerable: true, configurable: true, writable: true })
+      const mark = marks.text(fields as unknown as Parameters<typeof marks.text>[0]) as unknown as Record<PropertyKey, unknown>
+      const { block: _block, ...spread } = fields
+      const spreadKeys = Reflect.ownKeys(spread)
+      expect(Object.getPrototypeOf(mark)).toBe(Object.prototype)
+      expect(Reflect.ownKeys(mark).filter(name => spreadKeys.includes(name))).toEqual(spreadKeys)
+      for (const [name] of extras) {
+        expect(Object.getOwnPropertyDescriptor(mark, name)).toEqual({ value: spread[name], writable: true, enumerable: true, configurable: true })
+      }
+    }), fcParameters<[[string | symbol, number][]]>({ numRuns: 200, examples: [[[['__proto__', 1], ['12', 2], ['7', 3]]]] }))
   })
 
   it('preserves explicitly supplied ownership inside a different wrapper', () => {

@@ -1,3 +1,4 @@
+import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
 import { RAILROAD_SOURCE_HOOKS } from './railroad-body.ts'
 import { CYNEFIN_SOURCE_HOOKS } from './cynefin-body.ts'
 import { VENN_SOURCE_HOOKS } from './venn-body.ts'
@@ -6,6 +7,7 @@ import { USECASE_SOURCE_HOOKS } from './usecase-body.ts'
 import { AGENTFLOW_SOURCE_HOOKS } from './agentflow-body.ts'
 import { TREEVIEW_SOURCE_HOOKS } from './treeview-body.ts'
 import { SWIMLANE_SOURCE_HOOKS } from './swimlane-body.ts'
+import { readOr } from '../shared/statement-reader.ts'
 import { authoredSyntaxLocation } from '../shared/parser-source.ts'
 import { LocatedParserError } from '../shared/syntax-error.ts'
 import { ZENUML_SOURCE_HOOKS } from './zenuml-body.ts'
@@ -37,7 +39,6 @@ import { STABLE_FAMILY_SOURCE_HOOKS } from './stable-family-source-hooks.ts'
 // checks (verify.ts adds the geometric Tier 2 pass via the graph projection).
 // ============================================================================
 
-import { decodeXML } from 'entities'
 import { readArchitectureStatements } from '../architecture/parser.ts'
 import { type ClassStatementNode, readClassStatements } from '../class/parser.ts'
 import { type ErSourceStatement, type ParsedErRelationshipSyntax, readErStatements } from '../er/parser.ts'
@@ -49,7 +50,7 @@ import { parseQuadrantChart, QuadrantCoordinateError } from '../quadrant/parser.
 import { sourceLineStarts, sourcePointAt } from '../family-detection.ts'
 import { cleanupMermaidSource, originalMermaidOffset } from '../shared/mermaid-cleanup.ts'
 import { sequenceFamilySource } from '../sequence/family-source.ts'
-import { familyParserLines } from '../shared/parser-source.ts'
+import { authoredFamilySource, familyParserLines } from '../shared/parser-source.ts'
 import { SequenceParticipantIdError } from '../sequence/parser.ts'
 import { splitSequenceStatementLines } from '../sequence/statements.ts'
 import { parseDirectionStatement } from '../shared/direction-statement.ts'
@@ -132,7 +133,7 @@ function flowchartFamilyHooks(): Pick<FamilyOperations, 'parse' | 'buildSourceMa
       if (containsFlowchartOpaqueSyntax(source.familyBody)) return ok<DiagramBody>({ kind: 'opaque', family: 'flowchart', source: opaqueSource })
       return parseFlowchartBody(source.familyBody, opaqueSource)
     },
-    buildSourceMap: (body, canonicalSource) => (body.kind === 'flowchart' ? buildFlowchartSourceMap(body as FlowchartBody, canonicalSource) : { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }),
+    buildSourceMap: (body, canonicalSource) => (body.kind === 'flowchart' ? buildFlowchartSourceMap(body as FlowchartBody, canonicalSource, 'subgraph', coalesceFlowchartLines) : { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }),
     serialize: body => {
       if (body.kind !== 'flowchart') throw new Error(`flowchart serializer received body kind ${body.kind}`)
       return renderFlowchart(body.graph, 'flowchart')
@@ -141,7 +142,6 @@ function flowchartFamilyHooks(): Pick<FamilyOperations, 'parse' | 'buildSourceMa
 }
 
 export const FLOWCHART_SOURCE_HOOKS = {
-  sourceMapGrammar: 'flowchart',
   renderSource: () => 'canonical',
   extractLabels: extractFlowchartLabels,
   .../* @__PURE__ */ flowchartFamilyHooks(),
@@ -286,7 +286,7 @@ function verifyOpaqueTimeline(body: FamilyParsedBody): LayoutWarning[] {
   if (body.kind !== 'opaque' || body.family !== 'timeline') return []
   // Match parsing/rendering: an inline body statement is split off the header
   // before its suffix is classified as a direction.
-  const header = parseTimelineHeader(decodeXML(normalizeMermaidSource(body.source).familyLines[0] ?? ''))
+  const header = parseTimelineHeader(normalizeMermaidSource(body.source).familyLines[0] ?? '')
   if (header?.kind !== 'unsupported') return []
   return [
     {
@@ -648,11 +648,12 @@ function buildChartSourceMap(body: DiagramBody, canonicalSource: string): Source
     const starts = sourceLineStarts(canonicalSource)
     const ends = new Map<string, SourceLocation>()
     let index = 0
-    parseQuadrantChart(cleanup.text.split('\n'), undefined, (point, range) => {
+    // The authored view the typed parse reads, where a reference is content.
+    parseQuadrantChart(cleanup.lineText.split('\n'), undefined, (point, range) => {
       const key = `quadrant:point#${index}`
       if ((body as QuadrantBody).points[index++]?.label !== point.label) return
-      const start = sourcePointAt(starts, originalMermaidOffset(cleanup, range.start))
-      const end = sourcePointAt(starts, originalMermaidOffset(cleanup, range.end, 'end'))
+      const start = sourcePointAt(starts, originalMermaidOffset(cleanup, range.start, 'start', 'lineText'))
+      const end = sourcePointAt(starts, originalMermaidOffset(cleanup, range.end, 'end', 'lineText'))
       map.labels.set(key, loc(start.line, start.col))
       ends.set(key, loc(end.line, end.col))
     })
@@ -836,7 +837,8 @@ function extractJourneyLabels(source: string): ExtractedLabel[] {
       if (part) out.push({ text: part, target: `line${lineIndex + 1}` })
     }
   }
-  walkJourneyLines(lines, headerIndex + 1, {
+  // The labels before a line whose text cannot be read; the render refuses it.
+  readOr(() => walkJourneyLines(lines, headerIndex + 1, {
     title: push,
     accTitle: push,
     accDescr: push,
@@ -845,7 +847,7 @@ function extractJourneyLabels(source: string): ExtractedLabel[] {
       push(text, lineIndex)
       for (const actor of actors) push(actor, lineIndex)
     },
-  })
+  }), undefined)
   return out
 }
 
@@ -935,8 +937,8 @@ function extractXyChartLabels(source: string): ExtractedLabel[] {
         }
         continue
       }
-      if ((m = raw.match(/^accTitle\s*:?\s*(.+)$/i))) out.push({ text: m[1]!.trim(), target })
-      else if ((m = raw.match(/^accDescr\s*:?\s*(.+)$/i))) out.push({ text: m[1]!.trim(), target })
+      if ((m = raw.match(/^accTitle\s*:\s*(.+)$/i))) out.push({ text: m[1]!.trim(), target })
+      else if ((m = raw.match(/^accDescr\s*:\s*(.+)$/i))) out.push({ text: m[1]!.trim(), target })
       // All quoted strings, including escaped quote/backslash pairs.
       for (const q of quotedLabelMatches(raw)) out.push({ text: q, target })
       const title = raw.match(/^title\s+(.+)$/i)
@@ -1208,7 +1210,7 @@ export const QUADRANT_SOURCE_HOOKS = {
     const source = normalizeMermaidSource(ctx.source.originalText, {}, 'render')
     let body: QuadrantBody | null
     try {
-      body = /^quadrant(?:chart)?\s*$/i.test(stripTrailingComment(source.familyLines[0] ?? '')) ? parseQuadrantBody(familyParserLines(source).slice(1)) : null
+      body = /^quadrant(?:chart)?\s*$/i.test(stripTrailingComment(source.familyLines[0] ?? '')) ? parseQuadrantBody(familyParserLines(authoredFamilySource(source)).slice(1)) : null
     } catch (error) {
       if (error instanceof QuadrantCoordinateError) return err([{ code: 'PARSE_FAILED', message: error.message }])
       throw error
@@ -1346,7 +1348,7 @@ export const GITGRAPH_SOURCE_HOOKS = {
   parse: ({ source, meta }) => {
     try {
       const merged: Record<string, unknown> = {
-        ...(meta.frontmatter?.gitGraph && typeof meta.frontmatter.gitGraph === 'object' ? meta.frontmatter.gitGraph : {}),
+        ...(typeof meta.frontmatter?.gitGraph === 'object' && meta.frontmatter.gitGraph !== null ? meta.frontmatter.gitGraph : {}),
       }
       const body = parseGitGraphBody(source.familyBody, {
         mainBranchName: typeof merged.mainBranchName === 'string' ? merged.mainBranchName : undefined,

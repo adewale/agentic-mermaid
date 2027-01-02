@@ -4,8 +4,7 @@ import type { DiagramColors } from './theme.ts'
 import { DEFAULTS, resolvedColorValue } from './theme.ts'
 import type { MermaidRuntimeConfig, MermaidThemeVariables } from './mermaid-source.ts'
 import { safeCssPaint } from './shared/css-color.ts'
-import { checkedAuthoredStyle } from './shared/style-props.ts'
-import { graphClassNames } from './shared/graph-classes.ts'
+import { graphClassNames, takesAuthoredPaint, takesDefaultClass } from './shared/graph-classes.ts'
 import { nearestName } from './shared/nearest-name.ts'
 
 const MERMAID_THEME_COLORS: Record<string, DiagramColors> = {
@@ -101,18 +100,31 @@ export function readThemeValue(vars: MermaidThemeVariables | undefined, ...keys:
 
 /**
  * Resolve inline node styles from Mermaid classDef/class/style directives.
- * Class styles are applied first; explicit style directives override them.
+ * `classDef default` comes first on a node, then its own classes, then its
+ * `style`. A marker that keeps its own paint resolves to none.
+ * Every directive that applies to something in the graph was admitted where
+ * its family read it (checkAllGraphAuthoredStyles), so the resolver reads
+ * them as they are.
  */
 export function resolveNodeInlineStyle(
   nodeId: string,
   graph: MermaidGraph,
 ): Record<string, string> | undefined {
-  let result = resolveClassInlineStyle(nodeId, graph)
+  const node = graph.nodes.get(nodeId)
+  if (node && !takesAuthoredPaint(node)) return undefined
+  const defaults = node && takesDefaultClass(node) ? graph.classDefs.get('default') : undefined
+  const own = resolveGroupInlineStyle(nodeId, graph)
+  return defaults ? { ...defaults, ...own } : own
+}
 
-  const nodeStyle = checkedAuthoredStyle(graph.nodeStyles.get(nodeId), `style ${nodeId}`)
-  if (nodeStyle) result = result ? { ...result, ...nodeStyle } : { ...nodeStyle }
-
-  return result
+/**
+ * Resolve a group's inline style: its own classes, then its `style`. It takes
+ * `default` only when it is given that class, even when its id also names a
+ * node (`sg[Box] --> A` with `subgraph sg`), which the group replaces.
+ */
+export function resolveGroupInlineStyle(id: string, graph: MermaidGraph): Record<string, string> | undefined {
+  const classStyle = resolveClassInlineStyle(id, graph), style = graph.nodeStyles.get(id)
+  return style ? { ...classStyle, ...style } : classStyle
 }
 
 /**
@@ -124,7 +136,7 @@ export function resolveClassInlineStyle(id: string, graph: MermaidGraph): Record
   if (!names) return undefined
   let result: Record<string, string> | undefined
   for (const className of graphClassNames(names)) {
-    const classDef = checkedAuthoredStyle(graph.classDefs.get(className), `classDef ${className}`)
+    const classDef = graph.classDefs.get(className)
     if (classDef) result = { ...result, ...classDef }
   }
   return result
@@ -141,10 +153,10 @@ export function resolveEdgeInlineStyle(
   const edgeId = graph.edges[edgeIndex]?.id
   let result = edgeId ? resolveClassInlineStyle(edgeId, graph) : undefined
 
-  const defaultStyle = checkedAuthoredStyle(graph.linkStyles.get('default'), 'linkStyle default')
+  const defaultStyle = graph.linkStyles.get('default')
   if (defaultStyle) result = result ? { ...result, ...defaultStyle } : { ...defaultStyle }
 
-  const indexStyle = checkedAuthoredStyle(graph.linkStyles.get(edgeIndex), `linkStyle ${edgeIndex}`)
+  const indexStyle = graph.linkStyles.get(edgeIndex)
   if (indexStyle) result = result ? { ...result, ...indexStyle } : { ...indexStyle }
 
   return result
@@ -187,6 +199,24 @@ const THEME_TEXT_TONES: ReadonlySet<string> = new Set(['var(--_text)', 'var(--_t
  */
 export function toneOnFill(tone: string, fill: string, colors: DiagramColors): string {
   if (!THEME_TEXT_TONES.has(tone)) return tone
+  // A frozen plain palette cannot change, so each tone on each fill is inked once.
+  const prototype = Object.getPrototypeOf(colors)
+  if (!Object.isFrozen(colors) || (prototype !== Object.prototype && prototype !== null)) return inkedToneOnFill(tone, fill, colors)
+  let inked = INKED_TONES.get(colors)
+  if (!inked) INKED_TONES.set(colors, inked = new Map())
+  const key = `${tone}\n${fill}`
+  let ink = inked.get(key)
+  if (ink === undefined) {
+    ink = inkedToneOnFill(tone, fill, colors)
+    if (inked.size < INKED_TONES_PER_PALETTE) inked.set(key, ink)
+  }
+  return ink
+}
+
+const INKED_TONES = new WeakMap<DiagramColors, Map<string, string>>()
+const INKED_TONES_PER_PALETTE = 256
+
+function inkedToneOnFill(tone: string, fill: string, colors: DiagramColors): string {
   const resolvedTone = resolvedColorValue(tone, colors)
   const resolvedFill = resolvedColorValue(fill, colors)
   const composite = resolvedTone && resolvedFill ? compositeCssColor(resolvedFill, resolvedColorValue('var(--bg)', colors) ?? '#ffffff') : null

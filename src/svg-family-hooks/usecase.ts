@@ -1,11 +1,15 @@
+import { statementsAlone } from '../shared/statement-reader.ts'
 import { type BrowserSvgFamilyHooks, layoutResult, positionedView, scene } from '../browser-lazy/family.ts'
-import { layoutUsecaseDiagram } from '../usecase/layout.ts'
 import { parseUsecaseDiagram, usecaseStatementEnds } from '../usecase/parser.ts'
 import { projectUsecasePositioned } from '../usecase/projection.ts'
-import { lowerUsecaseScene } from '../usecase/renderer.ts'
+import type { PositionedUsecase } from '../usecase/types.ts'
+import { sceneLowering } from '../scene/drawing.ts'
+import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
+
 export const USECASE_SVG_HOOKS = {
+  statements: statementsAlone(text => parseUsecaseDiagram(`usecase-beta\n${text}`)),
   statementEnds: usecaseStatementEnds,
-  layout: ctx => layoutResult(layoutUsecaseDiagram(parseUsecaseDiagram(ctx.source.authoredFamilyBody ?? ctx.source.familyBody), ctx.renderOptions, ctx.styleFace, typeof ctx.source.frontmatter.title === 'string' ? ctx.source.frontmatter.title : undefined)),
+  layout: ctx => layoutResult(basaltLayout('usecase', ctx)),
   projectPositioned: positionedView(projectUsecasePositioned),
-  lowerScene: scene(lowerUsecaseScene),
+  lowerScene: scene(sceneLowering<PositionedUsecase>(basaltDrawing('usecase'))),
 } satisfies BrowserSvgFamilyHooks

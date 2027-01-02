@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { createMermaidPNGRenderer, renderMermaidPNG } from '../agent/png.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
+import '../scene/backend-conformance-kit.ts'
 import { decodePng } from './helpers/png-pixels.ts'
 import { colorPixelBoxInRaster, redPixel } from './helpers/raster.ts'
 

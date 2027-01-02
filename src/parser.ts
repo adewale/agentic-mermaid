@@ -1,4 +1,5 @@
 import { parseClassLikeStyleProps } from './shared/class-like-style.ts'
+import { spelledCharacters } from './shared/character-references.ts'
 import { scanStateComments } from './state/comment.ts'
 import { readStateLabel, readStateText } from './state/text.ts'
 import { resolveStateIdentities, type StateIdentities } from './state/identity.ts'
@@ -63,16 +64,23 @@ import { locateSyntaxError, MermaidSyntaxError, syntaxError, type MermaidSyntaxE
  * Mermaid (`A --&gt; B`) to Mermaid's browser runner.
  */
 export function parseFlowchartRenderSource(authoredFamilyText: string, decodedFamilyText: string): MermaidGraph {
-  if (authoredFamilyText === decodedFamilyText) return parseMermaid(decodedFamilyText)
+  if (authoredFamilyText === decodedFamilyText) return parseMermaid(decodedFamilyText, { linkReferences: true })
   try {
-    return parseMermaid(labelReferencesAsEntityCodes(authoredFamilyText))
+    return parseMermaid(labelReferencesAsEntityCodes(authoredFamilyText), { linkReferences: true })
   } catch (error) {
     if (error instanceof DeferredDependencyError) throw error
     return parseMermaid(decodedFamilyText)
   }
 }
 
-export function parseMermaid(text: string): MermaidGraph {
+/** The flowchart a render view draws: the one reading of its source that
+ * its layout and the actions sidecar (its links, verify's LINK_NOT_DRAWN)
+ * share. */
+export function parseFlowchartDrawing(source: { readonly familyBody: string; readonly authoredFamilyBody?: string }): MermaidGraph {
+  return parseFlowchartRenderSource(source.authoredFamilyBody ?? source.familyBody, source.familyBody)
+}
+
+export function parseMermaid(text: string, options: FlowchartParseOptions = {}): MermaidGraph {
   const rawLines = text.split('\n')
   const firstStatement = rawLines.find(line => line.trim().length > 0 && !line.trim().startsWith('%%'))?.trim() ?? ''
   // State note text must not pass through Flowchart's string coalescers or
@@ -84,11 +92,6 @@ export function parseMermaid(text: string): MermaidGraph {
     ? scanStateComments(rawLines).filter((line, index, scanned) => line.noteBody
       || (line.text.length > 0 && (!line.text.startsWith('//') || scanned[index - 1]?.openQuote === true))).map(line => line.text)
     : statements.map(statement => statement.text))
-  // The statements a header line holds (`flowchart TD; A`) start the lines.
-  const headerStatements = lines.length - statements.length
-  const breaks = headerStatements > 0
-    ? [...Array<undefined>(headerStatements + 1), ...statements.slice(1).map(statement => statement.breaks)]
-    : statements.map(statement => statement.breaks)
 
   if (lines.length === 0) {
     throw new Error('Empty mermaid diagram')
@@ -97,7 +100,7 @@ export function parseMermaid(text: string): MermaidGraph {
   // Detect diagram type from header
   const header = lines[0]!
 
-  const detection = classifyMermaidFamilyFromFirstLine(header, 'strict')
+  const detection = classifyMermaidFamilyFromFirstLine(header)
   const familyId = detection.kind === 'registered'
     ? detection.familyId
     : detectCompatibilityGraphFamilyFromFirstLine(header)
@@ -105,7 +108,12 @@ export function parseMermaid(text: string): MermaidGraph {
   if (familyId === 'state') {
     return parseStateDiagram(lines)
   }
-  if (familyId === 'flowchart') return parseFlowchart(lines, breaks, (index, start) => {
+  // The statements a header line holds (`flowchart TD; A`) start the lines.
+  const headerStatements = lines.length - statements.length
+  const breaks = headerStatements > 0
+    ? [...Array<undefined>(headerStatements + 1), ...statements.slice(1).map(statement => statement.breaks)]
+    : statements.map(statement => statement.breaks)
+  if (familyId === 'flowchart') return parseFlowchart(lines, options, breaks, (index, start) => {
     const statement = statements[index <= headerStatements ? 0 : index - headerStatements]!
     let offset = statement.source.text.length - statement.source.text.trimStart().length
     if (index > 0 && index <= headerStatements) {
@@ -240,21 +248,47 @@ function isFlowchartInteractionDirective(line: string): boolean {
   return /^(?:click|href)\s+/i.test(line.trim())
 }
 
-/** The node id and safe href of a `click` the parser applies, else null. */
-export function flowchartInteractionTarget(line: string): { id: string; href: string } | null {
-  const match = line.trim().match(/^(?:click\s+)?(\S+)\s+(?:href\s+)?(?:"((?:\\.|[^"])*)"|(https?:\/\/\S+|mailto:\S+))/i)
+/** The node id and link target of a `click` that links, else null (a
+ * callback or `call`). The target is kept as written: a double-quoted string
+ * read as Mermaid reads it (no escapes: it ends at the next `"`, and a `"`
+ * inside it leaves no link), or an unquoted http(s) or mailto URL (Mermaid
+ * reads an unquoted word as a callback name; ours reads a URL as the link it
+ * plainly is). `unlikeMermaid`: Mermaid rejects this spelling of the target
+ * (empty, or unquoted after `href`), which verify reports
+ * (flowchart_link_spelling). Whether it is drawn is drawableLinkTarget's
+ * decision, not the grammar's. */
+// A link statement as ours reads it: an id, an optional `href`, and a target
+// between double quotes or an unquoted http(s) or mailto URL. An unquoted
+// target ends at a space and holds no `"`: Mermaid has no spelling for a
+// target holding one (mermaidLinkTargetSpelling), so such a line, like a
+// quoted target with text against its closing quote, reads no link and is
+// kept as authored.
+const FLOWCHART_LINK = String.raw`^(?:click\s+)?(\S+)\s+(href\s+)?(?:"([^"]*)"(?=\s|$)|((?:https?:\/\/|mailto:)[^\s"]+)(?=\s|$))`
+const FLOWCHART_LINK_PREFIX = new RegExp(FLOWCHART_LINK, 'i')
+const FLOWCHART_LINK_ALONE = new RegExp(`${FLOWCHART_LINK}\\s*$`, 'i')
+
+/** A statement that is a link and nothing more (no tooltip, window or
+ * callback): the typed body models it; any other `click` line is kept as
+ * authored. */
+export function isFlowchartLinkAlone(statement: string): boolean {
+  return FLOWCHART_LINK_ALONE.test(statement.trim())
+}
+
+export function flowchartInteractionTarget(line: string): { id: string; href: string; unlikeMermaid: boolean } | null {
+  const match = line.trim().match(FLOWCHART_LINK_PREFIX)
   if (!match) return null
-  const href = (match[2] ?? match[3] ?? '').replace(/\\(["\\])/g, '$1')
-  return /^(?:https?:|mailto:)/i.test(href) ? { id: match[1]!, href } : null
+  const quoted = match[3]
+  return { id: match[1]!, href: quoted ?? match[4]!, unlikeMermaid: quoted === undefined ? match[2] !== undefined : quoted === '' }
 }
 
 /** A `click` on a node not declared yet is held until the end of the source
  * (`pending`), then applied to that node unless a `click` after the node's
  * declaration gave it a link. Pinned Mermaid ignores it; verify reports it
  * (flowchart_statement_before_entity). */
-function applyFlowchartInteraction(graph: MermaidGraph, line: string, pending: Map<string, string>): void {
-  const target = flowchartInteractionTarget(line)
-  if (!target) return
+function applyFlowchartInteraction(graph: MermaidGraph, line: string, pending: Map<string, string>, linkReferences: boolean): void {
+  const read = flowchartInteractionTarget(line)
+  if (!read) return
+  const target = linkReferences ? { ...read, href: spelledCharacters(read.href) } : read
   const node = graph.nodes.get(target.id)
   if (!node) {
     pending.set(target.id, target.href)
@@ -267,7 +301,7 @@ function applyFlowchartInteraction(graph: MermaidGraph, line: string, pending: M
 
 /** Upstream's metadata token is exactly `@{`, right after its id. Ours also
  * reads a space before `@` or inside `@{`; verify reports it. */
-const METADATA_OPEN_SOURCE = String.raw`\s*@\s*\{`
+const METADATA_OPEN = /^\s*@\s*\{/
 
 /** Read the `@{…}` block whose `{` is at `open` as upstream does (YAML under
  * upstream's lexer, shared/metadata-yaml.ts); a block upstream rejects is a
@@ -294,6 +328,23 @@ interface MetadataStatement {
   entries: ReadonlyMap<string, unknown>
 }
 
+/** Internal options of a Flowchart parse. `unreadMetadata`: a dialect that
+ * removes the `@{…}` blocks it reads before Flowchart parses (AgentFlow)
+ * refuses, with this message, any block this reader still finds, where it
+ * reads it. */
+export interface FlowchartParseOptions {
+  readonly unreadMetadata?: string
+  /** A link target's references read as the characters they spell, once
+   * the target's bounds are found on the text as written (the render view;
+   * labelReferencesAsEntityCodes keeps them as written). */
+  readonly linkReferences?: true
+}
+
+/** Refuse a `@{…}` block the dialect did not read, if it asked to. */
+function admitMetadataBlock(options: FlowchartParseOptions): void {
+  if (options.unreadMetadata !== undefined) throw new MermaidSyntaxError(options.unreadMetadata, { diagramType: 'flowchart' })
+}
+
 function applyFlowchartEdgeMetadata(graph: MermaidGraph, { id, entries }: MetadataStatement): void {
   const edge = graph.edges.find(candidate => candidate.id === id)
   if (!edge) return
@@ -310,19 +361,21 @@ function applyFlowchartEdgeMetadata(graph: MermaidGraph, { id, entries }: Metada
 }
 
 /** A whole `id@{…}` statement that addresses an edge, or null. Ours also
- * reads `id @{…}` and `id@ {…}` (METADATA_OPEN_SOURCE). */
+ * reads `id @{…}` and `id@ {…}` (METADATA_OPEN). */
 function edgeMetadataStatement(graph: MermaidGraph, line: string): MetadataStatement | null {
+  if (!line.includes('@')) return null
   const statement = line.trim()
   // Upstream reads the id before `@{` as a node id (`e.1@{…}`).
   const idLength = flowchartNodeIdLength(statement)
-  const open = idLength > 0 ? statement.slice(idLength).match(new RegExp(`^${METADATA_OPEN_SOURCE}`)) : null
+  const open = idLength > 0 ? statement.slice(idLength).match(METADATA_OPEN) : null
   if (!open) return null
-  const { end, entries } = readFlowchartMetadata(statement, idLength + open[0].length - 1)
-  if (statement.slice(end + 1).trim() !== '') return null
   const id = statement.slice(0, idLength)
   // As upstream's `addVertex`: the block addresses an edge declared so far
-  // with that id; otherwise it declares (or refines) a node.
-  return graph.edges.some(edge => edge.id === id) ? { id, entries } : null
+  // with that id; otherwise it declares (or refines) a node, whose own reader
+  // reads the block.
+  if (!graph.edges.some(edge => edge.id === id)) return null
+  const { end, entries } = readFlowchartMetadata(statement, idLength + open[0].length - 1)
+  return statement.slice(end + 1).trim() === '' ? { id, entries } : null
 }
 
 // ============================================================================
@@ -336,7 +389,7 @@ function assertGraphNodeInsertion(graph: MermaidGraph): void {
   assertDiagramWorkLimit('nodes', graph.nodes.size + (graphContainerCounts.get(graph) ?? 0) + 1)
 }
 
-function parseFlowchart(lines: string[], breaks: ReadonlyArray<readonly number[] | undefined> = [], locationAt?: (index: number, offset: number) => MermaidSyntaxErrorLocation): MermaidGraph {
+function parseFlowchart(lines: string[], options: FlowchartParseOptions, breaks: ReadonlyArray<readonly number[] | undefined> = [], locationAt?: (index: number, offset: number) => MermaidSyntaxErrorLocation): MermaidGraph {
   const headerMatch = lines[0]!.match(/^(?:graph\s+(TD|TB|LR|BT|RL|[<>^v])|flowchart(?:\s+(TD|TB|LR|BT|RL|[<>^v]))?)\s*$/i)
   if (!headerMatch) {
     throw new Error(`Invalid mermaid header: "${lines[0]}". Expected "graph TD", "flowchart LR", "stateDiagram-v2", etc.`)
@@ -363,7 +416,12 @@ function parseFlowchart(lines: string[], breaks: ReadonlyArray<readonly number[]
   const subgraphStack: MermaidSubgraph[] = []
   const subgraphsById = new Map<string, MermaidSubgraph>()
   const placedSubgraphs = new Set<string>()
-  const declarations = collectFlowchartSubgraphDeclarations(lines.slice(1), breaks.slice(1), (index, offset) => locationAt?.(index + 1, offset) ?? { diagramType: 'flowchart', line: index + 2, column: offset + 1 })
+  // The declaration pass and the statement reader consume the same spans.
+  // A diagram without subgraph declarations needs only a streaming read.
+  const rows = lines.some(line => line.includes('subgraph'))
+    ? lines.slice(1).map(line => flowchartStatementSpans(line))
+    : undefined
+  const declarations = rows ? collectFlowchartSubgraphDeclarations(rows, breaks.slice(1), (index, offset) => locationAt?.(index + 1, offset) ?? { diagramType: 'flowchart', line: index + 2, column: offset + 1 }) : []
   let nextDeclaration = 0
   const declaredSubgraphIds = new Set([...declarations.values()].map(group => group.id))
   // Upstream's membership rule: the first subgraph to close keeps a node.
@@ -399,16 +457,17 @@ function parseFlowchart(lines: string[], breaks: ReadonlyArray<readonly number[]
   }
 
   for (let i = 1; i < lines.length; i++) {
-    for (const { text: line, start: statementStart } of flowchartStatementSpans(lines[i]!)) {
+    for (const { text: line, start: statementStart } of rows?.[i - 1] ?? flowchartStatementSpans(lines[i]!)) {
       if (parserObservationActive('flowchart')) observeParserStatement('flowchart', 'statement', line, { line: i + 1, unit: 'normalized' })
       try {
       // --- source-level directives that do not affect local layout ---
       if (isFlowchartInteractionDirective(line)) {
-        applyFlowchartInteraction(graph, line, pendingInteractions)
+        applyFlowchartInteraction(graph, line, pendingInteractions, options.linkReferences === true)
         continue
       }
       const edgeMetadata = edgeMetadataStatement(graph, line)
       if (edgeMetadata) {
+        admitMetadataBlock(options)
         applyFlowchartEdgeMetadata(graph, edgeMetadata)
         continue
       }
@@ -527,7 +586,7 @@ function parseFlowchart(lines: string[], breaks: ReadonlyArray<readonly number[]
       }
 
       // --- Edge/node definitions ---
-      const parsed = parseEdgeLine(line, graph, subgraphStack, declaredSubgraphIds)
+      const parsed = parseEdgeLine(line, graph, subgraphStack, declaredSubgraphIds, undefined, options)
       if (!parsed.ok) {
         const stop = line.endsWith(parsed.remaining) ? line.length - parsed.remaining.length : 0
         throw locateSyntaxError(invalidFlowchartStatement(line, parsed), locationAt?.(i, statementStart + stop) ?? { diagramType: 'flowchart', line: i + 1, column: statementStart + stop + 1 })
@@ -678,12 +737,14 @@ function commaIdStop(line: string, parsed: Extract<EdgeLineParseResult, { ok: fa
  * One holding whitespace, or a line break (`breaks`: for each line, the
  * offsets where a line joined on, coalesceFlowchartLines), names no group:
  * each such block is a group of its own, as upstream's `subGraphN`. */
-function collectFlowchartSubgraphDeclarations(lines: string[], breaks: ReadonlyArray<readonly number[] | undefined> = [], locationAt?: (index: number, offset: number) => MermaidSyntaxErrorLocation): SubgraphDeclaration[] {
+function collectFlowchartSubgraphDeclarations(rows: ReturnType<typeof flowchartStatementSpans>[], breaks: ReadonlyArray<readonly number[] | undefined> = [], locationAt?: (index: number, offset: number) => MermaidSyntaxErrorLocation): SubgraphDeclaration[] {
   const declarations: SubgraphDeclaration[] = []
   const distinct = new Set<SubgraphDeclaration>()
   const reserved = new Set<string>()
-  for (const [lineIndex, raw] of lines.entries()) {
-    for (const { text: line, start } of flowchartStatementSpans(raw)) {
+  const declarationSpans = new Set<{ text: string; start: number }>()
+  for (const [lineIndex, statements] of rows.entries()) {
+    for (const statement of statements) {
+      const { text: line, start } = statement
       const match = line.match(/^subgraph\s+(.+)$/)
       if (match) {
         const rest = match[1]!.trim()
@@ -694,9 +755,20 @@ function collectFlowchartSubgraphDeclarations(lines: string[], breaks: ReadonlyA
           throw error
         }
         declarations.push(declaration)
+        declarationSpans.add(statement)
         if (!declaration.generated) reserved.add(declaration.id)
         else if (!declaration.titled && (/\s/.test(declaration.identity) || breaks[lineIndex]?.some(at => at > start && at < start + line.length))) distinct.add(declaration)
-      } else {
+      }
+    }
+  }
+  if (!declarations.some(declaration => declaration.generated)) return declarations
+
+  // Only derived names need a collision check. Walk the same statement rows
+  // after establishing that a generated group exists.
+  for (const statements of rows) {
+    for (const statement of statements) {
+      if (!declarationSpans.has(statement)) {
+        const line = statement.text
         // Reserving every node id the line could hold also covers
         // declarations inside compound chains and metadata without executing
         // their Cartesian expansion. Identifier runs keep the unbroken
@@ -1462,7 +1534,8 @@ function parseEdgeLine(
   graph: MermaidGraph,
   subgraphStack: MermaidSubgraph[],
   declaredSubgraphIds: Set<string> = new Set(),
-  notes?: Set<FlowchartStatementNote>): EdgeLineParseResult {
+  notes?: Set<FlowchartStatementNote>,
+  options: FlowchartParseOptions = {}): EdgeLineParseResult {
   // A terminal semicolon is a Mermaid statement delimiter, not authored
   // edge/node content. The top-level splitter normally removes it; trim it
   // here as well for labels containing unmatched quote-like characters, where
@@ -1473,7 +1546,7 @@ function parseEdgeLine(
   // Parse the first node group (possibly with & separators). A structured
   // statement is admitted only when every non-whitespace token is consumed;
   // publishing a parsed prefix would silently invent/drop authored content.
-  const firstGroup = consumeNodeGroup(remaining, graph, subgraphStack, declaredSubgraphIds, nodeNotes)
+  const firstGroup = consumeNodeGroup(remaining, graph, subgraphStack, declaredSubgraphIds, nodeNotes, options)
   if (!firstGroup || firstGroup.ids.length === 0) {
     return { ok: false, remaining, reason: 'expected node' }
   }
@@ -1496,7 +1569,7 @@ function parseEdgeLine(
     // v11.6 edge IDs (`e1@-->`): the authored ID is modeled as stable edge
     // identity (plan §Flowchart 7) — carried on MermaidEdge.id, re-emitted
     // verbatim by the serializer, and accepted as an op target selector.
-    const edgeIdMatch = remaining.match(EDGE_ID_PREFIX_REGEX)
+    const edgeIdMatch = remaining.startsWith('--') ? null : remaining.match(EDGE_ID_PREFIX_REGEX)
     const edgeId = edgeIdMatch?.[1]
     if (edgeIdMatch) {
       if (parserObservationActive('flowchart')) observeParserToken('flowchart', 'edge-id', edgeIdMatch[0])
@@ -1529,7 +1602,7 @@ function parseEdgeLine(
       if (parserObservationActive('flowchart')) observeParserToken('flowchart', 'link', remaining.slice(0, consumed))
       remaining = remaining.slice(consumed).trim()
       style = arrowStyleFromOp(arrowOp)
-      length = arrowLengthFromOp(arrowOp)
+      if (arrowOp !== '-->') length = arrowLengthFromOp(arrowOp)
       startMarker = startMarkerForOp(arrowOp, arrowMatch.hasArrowStart)
       endMarker = endMarkerForOp(arrowOp)
       hasArrowStart = startMarker !== undefined
@@ -1554,7 +1627,7 @@ function parseEdgeLine(
     }
 
     // Parse the next node group
-    const nextGroup = consumeNodeGroup(remaining, graph, subgraphStack, declaredSubgraphIds, nodeNotes)
+    const nextGroup = consumeNodeGroup(remaining, graph, subgraphStack, declaredSubgraphIds, nodeNotes, options)
     if (!nextGroup || nextGroup.ids.length === 0) {
       return { ok: false, remaining, reason: 'expected edge target' }
     }
@@ -1611,8 +1684,9 @@ function consumeNodeGroup(
   graph: MermaidGraph,
   subgraphStack: MermaidSubgraph[],
   declaredSubgraphIds: Set<string>,
-  notes?: FlowchartNodeNotes): ConsumedNodeGroup | null {
-  const first = consumeNode(text, graph, subgraphStack, declaredSubgraphIds, notes)
+  notes: FlowchartNodeNotes | undefined,
+  options: FlowchartParseOptions): ConsumedNodeGroup | null {
+  const first = consumeNode(text, graph, subgraphStack, declaredSubgraphIds, notes, options)
   if (!first) return null
 
   const ids = [first.id]
@@ -1622,7 +1696,7 @@ function consumeNodeGroup(
   // its line only) stays unconsumed, so the statement fails.
   while (remaining.startsWith('&')) {
     if (parserObservationActive('flowchart')) observeParserToken('flowchart', 'parallel-separator', '&')
-    const next = consumeNode(remaining.slice(1).trim(), graph, subgraphStack, declaredSubgraphIds, notes)
+    const next = consumeNode(remaining.slice(1).trim(), graph, subgraphStack, declaredSubgraphIds, notes, options)
     if (!next) break
     ids.push(next.id)
     remaining = next.remaining.trim()
@@ -1638,12 +1712,15 @@ interface ConsumedNode {
 
 function consumeMetadataNode(
   text: string,
+  identifier: { id: string; length: number },
+  suffix: string,
   graph: MermaidGraph,
-  subgraphStack: MermaidSubgraph[]
+  subgraphStack: MermaidSubgraph[],
+  options: FlowchartParseOptions
 ): ConsumedNode | null {
-  const identifier = consumeBareNodeId(text)
-  const open = identifier && text.slice(identifier.length).match(new RegExp(`^${METADATA_OPEN_SOURCE}`))
-  if (!identifier || !open) return null
+  const open = suffix.match(METADATA_OPEN)
+  if (!open) return null
+  admitMetadataBlock(options)
   const id = identifier.id
   const { end, entries } = readFlowchartMetadata(text, identifier.length + open[0].length - 1)
   applyNodeMetadata(id, entries, graph, subgraphStack)
@@ -1704,9 +1781,11 @@ function consumeNodeMetadataSuffix(
   id: string,
   text: string,
   graph: MermaidGraph,
-  subgraphStack: MermaidSubgraph[]): string | null {
-  const start = text.match(new RegExp(`^${METADATA_OPEN_SOURCE}`))
+  subgraphStack: MermaidSubgraph[],
+  options: FlowchartParseOptions): string | null {
+  const start = text.match(METADATA_OPEN)
   if (!start) return null
+  admitMetadataBlock(options)
   const { end, entries } = readFlowchartMetadata(text, start[0].length - 1)
   applyNodeMetadata(id, entries, graph, subgraphStack)
   return text.slice(end + 1)
@@ -1744,16 +1823,15 @@ function rectangleBorderLabel(suffix: string): { text: string; borders?: string;
 
 function consumeQuotedShapeNode(
   text: string,
+  identifier: { id: string; length: number },
+  border: ReturnType<typeof rectangleBorderLabel>,
   graph: MermaidGraph,
   subgraphStack: MermaidSubgraph[],
   notes?: FlowchartNodeNotes): ConsumedNode | null {
-  const identifier = consumeBareNodeId(text)
-  if (!identifier) return null
-  const border = rectangleBorderLabel(text.slice(identifier.length))
   const suffix = border.text
   for (const spec of QUOTED_SHAPE_DELIMITERS) {
-    if (border.borders !== undefined && spec.shape !== 'rectangle') continue
-    if (!suffix.startsWith(`${spec.open}"`)) continue
+    if (spec.open[0] !== suffix[0] || (border.borders !== undefined && spec.shape !== 'rectangle')) continue
+    if (!suffix.startsWith(spec.open) || suffix[spec.open.length] !== '"') continue
     const quoteStart = spec.open.length
     const quoteEnd = suffix.indexOf('"', quoteStart + 1)
     if (quoteEnd < 0 || !suffix.startsWith(spec.close, quoteEnd + 1)) continue
@@ -1784,8 +1862,22 @@ function consumeNode(
   graph: MermaidGraph,
   subgraphStack: MermaidSubgraph[],
   declaredSubgraphIds: Set<string>,
-  notes?: FlowchartNodeNotes): ConsumedNode | null {
-  const metadataNode = consumeMetadataNode(text, graph, subgraphStack)
+  notes: FlowchartNodeNotes | undefined,
+  options: FlowchartParseOptions): ConsumedNode | null {
+  // Metadata, quoted shape, unquoted shape and bare reference are suffix
+  // alternatives of the same node token. Consume its identifier only once.
+  const identifier = consumeBareNodeId(text)
+  if (!identifier) return null
+  const suffix = text.slice(identifier.length)
+  if (!notes && (!suffix || /^\s*(?:--|==|~~~|&)/.test(suffix))) {
+    // These terminals cannot be a node suffix. They belong to the next
+    // group separator or arrow, whose original grammar still reads them.
+    mentionNode(graph, identifier.id, declaredSubgraphIds)
+    trackInSubgraph(subgraphStack, identifier.id)
+    if (parserObservationActive('flowchart')) observeParserToken('flowchart', 'node', identifier.id)
+    return { id: identifier.id, remaining: suffix }
+  }
+  const metadataNode = consumeMetadataNode(text, identifier, suffix, graph, subgraphStack, options)
   if (metadataNode) {
     let remaining = metadataNode.remaining
     const classMatch = consumeClassShorthand(remaining)
@@ -1798,9 +1890,12 @@ function consumeNode(
     return { id: metadataNode.id, remaining }
   }
 
-  const quotedShapeNode = consumeQuotedShapeNode(text, graph, subgraphStack, notes)
+  const border = rectangleBorderLabel(suffix)
+  const shapeText = border.text
+  const hasShape = /^[\[({>]/.test(shapeText)
+  const quotedShapeNode = hasShape && shapeText.slice(1, 4).includes('"') && consumeQuotedShapeNode(text, identifier, border, graph, subgraphStack, notes)
   if (quotedShapeNode) {
-    let remaining = consumeNodeMetadataSuffix(quotedShapeNode.id, quotedShapeNode.remaining, graph, subgraphStack)
+    let remaining = consumeNodeMetadataSuffix(quotedShapeNode.id, quotedShapeNode.remaining, graph, subgraphStack, options)
       ?? quotedShapeNode.remaining
     const classMatch = consumeClassShorthand(remaining)
     if (classMatch) {
@@ -1815,22 +1910,18 @@ function consumeNode(
   let id: string | null = null
   let remaining: string = text
 
-  // Try each node pattern (shape-qualified)
-  const identifier = consumeBareNodeId(text)
-  const border = rectangleBorderLabel(identifier ? text.slice(identifier.length) : '')
-  const shapeText = border.text
-  for (const { regex, shape } of identifier ? NODE_PATTERNS : []) {
+  for (const { regex, shape } of hasShape ? NODE_PATTERNS : []) {
     // The property prefix has already selected a rectangle. Delimiter-like
     // text after it is the label, not another shape's opening production.
     if (border.borders !== undefined && shape !== 'rectangle') continue
     const match = shapeText.match(regex)
     if (match) {
-      id = identifier!.id
+      id = identifier.id
       if (labelTextHoldsDelimiter(match[1]!, TRAPEZOID_SHAPES.has(shape) ? 'trapezoid' : 'text')) notes?.add('label-delimiter')
       if (EMPTY_STRING_LABEL_RE.test(match[1]!)) notes?.add('empty-string')
       const { text: label, markdown, labelContent } = parseFlowchartLabel(match[1]!)
       defineNode(graph, subgraphStack, { id, label, shape, ...(border.borders !== undefined ? { borders: border.borders } : {}), ...(markdown ? { markdownLabel: true as const } : {}), ...(labelContent ? { labelContent } : {}) })
-      remaining = text.slice(identifier!.length + match[0].length + border.offset)
+      remaining = text.slice(identifier.length + match[0].length + border.offset)
       break
     }
   }
@@ -1839,20 +1930,15 @@ function consumeNode(
   // current block even when the identity was declared elsewhere. Ownership
   // is resolved once, when each block closes.
   if (id === null) {
-    const bare = consumeBareNodeId(text)
-    if (bare) {
-      id = bare.id
-      mentionNode(graph, id, declaredSubgraphIds)
-      trackInSubgraph(subgraphStack, id)
-      remaining = text.slice(bare.length)
-    }
+    id = identifier.id
+    mentionNode(graph, id, declaredSubgraphIds)
+    trackInSubgraph(subgraphStack, id)
+    remaining = suffix
   }
-
-  if (id === null) return null
 
   // Metadata may refine an inline node definition (`A[Label]@{...}`) without
   // becoming an unexplained suffix or a set of phantom key-nodes.
-  remaining = consumeNodeMetadataSuffix(id, remaining, graph, subgraphStack) ?? remaining
+  remaining = consumeNodeMetadataSuffix(id, remaining, graph, subgraphStack, options) ?? remaining
 
   // Check for ::: class shorthand suffix immediately after the node
   const classMatch = consumeClassShorthand(remaining)

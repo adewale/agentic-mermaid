@@ -3,18 +3,19 @@ import { join } from 'node:path'
 import { finalizePngRasterSvg } from '../png-graphical.ts'
 import { inlineFontVarForRaster } from '../theme.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
-import { parseMermaid } from '../parser.ts'
 import { verifyMermaid } from '../agent/verify.ts'
+import { layoutMermaid, parseRegisteredMermaid } from '../agent/core.ts'
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { describe, expect, test } from 'bun:test'
 import { createMermaidRenderer, DefaultBackend, registerBackend, renderMermaidSVG } from '../index.ts'
 import { renderMermaidPNG } from '../agent/png.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 import { fitUncalibratedSvgText } from '../custom-font-geometry.ts'
 import { HOSTED_FONT_RESOURCES } from '../font-manifest.ts'
 import { measureFormattedTextWidth, measureMonospaceTextWidth, measureTextWidth } from '../text-metrics.ts'
 import { decodePng, inkColumns } from './helpers/png-pixels.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const BUNDLED_FONT_FAMILIES = [...new Set(HOSTED_FONT_RESOURCES.map(resource => resource.family))]
 
@@ -124,19 +125,19 @@ describe('deterministic custom-font geometry', () => {
 
   test('local face preparation leaves authored graphs immutable and does not reuse another face metrics', () => {
     for (const direction of ['TB', 'BT', 'LR', 'RL']) {
-      const graph = parseMermaid(`flowchart ${direction}\nA[IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII]\nclassDef local font-family:monospace\nclass A local`)
-      const before = structuredClone(graph)
-      const first = layoutGraphSync(graph)
-      expect(graph).toEqual(before)
-      expect(graph.nodes.get('A')!.labelBlock).toBeUndefined()
+      const source = `flowchart ${direction}\nA[IIIIIIIIIIIIIIII] --> B[IIIIIIIIIIIIIIII]\nclassDef local font-family:monospace\nclass A local`
+      const parsed = parseRegisteredMermaid(source)
+      if (!parsed.ok || parsed.value.body.kind !== 'flowchart') throw new Error('expected a flowchart')
+      const authored = parsed.value.body.graph, before = structuredClone(authored)
+      layoutMermaid(parsed.value)
+      expect(authored).toEqual(before)
+      expect(authored.nodes.get('A')!.labelBlock).toBeUndefined()
+      const first = graphLayout(source).layout.positioned
       expect(first.nodes.find(node => node.id === 'A')!.labelBlock?.fontFamily).toBe("'Share Tech Mono', monospace")
-      graph.nodeStyles.set('A', { 'font-family': 'Inter' })
-      const other = layoutGraphSync(graph)
+      const other = graphLayout(`${source}\nstyle A font-family:Inter`).layout.positioned
       expect(other.nodes.find(node => node.id === 'A')!.width).toBeLessThan(first.nodes.find(node => node.id === 'A')!.width)
       expect(other.nodes.find(node => node.id === 'A')!.labelBlock?.fontFamily).toBe('Inter')
-      graph.nodeStyles.delete('A')
-      expect(layoutGraphSync(graph)).toEqual(first)
-      expect(graph).toEqual(before)
+      expect(graphLayout(source).layout.positioned).toEqual(first)
     }
   })
 
@@ -156,9 +157,11 @@ style A font-family:Missing Font\, Inter`
     }
     const cjk = 'flowchart TB\nA[漢字漢字 漢字漢字] --> B[Done]\nstyle A font-family:monospace'
     const warnings: Array<{ code: string }> = []
-    const output = renderMermaidPNGWithReceipt(cjk, { wrappingWidth: 60, loadSystemFonts: false, onWarning: warning => warnings.push(warning) })
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const output = withCertificationAsked('report', () => renderMermaidPNGWithReceipt(cjk, { wrappingWidth: 60, loadSystemFonts: false, onWarning: warning => warnings.push(warning) }))
     expect(warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'PNG_FONT_COVERAGE' })]))
-    expect(output.receipt.layoutCertification).toMatchObject({ status: 'passed' })
+    // No bundled face draws these glyphs, so their ink was never measured.
+    expect(output.receipt.layoutCertification).toMatchObject({ status: 'unverified', issues: [{ code: 'OUTPUT_SCOPE', id: 'node-label:A', message: expect.stringContaining("U+6F22 '漢'") }] })
   })
 
   test('positioned lines and monospace semantic text use their layout measurement authorities', () => {

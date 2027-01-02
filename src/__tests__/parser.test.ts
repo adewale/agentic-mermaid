@@ -98,8 +98,10 @@ describe('parseMermaid – node shapes (original)', () => {
     ['é 家 👨‍👩‍👧', 'é 家 👨‍👩‍👧'],
     ['<b>bold</b><br/>tail', '<b>bold</b>\ntail'],
     ['#amp;', '&'],
-    ['ﬂ°°65¶ß', 'A'],
-    ['ﬂ°amp¶ß', '&'],
+    // Text shaped like Mermaid's entity marker is text (divergences.md).
+    ['ﬂ°°65¶ß', 'ﬂ°°65¶ß'],
+    ['ﬂ°amp¶ß', 'ﬂ°amp¶ß'],
+    ['ﬂ°°1¶ß', 'ﬂ°°1¶ß'],
     ['ﬂ°°', 'ﬂ°°'],
     ['ﬂ°bad¶', 'ﬂ°bad¶'],
   ])('parses rectangle label %s', (authored, label) => {
@@ -110,7 +112,7 @@ describe('parseMermaid – node shapes (original)', () => {
     expect(node!.label).toBe(label)
   })
 
-  it.each(['#1;', 'ﬂ°°1¶ß'])('refuses rectangle label entity %s that projects a terminal control', authored => {
+  it.each(['#1;'])('refuses rectangle label entity %s that projects a terminal control', authored => {
     expect(() => parseMermaid(`graph TD\n  A["${authored}"]`)).toThrow('projects a terminal control character')
   })
 
@@ -1017,6 +1019,17 @@ describe('parseMermaid – edge cases', () => {
       draws: renderMermaidSVG(source).includes(drawn),
       reported: verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [`${warning.syntax}@${warning.line}`] : []),
     }).toEqual({ typed: 'flowchart', draws: true, reported: expect.arrayContaining([`${syntax}@${line}`]) })
+  })
+
+  // Mermaid's lexer reads `end` before any non-word character as `end`
+  // (`end.x` is `end` and a node `.x`): it closes the subgraph open there,
+  // and with none open it is rejected.
+  it.each([
+    ['flowchart LR\n  subgraph S\n    A\n  end%%\n  B', []],
+    ["flowchart LR\n  subgraph S\n    A\n  end'\n  B", []],
+    ['flowchart LR\n  A\n  end.x', ['flowchart_stray_end@3']],
+  ] as Array<[string, string[]]>)('an end before a non-word character is an end: %s', (source, reported) => {
+    expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' && /end|subgraph/.test(warning.syntax) ? [`${warning.syntax}@${warning.line}`] : [])).toEqual(reported)
   })
 })
 

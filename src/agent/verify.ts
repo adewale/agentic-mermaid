@@ -1,5 +1,6 @@
+import { readOr } from '../shared/statement-reader.ts'
 import { frameContains, PRODUCER_ROUNDOFF, rectangleFromBox } from '../shared/frame-containment.ts'
-import { eventModelingUnsupportedSyntaxWarnings } from './eventmodeling-body.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { canonicalWrapperConfig } from './wrapper-portability.ts'
 import { PaintLayoutCertificationError, renderedPaintCertification } from '../scene/paint-certification.ts'
 import { uncertifiedLayoutWarnings } from './uncertified-layout.ts'
@@ -16,11 +17,12 @@ import { deferredDependency } from '../layout/certification-error.ts'
 
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts'
-import { GANTT_TODAY_MARKER_STYLE_PROPS, parseTodayMarkerStyle } from '../gantt/today-marker.ts'
-import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
+import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
+import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
-import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
-import { assertScenesOf } from '../scene/assertions.ts'
+import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution, type AdmittedRenderOptionsView } from '../render-contract.ts'
+import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
+import { assertScenesOf, drawsCheckedScene } from '../scene/assertions.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import type { OutputSecurityDiagnostic } from '../output-security.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
@@ -33,7 +35,7 @@ import { isSequenceCommentLine } from '../sequence/statements.ts'
 import { readSequenceText } from '../sequence/text.ts'
 import { wcagCssContrastRatio } from '../shared/color-math.ts'
 import { sameExtensionIdentity } from '../shared/extension-identity.ts'
-import { edgeWarningIds, positionedEdgeWarningIds } from '../shared/edge-selectors.ts'
+import { graphEdgePublicIds, positionedGraphEdgePublicIds } from '../shared/edge-selectors.ts'
 import { explicitFamilyConfigDiagnostics, familyConfigDiagnostics } from '../shared/family-config-diagnostics.ts'
 import type { Direction, PositionedGraph, RenderOptions } from '../types.ts'
 import { formatBarValue } from '../xychart/axis-utils.ts'
@@ -42,22 +44,13 @@ import type { PositionedQuadrantChart } from '../quadrant/types.ts'
 import type { PositionedTreemap } from '../treemap/types.ts'
 import { accessibilitySerializationProblem, ensureAccessibilityLines } from './accessibility-envelope.ts'
 import { renderErrorOrigin } from './error-origin.ts'
-import { architectureUnsupportedSyntaxWarnings } from './architecture-body.ts'
-import { blockUnsupportedSyntaxWarnings } from './block-body.ts'
-import { ishikawaUnsupportedSyntaxWarnings } from './ishikawa-body.ts'
-import { requirementUnsupportedSyntaxWarnings } from './requirement-body.ts'
-import { classUnsupportedSyntaxWarnings } from './class-body.ts'
-import { ganttUnsupportedSyntaxWarnings } from './gantt-body.ts'
-import { journeyUnsupportedSyntaxWarnings } from './journey-body.ts'
-import { swimlaneUnsupportedSyntaxWarnings } from './swimlane-body.ts'
-import { erUnsupportedSyntaxWarnings } from './er-body.ts'
 import { builtinFamilyMetadata, extractLabelsGeneric, getFamily } from './families.ts'
 import { detectsFlowchartFamily, familyRoutingRevision } from '../shared/family-router.ts'
 import { WeightedLru } from '../experimental/weighted-lru.ts'
-import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact } from './family-layouts.ts'
-import { flowchartUnsupportedSyntaxWarnings, flowchartUpstreamRejectedSyntaxWarnings } from './flowchart-unsupported.ts'
+import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact, retainVerifiedLayout } from './family-layouts.ts'
+import { flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { subgraphsFollowingParentDirection } from '../flowchart/subgraph-direction.ts'
-import { mermaidCleanupWarnings } from './cleanup-warnings.ts'
+import { accessibilityColonWarnings, mermaidCleanupWarnings } from './cleanup-warnings.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
 import { hasCompleteRectangle, projectedOutlineLengths } from '../flowchart-shape-style.ts'
 import { authoredNodeFontFamily } from '../shared/authored-font.ts'
@@ -65,27 +58,23 @@ import { labelOverflowWarning } from './label-metrics.ts'
 import { admitVerifyOptions } from './verify-options.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { emptyRenderedLayout } from './layout-to-rendered.ts'
-import { mindmapUnsupportedSyntaxWarnings } from './mindmap-body.ts'
-import { kanbanUnsupportedSyntaxWarnings } from './kanban-body.ts'
 import { parseRegisteredMermaid } from './parse.ts'
 import { prepareRenderInput } from './render-input.ts'
-import { quadrantUnsupportedSyntaxWarnings } from './quadrant-body.ts'
-import { sequenceMessages, sequenceNoteContexts, sequencePreservedConstructs, sequencePreservedLines, sequenceTimeline, sequenceUnsupportedSyntaxWarnings } from './sequence-body.ts'
-import { authoredLineForCanonical, authoredTextForCanonical, sourceCleanup } from './source-map-spans.ts'
+import { sequenceMessages, sequenceNoteContexts, sequencePreservedConstructs, sequencePreservedLines, sequenceTimeline } from './sequence-body.ts'
+import { authoredLineForCanonical, sourceCleanup } from './source-map-spans.ts'
 import { serializeMermaid } from './serialize.ts'
-import { stateBodyToGraph, stateUnsupportedSyntaxWarnings } from './state-body.ts'
-import { timelineUnsupportedSyntaxWarnings } from './timeline-body.ts'
-import { xychartUnsupportedSyntaxWarnings } from './xychart-body.ts'
-import { radarUnsupportedSyntaxWarnings } from './radar-body.ts'
-import { sankeyUnsupportedSyntaxWarnings } from './sankey-body.ts'
+import { atAuthoredLines, upstreamRejectedSyntaxWarnings } from './upstream-rejected-syntax.ts'
+import { stateBodyToGraph } from './state-body.ts'
 import { countStructuralElements, faithfulnessWarning } from './structural-count.ts'
 import { describeFactDrift, serializationFactDrift } from './serialization-closure.ts'
 import { describeMermaidFacts } from './facts.ts'
 import { logToolInvocation } from './trace-log.ts'
 import type { ExtensionValidDiagram, LayoutWarning, ParseError, ParsedDiagram, RenderedLayout, SequenceBody, ValidDiagram, VerifyOptions, VerifyResult, WarningCode } from './types.ts'
 import { DEFAULT_LABEL_CHAR_CAP, WARNING_SEVERITY } from './types.ts'
-import type { PositionedC4Diagram } from '../c4/layout.ts'
+import type { PositionedC4Diagram } from '../basalt/families/c4/layout.ts'
 import { c4DiagnosticMessage } from '../c4/parser.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
+import { linkNotDrawnWarnings } from './analyze.ts'
 
 function familyConfigShapeWarnings(d: ValidDiagram): LayoutWarning[] {
   const roots: unknown[] = [d.meta.frontmatter, ...d.meta.initDirectives.map(directive => directive.parsed)]
@@ -175,9 +164,31 @@ function roundtripFaithfulnessWarnings(d: ParsedDiagram): LayoutWarning[] {
 }
 
 /** The legacy ok flag is an error gate, never a task-correctness certificate. */
+export function libraryVerifyMermaid(input: ParsedDiagram | string, opts: VerifyOptions = {}): VerifyResult {
+  // A library caller's step renders and lays out the source it verified:
+  // verify keeps both answers for it, unless the surface calling the
+  // library said what its own following calls read.
+  return withDefaultVerifyKeeping(LIBRARY_KEEPING, () => verifyMermaid(input, opts))
+}
+
+const LIBRARY_KEEPING = Object.freeze({ svg: true, layout: true })
+
+/** Verify inside the package: keeps what the calling surface's scope asks
+ * for, and nothing outside one. */
 export function verifyMermaid(input: ParsedDiagram | string, opts: VerifyOptions = {}): VerifyResult {
   admitVerifyOptions(opts)
-  return verifyMermaidInternal(input, opts)
+  // Verify asks for certification and is refused as the render would be.
+  return withCertificationAsked('refuse', () => withRequestLocalCaches(() => verifyMermaidInternal(input, opts)))
+}
+
+/** Verify source the caller has already parsed with parseRegisteredMermaid:
+ * the verification verifyMermaid(source) gives, reading `parsed` instead of
+ * parsing the text again. Checks of the text itself (source-loss lints, the
+ * flowchart repair lints of a failed parse) still read `source`, so `parsed`
+ * must be that parse of exactly this text. */
+export function verifyParsedSource(source: string, parsed: ReturnType<typeof parseRegisteredMermaid>, opts: VerifyOptions = {}): VerifyResult {
+  admitVerifyOptions(opts)
+  return withCertificationAsked('refuse', () => withRequestLocalCaches(() => verifyMermaidInternal(source, opts, undefined, parsed)))
 }
 
 interface SharedVerificationRender {
@@ -189,6 +200,10 @@ interface SharedVerificationRender {
 
 /** Internal editor operation. No caller-owned positioned evidence is accepted. */
 export function renderAndVerifyMermaid(source: string, options: RenderOptions = {}): GraphicalSvgArtifact & { verification: VerifyResult } {
+  return withCertificationAsked('refuse', () => withRequestLocalCaches(() => renderAndVerify(source, options)))
+}
+
+function renderAndVerify(source: string, options: RenderOptions): GraphicalSvgArtifact & { verification: VerifyResult } {
   const captured = captureRenderOptions(options)
   const shared: SharedVerificationRender = { source, diagnostics: [] }
   const verification = verifyMermaidInternal(source, { renderOptions: captured }, shared)
@@ -199,11 +214,11 @@ export function renderAndVerifyMermaid(source: string, options: RenderOptions = 
   return { svg: artifact.svg, receipt: artifact.receipt, verification }
 }
 
-function verifyMermaidInternal(input: ParsedDiagram | string, opts: VerifyOptions, shared?: SharedVerificationRender): VerifyResult {
+function verifyMermaidInternal(input: ParsedDiagram | string, opts: VerifyOptions, shared?: SharedVerificationRender, parsedSource?: ReturnType<typeof parseRegisteredMermaid>): VerifyResult {
   logToolInvocation('verify')
   let parsed: ReturnType<typeof parseRegisteredMermaid>
   try {
-    parsed = typeof input === 'string' ? parseRegisteredMermaid(input) : { ok: true as const, value: input }
+    parsed = parsedSource ?? (typeof input === 'string' ? parseRegisteredMermaid(input) : { ok: true as const, value: input })
   } catch (error) {
     if (!(error instanceof DiagramWorkLimitError)) throw error
     const failed = finalize([renderFailureWarning(error, () => 'fails')], emptyRenderedLayout(typeof input === 'string' ? 'flowchart' : input.kind), opts, false)
@@ -212,9 +227,10 @@ function verifyMermaidInternal(input: ParsedDiagram | string, opts: VerifyOption
   // Capture source evidence before any config/layout/render early return.
   // Result branches and diagnostic suppression cannot revoke an observed loss.
   const sourceEvidence = parsed.ok ? [...commentLossWarnings(parsed.value), ...roundtripFaithfulnessWarnings(parsed.value)] : []
+  const links = parsed.ok ? linkNotDrawnWarnings(parsed.value) : []
   const result = verifyParsedMermaid(input, opts, parsed, shared)
   const suppressed = new Set(opts.suppress ?? [])
-  const warnings = dedupedConcat(result.warnings, sourceEvidence.filter(warning => !suppressed.has(warning.code)))
+  const warnings = dedupedConcat(result.warnings, [...sourceEvidence, ...links].filter(warning => !suppressed.has(warning.code)))
   const suppressedErrors = (opts.suppress ?? []).some(code => WARNING_SEVERITY[code] === 'error')
   const renderFailed = warnings.some(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR')
   return { ...result, warnings, checks: {
@@ -234,10 +250,14 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
     // and a wrapper that does not normalize leaves no body to read.
     // Suppressing the finding cannot make a source that does not parse verify.
     const code = parsed.error[0]?.code
-    const flowchart = typeof input === 'string' && code !== 'INVALID_FRONTMATTER' && code !== 'CONFIG_REJECTED' && detectsFlowchartFamily(normalizeMermaidSource(input).firstLine)
+    // A source the normalizer refused (frontmatter, config, a reference in
+    // the header, words a header does not take) has no body for these lints
+    // to read.
+    const admitted = typeof input === 'string' && code !== 'INVALID_FRONTMATTER' && code !== 'CONFIG_REJECTED' && code !== 'REFERENCE_AS_SYNTAX' && code !== 'HEADER_WORDS_NOT_TAKEN'
+    const flowchart = admitted && detectsFlowchartFamily(normalizeMermaidSource(input).firstLine)
     const sourceWarnings = [
       ...(flowchart ? flowchartUnsupportedSyntaxWarnings(input) : []),
-      ...(typeof input === 'string' && code !== 'INVALID_FRONTMATTER' && code !== 'CONFIG_REJECTED' ? mermaidCleanupWarnings(input) : []),
+      ...(admitted ? mermaidCleanupWarnings(input) : []),
     ]
     return { ...finalize([parseFailureWarning(parsed.error), ...sourceWarnings], emptyRenderedLayout('flowchart'), opts), ok: false }
   }
@@ -245,7 +265,19 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
     const { diagnostic } = parsed.value.body
     return finalize([{ code: 'RENDER_FAILED', reason: `${diagnostic.code}: ${diagnostic.message}`, origin: 'source' }], emptyRenderedLayout(parsed.value.kind), opts, false)
   }
-  const positioned = memoizedVerificationArtifact(parsed.value, opts, typeof input === 'string' ? input : undefined, shared)
+  // Verify reads the render options the render reads. The caller's object is
+  // admitted and validated once, here, as the render's first step admits and
+  // validates it; every check below and the render itself read that copy.
+  // Options the render refuses there (a non-JSON value, `mermaidConfig:
+  // null`, a style the registry refuses) are its refusal: nothing is drawn,
+  // and nothing reads them.
+  let refusedOptions: { error: unknown } | undefined
+  let admittedOptions: AdmittedRenderOptionsView | undefined
+  if (opts.renderOptions !== undefined) {
+    try { opts = { ...opts, renderOptions: admittedOptions = captureRenderOptions(opts.renderOptions) as AdmittedRenderOptionsView } }
+    catch (error) { refusedOptions = { error }; opts = { ...opts, renderOptions: undefined } }
+  }
+  const positioned = memoizedVerificationArtifact(parsed.value, opts, typeof input === 'string' ? input : undefined, shared, refusedOptions)
   // Check the merged source/options theme and family config colors before all
   // geometry tiers, while retaining any source loss already known at parse time.
   // A refused config value is reported first, but it is the configuration's
@@ -254,8 +286,9 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
   // nothing to measure and report the same refusal, which dedupes into this.
   let configRefusal: LayoutWarning | undefined
   try {
+    if (refusedOptions) throw refusedOptions.error
     const authored = typeof input === 'string' ? input : serializeMermaid(parsed.value)
-    const source = normalizeMermaidSourceWithOverrides(authored, opts.renderOptions?.mermaidConfig ?? {})
+    const source = normalizeMermaidSourceWithOverrides(authored, admittedOptions?.mermaidConfig)
     // The structured Architecture body may omit its authored theme envelope.
     // Resolve the authored request here so verify sees the same selected
     // visual/theme precedence as the render waist, before structural tiers.
@@ -271,7 +304,7 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
   const refused = configRefusal ? [configRefusal] : []
   try {
     const structured = verifyStructure(parsed.value, opts, positioned, typeof input === 'string' ? input : undefined)
-    const result = withLayoutCost(withUncertifiedLayout(withRenderParity(withBrandConstraints(structured, opts, positioned), opts, positioned, shared), opts, positioned), opts, positioned)
+    const result = withLayoutFindings(withUncertifiedLayout(withRenderParity(withBrandConstraints(structured, opts, positioned), opts, positioned, shared), opts, positioned), opts, positioned)
     return configRefusal ? { ...result, ...finalize(dedupedConcat(refused, result.warnings), result.layout, opts, false), checks: result.checks } : result
   } catch (error) {
     // Family layouts, color admission and a work limit only a render-path
@@ -358,11 +391,12 @@ function withBrandConstraints(result: VerifyResult, opts: VerifyOptions, positio
 
 /** One lazy artifact per verify call; failures are memoized as well as values,
  * and so is the ordinary render an engine failure is checked against. */
-function memoizedVerificationArtifact(d: ParsedDiagram, opts: VerifyOptions, authored?: string, shared?: SharedVerificationRender): VerificationArtifact {
-  let attempted = false
+function memoizedVerificationArtifact(d: ParsedDiagram, opts: VerifyOptions, authored?: string, shared?: SharedVerificationRender, refused?: { error: unknown }): VerificationArtifact {
+  // Options refused at admission fail the ordinary render at the same step.
+  let attempted = refused !== undefined
   let artifact: ProjectedFamilyArtifact | null = null
-  let failure: unknown
-  let defaultRender: DefaultRender | undefined
+  let failure: unknown = refused?.error
+  let defaultRender: DefaultRender | undefined = refused ? 'fails' : undefined
   const failureWarning = (error: unknown, prefix?: string) => renderFailureWarning(error, () => defaultRender ??= ordinaryRenderOutcome(d, opts, authored), prefix)
   return Object.assign(() => {
     if (attempted) {
@@ -374,8 +408,9 @@ function memoizedVerificationArtifact(d: ParsedDiagram, opts: VerifyOptions, aut
       // Resolve the graphical plan up front, then project its exact positioned
       // result for geometric verification. The renderability gate consumes
       // this same request + result and therefore cannot parse or lay out again.
-      // Verify is where a built-in lowering bug should surface, so every Scene
-      // lowered for this artifact is cross-checked. Verify judges what render
+      // Verify is where a built-in lowering bug should surface, so the drawing
+      // made for this artifact, and every Scene lowered for it, is
+      // cross-checked. Verify judges what render
       // draws from the same input: a source string positions from that
       // string, exactly as renderMermaidSVG(string) does, so a serializer
       // defect cannot surface as a false render failure. A parsed diagram
@@ -421,12 +456,34 @@ function withRenderParity(result: VerifyResult, opts: VerifyOptions, positioned:
   try {
     const artifact = positioned()
     if (!artifact) throw new Error(`Mermaid family "${result.layout.kind}" has no positioned graphical artifact`)
-    const rendered = renderPositionedMermaidSVG(artifact.request, artifact.layoutResult, shared?.diagnostics ?? [])
+    const diagnostics = shared?.diagnostics ?? []
+    const rendered = renderPositionedMermaidSVG(artifact.request, artifact.layoutResult, diagnostics)
     if (shared) shared.rendered = rendered
+    keepVerifiedOutputs(artifact, rendered, diagnostics)
     return { ...result, ...(rendered.layoutCertification ? { layoutCertification: rendered.layoutCertification } : {}) }
   } catch (e) {
     return { ...result, ok: false, ...(e instanceof PaintLayoutCertificationError ? { layoutCertification: e.certification } : {}), warnings: [...result.warnings, positioned.failure(e)] }
   }
+}
+
+/** The SVG and layout JSON of this request are finished: keep them, as far
+ * as the surface's keeping scope asks, for an ordinary render and layout of
+ * the same inputs, which follow verify in an agent's step. Verify's drawing
+ * is the one an ordinary request makes, charged every budget it is (plan
+ * decision 95), so a source that request refuses fails verify before this
+ * and nothing is kept. Each entry holds verify's certificate where it is the
+ * one that entry's own request computes (plan decision 104(2)). Not where the
+ * request draws a checked Scene: under strict layout safety, which is in the
+ * key, a strict request is never answered from an entry verify kept; under
+ * the assertions switch, verify's Scene is
+ * not charged the byte budgets Basalt's writer charges an ordinary SVG
+ * (review R61-2). (`certify: true` is a control option outside the key: a
+ * following request without it reads the entries.) */
+function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: ResolvedGraphicalExecution, diagnostics: OutputSecurityDiagnostic[]): void {
+  const keeping = verifyKeeping()
+  if ((!keeping.svg && !keeping.layout) || drawsCheckedScene(artifact.request)) return
+  retainVerifiedSvg(artifact.request, rendered, diagnostics)
+  retainVerifiedLayout(artifact, rendered.layoutCertification)
 }
 
 /**
@@ -454,30 +511,28 @@ function withUncertifiedLayout(result: VerifyResult, opts: VerifyOptions, positi
   }
 }
 
-/** A graph laid out under the bounded cost profile: one advisory finding. */
-function withLayoutCost(result: VerifyResult, opts: VerifyOptions, positioned: VerificationArtifact): VerifyResult {
+/** What only the layout could tell: a graph laid out under the bounded cost
+ * profile, and the styles it read that apply to nothing. Advisory. */
+function withLayoutFindings(result: VerifyResult, opts: VerifyOptions, positioned: VerificationArtifact): VerifyResult {
   let artifact: ProjectedFamilyArtifact | null
   try { artifact = positioned() } catch { return result }
   const suppressed = new Set(opts.suppress ?? [])
-  const warnings = artifact ? layoutCostWarnings(artifact.layoutResult.positioned).filter(warning => !suppressed.has(warning.code)) : []
+  const warnings = artifact ? [...layoutCostWarnings(artifact.layoutResult.positioned), ...artifact.unusedStyles].filter(warning => !suppressed.has(warning.code)) : []
   return warnings.length ? { ...result, warnings: dedupedConcat(result.warnings, warnings) } : result
 }
 
 // Gantt's todayMarker directive style payload: the wired line-paint
 // properties apply to the today line (src/gantt/today-marker.ts, the single
-// sanitize/wire table); every other property present in the payload — or a
-// wired one whose value failed sanitation — is named here per P4 instead of
-// being silently swallowed.
+// wire table); every other property present in the payload is named here per
+// P4 instead of being silently swallowed.
 function ganttTodayMarkerWarnings(d: ValidDiagram): LayoutWarning[] {
   try {
     const normalized = normalizeMermaidSource(d.canonicalSource)
     const model = applyGanttFrontmatterConfig(parseGanttModel(normalized.lines), normalized.frontmatter)
-    const payload = model.todayMarker?.style
-    if (payload === undefined) return []
-    return [...parseTodayMarkerStyle(payload).ignored].sort().map(prop => ({
+    return [...model.todayMarker?.style?.ignored ?? []].sort().map(prop => ({
       code: 'INEFFECTIVE_CONFIG',
       field: `todayMarker.${prop}`,
-      message: `Gantt todayMarker style property "${prop}" is accepted for Mermaid compatibility but is not applied to the today line (wired, sanitized properties: ${GANTT_TODAY_MARKER_STYLE_PROPS.join(', ')}).`,
+      message: `Gantt todayMarker style property "${prop}" is accepted for Mermaid compatibility but is not applied to the today line (wired properties: ${GANTT_TODAY_MARKER_STYLE_PROPS.join(', ')}).`,
     }))
   } catch {
     return [] // unparseable gantt bodies surface via UNRESOLVABLE_SCHEDULE instead
@@ -556,51 +611,8 @@ function treemapNumericExtensionWarnings(d: ValidDiagram): LayoutWarning[] {
   )
 }
 
-/** Source this repo reads generously where pinned Mermaid rejects it: each
- * family's rule reports UNSUPPORTED_SYNTAX on canonical lines, and verify
- * names the authored line. Given
- * the authored source, a rule may read a canonical line as authored. */
-const UPSTREAM_REJECTED_SYNTAX: Partial<Record<ValidDiagram['kind'], (canonicalSource: string, authoredLine?: (canonicalLine: number) => string | undefined) => LayoutWarning[]>> = {
-  eventmodeling: eventModelingUnsupportedSyntaxWarnings,
-  architecture: architectureUnsupportedSyntaxWarnings,
-  block: blockUnsupportedSyntaxWarnings,
-  ishikawa: ishikawaUnsupportedSyntaxWarnings,
-  requirement: requirementUnsupportedSyntaxWarnings,
-  class: classUnsupportedSyntaxWarnings,
-  er: erUnsupportedSyntaxWarnings,
-  flowchart: flowchartUpstreamRejectedSyntaxWarnings,
-  gantt: ganttUnsupportedSyntaxWarnings,
-  journey: journeyUnsupportedSyntaxWarnings,
-  kanban: kanbanUnsupportedSyntaxWarnings,
-  mindmap: mindmapUnsupportedSyntaxWarnings,
-  quadrant: quadrantUnsupportedSyntaxWarnings,
-  radar: radarUnsupportedSyntaxWarnings,
-  sankey: sankeyUnsupportedSyntaxWarnings,
-  sequence: sequenceUnsupportedSyntaxWarnings,
-  state: stateUnsupportedSyntaxWarnings,
-  swimlane: swimlaneUnsupportedSyntaxWarnings,
-  timeline: timelineUnsupportedSyntaxWarnings,
-  xychart: xychartUnsupportedSyntaxWarnings,
-}
-
-function upstreamRejectedSyntaxWarnings(d: ValidDiagram, authored?: string): LayoutWarning[] {
-  const rule = UPSTREAM_REJECTED_SYNTAX[d.kind]
-  if (!rule) return []
-  const lines = authored?.split(/\r\n?|\n/)
-  // A diagram parsed from source keeps its authored lines with its source map.
-  const authoredLine = lines ? (line: number) => lines[authoredLineForCanonical(d.source, line) - 1] : (line: number) => authoredTextForCanonical(d.source, line)
-  return atAuthoredLines(rule(d.canonicalSource, authoredLine), line => authoredLineForCanonical(d.source, line))
-}
-
-/** Verify names the authored line. A rule that reads the canonical source
- * reports canonical lines, and a family verify hook lines of its body, which
- * starts at the header; `authoredLine` maps either to the authored line. */
-function atAuthoredLines(warnings: LayoutWarning[], authoredLine: (line: number) => number): LayoutWarning[] {
-  return warnings.map(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.line !== undefined ? { ...warning, line: authoredLine(warning.line) } : warning)
-}
-
 function cleanupWarningsForDiagram(d: ParsedDiagram, authored?: string): LayoutWarning[] {
-  const accessibilityProblem = d.body.kind === 'opaque' ? accessibilitySerializationProblem(d.body.source, getFamily(d.kind)?.statementEnds) : undefined
+  const accessibilityProblem = d.body.kind === 'opaque' ? accessibilitySerializationProblem(d.body.source, getFamily(d.kind)) : undefined
   const wrapper = d.meta.wrapperSource ?? ''
   const frontmatter = matchMermaidFrontmatter(wrapper)
   const wrapperWarnings: LayoutWarning[] = frontmatter && frontmatter.yaml === '' ? [{
@@ -614,7 +626,7 @@ function cleanupWarningsForDiagram(d: ParsedDiagram, authored?: string): LayoutW
     message: 'Directive closing delimiters must be contiguous in pinned Mermaid. Our reading repairs the separated close; canonical serialization emits }%%.',
   })
   const cleanup = sourceCleanup(d.source)
-  if (cleanup) return [...wrapperWarnings, ...mermaidCleanupWarnings(cleanup)]
+  if (cleanup) return [...wrapperWarnings, ...accessibilityColonWarnings(cleanup, d.kind), ...mermaidCleanupWarnings(cleanup)]
   if (authored !== undefined) return [...wrapperWarnings, ...mermaidCleanupWarnings(authored)]
   return [...wrapperWarnings, ...mermaidCleanupWarnings(d.canonicalSource).map(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.line !== undefined
     ? { ...warning, line: authoredLineForCanonical(d.source, warning.line) } : warning)
@@ -724,7 +736,7 @@ function titledGroups(layout: RenderedLayout, positioned: unknown): CompactnessG
 /** EDGE_RANK_SLACK and EDGE_UNDER_GROUP_TITLE over a positioned graph
  * (flowchart, swimlane, agentflow, state) and its public projection. */
 export function graphCompactnessWarnings(positioned: PositionedGraph, graph: import('../types.ts').MermaidGraph, layout: RenderedLayout): LayoutWarning[] {
-  const edgeIds = positionedEdgeWarningIds(positioned.edges)
+  const edgeIds = positionedGraphEdgePublicIds(positioned)
   return compactnessWarnings({
     nodes: layout.nodes,
     edges: positioned.edges.map(edge => ({
@@ -1207,7 +1219,7 @@ function stateNoteSeatWarnings(positioned: PositionedGraph, family: Readonly<Rec
 /** Tier 1 — structural: misanchored edges, unknown shapes, overlong labels. */
 function graphStructureWarnings(graph: import('../types.ts').MermaidGraph, cap: number): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
-  const edgeIds = edgeWarningIds(graph.edges)
+  const edgeIds = graphEdgePublicIds(graph)
   for (const [index, edge] of graph.edges.entries()) {
     const hasSource = graph.nodes.has(edge.source) || Boolean(findSubgraphById(graph.subgraphs, edge.source))
     const hasTarget = graph.nodes.has(edge.target) || Boolean(findSubgraphById(graph.subgraphs, edge.target))
@@ -1271,7 +1283,7 @@ export function graphGeometryWarnings(positioned: PositionedGraph, graph: import
       if (o > 0) warnings.push({ code: 'NODE_OVERLAP', a: a.id, b: b.id, areaPx: Math.round(o) })
     }
   }
-  const edgeIds = positionedEdgeWarningIds(positioned.edges)
+  const edgeIds = positionedGraphEdgePublicIds(positioned)
   for (const e of positioned.edges) {
     const c = countSelfCrossings(e.points)
     if (c > 0) warnings.push({ code: 'ROUTE_SELF_CROSS', edge: edgeIds.get(e)!, count: c })
@@ -1356,7 +1368,7 @@ function warningKey(w: LayoutWarning): string {
 
 function lintFlowchartGraph(graph: import('../types.ts').MermaidGraph): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
-  const edgeIds = edgeWarningIds(graph.edges)
+  const edgeIds = graphEdgePublicIds(graph)
   const firstBySignature = new Map<string, { edge: string; from: string; to: string; label?: string }>()
   graph.edges.forEach((edge, index) => {
     const signature = JSON.stringify({
@@ -1528,7 +1540,9 @@ function verifySequence(d: ValidDiagram & { body: SequenceBody }, cap: number, o
     const labels = (plugin?.extractLabels ?? extractLabelsGeneric)(opaqueLines.join('\n'))
     const seen = new Set<string>()
     for (const lbl of labels) {
-      const text = readSequenceText(lbl.text)
+      // The render refuses a line whose text cannot be read; that is reported.
+      const text = readOr(() => readSequenceText(lbl.text), null)
+      if (!text) continue
       const w = labelOverflowWarning(lbl.target, resolveLabelContent(text.value, text.content), cap)
       if (!w) continue
       const key = `${lbl.target}:${lbl.text}`

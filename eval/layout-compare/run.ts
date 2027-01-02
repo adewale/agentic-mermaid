@@ -30,7 +30,7 @@ import { isPlainRecord } from '../../src/shared/plain-data.ts'
 import { limitJsonConfigDiagnostics, validateJsonConfigAdmission } from '../../src/shared/json-config-admission.ts'
 import { validateJsonSchema } from '../../src/shared/schema-validation.ts'
 import { compareCodePointStrings } from '../../src/shared/deterministic-order.ts'
-import { namespaceSvgIds } from '../../src/renderer.ts'
+import { namespaceSvgIds } from '../../src/svg-postprocess.ts'
 import { attemptApi, failureCode, type ApiFailure } from './outcomes.ts'
 import { generatedFlowchartSamples, graphStressSamples, type GeneratedFlowchartRange, type GeneratedFlowchartKind } from './generated.ts'
 
@@ -151,7 +151,12 @@ export function collectSamples(options: { includeStress?: boolean } = {}): Sampl
 
 export function snapshotSample(input: SampleInput, idPrefix: string, options: RenderOptions = {}, projection: { includeAscii?: boolean } = {}): SampleResult {
   const layout = attemptApi(() => layoutMermaidWithReceipt(input.source, { ...options, debug: true }))
-  const rendered = attemptApi(() => renderMermaidSVGWithReceipt(input.source, { ...options, idPrefix }))
+  // The capture records the receipt's certificate, so it asks for it up front
+  // (plan decision 52); a failure computing it is this API's failure.
+  const rendered = attemptApi(() => {
+    const value = renderMermaidSVGWithReceipt(input.source, { ...options, idPrefix, certify: true })
+    return { svg: value.svg, receipt: JSON.parse(JSON.stringify(value.receipt)) as RecordedRenderReceipt }
+  })
   const ascii = projection.includeAscii === false ? undefined : attemptApi(() => renderMermaidASCII(input.source, options))
   const metrics = layout.ok ? attemptApi(() => measureQuality(layout.value.layout)) : undefined
   const failures = { ...(!layout.ok ? { layout: layout.error } : {}), ...(!rendered.ok ? { svg: rendered.error } : {}),
@@ -162,7 +167,7 @@ export function snapshotSample(input: SampleInput, idPrefix: string, options: Re
     ...(Object.keys(failures).length ? { failures } : {}),
     ...(layout.ok ? { layout: layout.value.layout, layoutReceipt: JSON.parse(JSON.stringify(layout.value.receipt)) } : {}),
     ...(metrics?.ok ? { metrics: metrics.value } : {}),
-    ...(rendered.ok ? { svg: rendered.value.svg, svgReceipt: JSON.parse(JSON.stringify(rendered.value.receipt)) } : {}),
+    ...(rendered.ok ? { svg: rendered.value.svg, svgReceipt: rendered.value.receipt } : {}),
     ...(ascii?.ok ? { ascii: ascii.value } : {}) }
 }
 

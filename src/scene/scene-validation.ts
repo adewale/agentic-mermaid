@@ -32,8 +32,6 @@ export type {
 } from './scene-validation-core.ts'
 
 type MutableDiagnostic = SceneValidationDiagnostic
-const MAX_SCENE_NODES = SCENE_VALIDATION_LIMITS.maxNodes
-const MAX_FINAL_SVG_BYTES = SCENE_VALIDATION_LIMITS.maxFinalSvgBytes
 
 function validateCanonicalExternalNode(
   node: SceneNode,
@@ -92,10 +90,11 @@ function boundedExternalSvg(
   parts: readonly unknown[],
   diagnostics: MutableDiagnostic[],
 ): string | undefined {
+  const { maxFinalSvgBytes } = SCENE_VALIDATION_LIMITS
   const chunks: string[] = []
   let bytes = Math.max(0, parts.length - 1) // one ASCII newline between chunks
-  if (bytes > MAX_FINAL_SVG_BYTES) {
-    add(diagnostics, 'SCENE_BOUNDS', 'scene.parts', `serialized SVG exceeds the aggregate ${MAX_FINAL_SVG_BYTES}-byte limit`)
+  if (bytes > maxFinalSvgBytes) {
+    add(diagnostics, 'SCENE_BOUNDS', 'scene.parts', `serialized SVG exceeds the aggregate ${maxFinalSvgBytes}-byte limit`)
     return undefined
   }
   for (let index = 0; index < parts.length; index++) {
@@ -103,10 +102,10 @@ function boundedExternalSvg(
     if (!record(part)) return undefined
     let serialized: string
     try { serialized = sceneNodeSerialization(part as unknown as SceneNode) } catch { return undefined }
-    const remaining = Math.max(0, MAX_FINAL_SVG_BYTES - bytes)
+    const remaining = Math.max(0, maxFinalSvgBytes - bytes)
     const chunkBytes = boundedUtf8ByteLength(serialized, remaining)
     if (chunkBytes > remaining) {
-      add(diagnostics, 'SCENE_BOUNDS', 'scene.parts', `serialized SVG exceeds the aggregate ${MAX_FINAL_SVG_BYTES}-byte limit`)
+      add(diagnostics, 'SCENE_BOUNDS', 'scene.parts', `serialized SVG exceeds the aggregate ${maxFinalSvgBytes}-byte limit`)
       return undefined
     }
     bytes += chunkBytes
@@ -116,12 +115,13 @@ function boundedExternalSvg(
 }
 
 function validateExternalDocument(value: Record<string, unknown> & { parts: unknown[] }, state: ValidationState, widthOk: boolean, heightOk: boolean): string | undefined {
+  const { maxNodes } = SCENE_VALIDATION_LIMITS
   const diagnostics = state.diagnostics
-  const externalSvg = (value.parts as readonly unknown[]).length <= MAX_SCENE_NODES
+  const externalSvg = (value.parts as readonly unknown[]).length <= maxNodes
     ? boundedExternalSvg(value.parts as readonly unknown[], diagnostics)
     : undefined
   const indexed: Array<{ part: Record<string, unknown>; index: number }> = []
-  for (let index = 0; index < Math.min(value.parts.length, MAX_SCENE_NODES); index++) {
+  for (let index = 0; index < Math.min(value.parts.length, maxNodes); index++) {
     const part = value.parts[index]
     if (record(part)) indexed.push({ part, index })
   }
@@ -216,13 +216,13 @@ function validateExternalDocument(value: Record<string, unknown> & { parts: unkn
         }
       }
       if (node.kind === 'group' && Array.isArray(node.children)) {
-        for (let index = 0; index < Math.min(node.children.length, MAX_SCENE_NODES); index++) {
+        for (let index = 0; index < Math.min(node.children.length, maxNodes); index++) {
           const child = node.children[index]
           if (record(child)) visitBounds(child.node, `${path}.children[${index}].node`)
         }
       }
     }
-    for (let index = 0; index < Math.min(value.parts.length, MAX_SCENE_NODES); index++) {
+    for (let index = 0; index < Math.min(value.parts.length, maxNodes); index++) {
       visitBounds(value.parts[index], `scene.parts[${index}]`)
     }
   }

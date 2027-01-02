@@ -30,7 +30,8 @@
 // ============================================================================
 
 import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
-import { getFrontmatterMap, getFrontmatterScalar } from '../mermaid-source.ts'
+import { getFrontmatterMap } from '../mermaid-source.ts'
+import { boolean, configValue, positiveSpacing, spacing, type ConfigValueRule } from '../shared/config-value-rules.ts'
 
 /** Resolved quadrantChart config section. Undefined field = not configured. */
 export interface QuadrantVisualConfig {
@@ -52,17 +53,6 @@ export interface QuadrantVisualConfig {
   useMaxWidth?: boolean
 }
 
-export const QUADRANT_WIRED_CONFIG_FIELDS = [
-  'chartWidth', 'chartHeight',
-  'titleFontSize', 'titlePadding',
-  'quadrantPadding', 'quadrantLabelFontSize',
-  'xAxisLabelFontSize', 'yAxisLabelFontSize',
-  'xAxisLabelPadding', 'yAxisLabelPadding',
-  'pointLabelFontSize', 'pointRadius', 'pointTextPadding',
-  'quadrantInternalBorderStrokeWidth', 'quadrantExternalBorderStrokeWidth',
-  'useMaxWidth',
-] as const
-
 const POSITIVE_FIELDS = [
   'chartWidth', 'chartHeight', 'titleFontSize', 'quadrantLabelFontSize',
   'xAxisLabelFontSize', 'yAxisLabelFontSize', 'pointLabelFontSize', 'pointRadius',
@@ -72,6 +62,14 @@ const NON_NEGATIVE_FIELDS = [
   'titlePadding', 'quadrantPadding', 'xAxisLabelPadding', 'yAxisLabelPadding',
   'pointTextPadding', 'quadrantInternalBorderStrokeWidth', 'quadrantExternalBorderStrokeWidth',
 ] as const
+
+/** The values each `quadrantChart` key admits, read by the resolver and the
+ * diagnostics alike: sizes and gaps no larger than a Scene can hold. */
+export const QUADRANT_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = Object.fromEntries([
+  ...POSITIVE_FIELDS.map(key => [key, positiveSpacing]),
+  ...NON_NEGATIVE_FIELDS.map(key => [key, spacing]),
+  ['useMaxWidth', boolean],
+])
 
 /**
  * Resolve the `quadrantChart` frontmatter/init-directive section into a typed
@@ -84,16 +82,12 @@ export function resolveQuadrantVisualConfig(
   const section = getFrontmatterMap(frontmatter, ['quadrantChart']) ?? {}
   const config: QuadrantVisualConfig = {}
 
-  for (const field of POSITIVE_FIELDS) {
-    const value = getFrontmatterScalar<number>(section, [field])
-    if (typeof value === 'number' && Number.isFinite(value) && value > 0) config[field] = value
+  for (const field of [...POSITIVE_FIELDS, ...NON_NEGATIVE_FIELDS]) {
+    const value = configValue<number>(QUADRANT_VALUE_RULES, section, field)
+    if (value !== undefined) config[field] = value
   }
-  for (const field of NON_NEGATIVE_FIELDS) {
-    const value = getFrontmatterScalar<number>(section, [field])
-    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) config[field] = value
-  }
-  const useMaxWidth = getFrontmatterScalar<boolean>(section, ['useMaxWidth'])
-  if (typeof useMaxWidth === 'boolean') config.useMaxWidth = useMaxWidth
+  const useMaxWidth = configValue<boolean>(QUADRANT_VALUE_RULES, section, 'useMaxWidth')
+  if (useMaxWidth !== undefined) config.useMaxWidth = useMaxWidth
 
   return config
 }

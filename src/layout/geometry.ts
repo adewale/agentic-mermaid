@@ -1,21 +1,11 @@
 // Shared geometry kernel for the layout pipeline
 // (docs/design/system/route-contracts.md §8).
 //
-// Leaf module: depends only on core types, so the relocated post-ELK passes in
-// ./passes/* can import these helpers WITHOUT importing layout-engine.ts — which
-// is what keeps the dependency one-directional (layout-engine -> passes -> geometry)
-// and free of import cycles.
-import type { Direction, MermaidSubgraph, Point, PositionedGroup, PositionedNode } from '../types.ts'
-import { DEFAULT_LAYER_SPACING } from './link-rank-gap.ts'
-
-export const DEFAULTS = {
-  font: 'Inter',
-  padding: 40,
-  nodeSpacing: 28,
-  layerSpacing: DEFAULT_LAYER_SPACING,
-  mergeEdges: true,
-  thoroughness: 3,
-} as const
+// Leaf module: depends only on core types, so the shared post-placement rules in
+// ./passes/* and Basalt's route stages can import these helpers without an
+// import cycle (route stages -> passes -> geometry).
+import type { Direction, MermaidSubgraph, Point, PositionedNode } from '../types.ts'
+export { DEFAULTS } from './defaults.ts'
 
 /** Directed topology for one pass or metric evaluation. Reuse the adjacency
  * and bounded traversal storage across peer queries; geometry never enters it. */
@@ -50,16 +40,7 @@ export function graphReachability(edges: readonly { source: string; target: stri
   }
 }
 
-export function flattenGroupBounds(groups: PositionedGroup[]): Array<{ x: number; y: number; right: number; bottom: number }> {
-  const bounds: Array<{ x: number; y: number; right: number; bottom: number }> = []
-  for (const g of groups) {
-    bounds.push({ x: g.x, y: g.y, right: g.x + g.width, bottom: g.y + g.height })
-    bounds.push(...flattenGroupBounds(g.children))
-  }
-  return bounds
-}
-
-export function polylineLength(points: Point[]): number {
+export function polylineLength(points: readonly Point[]): number {
   let totalLength = 0
   for (let i = 1; i < points.length; i++) {
     const dx = points[i]!.x - points[i - 1]!.x
@@ -69,7 +50,7 @@ export function polylineLength(points: Point[]): number {
   return totalLength
 }
 
-export function pointAtPathDistance(points: Point[], distance: number): { point: Point; segmentIndex: number; pathDistance: number } {
+export function pointAtPathDistance(points: readonly Point[], distance: number): { point: Point; segmentIndex: number; pathDistance: number } {
   if (points.length === 0) return { point: { x: 0, y: 0 }, segmentIndex: 0, pathDistance: 0 }
   if (points.length === 1) return { point: points[0]!, segmentIndex: 0, pathDistance: 0 }
 
@@ -103,7 +84,7 @@ export function pointAtPathDistance(points: Point[], distance: number): { point:
  * Calculate the midpoint along a polyline path.
  * Walks the path to find the point at half the total length.
  */
-export function calculatePathMidpoint(points: Point[]): Point {
+export function calculatePathMidpoint(points: readonly Point[]): Point {
   return pointAtPathDistance(points, polylineLength(points) / 2).point
 }
 
@@ -121,33 +102,33 @@ export function layoutFlow(direction: Direction): {
   return { isHorizontal: false, main: 'y', cross: 'x', sign: 1, sourceSide: 'S', targetSide: 'N' }
 }
 
-export function positionedNodeCenter(node: PositionedNode): Point {
+export function positionedNodeCenter(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>): Point {
   return { x: node.x + node.width / 2, y: node.y + node.height / 2 }
 }
 
-export function nodeMainStart(node: PositionedNode, direction: Direction): number {
+export function nodeMainStart(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: Direction): number {
   const f = layoutFlow(direction)
   return node[f.main]
 }
 
-export function nodeCrossStart(node: PositionedNode, direction: Direction): number {
+export function nodeCrossStart(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: Direction): number {
   const f = layoutFlow(direction)
   return node[f.cross]
 }
 
-export function nodeCrossSize(node: PositionedNode, direction: Direction): number {
+export function nodeCrossSize(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: Direction): number {
   return layoutFlow(direction).isHorizontal ? node.height : node.width
 }
 
-export function nodeMainSize(node: PositionedNode, direction: Direction): number {
+export function nodeMainSize(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: Direction): number {
   return layoutFlow(direction).isHorizontal ? node.width : node.height
 }
 
-export function nodeCrossCenter(node: PositionedNode, direction: Direction): number {
+export function nodeCrossCenter(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: Direction): number {
   return nodeCrossStart(node, direction) + nodeCrossSize(node, direction) / 2
 }
 
-export function nodeMainCenter(node: PositionedNode, direction: Direction): number {
+export function nodeMainCenter(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: Direction): number {
   return nodeMainStart(node, direction) + nodeMainSize(node, direction) / 2
 }
 
@@ -201,8 +182,9 @@ export type LayoutDebugEnv = {
   // justified-bend exemption). The balancing label is never rendered — readback
   // keys off the Mermaid edge's own label, which stays undefined. Set this to
   // restore the pre-co-rank base geometry (so before/after stays bisectable);
-  // matches the other APL_NO_* pass switches. See the layout-engine
-  // label-injection sites and centerPeerBarycenters.
+  // matches the other APL_NO_* pass switches. See
+  // corankFanInBalancingLabels (basalt/graph/place/setup.ts) and the peer
+  // centring stage.
   APL_NO_CORANK_FANIN?: string
 }
 

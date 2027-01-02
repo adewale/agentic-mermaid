@@ -705,13 +705,36 @@ describe('async family-loaded browser renderer', () => {
     }
   })
 
+  test('a plain chain draws without the ELK chunk; a branch then requests it once', async () => {
+    const page = await browser.newPage()
+    const requests: string[] = []
+    page.on('request', request => requests.push(new URL(request.url()).pathname.replace(/^\/dist\//, '')))
+    try {
+      await page.goto(`${base}/blank.html`)
+      const render = (source: string) => page.evaluate(async ([entryUrl, source]) => {
+        const api = await import(entryUrl)
+        return api.renderMermaidSVGAsync(source, { security: 'strict' })
+      }, [`${base}/dist/browser-lazy/index.js`, source] as const)
+      // One node per rank: placed by linear rank placement, not the solver.
+      const chain = 'flowchart TD\n  A[Start] --> B[Middle] --> C[End]'
+      expect(await render(chain)).toBe(renderMermaidSVG(chain, { security: 'strict' }))
+      expect(requests.filter(path => path === lazyImplementationChunk())).toHaveLength(0)
+      const branch = 'flowchart TD\n  A[Start] --> B[Middle]\n  A --> C[Other]'
+      expect(await render(branch)).toBe(renderMermaidSVG(branch, { security: 'strict' }))
+      expect(requests.filter(path => path === lazyImplementationChunk())).toHaveLength(1)
+    } finally {
+      await page.close()
+    }
+  })
+
   test('ordinary diagrams fetch no YAML and a wrapped named-reference cycle loads every demanded provider once', async () => {
     const page = await browser.newPage()
     const requests: string[] = []
     page.on('request', request => requests.push(new URL(request.url()).pathname.replace(/^\/dist\//, '')))
     try {
       await page.goto(`${base}/blank.html`)
-      const forest = 'flowchart LR\n  A[Start] --> B[End]'
+      // A branch, so placement needs the ELK chunk (a plain chain does not).
+      const forest = 'flowchart LR\n  A[Start] --> B[End]\n  A --> C[Also]'
       const result = await page.evaluate(async ([entryUrl, source]) => {
         const api = await import(entryUrl)
         return api.renderMermaidSVGAsync(source, { security: 'strict' })
@@ -882,7 +905,7 @@ describe('async family-loaded browser renderer', () => {
       : mode === 'frame-endpoint' ? 'flowchart TD\nsubgraph Outer\n subgraph Inner\n  A["x#hearts;y"] --> B\n end\nend\nOutside --> Inner'
       // Keep the authored long ancestor-frame contact through provider replay.
       : mode === 'compound' ? `---\ntitle: Deferred providers\n---\nflowchart LR\nsubgraph Outer\n A["x#hearts;y"]\nend\nOuter ${'-'.repeat(2049)}> A`
-      : `flowchart TD\n${mode === 'cross-scope' ? 'Outside --> A\nsubgraph G[Group]\n' : ''}A["x#hearts;y"] ${mode === 'long-link' ? '-'.repeat(2050) + '>' : '-->'} B${mode === 'cross-scope' ? '\nend' : ''}`
+      : `flowchart TD\n${mode === 'cross-scope' ? 'Outside --> A\nsubgraph G[Group]\n' : ''}A["x#hearts;y"] ${mode === 'long-link' ? '-'.repeat(2050) + '>' : '-->'} B${mode === 'cross-scope' ? '\nend' : ''}${mode === 'basic' ? '\nA --> C' : ''}`
     const options = {
       graphLayout: {},
       security: 'strict' as const, mermaidConfig: { flowchart: { nodeSpacing: -1 } },
@@ -910,7 +933,8 @@ describe('async family-loaded browser renderer', () => {
     const page = await browser.newPage()
     const requests: string[] = []
     const implementation = lazyImplementationChunk()
-    const source = 'flowchart TD\n A[Source] --> B[Target]'
+    // A branch, so placement needs the ELK chunk (a plain chain does not).
+    const source = 'flowchart TD\n A[Source] --> B[Target]\n A --> C[Other]'
     const options = { graphLayout: {}, security: 'strict' as const }
     let attempts = 0
     page.on('request', request => requests.push(new URL(request.url()).pathname.replace(/^\/dist\//, '')))

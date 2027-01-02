@@ -50,7 +50,8 @@
       "types": "./dist/zenuml.d.ts",
       "import": "./dist/zenuml.js",
       "default": "./dist/zenuml.js"
-    }
+    },
+    "./zenuml/frame": "./dist/zenuml-frame.global.js"
   },
   "unpkg": "./dist/browser.global.js",
   "jsdelivr": "./dist/browser.global.js",
@@ -67,7 +68,19 @@
       "node": "./dist/layout-optimization.node.js",
       "default": "./dist/layout-optimization.js"
     },
-    "#optional-kernels": "./dist/optional-kernels.node.js"
+    "#mermaid-yaml": {
+      "node": "./dist/mermaid-yaml.node.js",
+      "default": "./dist/mermaid-yaml.js"
+    },
+    "#d3-sankey": {
+      "node": "./dist/d3-sankey.node.js",
+      "default": "./dist/d3-sankey.js"
+    },
+    "#entities": {
+      "node": "./dist/entities.node.js",
+      "default": "./dist/entities.js"
+    },
+    "#optional-kernels": "./dist/optional-kernels.node.cjs"
   },
   "bin": {
     "am": "dist/am.js",
@@ -158,13 +171,13 @@
     "THIRD_PARTY_NOTICES.md",
     "README.md",
     "!dist/**/*.map",
-    "!dist/metafile-esm.json"
+    "!dist/metafile-*.json"
   ],
   "scripts": {
     "test": "bun run scripts/ci/run-unit-tests.ts",
     "test:coverage": "bun run test -- --coverage",
     "typecheck": "bun run typecheck:core && bun run typecheck:repo",
-    "typecheck:core": "tsc --noEmit -p tsconfig.json",
+    "typecheck:core": "bun scripts/ci/typecheck-core.ts",
     "typecheck:repo": "bun eval/trident/prepare.ts && tsc --noEmit -p tsconfig.repo.json",
     "quality:check": "bun run scripts/ci/quality-gates.ts",
     "check:pre-push": "bun run scripts/ci/quality-gates.ts --pre-push",
@@ -190,6 +203,7 @@
     "build:browser": "tsup --config tsup.browser.config.ts",
     "build:browser:lazy": "bun run scripts/build/clean-browser-lazy.ts && bun run generate:browser-families && tsup --config tsup.browser-lazy.config.ts",
     "check:browser-lazy": "bun run scripts/build/browser-lazy-report.ts",
+    "check:browser-sync": "bun run scripts/build/browser-sync-report.ts",
     "generate:sdk": "bun run scripts/build/generate-sdk-declarations.ts",
     "generate:browser-families": "bun run scripts/build/generate-browser-family-catalog.ts",
     "check:browser-families": "bun run scripts/build/generate-browser-family-catalog.ts --check",
@@ -200,6 +214,7 @@
     "website:payload:check": "bun run scripts/site/website-payload-report.ts --check",
     "website:dev": "cd website && WRANGLER_SEND_METRICS=false ../node_modules/.bin/wrangler dev --local --host 127.0.0.1 --port 9095 --ip 127.0.0.1",
     "deploy": "gh workflow run deploy-cloudflare.yml --ref main",
+    "prepack": "bun scripts/ci/prepack-guard.ts",
     "prepublishOnly": "npm run build",
     "goldens:ascii": "bun run scripts/update-ascii-goldens.ts",
     "hero": "bun run scripts/site/hero.ts",
@@ -209,9 +224,10 @@
     "agent-doc-artifacts": "bun run scripts/generate-agent-doc-artifacts.ts",
     "style-spec-artifacts": "bun run scripts/generate-style-spec-artifacts.ts",
     "upstream-family-index": "bun run scripts/generate-upstream-family-index.ts",
+    "flowchart-unicode-text": "bun run scripts/generate-flowchart-unicode-text.ts",
     "lint": "bun run lint:biome",
     "lint:biome": "biome lint .",
-    "lint:package": "publint --strict && attw --pack . --profile esm-only --exclude-entrypoints ./browser",
+    "lint:package": "publint --strict && attw --pack . --profile esm-only --exclude-entrypoints ./browser ./zenuml/frame",
     "eval:agent-live": "bun run eval/agent-usage/live.ts",
     "eval:agent-subagent": "bun run eval/agent-usage/capture-subagent-prompt-eval.ts",
     "eval:edit-arms": "bun run eval/edit-arms/run.ts",
@@ -236,7 +252,6 @@
     "rubric:visual": "bun run eval/visual-rubric/run.ts",
     "contact:sheet": "bun run eval/visual-rubric/contact-sheet.ts",
     "gallery:custom-styles": "bun run scripts/docs/custom-style-cookbook.ts",
-    "gallery:linkrank-feedback-packing": "bun run scripts/pr-assets/linkrank-feedback-packing-evidence.ts",
     "gallery:mindmap-gitgraph": "bun run scripts/pr-assets/mindmap-gitgraph-content-gallery.ts",
     "gallery:mermaid-docs": "bun run scripts/pr-assets/mermaid-doc-showcase-gallery.ts",
     "gallery:style-switch": "bun run scripts/pr-assets/style-switch-contact-sheet.ts",
@@ -297,7 +312,7 @@
     "sharp": "0.35.5",
     "undici": "7.30.1",
     "vite": "8.3.7",
-    "ws": "8.23.0",
+    "ws": "8.23.4",
     "zod": "4.6.6"
   },
   "devDependencies": {
@@ -315,7 +330,7 @@
     "beautiful-mermaid": "1.1.3",
     "esbuild": "0.28.1",
     "fast-check": "^4.6.0",
-    "jsdom": "26.1.0",
+    "jsdom": "27.0.1",
     "mermaid": "12.2.0",
     "mermaid-ast": "0.8.2",
     "perfect-freehand": "1.2.3",
@@ -330,5 +345,8 @@
     "vitest": "4.1.11",
     "wrangler": "4.149.0",
     "elkjs": "0.11.1"
+  },
+  "patchedDependencies": {
+    "tsup@8.5.1": "patches/tsup@8.5.1.patch"
   }
 }

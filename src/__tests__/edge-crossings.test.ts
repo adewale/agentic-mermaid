@@ -4,11 +4,11 @@ import { checkQuality, measureQuality } from '../agent/quality.ts'
 import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
 import { toFinite } from '../agent/types.ts'
 import { assessLayout, countEdgeCrossings, measureRouteReadability, measureRubricMetrics } from '../layout-rubric.ts'
-import { crossingBudget, crossingProposals } from '../layout/route-crossings.ts'
 import { parseMermaid } from '../parser.ts'
 import { countIndexedPolylineCrossings, countPolylineCrossings, crossingPoint, distinctCrossingLocations, measurePairContact, measureRouteContacts, retainCrossingLocation, type CrossingPolyline } from '../shared/edge-crossings.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
+import { graphLayout } from './helpers/placed-routes.ts'
 import type { Point, PositionedEdge, PositionedGraph } from '../types.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 
@@ -21,40 +21,21 @@ function crossingMeasurements(edges: PositionedEdge[]): number[] {
   return [countEdgeCrossings(edges), measureQuality(positionedToRenderedLayout(positioned, 'flowchart')).edgeCrossings]
 }
 
+// A face plan is scored as Basalt's arrival trials score it: the shared count
+// over the proposed rows, with only pairs touching the moved routes counted.
 test('a face plan scores private coordinates and only pairs touching its members', () => {
   const moving = edge([[0, 0], [20, 0]])
   const original = moving.points
   const left = edge([[10, -10], [10, 10]])
   const right = [1000, 1010].map(x => edge([[x, -10], [x, 10]]))
   const distant = Array.from({ length: 20 }, (_, i) => edge([[300, i], [500, i]]))
-  const score = crossingProposals([moving, left, ...right, ...distant, edge([[420, -50], [420, 50]])], [moving])
+  const rows = [moving, left, ...right, ...distant, edge([[420, -50], [420, 50]])]
+  const score = (copies: ReadonlyMap<PositionedEdge, PositionedEdge>) =>
+    countPolylineCrossings(rows.map(row => ({ points: (copies.get(row) ?? row).points, visible: row.style !== 'invisible' })), new Set([0]))
   expect(score(new Map())).toBe(1)
   expect(score(new Map([[moving, edge([[990, 0], [1020, 0]])]]))).toBe(2)
   expect(score(new Map([[moving, edge([[800, 0], [820, 0]])]]))).toBe(0)
   expect(moving.points).toBe(original)
-})
-
-test('crossing budgets follow moved pairs, visible ink, rollback and roster replacement', () => {
-  const a = edge([[0, 0], [20, 0]]), b = edge([[10, -10], [10, 10]])
-  const saved = [a.points, b.points] as const
-  const other = Array.from({ length: 300 }, (_, i) => edge([[500 + i, -15], [500 + i, 15]]))
-  const rows = [a, b, ...other]
-  const measure = crossingBudget()
-  expect(measure(rows)).toBe(1)
-  expect(measure(rows)).toBe(1)
-  a.points = edge([[497, 0], [501.5, 0]]).points
-  b.points = edge([[499, -12], [499, 12]]).points
-  expect(measure(rows)).toBe(3)
-  a.style = 'invisible'
-  expect(measure(rows)).toBe(0)
-  a.style = 'solid'
-  a.points = saved[0]
-  b.points = saved[1]
-  expect(measure(rows)).toBe(1)
-  rows[0] = edge([[700.5, 0], [703.5, 0]])
-  expect(measure(rows)).toBe(3)
-  expect(measure(rows.toReversed())).toBe(3)
-  expect(measure([a, b])).toBe(1)
 })
 
 describe('shared visible proper-crossing metric', () => {
@@ -79,7 +60,7 @@ describe('shared visible proper-crossing metric', () => {
   })
 
   test('an exact zero-padding canvas contains its fractional-width node', () => {
-    const positioned = layoutGraphSync(parseMermaid('flowchart TD\nA[WWWWWWWWWWW]'), { padding: 0 })
+    const positioned = graphLayout('flowchart TD\nA[WWWWWWWWWWW]', { padding: 0 }).layout.positioned
     const layout = positionedToRenderedLayout(positioned, 'flowchart')
     const node = layout.nodes[0]!
     expect(layout.bounds.w).toBe(toFinite(positioned.width))

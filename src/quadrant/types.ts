@@ -75,6 +75,9 @@ export interface QuadrantChart {
   points: QuadrantPoint[]
   /** classDef styles by class name, in source order (later wins on redefine). */
   classDefs: QuadrantClassDefs
+  /** Set when a classDef no point uses holds a value that cannot be drawn: it
+   * is not in `classDefs`, so only the source can be written back. */
+  unusableClassDef?: true
 }
 
 // ============================================================================

@@ -2,70 +2,22 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { expect, test } from 'bun:test'
-import { borrowedPositioned, cachedPositioned, retainPositioned } from '../experimental/position-cache.ts'
-import { graphLayoutDecisionsOf, retainGraphLayoutDecision } from '../layout/backend.ts'
-import { isRetainedPixelText, preparePixelText } from '../shared/prepared-text.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const runChild = useTestChildren(20_000)
 const childOptions = {
   cwd: `${import.meta.dir}/../..`,
-  env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' },
+  env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' },
 }
 const program = (name: string): string => join(import.meta.dir, 'children', 'graph-layout-cache-integration', name)
-
-for (const family of ['flowchart', 'state'] as const) test(`ELK ${family} snapshot hits retain producer decisions, replay current roles and isolate public mutation`, async () => {
-  const child = await runChild(process.execPath, [program('elk-snapshot-hits-replay-roles.ts'), family], childOptions)
-  expect(child.stderr).toBe('')
-  expect(child.status).toBe(0)
-  expect(child.stdout.trim()).toBe('ELK cache integration passed')
-}, 30_000)
-
-test('snapshot cloning preserves prepared-text Map keys and values alongside result-bound evidence', () => {
-  const key = preparePixelText('prepared key', { fontSize: 12, fontWeight: 400 })
-  const block = preparePixelText('prepared value', { fontSize: 12, fontWeight: 400 })
-  // The key has no other reference: visiting values alone cannot restore it.
-  const value = { positioned: { width: 20, height: 20 }, references: new Map([[key, { block, sameBlock: block }]]) }
-  const family = {}
-  const cacheKey = 'graph-layout-integration-prepared-map'
-  retainGraphLayoutDecision(value, { requested: 'elk', fallback: 'none', selected: 'elk',
-    attempts: [{ backend: 'elk', outcome: 'selected' }], implementation: 'elk-layered@1' })
-  retainPositioned(family, cacheKey, value)
-  const borrowed = borrowedPositioned(family, cacheKey)!.result as typeof value
-  expect(graphLayoutDecisionsOf(borrowed)).toEqual(graphLayoutDecisionsOf(value))
-  const exposed = cachedPositioned(family, cacheKey)! as typeof value
-  expect(graphLayoutDecisionsOf(exposed)).toEqual(graphLayoutDecisionsOf(value))
-  const [copiedKey, copiedValue] = [...exposed.references][0]!
-  expect(copiedKey).not.toBe(key)
-  expect(copiedValue.sameBlock).toBe(copiedValue.block)
-  expect(isRetainedPixelText(copiedKey)).toBe(true)
-  expect(isRetainedPixelText(copiedValue.block)).toBe(true)
-  copiedValue.block.lines[0] = 'poisoned public prepared text'
-  exposed.references.clear()
-  exposed.positioned.width = NaN
-  const next = cachedPositioned(family, cacheKey)! as typeof value
-  expect(next.positioned.width).toBe(20)
-  expect([...next.references][0]![1].block.lines[0]).toBe('prepared value')
-  expect(graphLayoutDecisionsOf(next)).toEqual(graphLayoutDecisionsOf(value))
-})
-
-test('Class cached producer admission remains bound to the actually selected paint backend', async () => {
-  const child = await runChild(
-    process.execPath,
-    [program('class-admission-bound-to-paint-backend.ts')],
-    childOptions,
-  )
-  expect(child.stderr).toBe('')
-  expect(child.status).toBe(0)
-  expect(child.stdout.trim()).toBe('Class backend-bound admission cache passed')
-}, 30_000)
-
 
 test('ELK reuse preserves comment edits and rechecks current style maps and host metrics', () => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-15.mmd', import.meta.url), 'utf8')
   const options = { graphLayout: {}, nodeSpacing: 73 }
-  const render = (value: string) => withPerformanceExperiments(['text-spans', 'position-cache'], () => renderMermaidSVGWithReceipt(value, options))
+  // The certificate is read, so the render asks for it (plan decision 45).
+  const render = (value: string) => withPerformanceExperiments(['text-spans', 'output-cache'], () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(value, options)))
   const first = render(source), edited = render(source + '\n%% reviewed')
   expect(edited.svg).toBe(first.svg)
   expect(edited.receipt.layoutDecisions).toEqual(first.receipt.layoutDecisions)
@@ -73,7 +25,7 @@ test('ELK reuse preserves comment edits and rechecks current style maps and host
   expect(edited.receipt.requestDigest).not.toBe(first.receipt.requestDigest)
   for (const style of ['style n0 stroke-width:4px', 'linkStyle default stroke-width:4px', 'style n0 font-family:monospace', 'style n0 font-family:Inter']) {
     const changed = source + '\n' + style
-    const cold = withPerformanceExperiments([], () => renderMermaidSVGWithReceipt(changed, options))
+    const cold = withPerformanceExperiments([], () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(changed, options)))
     expect(render(changed)).toEqual(cold)
     expect(render(changed + '\n%% reviewed').svg).toBe(cold.svg)
     expect(cold.svg).not.toBe(first.svg)

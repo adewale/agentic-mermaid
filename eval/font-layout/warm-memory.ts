@@ -69,7 +69,7 @@ if (process.argv.includes('--child')) {
         const root = variant.id === 'baseline' ? baseline : head, begin = performance.now()
         const result = spawnSync(process.execPath, [import.meta.path, '--child'], { cwd: root, encoding: 'utf8', timeout: 60_000, maxBuffer: 8 * 1024 * 1024,
           input: JSON.stringify({ root, mode, item, backend, features: variant.features }),
-          env: { ...process.env, AGENTIC_MERMAID_ELK_CACHE: '1', AGENTIC_MERMAID_EXPERIMENTS: 'text-spans,position-cache', AGENTIC_MERMAID_LAYOUT_FEATURES: variant.features.filter(f => f !== 'fonts').join(',') },
+          env: { ...process.env, AGENTIC_MERMAID_ELK_CACHE: '1', AGENTIC_MERMAID_EXPERIMENTS: 'text-spans,output-cache', AGENTIC_MERMAID_LAYOUT_FEATURES: variant.features.filter(f => f !== 'fonts').join(',') },
         })
         let observation: unknown
         try { observation = JSON.parse(result.stdout.trim().split('\n').at(-1)!) } catch { observation = { failure: String(result.error ?? result.stderr ?? result.stdout) } }

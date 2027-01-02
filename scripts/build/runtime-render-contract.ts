@@ -229,7 +229,7 @@ function runtimeLayoutBackendSource(source: string, path: string, lazyLayoutOpti
   const order = runtimeDeclarations(resolve(dirname(path), '../shared/deterministic-order.ts'), ['compareCodePointStrings'])
   const plainData = runtimeDeclarations(resolve(dirname(path), '../shared/plain-data.ts'), ['isPlainRecord', 'deepFreeze'])
   const utf8 = runtimeDeclarations(resolve(dirname(path), '../shared/utf8.ts'), ['boundedUtf8ByteLength'])
-  const ink = runtimeDeclarations(resolve(dirname(path), '../shared/ink-index.ts'), ['InkTree', 'chargeInkSort', 'buildInkTree', 'createInkIndex'])
+  const ink = runtimeDeclarations(resolve(dirname(path), '../shared/ink-index.ts'), ['InkTree', 'chargeComparisons', 'buildInkTree', 'createInkIndex'])
   const optimization = lazyLayoutOptimization ? withoutRuntimeImport(readFileSync(resolve(dirname(path), 'optimization-context.lazy.ts'), 'utf8'), path, './certification-error.ts', ['DeferredDependencyError']) : ''
   return `${errors}\n${identities}\n${gaps}\n${seeds}\n${order}\n${plainData}\n${utf8}\n${ink}\n${optimization}\n${ts.createPrinter().printFile(ts.factory.updateSourceFile(file, statements))}`
 }
@@ -249,29 +249,6 @@ function runtimeMarkerBoundsSource(source: string, path: string): string {
   const shaft = labels.statements.find(statement => ts.isVariableStatement(statement) && statement.declarationList.declarations.length === 1 && ts.isIdentifier(statement.declarationList.declarations[0]!.name) && statement.declarationList.declarations[0]!.name.text === 'VISIBLE_SHAFT')
   if (!shaft || !ts.isVariableStatement(shaft) || !shaft.declarationList.declarations[0]!.initializer || !ts.isNumericLiteral(shaft.declarationList.declarations[0]!.initializer!)) throw new Error('Unsupported canonical visible-shaft constant')
   return `${source}\n${ts.createPrinter().printNode(ts.EmitHint.Unspecified, shaft, labels)}\n${ts.createPrinter().printNode(ts.EmitHint.Unspecified, declarations[0]!, leaf)}`
-}
-
-/** Pipeline prose is for Node-side inspection and generated documentation.
- * Keep the executable pass contracts intact in the browser renderer. */
-function runtimeLayoutSource(source: string, path: string): string {
-  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-  const transformed = ts.transform(file, [context => root => {
-    const visit: ts.Visitor = node => {
-      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'LAYOUT_PIPELINE'
-        && node.initializer && ts.isArrayLiteralExpression(node.initializer)) {
-        const passes = node.initializer.elements.map(pass => ts.isObjectLiteralExpression(pass)
-          ? ts.factory.updateObjectLiteralExpression(pass, pass.properties.filter(property =>
-            !(property.name && ts.isIdentifier(property.name) && property.name.text === 'doc')))
-          : pass)
-        return ts.factory.updateVariableDeclaration(node, node.name, node.exclamationToken, node.type,
-          ts.factory.updateArrayLiteralExpression(node.initializer, passes))
-      }
-      return ts.visitEachChild(node, visit, context)
-    }
-    return ts.visitNode(root, visit) as ts.SourceFile
-  }])
-  try { return ts.createPrinter().printFile(transformed.transformed[0]!) }
-  finally { transformed.dispose() }
 }
 
 /** Render-only entries do not publish backend conformance observations. Keep
@@ -421,7 +398,7 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
           build.onResolve({ filter: /[\\/](?:mermaid-entity-display|html-entity-table)\.ts$/ }, args =>
             [displayPath, tablePath].includes(resolve(args.resolveDir, args.path)) ? { path: entityPath } : undefined)
           build.onLoad({ filter: /[\\/]src[\\/]shared[\\/]mermaid-entities\.ts$/ }, ({ path }) => path !== entityPath ? undefined : ({
-            contents: `${readFileSync(path, 'utf8')}\n${readFileSync(resolve(dirname(path), 'html-entity-table.lazy.ts'), 'utf8')}\n${withoutRuntimeImport(withoutRuntimeImport(readFileSync(displayPath, 'utf8'), path, './mermaid-entities.ts', ['ENTITY_MARKER_RE', 'TERMINAL_CONTROL_RE', 'toEntityMarkers', 'XML_NAMED_ENTITIES']), path, './html-entity-table.ts', ['decodeHtmlEntityReference'])}`,
+            contents: `${readFileSync(path, 'utf8')}\n${readFileSync(resolve(dirname(path), 'html-entity-table.lazy.ts'), 'utf8')}\n${withoutRuntimeImport(withoutRuntimeImport(readFileSync(displayPath, 'utf8'), path, './mermaid-entities.ts', ['ENTITY_MARKER_RE', 'TERMINAL_CONTROL_RE', 'toEntityMarkers']), path, './html-entity-table.ts', ['decodeHtmlEntityReference'])}`,
             loader: 'ts', resolveDir: dirname(path),
           }))
         }
@@ -454,9 +431,10 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
         build.onResolve({ filter: /[\\/]deterministic-order\.ts$/ }, args => resolve(args.resolveDir, args.path) === orderPath ? { path: backendPath } : undefined)
         for (const name of ['plain-data', 'utf8']) {
           const leafPath = resolve(dirname(backendPath), '../shared/' + name + '.ts')
-          // Async option admission needs this predicate before any layout code.
-          // Keep its leaf separate instead of promoting the backend to startup.
-          build.onResolve({ filter: new RegExp('[\\\\/]' + name + '\\.ts$') }, args => !/[\\/]shared[\\/]declarative-style\.ts$/.test(args.importer ?? '') && resolve(args.resolveDir, args.path) === leafPath ? { path: backendPath } : undefined)
+          // Async option admission (the JSON/config walk) needs these before
+          // any layout code. Keep their leaves separate for it instead of
+          // promoting the backend to startup.
+          build.onResolve({ filter: new RegExp('[\\\\/]' + name + '\\.ts$') }, args => !/[\\/]shared[\\/]json-config-walk\.ts$/.test(args.importer ?? '') && resolve(args.resolveDir, args.path) === leafPath ? { path: backendPath } : undefined)
         }
         build.onResolve({ filter: /[\\/]link-rank-gap\.ts$/ }, args => resolve(args.resolveDir, args.path) === gapPath ? { path: backendPath } : undefined)
         build.onResolve({ filter: /[\\/]generated-identity\.ts$/ }, args => resolve(args.resolveDir, args.path) === identityPath ? { path: backendPath } : undefined)
@@ -464,12 +442,6 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
         build.onResolve({ filter: /[\\/]seed\.ts$/ }, args => resolve(args.resolveDir, args.path) === seedPath ? { path: backendPath } : undefined)
         build.onLoad({ filter: /[\\/]src[\\/]layout[\\/]backend\.ts$/ }, ({ path }) => path !== backendPath ? undefined : ({
           contents: runtimeLayoutBackendSource(readFileSync(path, 'utf8'), path, lazyLayoutOptimization), loader: 'ts', resolveDir: dirname(path),
-        }))
-        const preparedTextPath = fileURLToPath(new URL('../../src/shared/prepared-text.ts', import.meta.url))
-        const rowsPath = resolve(dirname(preparedTextPath), 'text-rows.ts')
-        build.onResolve({ filter: /[\\/]text-rows\.ts$/ }, args => resolve(args.resolveDir, args.path) === rowsPath ? { path: preparedTextPath } : undefined)
-        build.onLoad({ filter: /[\\/]src[\\/]shared[\\/]prepared-text\.ts$/ }, ({ path }) => path !== preparedTextPath ? undefined : ({
-          contents: `${readFileSync(path, 'utf8')}\n${runtimeDeclarations(rowsPath, ['layoutTextRows', 'layoutTextColumns'], './prepared-text.ts')}`, loader: 'ts', resolveDir: dirname(path),
         }))
         const themePath = fileURLToPath(new URL('../../src/theme.ts', import.meta.url))
         const accessibilityPath = resolve(dirname(themePath), 'shared/svg-a11y.ts')
@@ -481,7 +453,7 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
         const numbersPath = resolve(dirname(multilinePath), 'shared/svg-number.ts')
         build.onResolve({ filter: /[\\/]svg-number\.ts$/ }, args => resolve(args.resolveDir, args.path) === numbersPath ? { path: multilinePath } : undefined)
         build.onLoad({ filter: /[\\/]src[\\/]multiline-utils\.ts$/ }, ({ path }) => path !== multilinePath ? undefined : ({
-          contents: `${withoutRuntimeImport(readFileSync(path, 'utf8'), path, './shared/svg-number.ts', ['formatSvgNumber'])}\n${runtimeDeclarations(numbersPath, ['SVG_NUMBER', 'SVG_LONG_DECIMAL', 'SCALAR_SVG_NUMBER', 'SVG_NUMERIC_ATTRIBUTES', 'numberSpellings', 'attributeSpellings', 'formatSvgNumber', 'formatSvgNumericAttribute'])}`, loader: 'ts', resolveDir: dirname(path),
+          contents: `${withoutRuntimeImport(readFileSync(path, 'utf8'), path, './shared/svg-number.ts', ['formatSvgNumber'])}\n${runtimeDeclarations(numbersPath, ['SVG_NUMBER', 'SVG_LONG_DECIMAL', 'SCALAR_SVG_NUMBER', 'SVG_NUMERIC_ATTRIBUTES', 'formatSvgNumber', 'formatSvgNumericAttribute'])}`, loader: 'ts', resolveDir: dirname(path),
         }))
         const renderContractPath = fileURLToPath(new URL('../../src/render-contract.ts', import.meta.url))
         const diagnosticsPath = resolve(dirname(renderContractPath), 'shared/family-config-diagnostics.ts')
@@ -495,11 +467,6 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
           }))
         }
       }
-      build.onLoad({ filter: /[\\/]src[\\/]layout-engine\.ts$/ }, ({ path }) => ({
-        contents: runtimeLayoutSource(readFileSync(path, 'utf8'), path),
-        loader: 'ts',
-        resolveDir: dirname(path),
-      }))
       build.onLoad({ filter: /[\\/]src[\\/](?:render-contract|scene[\\/](?:style-spec|role-style-contract))\.ts$/ }, ({ path }) => !path.endsWith('render-contract.ts') && schemaDocumentation ? undefined : ({
         contents: runtimeSource(coalesceRuntimePrimitives && path.endsWith('render-contract.ts')
           ? runtimeFamilyDiagnosticsSource(readFileSync(path, 'utf8'), path) : readFileSync(path, 'utf8'), path, schemaDocumentation, terminalAdapter,

@@ -1,11 +1,12 @@
+import { LABEL_PILL_PADDING } from './edge-label-constants.ts'
+export { LABEL_PILL_PADDING } from './edge-label-constants.ts'
 import type { Point, PositionedEdge } from '../types.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from './display-text.ts'
 import { ARROW_HEAD } from '../styles.ts'
+import { graphEdgeStrokeWidth, markersFixed } from './edge-ink.ts'
 import { rectangleFromSize, type Rectangle } from './rectangle.ts'
 
-/** Padding between retained text bounds and the painted graph-label pill. */
-export const LABEL_PILL_PADDING = 8
 export const LABEL_HALO_RADIUS = 4
 
 /** Opaque paint outside the pill, shared by placement and drawing. */
@@ -69,7 +70,7 @@ export function captionCentredOnRun(point: Point, block: { width: number; height
  * the head with the carrier stroke; an authored stroke width selects the
  * fixed user-space head. */
 export function edgeMarkerLength(edge: Pick<PositionedEdge, 'style' | 'inlineStyle'>, lineWidth: number): number {
-  return edge.inlineStyle?.['stroke-width'] ? ARROW_HEAD.width : ARROW_HEAD.width * lineWidth * (edge.style === 'thick' ? 2 : 1)
+  return markersFixed(edge) ? ARROW_HEAD.width : ARROW_HEAD.width * Number(graphEdgeStrokeWidth(edge, { lineWidth }))
 }
 
 /** Line left visible between painted pieces that meet along an edge: a
@@ -104,7 +105,7 @@ export function labelHaloMeetsShaft(halo: Rectangle, shaft: Rectangle): boolean 
   return dx * dx + dy * dy < r * r
 }
 
-export function labelRectangle(edge: PositionedEdge, style: Parameters<typeof graphEdgeTextBlock>[1]): Rectangle | null {
+export function labelRectangle(edge: Pick<PositionedEdge, 'label' | 'labelContent' | 'labelBlock' | 'labelPosition'>, style: Parameters<typeof graphEdgeTextBlock>[1]): Rectangle | null {
   if (!edge.label || !edge.labelPosition) return null
   const block = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), style)
   return pillRectangle(edge.labelPosition.x, edge.labelPosition.y, block)

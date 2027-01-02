@@ -72,9 +72,9 @@ describe('MCP — render_png tool', () => {
       jsonrpc: '2.0', id: 4, method: 'tools/call',
       params: { name: 'render_png', arguments: { source, ...args } },
     }))!.result as { content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>; isError: boolean }
-    const base64 = JSON.parse((await call({ output: 'base64', receipt: 'full' })).content[0]!.text!) as { png_base64: string; receipt: Record<string, any> }
-    const image = await call({})
-    expect(await call({ output: 'image', receipt: 'summary' })).toEqual(image)
+    const base64 = JSON.parse((await call({ output: 'base64', receipt: 'full', certify: true })).content[0]!.text!) as { png_base64: string; receipt: Record<string, any> }
+    const image = await call({ certify: true })
+    expect(await call({ output: 'image', receipt: 'summary', certify: true })).toEqual(image)
     expect(image.isError).toBe(false)
     expect(image.content.map(block => [block.type, block.mimeType])).toEqual([['text', undefined], ['image', 'image/png']])
     const bytes = Buffer.from(image.content[1]!.data!, 'base64')

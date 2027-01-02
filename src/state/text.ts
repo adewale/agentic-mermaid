@@ -18,7 +18,7 @@
 import { normalizeBrTags, writeLineBreaks } from '../multiline-utils.ts'
 import { encodeMermaidAuthoredEntities, encodeMermaidEntities, mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities, type EntityRefusal } from '../shared/mermaid-entity-display.ts'
-import { prepareDisplayText, replaceDisplayTextTokens, type LabelContent } from '../shared/display-text.ts'
+import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, type LabelContent } from '../shared/display-text.ts'
 
 const STATE_ENTITY_REFUSAL: EntityRefusal = { subject: 'State text entity', example: 'A : I #9829; states' }
 const ENTITY_CODE = /#\w+;/g
@@ -45,7 +45,7 @@ function read(normalized: string, authored: string): { text: string; content?: L
   const text = decodeMermaidEntities(normalized, STATE_ENTITY_REFUSAL)
   if (!/#\w+;/.test(authored)) return { text }
   const prepared = replaceDisplayTextTokens(prepareDisplayText(normalized), ENTITY_CODE, decodeStateEntity)
-  return { text, content: Object.freeze({ value: text, prepared, authored }) }
+  return { text, content: Object.freeze({ value: text, prepared: freezeDisplayPlan(prepared), authored }) }
 }
 
 /**

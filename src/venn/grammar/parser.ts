@@ -99,10 +99,17 @@ export function parseVenn(src: string, db: VennDb, origins?: { starts: readonly 
       let value: string
       if (peek() === T.STRING) value = take()
       else {
-        const parts: string[] = []
-        while (peek() === T.IDENTIFIER || (type >= T.NUMERIC && type <= T.RGBACOLOR)) parts.push(take())
-        if (parts.length === 0) fail(VALUE)
-        value = parts.join(' ')
+        // The value is the source text its tokens span, as written. Mermaid
+        // joins the tokens with spaces, so `3px` (a number touching a name)
+        // would read as `3 px` (docs/project/divergences.md).
+        const start = lexer.start
+        let end = -1
+        while (peek() === T.IDENTIFIER || (type >= T.NUMERIC && type <= T.RGBACOLOR)) {
+          take()
+          end = lexer.end
+        }
+        if (end === -1) fail(VALUE)
+        value = src.slice(start, end)
       }
       styles.push([key, value])
       if (peek() !== T.COMMA) break

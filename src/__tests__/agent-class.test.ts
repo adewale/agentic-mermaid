@@ -6,7 +6,7 @@ import { classUnsupportedSyntaxWarnings } from '../agent/class-body.ts'
 import { applyOps, asClass, mutate, mutateChecked, mutatePreservingSource, parseRegisteredMermaid as parseMermaid, renderMermaidSVG, renderMermaidASCII, serializeMermaid, verifyMermaid, synthesizeFromGraph } from '../agent/index.ts'
 import { renderMermaidSVG as renderSourceSVG, renderMermaidASCII as renderSourceASCII } from '../index.ts'
 import type { ClassMutationOp } from '../agent/types.ts'
-import { parseClassDiagram } from '../class/parser.ts'
+import { parseClassDiagram, parseClassDrawing } from '../class/parser.ts'
 import { normalizeMermaidSource, withFrontmatterTitle } from '../mermaid-source.ts'
 import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
@@ -27,14 +27,14 @@ const parse = (s: string) => {
 describe('class — explicit source-preserving member edits', () => {
   const familyModel = (source: string) => {
     const normalized = normalizeMermaidSource(source, {}, 'render')
-    return withFrontmatterTitle(withAccessibilityFields(parseClassDiagram(normalized.familyLines, normalized.authoredFamilyLines ?? normalized.familyLines), normalized.accessibility), normalized.frontmatter)
+    return withFrontmatterTitle(withAccessibilityFields(parseClassDrawing(normalized), normalized.accessibility), normalized.frontmatter)
   }
 
   test.each([
     ['classDiagram\nnamespace `~`{class `P`}', 'P'],
     ['classDiagram\nnamespace `~` {class P; class Q}\nP --> Q : Keep relation\nclick P href "https://example.com" "Keep tooltip"', 'P'],
     ['classDiagram\nnamespace `~T~A::B` {\n\tclass `IPC::Sender`\n}', 'IPC::Sender'],
-    ['classDia&#103;ram\nnamespace `~` {\nclass P["Keep &amp;amp; label"]\n}', 'P'],
+    ['classDiagram\nnamespace `~` {\nclass P["Keep &amp;amp; label"]\n}', 'P'],
     ['classDiagram\nnamespace `~` {\nclass P\n}\nclick P href "https://example.com" "Keep &quot;tooltip&quot;"', 'P'],
     ['---\r\ntitle: Delivery\r\n---\r\n%% keep wrapper\r\nclassDiagram\r\naccTitle: Classes\r\ndirection LR\r\nnamespace `~`["Keep group"] {\r\nclass P["Keep label"] {\r\n+String name\r\n}\r\n}\r\nclass Q\r\nP --> Q : Keep relation\r\nnote for P "Keep note"\r\nclass P:::hot\r\nclassDef hot fill:#f96\r\nstyle P stroke:#333\r\nclick P href "https://example.com" "Keep tooltip"\r\n', 'P'],
   ] as const)('preserves original bytes and every unrelated parsed field in %s', (source, id) => {
@@ -78,7 +78,7 @@ describe('class — explicit source-preserving member edits', () => {
       { kind: 'add_member', class: 'missing', text: '+read()' },
       { kind: 'add_member', class: 'interface0', text: '+read()' },
       { kind: 'remove_member', class: 'interface0', index: 0 },
-      ...['<<interface>>', '+read()\nclass Injected', 'x}\nclass Injected {', 'x} class Injected {', 'x&#125; class Injected {', '%%{init: {}}%%', '%&percnt;{init: {"theme":"dark"}}%%', 'accTitle: Changed', ''].map(text => ({ kind: 'add_member', class: 'P', text })),
+      ...['<<interface>>', '+read()\nclass Injected', 'x}\nclass Injected {', 'x} class Injected {', 'x&#125; class Injected {', '%%{init: {}}%%', '%&percnt;{init: {"theme":"dark"}}%%', ''].map(text => ({ kind: 'add_member', class: 'P', text })),
     ]) expect(mutatePreservingSource(original, op).ok).toBe(false)
     expect(JSON.stringify(original)).toBe(unchanged)
     const ordinary = parse('classDiagram\nclass A')
@@ -683,6 +683,15 @@ note for A "A \"quote\" and \\ path"`)
 })
 
 describe('class — mutate', () => {
+  // A relation label holds the text it shows, as a note does: the writer's
+  // spelling of it loses nothing, so typed edits apply, and verify reports
+  // only that Mermaid rejects the source.
+  test('a named reference in a relation label is reported, not read as lost, and typed edits apply', () => {
+    const source = 'classDiagram\n  A --> B : uses &lt;T&gt;'
+    expect(verifyMermaid(source).warnings.map(warning => warning.code)).toEqual(['UNSUPPORTED_SYNTAX'])
+    expect(applyOps({ source, ops: [{ kind: 'add_class', id: 'C' }] })).toMatchObject({ ok: true, source: expect.stringContaining('A --> B : uses <T>') })
+  })
+
   test.each(['\n', '\r', '\r\n', '&#10;', '&#13;', '&#13;&#10;'])('refuses multiline members through either authoring op without changing the diagram: %j', lineBreak => {
     const original = asClass(parse('classDiagram\nclass A'))!
     const text = `+foo()${lineBreak}+bar()`
@@ -714,7 +723,7 @@ describe('class — mutate', () => {
       text,
       message: 'Class members must contain text, not blank lines, comments or init directives',
     })),
-    ...['accTitle: lost', ' \tACCTITLE lost', 'accDescr: lost', 'accDescr { lost }', 'accDescr {}', 'accDescr { lost } +kept()', '&#97;ccDescr&#123;lost&#125;', 'accDescr {'].map(text => ({
+    ...['accTitle: { lost }', 'accDescr { lost }', 'accDescr {}', 'accDescr { lost } +kept()', '&#97;ccDescr&#123;lost&#125;', 'accDescr {'].map(text => ({
       text,
       message: 'Class members cannot be accessibility directives',
     })),
@@ -742,7 +751,7 @@ describe('class — mutate', () => {
     }
   })
 
-  test.each([String.raw`+foo()\n +bar()`, '+foo();+bar()', '+value: 50%%', '+literal(%%{ }%%)', String.raw`\%% literal`, '+accTitle: String', '+accDescr { kept }', 'accTitle() lost', 'accTitle:'])('keeps single-line member text through either authoring op and reload: %j', text => {
+  test.each([String.raw`+foo()\n +bar()`, '+foo();+bar()', '+value: 50%%', '+literal(%%{ }%%)', String.raw`\%% literal`, '+accTitle: String', '+accDescr { kept }', 'accTitle() lost', 'accTitle kept', 'accTitle: String', 'accTitle:'])('keeps single-line member text through either authoring op and reload: %j', text => {
     const original = asClass(parse('classDiagram\nclass A'))!
     for (const op of [
       { kind: 'add_member', class: 'A', text },

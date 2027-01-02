@@ -2,7 +2,8 @@ export { ResolvedSceneError, type ResolvedSceneFeature } from '../scene/resolved
 export { renderResolvedScene, renderResolvedSceneWithReceipt, type RenderedResolvedScene } from '../resolved-scene.ts'
 export { RESOLVED_SCENE_VERSION, type ResolvedScene } from '../scene/resolved-types.ts'
 export { PaintLayoutCertificationError, type PaintLayoutCertification } from '../scene/paint-certification.ts'
-import { renderedPaintCertification, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
+import { hasRetainedPaintCertification, retainedPaintCertification, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
+import { withLazyReceiptCertification } from '../shared/receipt-certification.ts'
 // ============================================================================
 // agentic-mermaid — runtime-neutral agent surface (v4).
 // Everything here is pure JS/TS (elkjs bundled build included) and safe to
@@ -13,6 +14,10 @@ import { renderedPaintCertification, retainRenderedPaintCertification } from '..
 // nothing (ELK is deterministic on its own). See AGENT_NATIVE.md § (1).
 // ============================================================================
 
+// Basalt renders the ten graph-kit families (Basalt plan decision 41). The CLI
+// and the MCP servers draw through this module too.
+import '../basalt/graph-kit.ts'
+import '../scene/backend-conformance-kit.ts'
 export type { LabelContent, PreparedDisplayText, DisplayRun } from '../shared/display-text.ts'
 export type { AsciiRenderOptions, AsciiWidthErrorReason, RenderedAscii } from '../ascii/index.ts'
 export { AsciiWidthError } from '../ascii/index.ts'
@@ -69,7 +74,6 @@ export {
   FAMILY_CONFORMANCE_MAX_EXAMPLE_BYTES,
   FAMILY_CONFORMANCE_VERSION,
   FAMILY_DESCRIPTOR_CONTRACT_VERSION,
-  getFamily,
   getFamilyConformanceReport,
   isBuiltinFamilyId,
   isExternalFamilyId,
@@ -77,6 +81,7 @@ export {
   knownFamilies,
   UNREGISTERED_FAMILY_CAPABILITY_STATES,
 } from './families.ts'
+export { getFamily } from './public-family.ts'
 export { projectPositionedView } from './family-layouts.ts'
 export { FamilyConformanceError, registerFamily } from './family-registration.ts'
 export { edgeIdOf, mutate, mutateChecked, mutatePreservingSource } from './mutate.ts'
@@ -233,7 +238,7 @@ export type {
   XyChartValidDiagram,
 } from './types.ts'
 export { asC4, asArchitecture, asClass, asEr, asFlowchart, asGantt, asGitGraph, asJourney, asMindmap, asPie, asQuadrant, asRadar, asSankey, asSequence, asState, asTimeline, asXyChart, DEFAULT_LABEL_CHAR_CAP, err, ok, toFinite, WARNING_SEVERITY, WARNING_TIER } from './types.ts'
-export { verifyMermaid } from './verify.ts'
+export { libraryVerifyMermaid as verifyMermaid } from './verify.ts'
 
 import { renderMermaidSVG as _svg, renderMermaidSVGWithReceipt as _svgWithReceipt } from '../index.ts'
 
@@ -428,14 +433,15 @@ export type {
 export { resolveTerminalOutputPolicy, TERMINAL_BOUNDED_PADDING_X, TERMINAL_DEFAULT_BOX_BORDER_PADDING, TERMINAL_DEFAULT_PADDING_X, TERMINAL_DEFAULT_PADDING_Y, TERMINAL_OUTPUT_POLICY_VERSION, TerminalOutputPolicyError } from '../terminal-contract.ts'
 
 import { renderMermaidASCII as _ascii, renderMermaidASCIIWithReceipt as _asciiWithReceipt } from '../ascii/index.ts'
-import { familyDetectionDiagnosticFromPreservedBody, MermaidFamilyDetectionError } from '../family-detection.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
-import { receiptOf as _receiptOf, resolveRenderRequestForExecution as _resolveRenderRequest } from '../render-contract.ts'
+import { receiptOf as _receiptOf, resolvedRenderExecutionPlanOf, resolveRenderRequestForExecution as _resolveRenderRequest } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
 import { collectActionRecords as collectRenderedActionRecords } from './analyze.ts'
-import { layoutResolvedFamilyToRendered } from './family-layouts.ts'
+import { isBuiltinFamilyId } from './family-registry.ts'
+import { finishedFamilyLayout, FamilyLayoutError } from './family-layouts.ts'
 import { parseRegisteredMermaid as _parse } from './parse.ts'
 import { prepareRenderInput } from './render-input.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import type { ParsedDiagram, RenderedLayout, ValidDiagram } from './types.ts'
 import { buildRenderedRegions } from './rendered-regions.ts'
 
@@ -467,32 +473,71 @@ export interface RenderedLayoutArtifact {
 
 /** Canonical layout transport for Code Mode and other receipt-aware adapters. */
 export function layoutMermaidWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOptions = {}): RenderedLayoutArtifact {
+  return withRequestLocalCaches(() => layoutWithReceipt(input, opts))
+}
+
+function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOptions): RenderedLayoutArtifact {
   const { debug, regions, actions, ...renderOptions } = opts
   const layoutOptions = { debug, regions, actions }
   const preparedInput = prepareRenderInput(input)
   const source = preparedInput.source
   const request = _resolveRenderRequest(source, renderOptions, 'layout', layoutOptions, preparedInput.resolutionOptions)
   emitResolvedConfigDiagnostics(request)
-  let diagram: ParsedDiagram
-  if (typeof input === 'string') {
-    const parsed = _parse(source)
-    if (!parsed.ok) throw new Error(parsed.error.map(error => error.message).join('; '))
-    diagram = parsed.value
-  } else {
-    diagram = input
+  // Flowchart and State draw their admitted canonical source, so regions and
+  // actions come from that source's own parse, never the caller's object.
+  const kind = preparedInput.resolutionOptions.expectedFamilyId
+  const enriched = debug || regions || actions
+  // The layout reads nothing from the typed parse but the family the request
+  // already resolved (owner decision 104), so the request is laid out first
+  // and fails as the SVG call does (decision 106(5)). Then regions, actions
+  // and debug read the parsed diagram, and an extension family's own parser
+  // admits its source.
+  const planned = resolvedRenderExecutionPlanOf(request).family.id
+  const family = kind ?? planned as ParsedDiagram['kind']
+  let finished: ReturnType<typeof finishedFamilyLayout>
+  try {
+    finished = finishedFamilyLayout({ kind: family }, request, { debug })
+  } catch (error) {
+    // The family hook's wrapper is verify's; the SVG call throws the hook's own error.
+    throw error instanceof FamilyLayoutError ? error.cause : error
   }
-  const familyLayout = layoutResolvedFamilyToRendered(diagram, request, { debug })
-  if (!familyLayout) throw new Error(`No public layout projection registered for Mermaid family "${diagram.kind}"`)
+  const parses = typeof input === 'string' ? enriched || !isBuiltinFamilyId(planned) : enriched && (kind === 'flowchart' || kind === 'state')
+  const diagram = parses ? parsedSource(source, family) : enriched && typeof input !== 'string' ? input : undefined
+  if (!finished) throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
+  const familyLayout = finished.layout
+  // The layout's evidence, as the request that laid it out recorded it: the
+  // same as this request's own when it laid the layout out.
+  const requestReceipt = _receiptOf(request)
+  const evidence = Object.freeze({
+    ...requestReceipt,
+    ...(finished.layoutOptimization ? { layoutOptimization: finished.layoutOptimization } : {}),
+    ...(finished.layoutDecisions.length ? { layoutDecisions: finished.layoutDecisions } : {}),
+  })
+  // An uncertified drawn layout is recorded as a graphical receipt records it
+  // (owner decision 63), asked or not.
+  const uncertified = finished.uncertifiedLayout
+  const receipt: import('../render-contract.ts').RenderRequestReceipt = uncertified ? Object.freeze({ ...evidence, uncertifiedLayout: uncertified }) : evidence
   return {
-    layout: enrichRenderedLayout(diagram, familyLayout, layoutOptions),
-    receipt: { ..._receiptOf(request), ...(renderedPaintCertification(familyLayout) ? { layoutCertification: renderedPaintCertification(familyLayout) } : {}) },
+    layout: diagram ? enrichRenderedLayout(diagram, familyLayout, layoutOptions) : familyLayout,
+    // The certificate is read when the receipt's field is (plan decision 45),
+    // from what Basalt retained, never from the returned layout's writable
+    // `paintCertification` (review R28-2).
+    receipt: hasRetainedPaintCertification(familyLayout)
+      ? withLazyReceiptCertification(receipt, () => retainedPaintCertification(familyLayout))
+      : receipt,
   }
 }
 
+/** The typed parse of a layout's source, which the request resolved as
+ * `family`: a source it rejects throws its syntax errors. */
+function parsedSource(source: string, family: ParsedDiagram['kind']): ParsedDiagram {
+  const parsed = _parse(source)
+  if (!parsed.ok) throw new Error(parsed.error.map(error => error.message).join('; '))
+  if (parsed.value.kind !== family) throw new Error(`Resolved request planned family ${family}, not ${parsed.value.kind}`)
+  return parsed.value
+}
+
 export function layoutMermaid(d: ParsedDiagram, opts: LayoutMermaidOptions = {}): RenderedLayout {
-  if (d.body.kind === 'preserved') {
-    throw new MermaidFamilyDetectionError(familyDetectionDiagnosticFromPreservedBody(d.body))
-  }
   // The receipt-aware adapter owns request admission and config diagnostics;
   // direct layout delegates so a second execution path cannot drift.
   return layoutMermaidWithReceipt(d, opts).layout
@@ -508,8 +553,7 @@ function enrichRenderedLayout(d: ParsedDiagram, layout: RenderedLayout, opts: La
     const renderedIds = new Set<string>([...layout.nodes, ...layout.groups, ...layout.edges].map(element => element.id))
     next.actions = (d.body.kind === 'extension' || d.body.kind === 'preserved' ? [] : collectRenderedActionRecords(d as ValidDiagram)).filter(a => renderedIds.has(a.target)).map(a => ({ ...a, regionId: a.regionId ?? `node:${a.target}` }))
   }
-  const certification = renderedPaintCertification(layout)
-  if (certification) retainRenderedPaintCertification(next, certification)
+  if (hasRetainedPaintCertification(layout)) retainRenderedPaintCertification(next, () => retainedPaintCertification(layout)!)
   return next
 }
 

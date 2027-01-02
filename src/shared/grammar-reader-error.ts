@@ -3,12 +3,16 @@ import { sourceLineStarts, sourcePointAt } from './source-spans.ts'
 
 /** Positioned errors shared by our grammar readers. */
 export class GrammarReadError extends MermaidSyntaxError {
+  readonly code: string
+  readonly context: { type?: string; line?: number; column?: number; snippet?: string }
   constructor(
     message: string,
-    readonly code = 'syntax',
-    readonly context: { type?: string; line?: number; column?: number; snippet?: string } = {},
+    code = 'syntax',
+    context: { type?: string; line?: number; column?: number; snippet?: string } = {},
   ) {
     super(message)
+    this.code = code
+    this.context = context
   }
 }
 

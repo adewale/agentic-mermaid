@@ -1,3 +1,5 @@
+import { pathGeometry, documentStackGeometry } from './scene/path-geometry-fields.ts'
+import { collectNodePathLiteral, rawNodePathNumber, documentPathLiteral, documentRulePathLiteral, taggedDocumentPathLiteral, flagPathLiteral, storedDataPathLiteral, cloudPathLiteral, bracePathLiteral, delayPathLiteral, textPathLiteral, type NodePathLiteralWrite } from './scene/node-path-literals.ts'
 import { authoredRectRadii } from './graph-shape-style.ts'
 import type { Geometry, MarkPaint } from './scene/ir.ts'
 import { STROKE_WIDTHS } from './styles.ts'
@@ -6,24 +8,13 @@ import type { Point, PortSide, PositionedNode } from './types.ts'
 import { recordRevision, sameRevision, type RecordRevision } from './shared/record-revision.ts'
 import { rectangleFromSize, type Rectangle } from './shared/rectangle.ts'
 import { visitTypedPathSegments } from './scene/bounds.ts'
+import { EXACT_INK, pointOnRoutingBoundary, type ExactInk, type ShapeRoutingBoundary } from './shape-boundary-contact.ts'
 import { BRACE_DEPTH, CLOUD_SIDE, DISK_BAND, DISPLAY_END, DISPLAY_POINT, DIVIDED_BAND, DOCUMENT_STACK_OFFSET, H_CYL_CAP, LABEL_ROOM, MANUAL_INPUT_RISE, PANE_BAND, STACK_OFFSET, STORED_DATA_CURVE } from './shape-label-room.ts'
 
-/** Boundary consumed by routing. `envelope` is an explicit conservative
- * contract for open/decorated Bezier symbols: its box is what lanes and
- * obstacles see, never presented as the painted silhouette. Contact is still
- * made with the paint: `ink` is the outline of every painted piece, flattened,
- * and an edge ends on the outermost ink its lane meets before the box centre.
- * A lane that meets none there crosses an open side (a brace's text side, a
- * data store's ends) and ends at the box, the label's padded edge. */
-export type ShapeRoutingBoundary =
-  | { kind: 'rect'; x: number; y: number; width: number; height: number; rx?: number; ry?: number }
-  | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }
-  | { kind: 'stadium'; cx: number; cy: number; halfWidth: number; radius: number }
-  /** `x` is the left wall as painted; the right wall is `x + width`, never `cx + width / 2`. */
-  | { kind: 'cylinder'; x: number; cx: number; y: number; width: number; height: number; capRadiusY: number }
-  | { kind: 'polygon'; points: Point[] }
-  | { kind: 'envelope'; x: number; y: number; width: number; height: number; reason: string; ink?: readonly (readonly Point[])[] }
-  | { kind: 'none'; reason: string }
+/** The exact source shape fields routing/outline arithmetic reads. */
+export { CURVE_CLEARANCE, endFront, inkCrossings, MARKER_REACH, outermostInk, pointOnRoutingBoundary, type EndFront, type ShapeRoutingBoundary } from './shape-boundary-contact.ts'
+
+export type ShapeRoutingInput = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle'>
 
 export interface RenderedShapeOutline {
   geometry: Geometry
@@ -59,14 +50,21 @@ export interface ShapeRoutingProfile {
 }
 
 interface CachedShapeRoutingProfile {
-  revision: RecordRevision
+  /** Absent for a fixed shape: the object is the check. */
+  revision?: RecordRevision
   profile: ShapeRoutingProfile
 }
 
 /** Route proofs ask for the same node profile many times. Positioned nodes do
  * move during layout, so identity alone is not a safe cache key: retain a weak
  * per-node entry and reuse it only while every field of the node is unchanged. */
-const ROUTING_PROFILE_CACHE = new WeakMap<PositionedNode, CachedShapeRoutingProfile>()
+const ROUTING_PROFILE_CACHE = new WeakMap<ShapeRoutingInput, CachedShapeRoutingProfile>()
+
+/** Shapes whose owner makes a new object when a field changes and never
+ * writes to one it has handed out. */
+const FIXED_SHAPES = new WeakSet<object>()
+/** Declare `shape` fixed before its first read, so it holds its profile. */
+export function fixedShape<Shape extends object>(shape: Shape): Shape { FIXED_SHAPES.add(shape); return shape }
 
 interface Paint { fill: string; stroke: string; strokeWidth: string; strokeDasharray?: string }
 
@@ -78,12 +76,12 @@ const polygon = (points: Point[], paint: Paint): RenderedShapeOutline => ({
   routing: { kind: 'polygon', points },
 })
 const path = (
-  node: PositionedNode,
+  node: ShapeRoutingInput,
   d: string,
   paint: Paint,
   options: { fill?: 'normal' | 'none'; reason?: string } = {},
 ): RenderedShapeOutline => ({
-  geometry: { kind: 'path', d },
+  geometry: pathGeometry(d),
   paint: { ...surface(paint), fill: options.fill === 'none' ? 'none' : paint.fill },
   routing: {
     kind: 'envelope', x: node.x, y: node.y, width: node.width, height: node.height,
@@ -91,13 +89,160 @@ const path = (
   },
 })
 
+/** Only the official Document shape's existing M/H/V/Q/Q/Z operands. */
+export interface DocumentNodePathProgram<P> {
+  readonly kind: 'document-path'
+  readonly start: P
+  readonly topRight: P
+  readonly rightShoulder: P
+  readonly firstControl: P
+  readonly middle: P
+  readonly secondControl: P
+  readonly leftShoulder: P
+}
+export type DocumentNodePathOperands = DocumentNodePathProgram<Readonly<Point>>
+/** Fixed source templates, never an authored/general command stream. */
+export type SemanticNodePathProgram<P> = DocumentNodePathProgram<P>
+  | { readonly kind: 'lined-document-path'; readonly sheet: DocumentNodePathProgram<P>; readonly ruleStart: P; readonly ruleEnd: P }
+  | { readonly kind: 'tagged-document-path'; readonly vertices: readonly [P, P, P, P, P, P]; readonly controls: readonly [P, P] }
+  | { readonly kind: 'flag-path'; readonly vertices: readonly [P, P, P, P, P, P]; readonly controls: readonly [P, P, P, P] }
+  | { readonly kind: 'stored-data-path'; readonly vertices: readonly [P, P, P, P]; readonly controls: readonly [P, P] }
+  | { readonly kind: 'cloud-path'; readonly vertices: readonly [P, P, P, P, P]; readonly controls: readonly [P, P, P, P, P, P, P, P] }
+  | { readonly kind: 'brace-path' | 'brace-right-path'; readonly vertices: readonly [P, P, P]; readonly controls: readonly [P, P, P, P] }
+  | { readonly kind: 'braces-path'; readonly vertices: readonly [P, P, P, P, P, P]; readonly controls: readonly [P, P, P, P, P, P, P, P] }
+  | { readonly kind: 'delay-path'; readonly vertices: readonly [P, P, P, P]; readonly radius: number }
+  | { readonly kind: 'text-path'; readonly at: P }
+export type SemanticNodePathGeometry<P> = SemanticNodePathProgram<P> | { readonly kind: 'document-stack-paths'; readonly sheets: readonly [DocumentNodePathProgram<P>, DocumentNodePathProgram<P>, DocumentNodePathProgram<P>] }
+export interface NumericSemanticNodePathOutline { readonly geometry: SemanticNodePathGeometry<Readonly<Point>>; readonly paint: MarkPaint; readonly childPaints?: readonly MarkPaint[] }
+const SEMANTIC_PATH_PROGRAMS: ReadonlyMap<string, SemanticNodePathGeometry<never>['kind']> = new Map([['doc', 'document-path'], ['lin-doc', 'lined-document-path'], ['docs', 'document-stack-paths'], ['tag-doc', 'tagged-document-path'], ['flag', 'flag-path'], ['bow-rect', 'stored-data-path'], ['cloud', 'cloud-path'], ['brace', 'brace-path'], ['brace-r', 'brace-right-path'], ['braces', 'braces-path'], ['delay', 'delay-path'], ['text', 'text-path']])
+export function semanticPathProgramKind(shape: string | undefined): SemanticNodePathGeometry<never>['kind'] | undefined { return shape === undefined ? undefined : SEMANTIC_PATH_PROGRAMS.get(shape) }
+export function isSemanticPathShape(shape: string | undefined): boolean { return semanticPathProgramKind(shape) !== undefined }
+/** Containment-only symbol backoff never needs an envelope's lazy ink. Full
+ * routing profiles still call shapeRoutingBoundary and keep that authority. */
+export function shapeSymbolContainmentBoundary(node: ShapeRoutingInput): ShapeRoutingBoundary {
+  return semanticPathBoundary(node) ?? shapeRoutingBoundary(node)
+}
+function semanticPathBoundary(node: ShapeRoutingInput): ShapeRoutingBoundary | undefined {
+  if (!isSemanticPathShape(node.semanticShape)) return undefined
+  if (node.semanticShape === 'text') return { kind: 'none', reason: 'text blocks have no painted enclosure' }
+  const reason = node.semanticShape === 'docs' ? 'stacked documents use a conservative routing envelope' : ['brace', 'brace-r', 'braces'].includes(node.semanticShape!) ? 'open symbol routes to its layout envelope' : 'closed curved path uses a conservative routing envelope'
+  return { kind: 'envelope', x: node.x, y: node.y, width: node.width, height: node.height, reason }
+}
+interface NumericDocumentNodeOutline { geometry: DocumentNodePathOperands; paint: MarkPaint }
+function applyStrokeDash(mark: MarkPaint, dash: string): void {
+  if (mark.stroke && mark.stroke !== 'none') mark.strokeDasharray = dash
+}
+/** Existing shape selection only; authored rx/ry still own their overrides. */
+export function rectangleShapeRadius(shape: 'rectangle' | 'rounded' | 'service', cornerRadius?: number): number {
+  return cornerRadius ?? (shape === 'rounded' ? 6 : 0)
+}
+/** Exact ordinary-rectangle parameters shared by source drawing consumers. */
+export function rectangleDrawingRadii(style: Readonly<Record<string, string>> | undefined, width: number, height: number, radius: number): { rx: number; ry: number; authored: boolean } {
+  const radii = authoredRectRadii(style, width, height)
+  return { ...(radii ?? { rx: radius, ry: radius }), authored: radii !== undefined }
+}
+export { surface as shapeSurfacePaint, applyStrokeDash as applyShapeStrokeDash }
+type DocumentFrame = Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>
+function documentSheetPath(node: DocumentFrame, numeric: true): DocumentNodePathOperands
+function documentSheetPath(node: DocumentFrame, numeric: false): string
+function documentSheetPath(node: DocumentFrame, numeric: false, write: NodePathLiteralWrite): void
+function documentSheetPath(node: DocumentFrame, numeric: boolean, write?: NodePathLiteralWrite): DocumentNodePathOperands | string | void {
+  const { x, y, width: w, height: h } = node
+  const right = x + w, bottom = y + h, cx = x + w / 2
+  const shoulderY = bottom - 8, firstX = x + w * .75, firstY = bottom + 2, secondX = x + w * .25, secondY = bottom - 18
+  if (numeric) return { kind: 'document-path', start: { x, y }, topRight: { x: right, y }, rightShoulder: { x: right, y: shoulderY }, firstControl: { x: firstX, y: firstY }, middle: { x: cx, y: shoulderY }, secondControl: { x: secondX, y: secondY }, leftShoulder: { x, y: shoulderY } }
+  const emit = (output: NodePathLiteralWrite) => documentPathLiteral(output, rawNodePathNumber, x, y, right, shoulderY, firstX, firstY, cx, shoulderY, secondX, secondY, x, shoulderY)
+  if (write) { emit(write); return }
+  return collectNodePathLiteral(emit)
+}
+export function documentNodeOutline(node: ShapeRoutingInput, paint: Paint, numeric: true): NumericDocumentNodeOutline
+export function documentNodeOutline(node: ShapeRoutingInput, paint: Paint, numeric?: false): RenderedShapeOutline
+/** One operand authority. The selected numeric branch builds no d/Scene/ink. */
+export function documentNodeOutline(node: ShapeRoutingInput, paint: Paint, numeric = false): NumericDocumentNodeOutline | RenderedShapeOutline {
+  if (numeric) {
+    const selectedPaint = surface(paint)
+    if (paint.strokeDasharray !== undefined) applyStrokeDash(selectedPaint, paint.strokeDasharray)
+    return { geometry: documentSheetPath(node, true), paint: selectedPaint }
+  }
+  return path(node, documentSheetPath(node, false), paint)
+}
+function numericSemanticPath(geometry: SemanticNodePathGeometry<Readonly<Point>>, paint: Paint, open = false): NumericSemanticNodePathOutline {
+  const selected = { ...surface(paint), ...(open ? { fill: 'none' } : {}) }
+  if (paint.strokeDasharray !== undefined) applyStrokeDash(selected, paint.strokeDasharray)
+  return { geometry, paint: selected }
+}
+export function semanticNodePathOutline(node: ShapeRoutingInput, paint: Paint, numeric: true): NumericSemanticNodePathOutline | undefined
+export function semanticNodePathOutline(node: ShapeRoutingInput, paint: Paint, numeric: false): RenderedShapeOutline | undefined
+/** Existing source programs selected before serialization. Scalar locals are
+ * shared by the old raw templates and the closed numeric branch. */
+export function semanticNodePathOutline(node: ShapeRoutingInput, paint: Paint, numeric: boolean): NumericSemanticNodePathOutline | RenderedShapeOutline | undefined {
+  if (!isSemanticPathShape(node.semanticShape)) return undefined
+  const { x, y, width: w, height: h } = node
+  const right = x + w, bottom = y + h, cx = x + w / 2, cy = y + h / 2
+  switch (node.semanticShape) {
+    case 'doc': return numeric ? documentNodeOutline(node, paint, true) : documentNodeOutline(node, paint)
+    case 'lin-doc': {
+      const ruleX = x + 8, ruleY = y + 8, ruleRight = right - 8
+      if (numeric) return numericSemanticPath({ kind: 'lined-document-path', sheet: documentSheetPath(node, true), ruleStart: { x: ruleX, y: ruleY }, ruleEnd: { x: ruleRight, y: ruleY } }, paint)
+      return path(node, collectNodePathLiteral(write => { documentSheetPath(node, false, write); documentRulePathLiteral(write, rawNodePathNumber, ruleX, ruleY, ruleRight) }), paint)
+    }
+    case 'docs': {
+      const o = DOCUMENT_STACK_OFFSET, sheetW = w - o * 2, sheetH = h - o * 2
+      const firstX = x + o * 2, secondX = x + o, secondY = y + o, thirdY = y + o * 2
+      if (numeric) {
+        const geometry = { kind: 'document-stack-paths' as const, sheets: [documentSheetPath({ x: firstX, y, width: sheetW, height: sheetH }, true), documentSheetPath({ x: secondX, y: secondY, width: sheetW, height: sheetH }, true), documentSheetPath({ x, y: thirdY, width: sheetW, height: sheetH }, true)] as const }
+        const selected = numericSemanticPath(geometry, paint)
+        return { ...selected, childPaints: [selected.paint, selected.paint, selected.paint] }
+      }
+      const sheet = (left: number, top: number) => pathGeometry(documentSheetPath({ x: left, y: top, width: sheetW, height: sheetH }, false))
+      return { geometry: documentStackGeometry([sheet(firstX, y), sheet(secondX, secondY), sheet(x, thirdY)]), paint: surface(paint), childPaints: [surface(paint), surface(paint), surface(paint)], routing: semanticPathBoundary(node)! }
+    }
+    case 'tag-doc': {
+      const tagX = x + 10, tagY = y + 10, waveY = bottom - 8, c1x = x + w * .7, c2x = x + w * .25, c2y = bottom - 16
+      if (numeric) return numericSemanticPath({ kind: 'tagged-document-path', vertices: [{ x: tagX, y }, { x: right, y }, { x: right, y: waveY }, { x: cx, y: waveY }, { x, y: waveY }, { x, y: tagY }], controls: [{ x: c1x, y: bottom }, { x: c2x, y: c2y }] }, paint)
+      return path(node, collectNodePathLiteral(write => taggedDocumentPathLiteral(write, rawNodePathNumber, tagX, y, right, waveY, c1x, bottom, cx, waveY, c2x, c2y, x, waveY, x, tagY)), paint)
+    }
+    case 'flag': {
+      const top = y + 6, low = bottom - 6, q1 = x + w * .25, q2 = x + w * .75, c1y = y - 4, c2y = y + 16, c3y = bottom + 4, c4y = bottom - 16
+      if (numeric) return numericSemanticPath({ kind: 'flag-path', vertices: [{ x, y: top }, { x: cx, y: top }, { x: right, y: top }, { x: right, y: low }, { x: cx, y: low }, { x, y: low }], controls: [{ x: q1, y: c1y }, { x: q2, y: c2y }, { x: q2, y: c3y }, { x: q1, y: c4y }] }, paint)
+      return path(node, collectNodePathLiteral(write => flagPathLiteral(write, rawNodePathNumber, x, top, q1, c1y, cx, top, q2, c2y, right, top, low, q2, c3y, cx, low, q1, c4y, x, low)), paint)
+    }
+    case 'bow-rect': {
+      const k = STORED_DATA_CURVE, left = x + k, c1x = right - k * 2, c2x = x - k
+      if (numeric) return numericSemanticPath({ kind: 'stored-data-path', vertices: [{ x: left, y }, { x: right, y }, { x: right, y: bottom }, { x: left, y: bottom }], controls: [{ x: c1x, y: cy }, { x: c2x, y: cy }] }, paint)
+      return path(node, collectNodePathLiteral(write => storedDataPathLiteral(write, rawNodePathNumber, left, y, right, c1x, cy, right, bottom, left, c2x, cy)), paint)
+    }
+    case 'cloud': {
+      const start = x + w * .18, left = x - 4, join1 = x + w * CLOUD_SIDE, c2x = x + w * .08, c2y = y + h * .15, c3x = x + w * .38, c3y = y - 4, join2x = x + w * .48, join2y = y + h * .18, c4x = x + w * .65, c4y = y - 5, c5y = y + h * .16, join3 = x + w * (1 - CLOUD_SIDE), far = right + 5, end = x + w * .72
+      if (numeric) return numericSemanticPath({ kind: 'cloud-path', vertices: [{ x: start, y: bottom }, { x: join1, y: cy }, { x: join2x, y: join2y }, { x: join3, y: cy }, { x: end, y: bottom }], controls: [{ x: left, y: bottom }, { x: left, y: cy }, { x: c2x, y: c2y }, { x: c3x, y: c3y }, { x: c4x, y: c4y }, { x: right, y: c5y }, { x: far, y: cy }, { x: far, y: bottom }] }, paint)
+      return path(node, collectNodePathLiteral(write => cloudPathLiteral(write, rawNodePathNumber, start, bottom, left, bottom, left, cy, join1, cy, c2x, c2y, c3x, c3y, join2x, join2y, c4x, c4y, right, c5y, join3, cy, far, cy, far, bottom, end, bottom)), paint)
+    }
+    case 'brace': case 'brace-r': {
+      const left = node.semanticShape === 'brace', tip = left ? x + BRACE_DEPTH : right - BRACE_DEPTH, bend = left ? x + BRACE_DEPTH * .6 : right - BRACE_DEPTH * .6, edge = left ? x : right
+      if (numeric) return numericSemanticPath({ kind: left ? 'brace-path' : 'brace-right-path', vertices: [{ x: tip, y }, { x: edge, y: cy }, { x: tip, y: bottom }], controls: [{ x: edge, y }, { x: bend, y: cy }, { x: bend, y: cy }, { x: edge, y: bottom }] }, paint, true)
+      return openPath(node, collectNodePathLiteral(write => bracePathLiteral(write, rawNodePathNumber, tip, y, edge, y, bend, cy, edge, cy, bend, cy, edge, bottom, tip, bottom)), paint)
+    }
+    case 'braces': {
+      const lt = x + w * .25, lb = x + w * .15, rt = x + w * .75, rb = x + w * .85
+      if (numeric) return numericSemanticPath({ kind: 'braces-path', vertices: [{ x: lt, y }, { x, y: cy }, { x: lt, y: bottom }, { x: rt, y }, { x: right, y: cy }, { x: rt, y: bottom }], controls: [{ x, y }, { x: lb, y: cy }, { x: lb, y: cy }, { x, y: bottom }, { x: right, y }, { x: rb, y: cy }, { x: rb, y: cy }, { x: right, y: bottom }] }, paint, true)
+      return openPath(node, collectNodePathLiteral(write => { bracePathLiteral(write, rawNodePathNumber, lt, y, x, y, lb, cy, x, cy, lb, cy, x, bottom, lt, bottom); bracePathLiteral(write, rawNodePathNumber, rt, y, right, y, rb, cy, right, cy, rb, cy, right, bottom, rt, bottom) }), paint)
+    }
+    case 'delay': {
+      const radius = h / 2, cap = right - h / 2
+      if (numeric) return numericSemanticPath({ kind: 'delay-path', vertices: [{ x, y }, { x: cap, y }, { x: cap, y: bottom }, { x, y: bottom }], radius }, paint)
+      return path(node, collectNodePathLiteral(write => delayPathLiteral(write, rawNodePathNumber, radius, x, y, cap, cap, bottom, x)), paint)
+    }
+    case 'text': return numeric ? { geometry: { kind: 'text-path', at: { x, y } }, paint: { fill: 'none', stroke: 'none' } } : { geometry: pathGeometry(collectNodePathLiteral(write => textPathLiteral(write, rawNodePathNumber, x, y))), paint: { fill: 'none', stroke: 'none' }, routing: semanticPathBoundary(node)! }
+  }
+}
+
 /**
  * The single renderer/routing authority for flowchart and state node shapes.
  * Every output couples its Scene geometry, the paint of each piece, and route
  * boundary so a new shape cannot silently update only one consumer.
  */
 export function shapeOutline(
-  node: PositionedNode,
+  node: ShapeRoutingInput,
   paint: Paint,
   cornerRadius?: number,
 ): RenderedShapeOutline {
@@ -111,13 +256,22 @@ export function shapeOutline(
   const dash = paint.strokeDasharray
   if (dash !== undefined) {
     for (const mark of [shape.paint, ...shape.childPaints ?? []]) {
-      if (mark.stroke && mark.stroke !== 'none') mark.strokeDasharray = dash
+      applyStrokeDash(mark, dash)
     }
   }
   return shape
 }
 
-function buildShapeOutline(node: PositionedNode, paint: Paint, cornerRadius?: number): RenderedShapeOutline {
+/** Existing diamond paint operands. Keep centre/half-size grouping distinct
+ * from producer-owned rectangle corners, even when the values nearly agree. */
+export function diamondDrawingVertices(cx: number, cy: number, width: number, height: number): [Point, Point, Point, Point] {
+  return [
+    { x: cx, y: cy - height / 2 }, { x: cx + width / 2, y: cy },
+    { x: cx, y: cy + height / 2 }, { x: cx - width / 2, y: cy },
+  ]
+}
+
+function buildShapeOutline(node: ShapeRoutingInput, paint: Paint, cornerRadius?: number): RenderedShapeOutline {
   const semantic = semanticOutline(node, paint)
   if (semantic) return semantic
   const { x, y, width: w, height: h } = node
@@ -143,10 +297,7 @@ function buildShapeOutline(node: PositionedNode, paint: Paint, cornerRadius?: nu
     case 'state-choice':
       // Retain the established arithmetic order so consolidating the authority
       // does not create meaningless floating-point SVG churn.
-      return polygon([
-        { x: cx, y: cy - h / 2 }, { x: cx + w / 2, y: cy },
-        { x: cx, y: cy + h / 2 }, { x: cx - w / 2, y: cy },
-      ], paint)
+      return polygon(diamondDrawingVertices(cx, cy, w, h), paint)
     case 'stadium': {
       const r = h / 2
       return {
@@ -186,10 +337,10 @@ function buildShapeOutline(node: PositionedNode, paint: Paint, cornerRadius?: nu
     case 'state-end': return stateEnd(cx, cy, Math.max(0, Math.min(w, h) / 2 - 2))
     case 'state-fork':
     case 'state-join': return stateBar(x, y, w, h)
-    case 'rounded': return rect(node, paint, cornerRadius ?? 6)
+    case 'rounded': return rect(node, paint, rectangleShapeRadius('rounded', cornerRadius))
     case 'service':
     case 'rectangle':
-    default: return rect(node, paint, cornerRadius ?? 0)
+    default: return rect(node, paint, rectangleShapeRadius('rectangle', cornerRadius))
   }
 }
 
@@ -199,47 +350,22 @@ function buildShapeOutline(node: PositionedNode, paint: Paint, cornerRadius?: nu
  * curved/irregular sides use their cardinal point, and diamond facets retain a
  * bounded dynamic span. Envelopes and unenclosed text are explicit non-proofs.
  */
-export function shapeRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
+export function shapeRoutingProfile(node: ShapeRoutingInput): ShapeRoutingProfile {
   const cached = ROUTING_PROFILE_CACHE.get(node)
-  if (cached && sameRevision(cached.revision, node)) return cached.profile
-  // A node revised in a field the outline does not read (a label, a route
-  // hint) or a copy of a node keeps the same outline: share its profile, and
-  // with it the flattened ink and the ink queries remembered on it.
-  const key = outlineKey(node)
-  let profile = key === undefined ? undefined : PROFILE_BY_OUTLINE.get(key)
-  if (!profile) {
-    profile = buildRoutingProfile(node)
-    if (key !== undefined) {
-      if (PROFILE_BY_OUTLINE.size >= PROFILE_BY_OUTLINE_LIMIT) PROFILE_BY_OUTLINE.delete(PROFILE_BY_OUTLINE.keys().next().value!)
-      PROFILE_BY_OUTLINE.set(key, profile)
-    }
-  }
-  ROUTING_PROFILE_CACHE.set(node, { revision: recordRevision(node), profile })
+  if (cached && (!cached.revision || sameRevision(cached.revision, node))) return cached.profile
+  const profile = buildRoutingProfile(node)
+  ROUTING_PROFILE_CACHE.set(node, FIXED_SHAPES.has(node) ? { profile } : { revision: recordRevision(node), profile })
   return profile
 }
 
-/** Authored strings can contain separators or spell "undefined". Frame them
- * by length and keep numbers distinct under the same Object.is rule as the
- * per-node revision. Unexpected values bypass sharing across nodes. */
-function outlineKey(node: PositionedNode): string | undefined {
-  let key = ''
-  for (const value of [node.shape, node.semanticShape, node.x, node.y, node.width, node.height, node.borders, node.inlineStyle?.rx, node.inlineStyle?.ry]) {
-    if (value === undefined) key += '?'
-    else if (typeof value === 'string') key += `${value.length}:${value}`
-    else if (typeof value === 'number') key += Object.is(value, -0) ? '-0;' : `${value};`
-    else return undefined
-  }
-  return key
+/** Actual boundary choice without realizing cardinal-side or envelope-ink
+ * projections. Consumers needing those projections still use the full profile. */
+export function shapeRoutingBoundary(node: ShapeRoutingInput): ShapeRoutingBoundary {
+  return shapeOutline(node, { fill: '', stroke: '', strokeWidth: '' }).routing
 }
 
-/** Profiles by the node fields the outline reads, oldest dropped first past
- * the limit. Each is a pure function of its key, so what is remembered never
- * changes a result. */
-const PROFILE_BY_OUTLINE = new Map<string, ShapeRoutingProfile>()
-const PROFILE_BY_OUTLINE_LIMIT = 4096
-
-function buildRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
-  const boundary = shapeOutline(node, { fill: '', stroke: '', strokeWidth: '' }).routing
+function buildRoutingProfile(node: ShapeRoutingInput): ShapeRoutingProfile {
+  const boundary = shapeRoutingBoundary(node)
   const fallback = boxCardinalPorts(node)
   // The freshly built boundary is private to this profile until all four sides are complete.
   const bounds = routingBounds(boundary)
@@ -269,7 +395,7 @@ function buildRoutingProfile(node: PositionedNode): ShapeRoutingProfile {
 /** Cardinal-point projection used by ELK and certificate metadata. For
  * envelope/none policies these are layout fallbacks, not painted-outline
  * certificates; callers that need proof must inspect `shapeRoutingProfile`. */
-export function shapeCardinalPorts(node: PositionedNode): ShapeCardinalPorts {
+export function shapeCardinalPorts(node: ShapeRoutingInput): ShapeCardinalPorts {
   const profile = shapeRoutingProfile(node)
   return {
     // Routes own and later translate their point objects. Never let that
@@ -279,11 +405,6 @@ export function shapeCardinalPorts(node: PositionedNode): ShapeCardinalPorts {
     S: { ...profile.sides.S.preferred },
     W: { ...profile.sides.W.preferred },
   }
-}
-
-/** Exact boundary intersection, independent of preferred attachment policies. */
-export function pointOnRoutingBoundary(boundary: ShapeRoutingBoundary, side: PortSide, crossCoordinate: number, front: EndFront = 'box'): Point | null {
-  return boundaryIntersection(boundary, side === 'E' || side === 'W' ? 'x' : 'y', crossCoordinate, side === 'E' || side === 'S', front)
 }
 
 /** Exact point on a declared attachment side, including port-only policies. */
@@ -380,231 +501,10 @@ function routingBounds(boundary: ShapeRoutingBoundary): Rectangle | null {
   }
 }
 
-function boundaryIntersection(
-  boundary: ShapeRoutingBoundary,
-  mainAxis: 'x' | 'y',
-  cross: number,
-  positive: boolean,
-  front: EndFront = 'box',
-): Point | null {
-  const choose = (values: number[]): number | null => values.length === 0 ? null : (positive ? Math.max(...values) : Math.min(...values))
-  const point = (main: number): Point => mainAxis === 'x' ? { x: main, y: cross } : { x: cross, y: main }
-  switch (boundary.kind) {
-    case 'rect':
-    case 'envelope': {
-      const lo = mainAxis === 'x' ? boundary.y : boundary.x
-      const hi = lo + (mainAxis === 'x' ? boundary.height : boundary.width)
-      if (cross < lo - 1e-9 || cross > hi + 1e-9) return null
-      const low = mainAxis === 'x' ? boundary.x : boundary.y
-      const high = low + (mainAxis === 'x' ? boundary.width : boundary.height)
-      if (boundary.kind === 'envelope') return point(outermostInk(boundary.ink ?? [], mainAxis, cross, positive, (low + high) / 2, front) ?? (positive ? high : low))
-      let inset = 0
-      if (boundary.kind === 'rect' && boundary.rx && boundary.ry) {
-        const mainRadius = mainAxis === 'x' ? boundary.rx : boundary.ry
-        const crossRadius = mainAxis === 'x' ? boundary.ry : boundary.rx
-        const distance = Math.max(0, lo + crossRadius - cross, cross - (hi - crossRadius))
-        const ratio = Math.min(1, distance / crossRadius)
-        inset = mainRadius * (1 - Math.sqrt(1 - ratio * ratio))
-      }
-      return point(positive ? high - inset : low + inset)
-    }
-    case 'ellipse': {
-      const crossCenter = mainAxis === 'x' ? boundary.cy : boundary.cx
-      const crossRadius = mainAxis === 'x' ? boundary.ry : boundary.rx
-      const mainCenter = mainAxis === 'x' ? boundary.cx : boundary.cy
-      const mainRadius = mainAxis === 'x' ? boundary.rx : boundary.ry
-      if (crossRadius <= 0 || mainRadius <= 0) return null
-      const scaled = (cross - crossCenter) / crossRadius
-      if (Math.abs(scaled) > 1 + 1e-9) return null
-      return point(mainCenter + (positive ? 1 : -1) * mainRadius * Math.sqrt(Math.max(0, 1 - scaled * scaled)))
-    }
-    case 'stadium': {
-      if (mainAxis === 'x') {
-        const dy = cross - boundary.cy
-        if (Math.abs(dy) > boundary.radius + 1e-9) return null
-        const main = (boundary.halfWidth - boundary.radius) + Math.sqrt(Math.max(0, boundary.radius ** 2 - dy ** 2))
-        return point(boundary.cx + (positive ? main : -main))
-      }
-      const dx = Math.abs(cross - boundary.cx)
-      if (dx > boundary.halfWidth + 1e-9) return null
-      const capX = Math.max(0, dx - (boundary.halfWidth - boundary.radius))
-      return point(boundary.cy + (positive ? 1 : -1) * Math.sqrt(Math.max(0, boundary.radius ** 2 - capX ** 2)))
-    }
-    case 'cylinder': {
-      const halfWidth = boundary.width / 2
-      const top = boundary.y + boundary.capRadiusY
-      const bottom = boundary.y + boundary.height - boundary.capRadiusY
-      if (mainAxis === 'x') {
-        if (cross < boundary.y - 1e-9 || cross > boundary.y + boundary.height + 1e-9) return null
-        const capCenter = cross < top ? top : cross > bottom ? bottom : cross
-        // A wall contact sits on the wall as painted, not one roundoff off it.
-        if (capCenter === cross) return point(positive ? boundary.x + boundary.width : boundary.x)
-        const scaled = (cross - capCenter) / boundary.capRadiusY
-        return point(boundary.cx + (positive ? 1 : -1) * halfWidth * Math.sqrt(Math.max(0, 1 - scaled * scaled)))
-      }
-      const scaled = (cross - boundary.cx) / halfWidth
-      if (Math.abs(scaled) > 1 + 1e-9) return null
-      const span = boundary.capRadiusY * Math.sqrt(Math.max(0, 1 - scaled * scaled))
-      return point(positive ? bottom + span : top - span)
-    }
-    case 'polygon': {
-      const main = choose(boundary.points.length ? inkCrossings([...boundary.points, boundary.points[0]!], mainAxis, cross) : [])
-      return main === null ? null : point(main)
-    }
-    case 'none': return null
-  }
-}
-
-/** Where one line (an ink line, or a closed polygon) crosses the lane `cross`
- * on the other axis; a run lying along the lane counts at both ends. A line
- * flattened from an ellipse or a cubic is crossed where the curve itself
- * crosses: its chords lie inside a convex curve, so an end seated on them
- * would rest under the painted stroke. */
-export function inkCrossings(line: readonly Point[], mainAxis: 'x' | 'y', cross: number): number[] {
-  const crossAxis = mainAxis === 'x' ? 'y' : 'x'
-  const curve = EXACT_INK.get(line)
-  if (curve) return curveCrossings(curve, mainAxis, cross)
-  const values: number[] = []
-  for (let index = 1; index < line.length; index++) {
-    const first = line[index - 1]!, second = line[index]!
-    const delta = second[crossAxis] - first[crossAxis]
-    if (Math.abs(delta) < 1e-9) {
-      if (Math.abs(cross - first[crossAxis]) < 1e-9) values.push(first[mainAxis], second[mainAxis])
-      continue
-    }
-    const ratio = (cross - first[crossAxis]) / delta
-    if (ratio >= -1e-9 && ratio <= 1 + 1e-9) values.push(first[mainAxis] + ratio * (second[mainAxis] - first[mainAxis]))
-  }
-  return values
-}
-
-/** Half the width of an arrowhead, with its stroke, across its line. */
-export const MARKER_REACH = 3
-
-/** How far outside a curve an end rests: under any visible gap, and more
- * than the chord slack paint certification allows for when it proves a
- * marker clear of a curved fill, so a seated end can be proved. */
-export const CURVE_CLEARANCE = 0.02
-
-/** What an end draws in front of its line, which decides how close to
- * envelope ink its tip may rest. `box`: anything up to MARKER_REACH wide
- * whose front is square (a cross, a circle, a marker not known): the
- * outermost ink under its whole width. `arrow`: the flowchart arrowhead, a
- * triangle 8 long and 5 wide with a 0.75 round-joined stroke, whose flanks
- * fall back from the tip, so at a lane `s` off its axis the ink may come
- * as near as the flank does. `bare`: no marker, only the line, which rests
- * on the ink its own lane meets. */
-export type EndFront = 'box' | 'arrow' | 'bare'
-
-/** The front of an edge end: bare without a marker, an arrow for the
- * flowchart arrowhead (the default marker), a box for any other. */
-export function endFront(marked: boolean, marker?: 'arrow' | 'circle' | 'cross'): EndFront {
-  return !marked ? 'bare' : (marker ?? 'arrow') === 'arrow' ? 'arrow' : 'box'
-}
-
-/** How far behind the tip the stroked arrowhead's flank lies at lateral
- * offset `s`: the flank falls 8/2.5 along per unit across, and its stroke
- * edge lies 0.375 out from it, which moves it 0.375 * hypot(1, 3.2) nearer
- * the tip. Never negative: ink on the axis is the tip's own contact. */
-function arrowFlank(s: number): number {
-  const slope = 8 / 2.5
-  return Math.max(0, slope * Math.abs(s) - 0.375 * Math.hypot(1, slope))
-}
-
-/** Where an end on the lane `cross` meets envelope ink from the `positive`
- * side of `centre`, or null when the lane meets none there (an open side).
- * An arrowhead is wider than its line: its tip rests where no part of what
- * the end draws (`front`) sinks under the ink, so on a curve or a slant no
- * flank sinks under the shape's later-painted fill. On a face square to the
- * lane this is the lane's own ink. */
-export function outermostInk(ink: readonly (readonly Point[])[], mainAxis: 'x' | 'y', cross: number, positive: boolean, centre: number, front: EndFront = 'box'): number | null {
-  // A pure function of its arguments, remembered per ink: routing and its
-  // audit ask the same lanes many times.
-  let memo = OUTERMOST_INK.get(ink)
-  if (!memo) OUTERMOST_INK.set(ink, memo = { spans: ink.map(line => {
-    // A cubic's control points hold the whole curve; its samples may not.
-    const curve = EXACT_INK.get(line), hull = curve?.kind === 'cubic' ? [...line, ...curve.points] : line
-    return ['x', 'y'].map(k => [Math.min(...hull.map(p => p[k as 'x'])), Math.max(...hull.map(p => p[k as 'x']))])
-  }), known: new Map() })
-  const query = `${mainAxis}${positive ? '+' : '-'}${front}`
-  let byCentre = memo.known.get(query)
-  if (!byCentre) memo.known.set(query, byCentre = new Map())
-  let byCross = byCentre.get(centre)
-  if (!byCross) byCentre.set(centre, byCross = new Map())
-  const known = byCross.get(cross)
-  if (known !== undefined) return known
-  const spans = memo.spans, across = mainAxis === 'x' ? 1 : 0
-  const sign = positive ? 1 : -1
-  // Each crossing, and whether a curve made it.
-  const met = (lane: number) => ink.flatMap((line, i) => spans[i]![across]![0]! - 1e-9 <= lane && lane <= spans[i]![across]![1]! + 1e-9
-    ? inkCrossings(line, mainAxis, lane).map(main => ({ main, curved: EXACT_INK.has(line) })) : [])
-    .filter(({ main }) => sign * (main - centre) >= 0)
-  // A curve is met CURVE_CLEARANCE outside where it crosses the lane.
-  const own = met(cross).map(({ main, curved }) => main + (curved ? sign * CURVE_CLEARANCE : 0))
-  let rest: number | null = null
-  if (own.length) {
-    // Each lane's ink, moved back by how far behind the tip the end's front
-    // lies on that lane; the tip rests at the outermost of these. Straight
-    // ink alone takes an arrowhead's falling flank: between two lanes a
-    // curve can bend nearer than either, a straight run cannot.
-    const lanes = front === 'bare' ? [] : front === 'arrow' ? [-1, -.75, -.5, -.25, .25, .5, .75, 1] : [-1, -.5, .5, 1]
-    const under = [...own, ...lanes.flatMap(step => {
-      const offset = step * MARKER_REACH, back = front === 'arrow' ? arrowFlank(offset) : 0
-      return met(cross + offset).map(({ main, curved }) => main + sign * (curved ? CURVE_CLEARANCE : -back))
-    })]
-    rest = positive ? Math.max(...under) : Math.min(...under)
-  }
-  byCross.set(cross, rest)
-  return rest
-}
-/** Per ink: each line's extent on both axes, and the answers by axis, side
- * and front, then by centre, then by lane (Map keys compare numbers by value). */
-const OUTERMOST_INK = new WeakMap<readonly (readonly Point[])[], { spans: number[][][]; known: Map<string, Map<number, Map<number, number | null>>> }>()
-
 /** Curves and ellipses are flattened in this many steps: under 0.1px from
  * the curve at node sizes. The flattened line answers distance and extent
  * questions; where an end crosses it, the curve it came from answers. */
 const INK_STEPS = 32
-
-/** The exact curve an ink line was flattened from. */
-type ExactInk = { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number } | { kind: 'cubic'; points: readonly [Point, Point, Point, Point] }
-const EXACT_INK = new WeakMap<readonly Point[], ExactInk>()
-
-/** Where an ellipse or a cubic crosses the lane `cross`: an ellipse in
- * closed form, a cubic at each root of its cross coordinate, bracketed on
- * 64 intervals and bisected to the last bit. A root where the curve only
- * touches the lane is kept when it falls on a sample within 1e-9. */
-function curveCrossings(curve: ExactInk, mainAxis: 'x' | 'y', cross: number): number[] {
-  const crossAxis = mainAxis === 'x' ? 'y' : 'x'
-  if (curve.kind === 'ellipse') {
-    const centre = mainAxis === 'x' ? curve.cx : curve.cy, along = mainAxis === 'x' ? curve.rx : curve.ry
-    const at = mainAxis === 'x' ? curve.cy : curve.cx, radius = mainAxis === 'x' ? curve.ry : curve.rx
-    const offset = (cross - at) / radius
-    if (!(radius > 0) || Math.abs(offset) > 1 + 1e-12) return []
-    const half = along * Math.sqrt(Math.max(0, 1 - offset * offset))
-    return [centre - half, centre + half]
-  }
-  const [p0, p1, p2, p3] = curve.points
-  const value = (t: number, k: 'x' | 'y'): number => { const u = 1 - t; return u * u * u * p0[k] + 3 * u * u * t * p1[k] + 3 * u * t * t * p2[k] + t * t * t * p3[k] }
-  const f = (t: number): number => value(t, crossAxis) - cross
-  const roots: number[] = [], steps = 64
-  let previous = f(0)
-  if (Math.abs(previous) <= 1e-9) roots.push(0)
-  for (let index = 1; index <= steps; index++) {
-    const t = index / steps, current = f(t)
-    if (Math.abs(current) <= 1e-9) roots.push(t)
-    else if (previous !== 0 && Math.abs(previous) > 1e-9 && Math.sign(previous) !== Math.sign(current)) {
-      let low = (index - 1) / steps, high = t, flow = previous
-      for (let k = 0; k < 60 && high - low > 1e-15; k++) {
-        const middle = (low + high) / 2, fm = f(middle)
-        if (Math.sign(fm) === Math.sign(flow)) { low = middle; flow = fm } else high = middle
-      }
-      roots.push((low + high) / 2)
-    }
-    previous = current
-  }
-  return roots.map(t => value(t, mainAxis))
-}
 
 /** The outline of every painted piece (each paints a stroke, a fill or
  * both), flattened to polylines. Hidden lines need no special case: contact
@@ -643,7 +543,9 @@ function boxCardinalPorts(box: { x: number; y: number; width: number; height: nu
   }
 }
 
-function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutline | null {
+function semanticOutline(node: ShapeRoutingInput, paint: Paint): RenderedShapeOutline | null {
+  const sourcePath = semanticNodePathOutline(node, paint, false)
+  if (sourcePath) return sourcePath
   const { x, y, width: w, height: h } = node
   const right = x + w, bottom = y + h, cx = x + w / 2, cy = y + h / 2
   switch (node.semanticShape) {
@@ -653,7 +555,6 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
       return { x: cx + Math.cos(angle) * w / 2 * radius, y: cy + Math.sin(angle) * h / 2 * radius }
     }), paint)
     case 'notch-rect': return polygon([{ x: x + 10, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }, { x, y: y + 10 }], paint)
-    case 'cloud': return path(node, `M${x + w * .18} ${bottom}C${x - 4} ${bottom} ${x - 4} ${cy} ${x + w * CLOUD_SIDE} ${cy}C${x + w * .08} ${y + h * .15} ${x + w * .38} ${y - 4} ${x + w * .48} ${y + h * .18}C${x + w * .65} ${y - 5} ${right} ${y + h * .16} ${x + w * (1 - CLOUD_SIDE)} ${cy}C${right + 5} ${cy} ${right + 5} ${bottom} ${x + w * .72} ${bottom}Z`, paint)
     case 'hourglass': {
       const m = symbolBox(node, LABEL_ROOM.hourglass as { width: number; height: number })
       const r = m.x + m.width, b = m.y + m.height
@@ -666,15 +567,8 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
       return polygon([at(.535, 0), at(.235, .5), at(.465, .5), at(.335, 1), at(.765, .4), at(.535, .4)], paint)
     }
     // A comment brace stands in its own strip beside the text it annotates.
-    case 'brace': {
-      const tip = x + BRACE_DEPTH, bend = x + BRACE_DEPTH * .6
-      return openPath(node, `M${tip} ${y}C${x} ${y} ${bend} ${cy} ${x} ${cy}C${bend} ${cy} ${x} ${bottom} ${tip} ${bottom}`, paint)
-    }
-    case 'brace-r': {
-      const tip = right - BRACE_DEPTH, bend = right - BRACE_DEPTH * .6
-      return openPath(node, `M${tip} ${y}C${right} ${y} ${bend} ${cy} ${right} ${cy}C${bend} ${cy} ${right} ${bottom} ${tip} ${bottom}`, paint)
-    }
-    case 'braces': return openPath(node, `M${x + w * .25} ${y}C${x} ${y} ${x + w * .15} ${cy} ${x} ${cy}C${x + w * .15} ${cy} ${x} ${bottom} ${x + w * .25} ${bottom}M${x + w * .75} ${y}C${right} ${y} ${x + w * .85} ${cy} ${right} ${cy}C${x + w * .85} ${cy} ${right} ${bottom} ${x + w * .75} ${bottom}`, paint)
+
+
     // The data-flow data store: two parallel lines, open at both ends.
     case 'datastore': return {
       geometry: { kind: 'compound', children: [{ kind: 'line', x1: x, y1: y, x2: right, y2: y }, { kind: 'line', x1: x, y1: bottom, x2: right, y2: bottom }] },
@@ -682,7 +576,6 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
       childPaints: [outline(paint), outline(paint)],
       routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'open symbol routes to its layout envelope' },
     }
-    case 'delay': return path(node, `M${x} ${y}H${right - h / 2}A${h / 2} ${h / 2} 0 0 1 ${right - h / 2} ${bottom}H${x}Z`, paint)
     // A cylinder on its side, painted back to front: the far cap, the body
     // that hides the cap's inner half, the body's rims, then the near cap.
     case 'h-cyl': {
@@ -721,7 +614,6 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
       }
     }
     case 'div-rect': return decoratedRect(node, [{ kind: 'line', x1: x, y1: y + DIVIDED_BAND, x2: right, y2: y + DIVIDED_BAND }], paint)
-    case 'doc': return path(node, `M${x} ${y}H${right}V${bottom - 8}Q${x + w * .75} ${bottom + 2} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 18} ${x} ${bottom - 8}Z`, paint)
     case 'tri': return polygon([{ x: cx, y }, { x: right, y: bottom }, { x, y: bottom }], paint)
     case 'fork': {
       const m = symbolBox(node, LABEL_ROOM.fork as { width: number; height: number })
@@ -732,7 +624,6 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
       { kind: 'line', x1: x, y1: y + PANE_BAND, x2: right, y2: y + PANE_BAND },
     ], paint)
     case 'f-circ': return solidCircle(cx, cy, (LABEL_ROOM['f-circ'] as { width: number }).width / 2, paint.stroke, paint.strokeWidth)
-    case 'lin-doc': return path(node, `M${x} ${y}H${right}V${bottom - 8}Q${x + w * .75} ${bottom + 2} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 18} ${x} ${bottom - 8}ZM${x + 8} ${y + 8}H${right - 8}`, paint)
     // One rule down the left side; the subroutine has a pair.
     case 'lin-rect': return decoratedRect(node, [{ kind: 'line', x1: x + LINED_RULE, y1: y, x2: x + LINED_RULE, y2: bottom }], paint)
     // A quadrilateral whose top edge slopes up from left to right.
@@ -753,19 +644,7 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
     case 'flip-tri': return polygon([{ x, y }, { x: right, y }, { x: cx, y: bottom }], paint)
     // Stacked sheets are painted back to front, so each front sheet's fill
     // hides the lines of the sheets behind it.
-    case 'docs': {
-      const o = DOCUMENT_STACK_OFFSET, sheetW = w - o * 2, sheetH = h - o * 2
-      const sheet = (left: number, top: number): Geometry => {
-        const r = left + sheetW, b = top + sheetH
-        return { kind: 'path', d: `M${left} ${top}H${r}V${b - 8}Q${left + sheetW * .75} ${b + 2} ${left + sheetW / 2} ${b - 8}Q${left + sheetW * .25} ${b - 18} ${left} ${b - 8}Z` }
-      }
-      return {
-        geometry: { kind: 'compound', children: [sheet(x + o * 2, y), sheet(x + o, y + o), sheet(x, y + o * 2)] },
-        paint: surface(paint),
-        childPaints: [surface(paint), surface(paint), surface(paint)],
-        routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'stacked documents use a conservative routing envelope' },
-      }
-    }
+
     case 'st-rect': return {
       geometry: { kind: 'compound', children: [
         { kind: 'rect', x: x + STACK_OFFSET, y, width: w - STACK_OFFSET, height: h - STACK_OFFSET },
@@ -775,7 +654,6 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
       childPaints: [surface(paint), surface(paint)],
       routing: { kind: 'envelope', x, y, width: w, height: h, reason: 'stacked rectangles use a conservative routing envelope' },
     }
-    case 'flag': return path(node, `M${x} ${y + 6}Q${x + w * .25} ${y - 4} ${cx} ${y + 6}Q${x + w * .75} ${y + 16} ${right} ${y + 6}V${bottom - 6}Q${x + w * .75} ${bottom + 4} ${cx} ${bottom - 6}Q${x + w * .25} ${bottom - 16} ${x} ${bottom - 6}Z`, paint)
     case 'sm-circ': return circle(cx, cy, (LABEL_ROOM['sm-circ'] as { width: number }).width / 2, paint)
     case 'cross-circ': {
       const r = (LABEL_ROOM['cross-circ'] as { width: number }).width / 2, arm = r * Math.SQRT1_2
@@ -791,11 +669,7 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
       }
     }
     // Stored data: a convex left side and a right side curving the same way.
-    case 'bow-rect': {
-      const k = STORED_DATA_CURVE
-      return path(node, `M${x + k} ${y}H${right}Q${right - k * 2} ${cy} ${right} ${bottom}H${x + k}Q${x - k} ${cy} ${x + k} ${y}Z`, paint)
-    }
-    case 'tag-doc': return path(node, `M${x + 10} ${y}H${right}V${bottom - 8}Q${x + w * .7} ${bottom} ${cx} ${bottom - 8}Q${x + w * .25} ${bottom - 16} ${x} ${bottom - 8}V${y + 10}ZM${x} ${y + 10}L${x + 10} ${y}`, paint)
+
     // A process box carrying a triangular tag in its bottom-right corner.
     case 'tag-rect': return {
       geometry: { kind: 'compound', children: [
@@ -806,18 +680,17 @@ function semanticOutline(node: PositionedNode, paint: Paint): RenderedShapeOutli
       childPaints: [surface(paint), surface(paint)],
       routing: { kind: 'rect', x, y, width: w, height: h },
     }
-    case 'text': return { geometry: { kind: 'path', d: `M${x} ${y}` }, paint: { fill: 'none', stroke: 'none' }, routing: { kind: 'none', reason: 'text blocks have no painted enclosure' } }
     default: return null
   }
 }
 
-function rect(node: PositionedNode, paint: Paint, radius: number): RenderedShapeOutline {
+function rect(node: ShapeRoutingInput, paint: Paint, radius: number): RenderedShapeOutline {
   const { x, y, width, height } = node
-  const radii = authoredRectRadii(node.inlineStyle, width, height)
+  const radii = rectangleDrawingRadii(node.inlineStyle, width, height, radius)
   return {
-    geometry: { kind: 'rect', x, y, width, height, ...(radii ?? { rx: radius, ry: radius }) },
+    geometry: { kind: 'rect', x, y, width, height, rx: radii.rx, ry: radii.ry },
     paint: surface(paint),
-    routing: { kind: 'rect', x, y, width, height, ...(radii?.rx && radii.ry ? radii : {}) },
+    routing: { kind: 'rect', x, y, width, height, ...(radii.authored && radii.rx && radii.ry ? { rx: radii.rx, ry: radii.ry } : {}) },
   }
 }
 function circle(cx: number, cy: number, r: number, paint: Paint): RenderedShapeOutline {
@@ -843,7 +716,7 @@ function cylinder(x: number, y: number, w: number, h: number, paint: Paint): Ren
 /** A cylinder with a band just below its top rim. The band is the front
  * half of an ellipse: a fill-only strip painted over its back half (inset by
  * half a stroke so the walls stay whole) hides that half before the top cap. */
-function diskStorage(node: PositionedNode, paint: Paint): RenderedShapeOutline {
+function diskStorage(node: ShapeRoutingInput, paint: Paint): RenderedShapeOutline {
   const base = cylinder(node.x, node.y, node.width, node.height, paint)
   if (base.geometry.kind !== 'compound' || base.routing.kind !== 'cylinder') return base
   const pieces = base.geometry.children, paints = base.childPaints!
@@ -882,13 +755,13 @@ const LOOP_LIMIT_CUT = 10
 
 /** The box a fixed-size symbol paints in (its label sits beside it, inside the
  * node box), or undefined for a shape drawn across its whole box. */
-export function symbolPaintBox(node: PositionedNode): { x: number; y: number; width: number; height: number } | undefined {
+export function symbolPaintBox(node: ShapeRoutingInput): { x: number; y: number; width: number; height: number } | undefined {
   const room = node.semanticShape === undefined ? undefined : LABEL_ROOM[node.semanticShape]
   return room?.kind === 'symbol' ? symbolBox(node, room) : undefined
 }
 
 /** The box a symbol occupies: centred in its node box. */
-function symbolBox(node: PositionedNode, room: { width: number; height: number }): { x: number; y: number; width: number; height: number } {
+function symbolBox(node: ShapeRoutingInput, room: { width: number; height: number }): { x: number; y: number; width: number; height: number } {
   return { x: node.x + (node.width - room.width) / 2, y: node.y + (node.height - room.height) / 2, width: room.width, height: room.height }
 }
 
@@ -903,16 +776,16 @@ const SHAPES_WITHOUT_NODE_FILL: ReadonlySet<string> = new Set([
 ])
 
 /** Whether a node's outline paints the node's fill, so its label sits on it. */
-export function paintsNodeFill(node: Pick<PositionedNode, 'shape' | 'semanticShape'>): boolean {
+export function paintsNodeFill(node: Pick<ShapeRoutingInput, 'shape' | 'semanticShape'>): boolean {
   return !SHAPES_WITHOUT_NODE_FILL.has(node.semanticShape ?? node.shape)
 }
-function openPath(node: PositionedNode, d: string, paint: Paint): RenderedShapeOutline {
+function openPath(node: ShapeRoutingInput, d: string, paint: Paint): RenderedShapeOutline {
   const value = path(node, d, paint, { fill: 'none', reason: 'open symbol has no enclosing painted boundary' })
   value.routing = { kind: 'envelope', x: node.x, y: node.y, width: node.width, height: node.height, reason: 'open symbol routes to its layout envelope' }
   return value
 }
 /** A rectangle with interior rules: the box, then its rules painted on it. */
-function decoratedRect(node: PositionedNode, rules: Geometry[], paint: Paint): RenderedShapeOutline {
+function decoratedRect(node: ShapeRoutingInput, rules: Geometry[], paint: Paint): RenderedShapeOutline {
   const { x, y, width, height } = node
   return {
     geometry: { kind: 'compound', children: [{ kind: 'rect', x, y, width, height }, ...rules] },

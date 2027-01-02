@@ -139,10 +139,6 @@ export const TITLE: TokenType = {
   pattern: /[\t ]*title(?:[\t ][^\n\r]*?(?=%%)|[\t ][^\n\r]*|)/y,
   first: '\t t',
 }
-// `rest` matches a name suffix so `title` does not split longer names.
-export function titleBefore(rest: string): TokenType {
-  return { ...TITLE, pattern: new RegExp(String.raw`[\t ]*title(?:[\t ][^\n\r]*?(?=%%)|[\t ][^\n\r]*|(?!${rest}))`, 'y') }
-}
 export const STRING: TokenType = { name: 'STRING', pattern: /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/y, first: `"'` }
 export const NEWLINE: TokenType = { name: 'NEWLINE', pattern: /\r?\n/y, first: '\r\n' }
 export const WHITESPACE: TokenType = { name: 'WHITESPACE', pattern: /[\t ]+/y, hidden: true, first: '\t ' }
@@ -231,14 +227,20 @@ export function stringValue(text: string): string {
 
 // Reads tokens for a hand-written parser, with Chevrotain-style messages on failure.
 export class Reader {
+  readonly tokens: Tokens
+  readonly types: readonly TokenType[]
+  readonly diagram: string
   i = 0
   readonly kinds: number[]
 
   constructor(
-    readonly tokens: Tokens,
-    readonly types: readonly TokenType[],
-    readonly diagram: string,
+    tokens: Tokens,
+    types: readonly TokenType[],
+    diagram: string,
   ) {
+    this.tokens = tokens
+    this.types = types
+    this.diagram = diagram
     this.kinds = tokens.kinds
   }
 

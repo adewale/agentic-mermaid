@@ -39,6 +39,20 @@ describe('Gantt shadowed line paint security', () => {
     }
   })
 
+  test.each(['stroke-width:50%', 'stroke-width:-2', 'stroke-width:3px!important', 'stroke-width:2"', 'stroke-dasharray:5 5 !', 'opacity:0.5!', 'stroke-dasharray:5 5zqx', 'stroke-dasharray:none none', 'opacity:1.5', 'opacity:50%'])('refuses %s in every output, whether or not the date reaches the marker', payload => {
+    const input = source(payload)
+    for (const renderOptions of [{}, options, { ganttToday: '2030-01-01' }]) {
+      for (const render of [renderMermaidSVG, renderMermaidPNG, renderMermaidASCII]) expect(() => render(input, renderOptions)).toThrow('todayMarker')
+      expect(verifyMermaid(input, { renderOptions }).warnings).toContainEqual({ code: 'RENDER_FAILED', reason: expect.stringContaining('todayMarker'), origin: 'source' })
+    }
+  })
+
+  test.each([['opacity', '.5'], ['stroke-width', '+2'], ['stroke-dasharray', '.5 +2']])('draws %s:%s, which starts with a sign or a point', (property, value) => {
+    const input = source(`${property}:${value}`)
+    expect(renderMermaidSVG(input, options).match(/<line class="gantt-today-marker"[^>]*>/)![0]).toContain(`${property}="${value}"`)
+    expect(verifyMermaid(input, { renderOptions: options }).warnings).toEqual([])
+  })
+
   test.each(['rebeccapurple', '#3b82', 'rgb(1,2,3)', 'hsl(120 100% 50%)', 'transparent', 'currentColor', 'none', 'var(--brand)'])('retains a valid authored %s on the marker', value => {
     const input = source(`stroke:${value}`)
     const marker = renderMermaidSVG(input, options).match(/<line class="gantt-today-marker"[^>]*>/)![0]

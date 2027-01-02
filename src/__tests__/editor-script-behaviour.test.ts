@@ -790,6 +790,36 @@ describe('editor verify panel', () => {
   })
 })
 
+describe('editor text outputs', () => {
+  test('activating text views while a pair is pending shares that pair instead of filling the export queue', async () => {
+    const document = new FakeDocument()
+    const previewInner = document.element('div')
+    document.element('svg', {}, previewInner)
+    const source = 'flowchart TD\n  A --> B'
+    const receipt = { sharedRequestDigest: 'shared', requestDigest: 'request', appearanceDigest: 'appearance' }
+    previewInner.dataset.sharedRequestDigest = receipt.sharedRequestDigest
+    // The preview client admits one active and four waiting exports.
+    const jobs: Array<{ format: string; resolve(): void }> = []
+    const textRenderer = (format: 'unicode' | 'ascii') => () => new Promise((resolve, reject) => {
+      if (jobs.length >= 5) { reject(new Error('Background export queue is full; wait for the current export')); return }
+      jobs.push({ format, resolve: () => resolve({ text: `${format} text`, receipt: { ...receipt, output: format } }) })
+    })
+    const unicodeOutput = document.element('pre'), asciiOutput = document.element('pre')
+    const api = evaluateBrowserScript<{ renderTextOutputs(source: string): Promise<void>; verify(record: unknown): void }>(editorScript('rendering.js'), {
+      document, previewInner, unicodeOutput, asciiOutput, editor: { value: source }, state: { fitLabelsToPane: false }, currentCanvasFormat: 'ascii',
+      window: { __mermaid: {} },
+      renderMermaidUnicodeWithReceipt: textRenderer('unicode'), renderMermaidAsciiWithReceipt: textRenderer('ascii'),
+    }, '({ renderTextOutputs, verify(record) { globalThis.verifiedRender = record } })')
+    api.verify({ generation: 0, source, options: {}, artifact: { receipt } })
+    const activations = [api.renderTextOutputs(source), api.renderTextOutputs(source), api.renderTextOutputs(source)]
+    await Promise.resolve()
+    expect(jobs.map(job => job.format)).toEqual(['unicode', 'ascii'])
+    for (const job of jobs) job.resolve()
+    await Promise.all(activations)
+    expect([unicodeOutput.textContent, asciiOutput.textContent]).toEqual(['unicode text', 'ascii text'])
+  })
+})
+
 describe('editor storage adapter', () => {
   test.each(['access', 'operation'] as const)('draft persistence survives denied storage %s', failure => {
     const deny = () => { throw new DOMException('storage denied', 'SecurityError') }

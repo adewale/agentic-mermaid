@@ -3,12 +3,12 @@ import { renderMermaidSVGWithReceipt, type RenderOptions } from '../../../index.
 import type { PaintLayoutCertification } from '../../../scene/paint-certification.ts'
 import type { FamilyId } from '../../../agent/families.ts'
 import { knownBuiltinFamilies, getFamily, BUILTIN_FAMILY_METADATA } from '../../../agent/families.ts'
-import { getBackendDescriptor } from '../../../scene/backend.ts'
 import * as marks from '../../../scene/marks.ts'
 import { withRenderStageObserver } from '../../../render-stages.ts'
 import { resolveRenderRequest, resolvedFamilyRenderContextOf } from '../../../render-contract.ts'
 import { positionResolvedFamily } from '../../../positioning.ts'
-void getBackendDescriptor('default')!.conformance
+// The drawings' certificates are read, so the renders ask (plan decision 45).
+import { withCertificationAsked } from '../../../shared/certification-ask.ts'
 const group = marks.group
 let groups = 0
 const spy = spyOn(marks, 'group').mockImplementation(fields => {
@@ -19,7 +19,7 @@ const spy = spyOn(marks, 'group').mockImplementation(fields => {
 for (const id of knownBuiltinFamilies()) for (const options of [{}, { style: 'tokyo-night' }, { style: 'paper', transparent: true }, { style: { formatVersion: 1, roles: { label: { fontWeight: 600 } } } }] satisfies RenderOptions[]) {
   const stages: string[] = []
   const result = withRenderStageObserver(sample => stages.push(sample.stage),
-    () => renderMermaidSVGWithReceipt(getFamily(id)!.example, options))
+    () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(getFamily(id)!.example, options)))
   if (!result.svg.startsWith('<svg') || !result.receipt.layoutCertification) throw new Error('missing drawing/proof: ' + id)
   if (stages.includes('scene') || !stages.includes('drawing')) throw new Error('missing direct drawing: ' + id)
 }
@@ -29,7 +29,7 @@ const journey = BUILTIN_FAMILY_METADATA.find(family => family.id === 'journey')!
 const treatment: RenderOptions = { style: ['status-dashboard', 'github-dark'], seed: 0, compact: true, embedFontImport: false }
 const directStages: string[] = [], sceneStages: string[] = []
 const directJourney = withRenderStageObserver(sample => directStages.push(sample.stage),
-  () => renderMermaidSVGWithReceipt(journey, treatment))
+  () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(journey, treatment)))
 const sceneJourney = withRenderStageObserver(sample => sceneStages.push(sample.stage),
   () => renderMermaidSVGWithReceipt(journey, { ...treatment, layoutSafety: 'strict' }))
 if (!directStages.includes('drawing') || directStages.includes('scene') || !sceneStages.includes('scene'))
@@ -39,7 +39,7 @@ for (const result of [directJourney, sceneJourney]) if (!(result.receipt.layoutC
 if (directJourney.svg !== sceneJourney.svg) throw new Error('viewport repair changed canonical SVG across direct and Scene paths')
 const er = getFamily('er')!
 const expected = renderMermaidSVGWithReceipt(er.example).svg
-for (const [id, field] of [['er', 'entities'], ['class', 'classes']] as const satisfies ReadonlyArray<readonly [FamilyId, string]>) {
+for (const [id, field] of [['er', 'entities'], ['usecase', 'nodes']] as const satisfies ReadonlyArray<readonly [FamilyId, string]>) {
   const family = getFamily(id)!
   const request = resolveRenderRequest(family.example)
   const layout = positionResolvedFamily(id, request)

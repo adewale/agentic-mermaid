@@ -26,14 +26,15 @@ export function requirementStyleTextCanSerialize(source: string): boolean {
   }
   return true
 }
-const enum S {
-  INITIAL,
-  string,
-  style,
-  acc_title,
-  acc_descr,
-  acc_descr_multiline,
-}
+const S = {
+  INITIAL: 0,
+  string: 1,
+  style: 2,
+  acc_title: 3,
+  acc_descr: 4,
+  acc_descr_multiline: 5,
+} as const
+type S = (typeof S)[Exclude<keyof typeof S, number>]
 const RE_ACC_TITLE = /accTitle\s*:\s*/iy
 const RE_ACC_DESCR = /accDescr\s*:\s*/iy
 const RE_ACC_DESCR_ML = /accDescr\s*\{\s*/iy

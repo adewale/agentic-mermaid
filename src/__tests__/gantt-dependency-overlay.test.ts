@@ -10,7 +10,6 @@
 import { describe, test, expect, spyOn } from 'bun:test'
 import * as router from '../layout/orthogonal-router.ts'
 import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
-import { clonePositioned } from '../experimental/position-cache.ts'
 import { positionFamilyForDirectRender, positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequest } from '../render-contract.ts'
 import { renderPositionedMermaidSVG } from '../graphical-render.ts'
@@ -282,7 +281,7 @@ describe('gantt dependency routing — layout invariants', () => {
 })
 
 describe('gantt dependency overlay — SVG render option', () => {
-  test('an arrow-off drawing skips routing but can still be repainted with arrows after copying', () => {
+  test('an arrow-off drawing skips routing but can still be repainted with arrows', () => {
     const { layout } = layoutOf(MILESTONE)
     const request = resolveRenderRequest(MILESTONE, { gantt: { dependencyArrows: true } }, 'svg')
     const expected = renderPositionedMermaidSVG(request, { positioned: layout }, []).svg
@@ -293,17 +292,10 @@ describe('gantt dependency overlay — SVG render option', () => {
       renderMermaidSVG(CRIT, { gantt: { criticalPath: true } })
       const off = resolveRenderRequest(MILESTONE, {}, 'svg')
       const drawing = positionFamilyForDirectRender(off)
-      const copy = clonePositioned(drawing)
-      // Prepared text retains its provenance through clonePositioned. The
-      // dependency data itself needs no retained references or callbacks.
-      const geometry = copy.positioned as GanttDrawingLayout
-      geometry.dependencies = JSON.parse(JSON.stringify(geometry.dependencies))
       expect(searches).not.toHaveBeenCalled()
-      for (const positioned of [drawing, copy]) {
-        expect(renderPositionedMermaidSVG(request, positioned, []).svg).toBe(expected)
-      }
+      expect(renderPositionedMermaidSVG(request, drawing, []).svg).toBe(expected)
       expect(searches).toHaveBeenCalled()
-      // The private cache entry must never replace a direct layout's routes.
+      // Repainting the drawing must never replace a direct layout's routes.
       const direct = positionResolvedFamily('gantt', off).positioned as GanttLayoutResult
       expect(direct.dependencies).toEqual(layout.dependencies)
       assertConnectorInvariants(direct)

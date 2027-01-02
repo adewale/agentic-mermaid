@@ -6,6 +6,10 @@
 import type { RenderArtifactDiagnostic, RenderRequestReceipt } from '../render-contract.ts'
 import type { CapabilityResolution } from '../capability-negotiation.ts'
 import type { GraphLayoutDecision } from '../layout/backend.ts'
+import { uncertifiedLayoutWarnings } from '../agent/uncertified-layout.ts'
+import type { LayoutWarning } from '../agent/types.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 
 export const MCP_RENDER_RECEIPT_MODES = Object.freeze(['full', 'summary'] as const)
 export type McpRenderReceiptMode = typeof MCP_RENDER_RECEIPT_MODES[number]
@@ -15,8 +19,22 @@ export function mcpRenderReceiptProperty(): Record<string, unknown> {
   return {
     type: 'string',
     enum: [...MCP_RENDER_RECEIPT_MODES],
-    description: 'summary (default): digest, acceptance, unselected capabilities, certification verdict, diagnostics grouped by code; or full: the complete render receipt.',
+    description: 'summary (default): digest, acceptance, unselected capabilities, certification verdict (with certify: true), diagnostics grouped by code; or full: the complete render receipt.',
   }
+}
+
+/** The advertised `certify` argument shared by every MCP render tool (plan
+ * decision 45): certification is computed only when a caller asks. */
+export function mcpCertifyProperty(): Record<string, unknown> {
+  return {
+    type: 'boolean',
+    description: 'true: compute the paint certificate into receipt.layoutCertification, refusing as verify does. Default: none computed.',
+  }
+}
+
+/** Run a render tool's render, asking for certification when `certify` is true. */
+export function withMcpCertification<T>(args: Readonly<Record<string, unknown>>, run: () => T): T {
+  return args.certify === true ? withCertificationAsked('refuse', run) : run()
 }
 
 export interface RenderReceiptSummary {
@@ -72,7 +90,10 @@ export function summarizeRenderReceipt(receipt: RenderRequestReceipt): RenderRec
 }
 
 /** The receipt a render tool returns for its validated `receipt` argument:
- * the summary unless the caller asks for `full`. */
+ * the summary unless the caller asks for `full`. It carries the certificate
+ * only when the caller passed `certify: true`; otherwise it is copied without
+ * reading the lazy field, so serializing it computes nothing. */
 export function mcpRenderReceipt(receipt: RenderRequestReceipt, args: Readonly<Record<string, unknown>>): RenderRequestReceipt | RenderReceiptSummary {
-  return args.receipt === 'full' ? receipt : summarizeRenderReceipt(receipt)
+  const returned = args.certify === true ? receipt : receiptWithoutCertification(receipt) as RenderRequestReceipt
+  return args.receipt === 'full' ? returned : summarizeRenderReceipt(returned)
 }

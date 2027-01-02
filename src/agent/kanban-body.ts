@@ -1,5 +1,5 @@
 import { unknownOpMessage } from './mutation-ops.ts'
-import YAML from 'yaml'
+import { yamlDocumentClass } from '../shared/mermaid-yaml.ts'
 import { preservedMermaidFamilyText, type NormalizedMermaidSource } from '../mermaid-source.ts'
 import { kanbanMetadataLabel, parseKanbanDiagram } from '../kanban/parser.ts'
 import type { KanbanBody, KanbanItem, KanbanMutationOp } from '../kanban/types.ts'
@@ -59,7 +59,8 @@ export function renderKanban(body: KanbanBody): string {
       } else {
         lines[lines.length - 1] += '@{'
         let labelScalar: unknown
-        const document = new YAML.Document(metadata, {
+        const Document = yamlDocumentClass()
+        const document = new Document(metadata, {
           aliasDuplicateObjects: false,
           customTags: tags => tags.map(tag => typeof tag !== 'string' && tag.collection === undefined && tag.tag === 'tag:yaml.org,2002:str'
             ? { ...tag, stringify: item => quoted(String(item.value), item === labelScalar) }

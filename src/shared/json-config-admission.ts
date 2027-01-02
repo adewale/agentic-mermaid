@@ -1,246 +1,48 @@
 /**
- * One bounded admission contract for JSON-shaped public options and Mermaid
- * configuration. The walk is iterative so hostile depth is rejected before a
- * schema validator, config clone/merge, snapshot, or digest can recurse.
+ * JSON/config admission: the one walk (json-config-walk.ts), and the errors,
+ * assertions and source-text bounds built on it.
  */
 
 import { boundedUtf8ByteLength } from './utf8.ts'
-import { isPlainRecord } from './plain-data.ts'
-
 import { JSON_CONFIG_ADMISSION_LIMITS } from './json-config-limits.ts'
-export { JSON_CONFIG_ADMISSION_LIMITS } from './json-config-limits.ts'
+import {
+  captureJsonConfig,
+  formatJsonConfigPath,
+  jsonConfigDepthProblem,
+  type JsonConfigAdmissionOptions,
+  type JsonConfigAdmissionProblem,
+  validateJsonConfigAdmission,
+} from './json-config-walk.ts'
 
-export type JsonConfigAdmissionProblemCode =
-  | 'JSON_DEPTH_LIMIT'
-  | 'JSON_NODE_LIMIT'
-  | 'JSON_ITEM_LIMIT'
-  | 'JSON_TEXT_CHARACTER_LIMIT'
-  | 'JSON_TEXT_BYTE_LIMIT'
-  | 'JSON_DIAGNOSTIC_LIMIT'
-  | 'JSON_CYCLE'
-  | 'JSON_PROTOTYPE_KEY'
-  | 'JSON_NON_PLAIN_OBJECT'
-  | 'JSON_NON_JSON_VALUE'
-  | 'JSON_SPARSE_ARRAY'
-
-export interface JsonConfigAdmissionProblem {
-  readonly code: JsonConfigAdmissionProblemCode
-  readonly path: readonly (string | number)[]
-  readonly message: string
-}
-
-export interface JsonConfigAdmissionOptions {
-  /** Canonical object digests historically omit properties whose value is
-   * undefined. Config/options admission keeps the stricter default. */
-  readonly allowUndefinedObjectProperties?: boolean
-}
-
-export function isForbiddenJsonConfigKey(key: string): boolean {
-  return key === '__proto__' || key === 'prototype' || key === 'constructor'
-}
-
-type VisitFrame = {
-  readonly kind: 'visit'
-  readonly value: unknown
-  readonly path: readonly (string | number)[]
-  readonly depth: number
-}
-
-type ExitFrame = {
-  readonly kind: 'exit'
-  readonly value: object
-}
-
-type AdmissionFrame = VisitFrame | ExitFrame
-
-function nonJsonValueMessage(value: unknown): string {
-  if (typeof value === 'number') return 'must be a finite number'
-  return `must be a JSON value, not ${typeof value}`
-}
-
-/**
- * Validate one JSON-shaped tree under the shared aggregate budget. Shared
- * references are allowed, but cycles are not; every occurrence is charged so
- * a YAML alias graph cannot expand into unbounded clone work later.
- */
-export function validateJsonConfigAdmission(
-  value: unknown,
-  initialPath: readonly (string | number)[] = [],
-  options: JsonConfigAdmissionOptions = {},
-): JsonConfigAdmissionProblem[] {
-  const limits = JSON_CONFIG_ADMISSION_LIMITS
-  const problems: JsonConfigAdmissionProblem[] = []
-  const active = new WeakSet<object>()
-  const stack: AdmissionFrame[] = [{ kind: 'visit', value, path: initialPath, depth: 0 }]
-  let nodes = 0
-  let textCharacters = 0
-  let textBytes = 0
-  let stopped = false
-
-  const addProblem = (
-    code: JsonConfigAdmissionProblemCode,
-    path: readonly (string | number)[],
-    message: string,
-    terminal = false,
-  ): void => {
-    if (stopped) return
-    if (problems.length >= limits.maxDiagnostics - 1) {
-      problems.push({
-        code: 'JSON_DIAGNOSTIC_LIMIT',
-        path: initialPath,
-        message: `exceeds the ${limits.maxDiagnostics}-diagnostic admission limit`,
-      })
-      stopped = true
-      return
-    }
-    problems.push({ code, path, message })
-    if (terminal) stopped = true
-  }
-
-  const chargeText = (text: string, path: readonly (string | number)[]): void => {
-    if (stopped) return
-    textCharacters += text.length
-    if (textCharacters > limits.maxAggregateTextCharacters) {
-      addProblem(
-        'JSON_TEXT_CHARACTER_LIMIT',
-        path,
-        `exceeds the aggregate ${limits.maxAggregateTextCharacters}-character text limit`,
-        true,
-      )
-      return
-    }
-    const remaining = limits.maxAggregateTextBytes - textBytes
-    textBytes += boundedUtf8ByteLength(text, Math.max(0, remaining))
-    if (textBytes > limits.maxAggregateTextBytes) {
-      addProblem(
-        'JSON_TEXT_BYTE_LIMIT',
-        path,
-        `exceeds the aggregate ${limits.maxAggregateTextBytes}-byte UTF-8 text limit`,
-        true,
-      )
-    }
-  }
-
-  while (stack.length > 0 && !stopped) {
-    const frame = stack.pop()!
-    if (frame.kind === 'exit') {
-      active.delete(frame.value)
-      continue
-    }
-
-    if (frame.depth > limits.maxDepth) {
-      addProblem(
-        'JSON_DEPTH_LIMIT',
-        frame.path,
-        `exceeds maximum nesting depth ${limits.maxDepth}`,
-        true,
-      )
-      continue
-    }
-    nodes++
-    if (nodes > limits.maxNodes) {
-      addProblem(
-        'JSON_NODE_LIMIT',
-        frame.path,
-        `exceeds the aggregate ${limits.maxNodes}-node limit`,
-        true,
-      )
-      continue
-    }
-
-    const current = frame.value
-    if (current === null || typeof current === 'boolean') continue
-    if (typeof current === 'string') {
-      chargeText(current, frame.path)
-      continue
-    }
-    if (typeof current === 'number') {
-      if (!Number.isFinite(current)) addProblem('JSON_NON_JSON_VALUE', frame.path, nonJsonValueMessage(current))
-      continue
-    }
-    if (typeof current !== 'object') {
-      addProblem('JSON_NON_JSON_VALUE', frame.path, nonJsonValueMessage(current))
-      continue
-    }
-
-    if (active.has(current)) {
-      addProblem('JSON_CYCLE', frame.path, 'must be acyclic')
-      continue
-    }
-
-    if (Array.isArray(current)) {
-      if (current.length > limits.maxItemsPerContainer) {
-        addProblem(
-          'JSON_ITEM_LIMIT',
-          frame.path,
-          `must contain at most ${limits.maxItemsPerContainer} items`,
-          true,
-        )
-        continue
-      }
-      active.add(current)
-      stack.push({ kind: 'exit', value: current })
-      for (let index = current.length - 1; index >= 0; index--) {
-        if (!Object.prototype.hasOwnProperty.call(current, index)) {
-          addProblem('JSON_SPARSE_ARRAY', [...frame.path, index], 'must not be a sparse array')
-          continue
-        }
-        stack.push({ kind: 'visit', value: current[index], path: [...frame.path, index], depth: frame.depth + 1 })
-      }
-      continue
-    }
-
-    if (!isPlainRecord(current)) {
-      addProblem('JSON_NON_PLAIN_OBJECT', frame.path, 'must be a plain JSON object')
-      continue
-    }
-    const entries = Object.entries(current)
-    if (entries.length > limits.maxItemsPerContainer) {
-      addProblem(
-        'JSON_ITEM_LIMIT',
-        frame.path,
-        `must contain at most ${limits.maxItemsPerContainer} properties`,
-        true,
-      )
-      continue
-    }
-    active.add(current)
-    stack.push({ kind: 'exit', value: current })
-    for (let index = entries.length - 1; index >= 0; index--) {
-      const [key, child] = entries[index]!
-      const childPath = [...frame.path, key]
-      chargeText(key, childPath)
-      if (isForbiddenJsonConfigKey(key)) {
-        addProblem('JSON_PROTOTYPE_KEY', childPath, 'uses a forbidden prototype key')
-        continue
-      }
-      if (child === undefined && options.allowUndefinedObjectProperties) continue
-      stack.push({ kind: 'visit', value: child, path: childPath, depth: frame.depth + 1 })
-    }
-  }
-
-  return problems
-}
-
-export function formatJsonConfigAdmissionPath(path: readonly (string | number)[]): string {
-  let result = '$'
-  for (const part of path) {
-    if (typeof part === 'number') result += `[${part}]`
-    else if (/^[A-Za-z_$][\w$]*$/.test(part)) result += `.${part}`
-    else result += `[${JSON.stringify(part)}]`
-  }
-  return result
-}
+export { JSON_CONFIG_ADMISSION_LIMITS, limitJsonConfigDiagnostics } from './json-config-limits.ts'
+export {
+  admittedJsonConfigTotals,
+  captureJsonConfig,
+  formatJsonConfigPath,
+  isForbiddenJsonConfigKey,
+  jsonConfigDepthProblem,
+  thrownReason,
+  validateJsonConfigAdmission,
+  type JsonAdmissionTotals,
+  type JsonConfigAdmissionOptions,
+  type JsonConfigAdmissionProblem,
+  type JsonConfigAdmissionProblemCode,
+  type JsonConfigCapture,
+} from './json-config-walk.ts'
 
 export class JsonConfigAdmissionError extends TypeError {
+  readonly context: string
+  readonly problems: readonly JsonConfigAdmissionProblem[]
   readonly code = 'JSON_CONFIG_ADMISSION_FAILED'
 
   constructor(
-    readonly context: string,
-    readonly problems: readonly JsonConfigAdmissionProblem[],
+    context: string,
+    problems: readonly JsonConfigAdmissionProblem[],
   ) {
     super(`${context} failed JSON/config admission: ${problems.map(problem =>
-      `${formatJsonConfigAdmissionPath(problem.path)} ${problem.message}`).join('; ')}`)
+      `${formatJsonConfigPath(problem.path)} ${problem.message}`).join('; ')}`)
+    this.context = context
+    this.problems = problems
     this.name = 'JsonConfigAdmissionError'
   }
 }
@@ -250,8 +52,29 @@ export function assertJsonConfigAdmission(
   context: string,
   options: JsonConfigAdmissionOptions = {},
 ): void {
-  const problems = validateJsonConfigAdmission(value, [], options)
+  const problems = validateJsonConfigAdmission(value, options)
   if (problems.length > 0) throw new JsonConfigAdmissionError(context, problems)
+}
+
+
+/** Admit `value` and return its deep-frozen copy, or throw the admission's
+ * problems as a JsonConfigAdmissionError. */
+export function snapshotJsonConfigAdmission(value: unknown, context: string, options: JsonConfigAdmissionOptions = {}): unknown {
+  const { problems, copy } = captureJsonConfig(value, options)
+  if (problems.length > 0) throw new JsonConfigAdmissionError(context, problems)
+  return copy
+}
+
+declare const JSON_CONFIG_ADMITTED: unique symbol
+/** Data that passed JSON/config admission, or a part or a JSON-value copy of
+ * such data: it is within every limit, so what takes it does not walk it
+ * again. The type is the guarantee; nothing checks it at run time. */
+export type JsonConfigAdmitted<T> = T & { readonly [JSON_CONFIG_ADMITTED]: true }
+
+/** Admit `value` and return its copy, or throw: the one way data becomes
+ * `JsonConfigAdmitted`, apart from the render options' own admission. */
+export function admitJsonConfig<T>(value: T, context: string): JsonConfigAdmitted<T> {
+  return snapshotJsonConfigAdmission(value, context) as JsonConfigAdmitted<T>
 }
 
 /**
@@ -262,7 +85,7 @@ export function assertJsonConfigAdmission(
 export function assertJsonConfigSourceTextAdmission(
   value: string,
   context: string,
-  options: { readonly trackFlowDepth?: boolean } = {},
+  options: { readonly trackFlowDepth?: boolean; readonly at?: readonly (string | number)[] } = {},
 ): void {
   const limits = JSON_CONFIG_ADMISSION_LIMITS
   const problems: JsonConfigAdmissionProblem[] = []
@@ -279,10 +102,22 @@ export function assertJsonConfigSourceTextAdmission(
   }
 
   if (problems.length === 0 && options.trackFlowDepth) {
-    const openings: string[] = []
+    // Each open container's field in its parent (a key, or an array index),
+    // so a refusal names the container as the value's admission would. Depth
+    // is the admission's (jsonConfigDepthProblem), counted from where the
+    // text sits (`at`): a container too deep is refused here, before a parser
+    // recurses into it, and a plain value is left to the value's admission.
+    const at = options.at ?? []
+    const openings: ('{' | '[')[] = []
+    const path: (string | number)[] = [...at]
+    const indexes: number[] = []
+    let key: string | undefined
+    let token = ''
+    let word = ''
     let quote: '"' | "'" | undefined
     let escaped = false
     let comment = false
+    const endWord = (): void => { if (word) { token = word; word = '' } }
     for (let index = 0; index < value.length; index++) {
       const char = value[index]!
       if (comment) {
@@ -290,36 +125,42 @@ export function assertJsonConfigSourceTextAdmission(
         continue
       }
       if (quote) {
-        if (quote === '"' && escaped) { escaped = false; continue }
+        if (quote === '"' && escaped) { escaped = false; token += char; continue }
         if (quote === '"' && char === '\\') { escaped = true; continue }
-        if (quote === "'" && char === "'" && value[index + 1] === "'") { index++; continue }
+        if (quote === "'" && char === "'" && value[index + 1] === "'") { index++; token += "'"; continue }
         if (char === quote) quote = undefined
+        else token += char
         continue
       }
-      if (char === '"' || char === "'") { quote = char; continue }
-      if (char === '#') { comment = true; continue }
+      if (char === '"' || char === "'") { quote = char; token = ''; word = ''; continue }
+      if (char === '#') { endWord(); comment = true; continue }
+      if (char === ':') { endWord(); if (openings.at(-1) === '{') key = token; continue }
+      if (char === ',') { endWord(); if (openings.at(-1) === '[') indexes[indexes.length - 1]!++; else key = undefined; continue }
       if (char === '{' || char === '[') {
+        endWord()
+        if (openings.length > 0) path.push(openings.at(-1) === '[' ? indexes.at(-1)! : key ?? '')
         openings.push(char)
-        if (openings.length > limits.maxDepth) {
-          problems.push({
-            code: 'JSON_DEPTH_LIMIT', path: [],
-            message: `exceeds maximum nesting depth ${limits.maxDepth}`,
-          })
+        indexes.push(0)
+        key = undefined
+        const tooDeep = jsonConfigDepthProblem(at.length + openings.length - 1, path)
+        if (tooDeep) {
+          problems.push(tooDeep)
           break
         }
-      } else if (char === '}' || char === ']') openings.pop()
+        continue
+      }
+      if (char === '}' || char === ']') {
+        endWord()
+        if (openings.length > 1) path.pop()
+        openings.pop()
+        indexes.pop()
+        key = undefined
+        continue
+      }
+      if (char === ' ' || char === '\t' || char === '\n' || char === '\r') endWord()
+      else word += char
     }
   }
 
   if (problems.length > 0) throw new JsonConfigAdmissionError(context, problems)
-}
-
-/** Cap adapter/schema diagnostics with the same public admission limit. */
-export function limitJsonConfigDiagnostics(messages: readonly string[], prefix: string): string[] {
-  const maximum = JSON_CONFIG_ADMISSION_LIMITS.maxDiagnostics
-  if (messages.length <= maximum) return [...messages]
-  return [
-    ...messages.slice(0, maximum - 1),
-    `${prefix} exceeds the ${maximum}-diagnostic admission limit`,
-  ]
 }

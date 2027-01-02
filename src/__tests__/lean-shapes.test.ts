@@ -17,12 +17,13 @@
 // ============================================================================
 
 import { describe, expect, it } from 'bun:test'
-import { layoutGraphSync } from '../layout-engine.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
 import { parseMermaid } from '../parser.ts'
 import { shapePorts } from '../route-contracts.ts'
 import { renderFlowchart } from '../agent/flowchart-body.ts'
 import { assessLayout } from '../layout-rubric.ts'
 import type { PositionedEdge, PositionedNode } from '../types.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 describe('parser — parallelogram (lean) shapes', () => {
   it('parses A[/text/] as lean-r (Mermaid lean_right, the flowchart I/O symbol)', () => {
@@ -144,8 +145,7 @@ describe('PORT_EXACT promotion — slanted fan-ins get the port-to-port composit
     (_name, a, t, b) => {
       // Active fan-in centering: both peer edges leave their E port and
       // converge mirror-symmetric at T's single exact W port.
-      const positioned = layoutGraphSync(parseMermaid(
-        `flowchart LR\n  A${a} --> T${t}\n  B${b} --> T`))
+      const positioned = graphLayout(`flowchart LR\n  A${a} --> T${t}\n  B${b} --> T`).layout.positioned
       const at = findEdge(positioned.edges, 'A', 'T')
       const bt = findEdge(positioned.edges, 'B', 'T')
       for (const e of [at, bt]) {
@@ -178,9 +178,8 @@ describe('rubric — slanted-family chains have zero hard violations in all dire
   for (const [name, wrap] of WRAPPERS) {
     for (const dir of ['LR', 'TD', 'RL', 'BT'] as const) {
       it(`${name} chain in ${dir}`, () => {
-        const graph = parseMermaid(
-          `flowchart ${dir}\n  A${wrap('Aa')} --> B${wrap('Bb')} --> C${wrap('Cc')}`)
-        const result = assessLayout(graph, layoutGraphSync(graph))
+        const source = `flowchart ${dir}\n  A${wrap('Aa')} --> B${wrap('Bb')} --> C${wrap('Cc')}`
+        const result = assessLayout(parseMermaid(source), graphLayout(source).layout.positioned)
         expect(result.violations).toEqual([])
       })
     }

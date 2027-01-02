@@ -40,6 +40,9 @@ export interface ErGroup {
   labelContent?: LabelContent
   parentId?: string
   direction?: Direction
+  /** Applied CSS class names in source order, separated by spaces. */
+  className?: string
+  inlineStyle?: Record<string, string>
   entityIds: string[]
 }
 
@@ -105,8 +108,6 @@ export interface PositionedErDiagram extends PositionedDiagram {
   entities: PositionedErEntity[]
   relationships: PositionedErRelationship[]
   groups: PositionedErGroup[]
-  /** @internal Label policy of the removed Native graph-layout backend; ELK and fallback results leave it absent. */
-  labelPlacement?: 'shaft-aware'
 }
 
 export interface PositionedErGroup {
@@ -120,6 +121,9 @@ export interface PositionedErGroup {
   width: number
   height: number
   headerHeight: number
+  inlineStyle?: Record<string, string>
+  /** Width of the frame's border: the authored stroke-width, or its own. */
+  borderWidth: number
 }
 
 export interface PositionedErEntity {
@@ -140,6 +144,8 @@ export interface PositionedErEntity {
   rowHeight: number
   className?: string
   inlineStyle?: Record<string, string>
+  /** Width of the card's border: the authored stroke-width, or the style's. */
+  borderWidth: number
   groupId?: string
 }
 

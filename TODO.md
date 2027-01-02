@@ -44,6 +44,36 @@ route-contract extraction preserves the existing pipeline manifest and order.
   explicit geometry/proof ownership. Keep the
   [campaign preservation contract](docs/design/system/performance-campaign.md).
 
+- [ ] **PERF-2 — Basalt: one end-to-end rendering pipeline for every family**
+  (`todo`, owner approved the plan's direction 2026-12-21). The
+  [plan](docs/project/basalt-backend-plan.md) states the contract, gates and
+  owner decisions; [progress](docs/project/basalt-progress.md) records landed
+  evidence and where to resume. Work lands on `basalt-backend`, which is not
+  merged into `main`.
+  - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,
+    Use Case, Agentflow, Swimlane and ER. Stage A1 (Flowchart and State)
+    passes G1, G7 and G8 and memory on the branch; G5/G6 (Trident correctness
+    and Fidelity) remain.
+  - Held (decisions 74, 86, 97): Requirement and the 22 families whose
+    layout is not graph layout (Sequence, ZenUML, Gantt, Timeline, Journey, Git graph, Pie, XY
+    chart, Quadrant, Radar, Sankey, Treemap, Mindmap, TreeView, Kanban,
+    Packet, Ishikawa, Venn, Wardley, Cynefin, Event modeling, Railroad):
+    their cost is in the stages every family pays, not layout. Requirement,
+    the one held family laid out by ELK, stays too: a port keeping today's
+    geometry could save at most about 4% of a render (decision 97).
+  - Each family on the old path stays under "Open transitions" until the old
+    path is deleted.
+  - Owner decisions: no tracking issue on this one occasion, so this entry is
+    the record; the parallel-agent limit is raised to six writers for the
+    family waves of this work only; parity with Mermaid 13 is the ideal and
+    accumulated smaller improvements are acceptable, so each cutover must be
+    faster than what it replaces; Phase A must reproduce today's geometry
+    exactly. Trident §5.1 prerequisites are implemented on `basalt/baseline`;
+    the isolated Basalt collector is pinned and reviewed. The exact original
+    archive's partial Fidelity view review is admitted, and a fresh functional
+    collection is retained with its failures, unsupported operations and
+    adapter gaps.
+
 - [ ] **DEC-6 — Decide the hosted `execute` boundary from usage evidence**
   (`owner-decision`, [#204](https://github.com/adewale/agentic-mermaid/issues/204)).
   Compare hosted direct tools, hosted Code Mode and local Code Mode for real
@@ -177,6 +207,22 @@ route-contract extraction preserves the existing pipeline manifest and order.
   metadata syntax) and stay syntax-compatible. Large, but a real readability
   win for agent-generated architecture diagrams; pairs naturally with typed
   `collapse`/`expand` mutation ops.
+- [ ] **BUILD-37 — Nested model-order cycle breaking has no constraint offset** (`todo`).
+  In the ELK port, `assignCompoundModelOrder` (`src/elk-layered/kernel/graph.ts`)
+  deletes `maxModelOrderNodes` from nested graphs, and `breakModelOrderCycles`
+  (`src/elk-layered/kernel/cycle-breaking.ts`) computes its offset as
+  `Math.max(nodes.length, undefined)`, which is NaN. Inside a group, model
+  order therefore never reverses an edge at a FIRST, LAST or separate-layer
+  node. ELK has no default here: elkjs fails on a joined child graph with
+  model-order cycle breaking, as on one asking for model-order crossing
+  minimization, which the port now gives the joined hierarchy's count.
+  Reading that count (or 0) here changes 2 unhinted real drawings
+  (`pele-100`, `mermaid-4790`), so it needs its own change with those
+  drawings judged; no known failure depends on it since partitioning
+  stopped reversing links into a group's exit port. When the importer
+  records the count on joined graphs, `joinedMaxModelOrderNodes`
+  (`src/elk-layered/kernel/crossing.ts`), the walk to the top graph that
+  crossing minimization reads it through, goes too.
 
 ## Agent-usage verification backlog
 
@@ -298,6 +344,121 @@ A transition is a change that leaves an old form in place: a renamed concept,
 a legacy value that consumers still read, a model only partly migrated. List it
 here when a change leaves one, and remove the entry only when the old form is
 gone from code and current docs. Dated documents may keep old words.
+
+- [ ] **TRANS-21 — Scene marks hold two paint conventions** (`todo`, #651).
+  Marks drawn by a built-in producer's direct writer and by Basalt's graph
+  writer hold their fills and strokes resolved through the document's colour
+  resolution (`writtenColours`, `writtenPaint`, `writtenShapeFields`,
+  `writtenConnectorFields`, `writtenTextFields` in `src/scene/marks.ts`), so
+  what is written, the drawn viewport and the certificate read one paint. The
+  Scene adapter's `writtenMarks` (strict layout safety, the assertions
+  switch, alternate looks, PNG) and borrowed producers still build marks
+  holding `var()` and `color-mix()`, because `colour` is optional in those
+  field functions; their viewport and certificate read a paint written
+  invisible as ink. Done when `writtenMarks` takes the document's colour
+  resolution and `colour` is no longer optional; then
+  `flowchart LR\nA-->|a|B\nstyle A stroke-width:120px` with
+  `{ border: '#0000', padding: 0, layoutSafety: 'strict' }`, refused today
+  (the invisible 120px stroke counts as filled artwork over the edge label),
+  renders.
+- [ ] **TRANS-20 — The decoded render view as a grammar input** (`todo`, owner decision 110).
+  A character reference is content: admission refuses one in the header
+  (`assertHeaderWithoutReference`, `mermaid-source.ts`), and the header's
+  write-out reader is gone. In the body, GitGraph, Timeline, XYChart, Gantt,
+  Block, ER, Radar, Quadrant, Requirement and Class read the authored lines
+  with each reference as content (`src/shared/character-references.ts`:
+  markers from `toCharacterReferenceMarkers`, shown once by
+  `projectCharacterReferenceMarkers`). The drawings of 11 families still read
+  the `'xml-entity'` decoded view (`cleanupMermaidSource`'s `text`), so a
+  reference there acts as the syntax it spells: 115 of 354 structural
+  positions in the family examples (Architecture 28, Flowchart 17, State 17,
+  Sequence 9, Sankey 9, Packet 8, Pie 7, Kanban 6, ZenUML 6, Swimlane 6,
+  TreeView 2); at none of them does the typed parse disagree with the
+  drawing. Each family moves to the same one reading. Sequence's
+  `sequenceGrammarText`, Journey's family source and Flowchart's
+  `parseFlowchartRenderSource(authored, decoded)` fallback go with it. Done
+  when no family reads `text` as grammar input and the view is deleted.
+  0 of the 657 real diagrams use a reference as syntax.
+  The decoder is `src/shared/character-references.ts` (its state machine is
+  checked exhaustively); header admission and the families above read it,
+  while display (`decodeMermaidEntities`) and the cleanup view (`decodeXML`)
+  decode numeric references two other ways and disagree on `&#65534;`,
+  `&#64976;` and `&#133;`. This work makes that module the one decoder for
+  both, with a table case for those three references.
+  Words on a header line that Mermaid reads and ours refuses at admission
+  (`HEADER_WORDS_NOT_TAKEN`) move here too, read generously: `kanban foo`,
+  `block-beta foo`, `zenuml foo`, `packet-beta title X`,
+  `packet accTitle: X`, `treemap-beta title X`, `ishikawa-beta title X`,
+  `ishikawa LR` and `ishikawa direction LR`. Each family's header reads the
+  statement Mermaid reads there (splitHeaderStatement), or its detector
+  takes the text for the family grammar.
+
+- [ ] **TRANS-17 — The `AGENTIC_MERMAID_ELK_CACHE` switch in benchmark harnesses** (`todo`).
+  The ELK layout cache is gone, so the switch does nothing in the current
+  source. Harnesses that also load older revisions (`eval/quality/impact.ts`,
+  `eval/layout-compare/gate.ts`, `eval/basalt/*`, `eval/font-layout/*`) still
+  set it so those revisions run cold; keep it there while they compare such
+  revisions. The `elkCache` on/off dimension in `eval/benchmark/` (release,
+  micro, peer, pipeline-audit, experiment-matrix, browser and campaign runners)
+  now times identical arms for the current source: drop that dimension and
+  the cache-on/off wording in `docs/testing-strategy.md`.
+
+- [ ] **TRANS-13 — C4's own connector drawing** (`todo`). `relationshipFields`
+  in `src/basalt/families/c4/paint.ts` repeats the part of the old graph
+  painter's `renderGraphEdge` that a C4 relationship reaches: route
+  projection, stroke, markers and labels. That painter is deleted (decision
+  71); Flowchart and State draw connectors with Basalt's paint
+  (`src/basalt/paint/connectors.ts`), so one builder for both needs a module
+  that carries no other graph drawing. C4's
+  stages also still compute on the positioned graph shape, not slab rows.
+
+- [ ] **TRANS-7 — Basalt writer imports of moved path and work helpers**
+  (`todo`). The shared browser core no longer holds the header, lane and node
+  path templates, the rounded connector projection, or the per-family work
+  checks. `scene/node-path-literals.ts` still re-exports
+  `collectNodePathLiteral`, `rawNodePathNumber` and the two header literals
+  from `scene/path-literal-writer.ts` because `basalt/svg/{paint-path,
+  graph-document,semantic-path}.ts` import them from the old module, and
+  `assertMermaidGraphWork` stays in `shared/diagram-limits.ts` (so in the core)
+  because `basalt/graph/resolved-produce.ts` imports it there. Point those imports at the new modules, then drop the
+  re-export and move the graph check beside the other family checks.
+
+- [ ] **TRANS-10 — One implementation behind the generic Swimlane access contract**
+  (`todo`). The lane controller (`basalt/swimlane/lanes.ts`) is Basalt's. Its
+  other caller, the original path over positioned records
+  (`swimlane/layout.ts`, `swimlane/positioned-access.ts`), went with the old
+  Flowchart and State layout (decision 71), so the generic `SwimlaneAccess`
+  contract (`basalt/swimlane/access.ts`) has one implementation. Specialize
+  the controller to Basalt's slab and drop the contract.
+
+- [ ] **TRANS-18 — The reference checkout for the pipeline Basalt replaced**
+  (`todo`). Basalt is the only layout and drawing of the ten graph-kit
+  families here. G1a, G1b and the heap gate still compare Flowchart and State
+  with the pipeline it replaced, which only a reference checkout at 5ba757a3d
+  has (`eval/basalt/reference.ts`), and `eval/basalt/pipelines.ts` and
+  `scripts/build/browser-lazy-report.ts` still read an older checkout's
+  graph-kit switch and its private layout scope (`withStagedGraphLayout`,
+  `pipelines.ts` only). Remove all of it when the gates stop using that
+  checkout.
+
+  Two tests mark Basalt
+  defects the public render had already drawn at 5ba757a3d as `failing`:
+  `property-edge-distinctness` (mermaid-ascii-56 LR and RL, strict
+  high-contrast: a caption 24.1px off its lane) and `flowchart-v11-shapes`
+  (a wide hub's first answer settles 5px clear of its own run). `layout-equivalence`, which compares
+  the public layout with a committed baseline, catches route-stage losses that
+  G1a does not: with `alignRouteLayers` and `centerRoutePeers` removed, G1a
+  passes and it fails.
+
+- [ ] **TRANS-19 — "Marker admission" in the Class family** (`todo`). The
+  Class marker-ink check and the paint backends whose markers it reads are
+  called "marker admission" (`classMarkersAdmitted` in
+  `src/basalt/families/class/place.ts`, the header of `marker-ink.ts`, the
+  `class marker admission` tests in `src/__tests__/basalt-class-paint.test.ts`
+  and `docs/design/families/class.md`). That overloads the glossary's
+  Admission, which is checking caller data into an owned snapshot. Rename it
+  to a word for "the check reads these markers", in code, tests and the design
+  doc together (review R78-3).
 
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word

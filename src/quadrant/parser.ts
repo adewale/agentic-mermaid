@@ -1,10 +1,16 @@
 import type { QuadrantChart, QuadrantAxis, QuadrantPoint } from './types.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
 import { MermaidSyntaxError, syntaxError } from '../shared/syntax-error.ts'
-import { parsePointStyleEntries, parseClassDefTail, splitPointClassSuffix } from './point-style.ts'
+import { type ClassDefParseResult, parsePointStyleEntries, parseClassDefTail, splitPointClassSuffix } from './point-style.ts'
 import { requireClosedAccessibility, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { joinStatementLines, quotedTextEnds, statementText, stripTrailingComment } from '../shared/trailing-comment.ts'
+import { reportUnusedStyle } from '../shared/authored-style-paint.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
+import { characterReferenceMarkerSpelling, projectCharacterReferenceMarkers, spellingMarkersInErrors, markCharacterReferences } from '../shared/character-references.ts'
+
+/** A text field as shown: its references (markers to the grammar) read
+ * once, a line break one as a line break. */
+const shown = (text: string): string => projectCharacterReferenceMarkers(text, true)
 
 // ============================================================================
 // Quadrant chart parser
@@ -127,15 +133,15 @@ function quadrantTextError(text: string, authored = false): string | undefined {
   return unquoted.match(NOT_QUADRANT_TEXT_RE)?.[0] ?? unquoted.match(QUADRANT_KEYWORD_RE)?.[0] ?? (text.startsWith('-') ? '-' : undefined)
 }
 
-/** Quadrant text as source: bare where Mermaid reads it so, else one "…" string. */
+/** Quadrant text as source: bare where Mermaid reads it so, else one "…"
+ * string, where a `"` is written as its reference. */
 export function quadrantTextSource(text: string, completeLabel = false): string {
   const keyword = /(?:^|[^A-Za-z])(?:x-axis|y-axis|quadrant-[1-4]|quadrantChart|classDef|accTitle|accDescr|title)/i
   // Outside a string, `%%` opens a comment that takes the rest of the line.
-  return quadrantTextError(text) !== undefined || text.includes('%%') || completeLabel && (text !== text.trim() || keyword.test(text)) ? `"${text}"` : text
+  return quadrantTextError(text) !== undefined || text.includes('%%') || completeLabel && (text !== text.trim() || keyword.test(text)) ? `"${text.replaceAll('"', '&#34;')}"` : text
 }
 
-/** Whether quadrantTextSource writes `text` as source Mermaid reads back:
- * text that needs quoting cannot hold a `"`. */
+/** Whether quadrantTextSource writes `text` as source Mermaid reads back. */
 export function quadrantTextWritable(text: string): boolean {
   // At the start of a quoted value, %% consumes the opening quote in the
   // pinned lexer. Entity substitution would change our stored label.
@@ -143,7 +149,7 @@ export function quadrantTextWritable(text: string): boolean {
   // A quoted leading backtick enters the exclusive Markdown lexer state,
   // whose token cannot contain a literal backtick. Bare backticks remain text.
   // Empty text writes nothing a reader takes as text.
-  return text !== '' && !text.startsWith('%%') && !text.includes('%%{') && !(quoted && text.startsWith('`')) && (!quoted || !text.includes('"'))
+  return text !== '' && !text.startsWith('%%') && !text.includes('%%{') && !(quoted && text.startsWith('`'))
 }
 
 /** Where Mermaid's quadrant lexer rejects unquoted text: what it rejects. */
@@ -153,23 +159,11 @@ export type QuadrantTextReport = (what: string) => void
  * hears where Mermaid's lexer rejects it. */
 function quadrantText(text: string, construct: string, report?: QuadrantTextReport): string {
   const error = quadrantTextError(text, true)
-  if (error !== undefined) report?.(`Quadrant ${construct} ${JSON.stringify(text)} has ${JSON.stringify(error)} outside a quoted string`)
+  if (error !== undefined) report?.(`Quadrant ${construct} ${JSON.stringify(characterReferenceMarkerSpelling(text))} has ${JSON.stringify(error)} outside a quoted string`)
   // A quoted first token can be followed by ordinary text. Remove only its
   // grammar delimiters, preserving whitespace and arrows inside the token.
   const quoted = /^"([^"]*)"/.exec(text)
-  return normalizeBrTags(quoted ? quoted[1]! + text.slice(quoted[0].length) : text)
-}
-
-/** What Mermaid's quadrant lexer rejects in one statement line's unquoted
- * text, read by the parser's own statement grammar. */
-export function quadrantTextRejections(line: string): string[] {
-  const rejections: string[] = []
-  try {
-    parseQuadrantChart(['quadrantChart', line], what => rejections.push(what))
-  } catch {
-    // A statement the parser rejects fails the render; verify reports that.
-  }
-  return rejections
+  return shown(normalizeBrTags(quoted ? quoted[1]! + text.slice(quoted[0].length) : text))
 }
 
 /**
@@ -203,12 +197,21 @@ export function quadrantPointIds(labels: readonly string[]): string[] {
 }
 
 export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport, onPoint?: (point: QuadrantPoint, source: { start: number; end: number }) => void): QuadrantChart {
+  return spellingMarkersInErrors(() => readQuadrantChart(lines, report, onPoint))
+}
+
+function readQuadrantChart(lines: string[], report?: QuadrantTextReport, onPoint?: (point: QuadrantPoint, source: { start: number; end: number }) => void): QuadrantChart {
   const lineStarts = onPoint ? [0] : undefined
   if (lineStarts) for (const line of lines) lineStarts.push(lineStarts[lineStarts.length - 1]! + line.length + 1)
   const scanned = scanAccessibilityDirectives(lines, quadrantStatementEnds(lines))
   requireClosedAccessibility(scanned)
   const physicalLines = scanned.familyLines
-  lines = joinStatementLines(physicalLines, quadrantStatementEnds(physicalLines), true)
+  // A character reference is content (owner decision 110): the grammar reads
+  // it as a marker, so it never ends a statement, a label or an axis side,
+  // and the text it stands in shows its character once (shown).
+  const authoredLines = joinStatementLines(physicalLines, quadrantStatementEnds(physicalLines), true)
+  const markedLines = authoredLines.map(line => markCharacterReferences(line))
+  lines = markedLines.map(line => line.marked)
   if (lines.length === 0) {
     throw new Error('Quadrant chart is empty')
   }
@@ -231,12 +234,13 @@ export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport,
   const points: QuadrantPoint[] = []
   // Null prototype: `__proto__`/`constructor` are legal class names and must
   // become ordinary own keys, never prototype writes/reads.
+  const unusable: Extract<ClassDefParseResult, { ok: false }>[] = []
   const classDefs: QuadrantChart['classDefs'] = Object.create(null) as QuadrantChart['classDefs']
 
   for (let i = 0; i < lines.length; i++) {
     // Mermaid's Quadrant grammar ends a statement at a `%%` comment, except a
     // title, which runs to the end of its line.
-    let sourceLine = i, sourceLineAt = 0, nextBreak = onPoint ? lines[i]!.indexOf('\n') : -1
+    let sourceLine = i, sourceLineAt = 0, nextBreak = onPoint ? authoredLines[i]!.indexOf('\n') : -1
     let statementStart = i === 0 ? lines[i]!.indexOf(firstStatements[0]!) + firstStatements[0]!.length : 0
     for (const raw of i === 0 ? firstStatements.slice(1) : quadrantStatements(lines[i]!.trim())) {
       const at = onPoint ? lines[i]!.indexOf(raw, statementStart) : 0
@@ -251,6 +255,8 @@ export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport,
         if (parserObservationActive('quadrant')) observeParserStatement('quadrant', 'classDef', line, { line: i + 1, unit: 'normalized' })
         const parsed = parseClassDefTail(m[1]!)
         if (!parsed.ok) {
+          // Whether a point uses the class is known once every point is read.
+          if (parsed.unusable) { unusable.push(parsed); continue }
           throw new Error(`Invalid quadrant classDef: ${parsed.error}`)
         }
         classDefs[parsed.name] = parsed.style
@@ -260,7 +266,7 @@ export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport,
 
       if ((m = line.match(TITLE_RE))) {
         if (parserObservationActive('quadrant')) observeParserStatement('quadrant', 'title', line, { line: i + 1, unit: 'normalized' })
-        title = normalizeBrTags(m[1]!.trim())
+        title = shown(normalizeBrTags(m[1]!.trim()))
         if (parserObservationActive('quadrant')) observeParserMutation('quadrant', 'setTitle', title, { line: i + 1, unit: 'normalized' })
         continue
       }
@@ -289,6 +295,7 @@ export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport,
         const styleTail = m[4]!.trim()
         const parsedStyle = parsePointStyleEntries(styleTail, `quadrant point ${label}`)
         if (!parsedStyle.ok) {
+          if (parsedStyle.unusable?.refusal) throw parsedStyle.unusable.refusal
           throw new Error(
             `Unsupported quadrant point style metadata: "${styleTail}" — ${parsedStyle.error}. ` +
               'Expected comma-separated radius/color/stroke-color/stroke-width entries.',
@@ -316,12 +323,14 @@ export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport,
             while (nextBreak >= 0 && nextBreak < column) {
               sourceLine++
               sourceLineAt = nextBreak + 1
-              nextBreak = lines[i]!.indexOf('\n', sourceLineAt)
+              nextBreak = authoredLines[i]!.indexOf('\n', sourceLineAt)
             }
             return lineStarts![sourceLine]! + column - sourceLineAt
           }
           const start = at + line.indexOf(rawLabel)
-          onPoint(point, { start: offset(start), end: offset(start + rawLabel.length) })
+          // Offsets in the marked line, read back in the authored one.
+          const authored = markedLines[i]!.unmarked
+          onPoint(point, { start: offset(authored(start)), end: offset(authored(start + rawLabel.length)) })
         }
         if (parserObservationActive('quadrant')) observeParserMutation('quadrant', 'appendPoint', point, { line: i + 1, unit: 'normalized' })
         continue
@@ -345,6 +354,11 @@ export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport,
     }
   }
 
+  for (const { error, unusable: found } of unusable) {
+    if (points.some(point => point.className === found!.name)) throw found!.refusal ?? new Error(`Invalid quadrant classDef: ${error}`)
+    reportUnusedStyle(`classDef ${found!.name}`, found!.property, found!.value)
+  }
+
   return {
     title,
     ...(accessibility.title || accessibility.description ? { accessibility } : {}),
@@ -353,6 +367,7 @@ export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport,
     quadrants,
     points,
     classDefs,
+    ...(unusable.length ? { unusableClassDef: true as const } : {}),
   }
 }
 

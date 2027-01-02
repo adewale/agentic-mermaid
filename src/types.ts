@@ -25,7 +25,7 @@ export interface MermaidGraph {
   /** Legacy linkStyle interpolation, separate from CSS and edge-ID metadata. */
   linkCurves?: Map<number | 'default', string>
   /** State diagrams only: `note left|right of X` annotations, in source order.
-   *  Placed by a post-layout pass (layout-engine placeStateNotes); flowcharts
+   *  Placed by a post-layout pass (Basalt's placeStateNotes stage); flowcharts
    *  never populate this. */
   stateNotes?: StateNoteSpec[]
   /** Floating annotations remain distinct from states and attached notes;
@@ -60,6 +60,9 @@ export interface MermaidNode {
   shape: NodeShape
   /** Authored rectangle border sides: l, r, t, b; absent means all sides. */
   borders?: string
+  /** Set by the Agentflow projection on a collapsed flow, which `classDef
+   *  default` does not style. */
+  noDefaultClass?: true
   /** Authored note identity when this physical node is a floating annotation. */
   floatingNoteId?: string
   /** Mermaid v11 `@{ shape: ... }` semantic shape, normalized to the canonical
@@ -79,7 +82,8 @@ export interface MermaidNode {
   /** The area an image or icon node reserves for its media beside its label. */
   imageFrame?: FlowchartImageFrame
   iconForm?: 'square' | 'circle' | 'rounded'
-  /** Safe inert interaction metadata; callbacks and unsafe schemes never enter SVG. */
+  /** The authored link target, as read; drawableLinkTarget decides whether
+   * it is drawn (inert data-href) or reported by verify. Callbacks never enter. */
   href?: string
 }
 
@@ -275,6 +279,7 @@ export interface PositionedNode {
   image?: string
   imageFrame?: FlowchartImageFrame
   iconForm?: 'square' | 'circle' | 'rounded'
+  /** The node's link target when drawableLinkTarget passes it. */
   href?: string
 }
 
@@ -524,10 +529,12 @@ export interface PositionedGroup {
 
 export type TextTransform = 'uppercase' | 'lowercase' | 'capitalize'
 
-/** A deterministic warning for accepted configuration that cannot affect output. */
+/** A deterministic warning for accepted configuration, or an authored style
+ * that applies to nothing drawn, that cannot affect output. */
 export interface ConfigDiagnostic {
   code: 'INEFFECTIVE_CONFIG'
-  /** Fully-qualified config path, for example `state.titleTopMargin`. */
+  /** Fully-qualified config path, for example `state.titleTopMargin`, or a
+   * style directive and property, for example `classDef hot.fill`. */
   field: string
   message: string
 }
@@ -559,6 +566,16 @@ export interface RenderOptions {
   mergeEdges?: boolean
   /** Require complete built-in layout evidence, or report explicit limitations. */
   layoutSafety?: 'report' | 'strict'
+  /**
+   * Compute the paint certificate during this render, so the receipt's
+   * `layoutCertification` is ready when read. Default: `false`, which computes
+   * none unless the field is read, and then draws the render again to answer,
+   * from the geometry it kept when that fits a byte bound.
+   * The certificate is the one a late read returns, and it never refuses a
+   * drawing under report safety. Not part of the request: receipts, request
+   * digests and SVG bytes are the same with or without it.
+   */
+  certify?: boolean
   /** Background color → CSS variable --bg. Default: '#FFFFFF' */
   bg?: string
   /** Foreground / primary text color → CSS variable --fg. Default: '#27272A' */

@@ -1,3 +1,5 @@
+import { routePointBends, routePointStraight } from './layout/route-values.ts'
+export { routePointBends, routePointStraight } from './layout/route-values.ts'
 import { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
 export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
 /**
@@ -16,9 +18,9 @@ export { countOpposingRouteOverlaps } from './shared/edge-overlaps.ts'
  * geometry, so a port or clipping regression cannot hide itself.
  */
 
-import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from './types.ts'
+import type { MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, RouteInvariant } from './types.ts'
 import { diamondFacetPorts, findRouteHitches, hasBundleRouteExemption, invalidEndpointApproaches, PORT_EXACT } from './route-finishing.ts'
-import { shapeRoutingProfile } from './shape-outline.ts'
+import { shapeRoutingProfile, symbolPaintBox, type ShapeRoutingInput } from './shape-outline.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
 import { hasFacetAttachments } from './layout/route-geometry.ts'
 import { graphTextBlock } from './graph-text.ts'
@@ -30,7 +32,7 @@ import { measureLabelConflicts } from './layout/label-conflicts.ts'
 import { countPolylineCrossings, measureRouteContacts } from './shared/edge-crossings.ts'
 import { graphReachability } from './layout/geometry.ts'
 import { hasConstructedBundleRoute } from './layout/bundle-routes.ts'
-import { positionedEdgeWarningIds } from './shared/edge-selectors.ts'
+import { positionedGraphEdgePublicIds } from './shared/edge-selectors.ts'
 import { indistinctOccurrencePairs } from './layout/route-marker-clearance.ts'
 import { pointToSegmentDistanceXY, routeBounds, routeMissesShapeBox, segmentThroughShape, segmentToSegmentDistance } from './shape-footprint-crossing.ts'
 import { clearanceBoxes, routeClearanceFindings, type InkEdge } from './route-clearance.ts'
@@ -141,7 +143,7 @@ function nearPort(p: Point, x: number, y: number): boolean {
   return Math.abs(x - p.x) <= 0.5 && Math.abs(y - p.y) <= 0.5
 }
 
-function onDesignatedPort(node: PositionedNode, p: Point): boolean {
+function onDesignatedPort(node: ShapeRoutingInput, p: Point): boolean {
   // Scoring needs no writable route points. Snapshot all four preferences
   // before reading the endpoint, including envelope and no-outline fallbacks.
   const { sides } = shapeRoutingProfile(node)
@@ -158,29 +160,34 @@ function onDesignatedPort(node: PositionedNode, p: Point): boolean {
 }
 
 /** Whether a point lies on the rendered outline, within `tol` px. */
-export function onShapeOutline(node: PositionedNode, p: Point, tol = 1.5): boolean {
+export function onShapeOutline(node: ShapeRoutingInput, p: Point, tol = 1.5): boolean {
   const contact = renderedEndpointContact(node, p, tol)
   return contact.policy === 'none' || contact.onBoundary
 }
 
 /** Shared visible-route predicate, also used by public quality measurement. */
-export function countEdgeCrossings(edges: readonly PositionedEdge[], involved?: ReadonlySet<number>): number {
+export function countEdgeCrossings(edges: readonly (Pick<PositionedEdge, 'style'> & { readonly points: readonly Point[] })[], involved?: ReadonlySet<number>): number {
   return countPolylineCrossings(edges.map(edge => ({ points: edge.points, visible: edge.style !== 'invisible' })), involved)
 }
 
 /** Same-endpoint parallel routes sharing visible collinear ink cannot be
  * distinguished along that span. Endpoint distance alone does not prove this. */
 export function countParallelRouteOverlaps(edges: readonly InkEdge[], involved?: ReadonlySet<number>): number {
-  const pairs = new Map<string, Array<{ edge: InkEdge; index: number }>>()
+  return countGeometryParallelRouteOverlaps(edges, edge => edge, edge => edge.points, involved)
+}
+
+/** Same visible directed-pair/span authority over actual route handles. */
+export function countGeometryParallelRouteOverlaps<Edge>(edges: readonly Edge[], data: (edge: Edge) => Pick<InkEdge, 'source' | 'target' | 'style'>, points: (edge: Edge) => readonly Point[], involved?: ReadonlySet<number>): number {
+  const pairs = new Map<string, Array<{ edge: Edge; index: number }>>()
   edges.forEach((edge, index) => {
-    if (edge.style === 'invisible' || edge.source === edge.target) return
-    const key = JSON.stringify([edge.source, edge.target])
+    if (data(edge).style === 'invisible' || data(edge).source === data(edge).target) return
+    const key = JSON.stringify([data(edge).source, data(edge).target])
     const group = pairs.get(key) ?? []
     group.push({ edge, index }); pairs.set(key, group)
   })
-  const sharesSpan = (a: InkEdge, b: InkEdge): boolean => {
-    for (let i = 1; i < a.points.length; i++) for (let j = 1; j < b.points.length; j++) {
-      const p = a.points[i - 1]!, q = a.points[i]!, r = b.points[j - 1]!, s = b.points[j]!
+  const sharesSpan = (a: Edge, b: Edge): boolean => {
+    for (let i = 1; i < points(a).length; i++) for (let j = 1; j < points(b).length; j++) {
+      const p = points(a)[i - 1]!, q = points(a)[i]!, r = points(b)[j - 1]!, s = points(b)[j]!
       if (Math.abs(p.x - q.x) <= 0.01 && Math.abs(r.x - s.x) <= 0.01 && Math.abs(p.x - r.x) <= 0.5 && Math.min(Math.max(p.y, q.y), Math.max(r.y, s.y)) - Math.max(Math.min(p.y, q.y), Math.min(r.y, s.y)) > 1) return true
       if (Math.abs(p.y - q.y) <= 0.01 && Math.abs(r.y - s.y) <= 0.01 && Math.abs(p.y - r.y) <= 0.5 && Math.min(Math.max(p.x, q.x), Math.max(r.x, s.x)) - Math.max(Math.min(p.x, q.x), Math.min(r.x, s.x)) > 1) return true
     }
@@ -195,21 +202,34 @@ export function countParallelRouteOverlaps(edges: readonly InkEdge[], involved?:
 }
 
 export function portEndpointRate(positioned: Pick<PositionedGraph, 'nodes' | 'edges'>, visibleOnly = false): number {
-  const nodes = new Map(positioned.nodes.map(node => [node.id, node]))
+  const counts = portGeometryCounts(positioned.nodes, positioned.edges, node => node.id, node => node, edge => edge, edge => edge.points, visibleOnly)
+  return counts.measured === 0 ? 1 : counts.attached / counts.measured
+}
+
+/** Same roster and endpoint accounting over genuine shape/route inputs. */
+export function portGeometryCounts<Node, Edge>(nodes: readonly Node[], edges: readonly Edge[], id: (node: Node) => string, shape: (node: Node) => ShapeRoutingInput, metadata: (edge: Edge) => Pick<PositionedEdge, 'source' | 'target' | 'style'>, points: (edge: Edge) => readonly Point[], visibleOnly = false): { measured: number; attached: number } {
+  const nodeMap = new Map(nodes.map(node => [id(node), node]))
   let measured = 0, attached = 0
-  const measure = (id: string, point: Point | undefined) => {
-    const node = nodes.get(id)
-    if (!node) return
-    measured++
-    if (point && onDesignatedPort(node, point)) attached++
+  const measure = (name: string, point: Point | undefined) => {
+    const node = nodeMap.get(name)
+    if (node === undefined) return
+    measured++; attached += portAttachment(shape(node), point)
   }
-  for (const edge of positioned.edges) {
-    if (visibleOnly && edge.style === 'invisible') continue
-    const source = edge.source, first = edge.points[0], target = edge.target, last = edge.points.at(-1)
-    measure(source, first)
-    measure(target, last)
+  for (const edge of edges) {
+    const value = metadata(edge)
+    if (visibleOnly && value.style === 'invisible') continue
+    // Preserve the original public evaluator's observable sampling order.
+    // Metadata getters can change the route, and scoring the first point can
+    // replace the last: select both endpoints before either measurement.
+    const source = value.source, first = points(edge)[0], target = value.target, last = points(edge).at(-1)
+    measure(source, first); measure(target, last)
   }
-  return measured === 0 ? 1 : attached / measured
+  return { measured, attached }
+}
+
+/** Current designated-port predicate, shared by maintained end counts. */
+export function portAttachment(node: ShapeRoutingInput, point: Point | undefined): number {
+  return Number(!!point && onDesignatedPort(node, point))
 }
 
 function pointToSegmentDistance(p: Point, a: Point, b: Point): number {
@@ -240,7 +260,7 @@ function rectToSegmentDistance(cx: number, cy: number, hw: number, hh: number, a
  * to `pt` — the fractional projection of a label onto its own edge. 0 is the
  * source end, 1 the target end, 0.5 the route's arc-length midpoint.
  */
-function projFrac(pt: Point, pts: Point[]): number {
+function projFrac(pt: Point, pts: readonly Point[]): number {
   let total = 0
   const seglen: number[] = []
   for (let i = 1; i < pts.length; i++) {
@@ -273,45 +293,48 @@ function projFrac(pt: Point, pts: Point[]): number {
  * metric is the missing centring check; dagre places edge labels at the route
  * midpoint, so a well-placed label scores ≈0.
  */
-export function labelMidpointOffset(edge: PositionedEdge): number {
+export function labelMidpointOffset(edge: Pick<PositionedEdge, 'label' | 'labelPosition'> & { points: readonly Point[] }): number {
   if (!edge.label || !edge.labelPosition || edge.points.length < 2) return 0
   return Math.abs(projFrac(edge.labelPosition, edge.points) - 0.5)
 }
 
-function nodeCrossCenter(node: PositionedNode, direction: MermaidGraph['direction']): number {
+function nodeCrossCenter(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: MermaidGraph['direction']): number {
   return direction === 'LR' || direction === 'RL'
     ? node.y + node.height / 2
     : node.x + node.width / 2
 }
 
-function nodeMainStart(node: PositionedNode, direction: MermaidGraph['direction']): number {
+function nodeMainStart(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: MermaidGraph['direction']): number {
   return direction === 'LR' || direction === 'RL' ? node.x : node.y
 }
 
-function nodeMainEnd(node: PositionedNode, direction: MermaidGraph['direction']): number {
+function nodeMainEnd(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: MermaidGraph['direction']): number {
   return direction === 'LR' || direction === 'RL'
     ? node.x + node.width
     : node.y + node.height
 }
 
-function forwardish(source: PositionedNode, target: PositionedNode, direction: MermaidGraph['direction']): boolean {
+function forwardish(source: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, target: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, direction: MermaidGraph['direction']): boolean {
   if (direction === 'LR') return nodeMainStart(target, direction) > nodeMainEnd(source, direction)
   if (direction === 'RL') return nodeMainEnd(target, direction) < nodeMainStart(source, direction)
   if (direction === 'BT') return nodeMainEnd(target, direction) < nodeMainStart(source, direction)
   return nodeMainStart(target, direction) > nodeMainEnd(source, direction)
 }
 
-function samePeerLayer(nodes: PositionedNode[], direction: MermaidGraph['direction'], tolerance = 1): boolean {
+function samePeerLayer(nodes: readonly Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>[], direction: MermaidGraph['direction'], tolerance = 1): boolean {
   if (nodes.length < 2) return false
   const starts = nodes.map(node => nodeMainStart(node, direction))
   return Math.max(...starts) - Math.min(...starts) <= tolerance
 }
 
+export function nodeBodyInsideGroup(node: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>): boolean {
+  return node.x >= group.x - 0.5 && node.y >= group.y - 0.5 &&
+    node.x + node.width <= group.x + group.width + 0.5 &&
+    node.y + node.height <= group.y + group.height + 0.5
+}
+
 function nodeInsideGroups(node: PositionedNode, groups: PositionedGroup[]): boolean {
-  const visit = (items: PositionedGroup[]): boolean => items.some(group =>
-    (node.x >= group.x - 0.5 && node.y >= group.y - 0.5 &&
-      node.x + node.width <= group.x + group.width + 0.5 &&
-      node.y + node.height <= group.y + group.height + 0.5) || visit(group.children))
+  const visit = (items: PositionedGroup[]): boolean => items.some(group => nodeBodyInsideGroup(node, group) || visit(group.children))
   return visit(groups)
 }
 
@@ -332,14 +355,30 @@ function nodeInsideGroups(node: PositionedNode, groups: PositionedGroup[]): bool
 // (Still requires distinct, mutually-unreachable peers on one flow layer.)
 const SYM_PEER_LAYER_TOL = 28
 function peerBarycenterDelta(positioned: PositionedGraph, graph: MermaidGraph): number {
+  return peerGeometryBarycenterDelta({ nodes: positioned.nodes, edges: positioned.edges,
+    id: node => node.id, shape: node => node, edge: edge => edge,
+    inside: node => nodeInsideGroups(node, positioned.groups),
+  }, graph)
+}
+
+/** The existing rubric's strict body-gap predicate intentionally differs from
+ * the centering controller's center-distance preference. Both retain authority. */
+export function peerGeometryBarycenterDelta<Node, Edge>(access: {
+  nodes: readonly Node[]; edges: readonly Edge[]
+  id(node: Node): string
+  shape(node: Node): Pick<PositionedNode, 'x' | 'y' | 'width' | 'height' | 'shape'>
+  edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target'>
+  inside(node: Node): boolean
+}, graph: Readonly<{ edges: readonly { source: string; target: string }[]; direction: MermaidGraph['direction'] }>): number {
   const reaches = graphReachability(graph.edges)
-  const nodeMap = new Map(positioned.nodes.map(n => [n.id, n]))
-  const bySource = new Map<string, PositionedNode[]>()
-  const byTarget = new Map<string, PositionedNode[]>()
-  for (const edge of positioned.edges) {
+  const nodeMap = new Map(access.nodes.map(n => [access.id(n), n]))
+  const bySource = new Map<string, Node[]>()
+  const byTarget = new Map<string, Node[]>()
+  for (const at of access.edges) {
+    const edge = access.edge(at)
     const source = nodeMap.get(edge.source)
     const target = nodeMap.get(edge.target)
-    if (!source || !target || !forwardish(source, target, graph.direction)) continue
+    if (source === undefined || target === undefined || !forwardish(access.shape(source), access.shape(target), graph.direction)) continue
     if (!bySource.has(edge.source)) bySource.set(edge.source, [])
     bySource.get(edge.source)!.push(target)
     if (!byTarget.has(edge.target)) byTarget.set(edge.target, [])
@@ -350,17 +389,17 @@ function peerBarycenterDelta(positioned: PositionedGraph, graph: MermaidGraph): 
   // precisely what the pass optimizes: FAN-IN peers may be any PORT_EXACT shape,
   // FAN-OUT peers stay rectangle-only (applySymmetricFanoutEmissions owns non-rect
   // fan-out spread; the metric must not claim a fan-out the pass never centres).
-  const update = (hub: PositionedNode | undefined, peers: PositionedNode[], side: 'in' | 'out') => {
-    if (!hub || peers.length < 2 || peers.length > 6 || !samePeerLayer(peers, graph.direction, SYM_PEER_LAYER_TOL)) return
-    if (!PORT_EXACT.has(hub.shape) || nodeInsideGroups(hub, positioned.groups)) return
-    const peerShapeOk = (peer: PositionedNode) => side === 'in' ? PORT_EXACT.has(peer.shape) : peer.shape === 'rectangle'
-    if (!peers.every(peer => peerShapeOk(peer) && !nodeInsideGroups(peer, positioned.groups))) return
-    if (new Set(peers.map(peer => peer.id)).size !== peers.length) return
+  const update = (hub: Node | undefined, peers: Node[], side: 'in' | 'out') => {
+    if (hub === undefined || peers.length < 2 || peers.length > 6 || !samePeerLayer(peers.map(node => access.shape(node)), graph.direction, SYM_PEER_LAYER_TOL)) return
+    if (!PORT_EXACT.has(access.shape(hub).shape) || access.inside(hub)) return
+    const peerShapeOk = (peer: Node) => side === 'in' ? PORT_EXACT.has(access.shape(peer).shape) : access.shape(peer).shape === 'rectangle'
+    if (!peers.every(peer => peerShapeOk(peer) && !access.inside(peer))) return
+    if (new Set(peers.map(peer => access.id(peer))).size !== peers.length) return
     for (let i = 0; i < peers.length; i++) for (let j = 0; j < peers.length; j++) {
-      if (i !== j && reaches(peers[i]!.id, peers[j]!.id)) return
+      if (i !== j && reaches(access.id(peers[i]!), access.id(peers[j]!))) return
     }
-    const barycenter = peers.reduce((sum, peer) => sum + nodeCrossCenter(peer, graph.direction), 0) / peers.length
-    worst = Math.max(worst, Math.abs(nodeCrossCenter(hub, graph.direction) - barycenter))
+    const barycenter = peers.reduce((sum, peer) => sum + nodeCrossCenter(access.shape(peer), graph.direction), 0) / peers.length
+    worst = Math.max(worst, Math.abs(nodeCrossCenter(access.shape(hub), graph.direction) - barycenter))
   }
   for (const [source, targets] of bySource) update(nodeMap.get(source), targets, 'out')
   for (const [target, sources] of byTarget) update(nodeMap.get(target), sources, 'in')
@@ -407,10 +446,113 @@ export function assessLayout(graph: MermaidGraph, positioned: PositionedGraph, s
   return assessLayoutGeometry(graph, positioned, style, true)
 }
 
+/** Existing hard rubric body-box predicate; shape/paint do not exempt a pair. */
+export function nodeBodiesOverlap(a: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, b: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>): boolean {
+  const ox = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+  const oy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+  return ox > 0.5 && oy > 0.5
+}
+
+/** Existing hard rubric diagonal predicate over actual consecutive points. */
+export function rubricSegmentIsDiagonal(a: Point, b: Point): boolean {
+  return Math.abs(a.x - b.x) > 0.01 && Math.abs(a.y - b.y) > 0.01
+}
+
+/** Exact existing label/route relation. Callers supply the real prepared
+ * allocation; this helper neither measures missing text nor certifies ink.
+ * Without a work callback the legacy assessor preserves its original reads.
+ * An incomplete nearest-route/beside scan cannot establish a failure.
+ */
+export function labelRouteRelation(e: Pick<PositionedEdge, 'source' | 'target' | 'labelPosition' | 'style' | 'inlineStyle'> & { readonly points: readonly Point[] }, m: Readonly<{ width: number; height: number }>, style: Partial<Pick<ResolvedRenderStyle, 'lineWidth'>>, work?: () => boolean): { best: number; allow: number; beside: boolean } | undefined {
+  const allow = (m.height + 16) / 2 + 4
+  const selfLoop = e.source === e.target
+  let best = Infinity
+  for (let i = 1; i < e.points.length; i++) {
+    if (work && !work()) return undefined
+    best = Math.min(best, selfLoop
+      ? rectToSegmentDistance(e.labelPosition!.x, e.labelPosition!.y, (m.width + 16) / 2, (m.height + 16) / 2, e.points[i - 1]!, e.points[i]!)
+      : pointToSegmentDistance(e.labelPosition!, e.points[i - 1]!, e.points[i]!))
+  }
+  const reach = edgeStrokeWidth(e, style.lineWidth ?? 1) / 2 + 2 * CAPTION_BESIDE_GAP, halo = labelHaloExtension(e, style.lineWidth ?? 1)
+  let complete = true
+  const beside = best > allow && !selfLoop && e.points.some((p, i) => {
+    if (i === 0) return false
+    if (work && !work()) { complete = false; return true }
+    return rectToSegmentDistance(e.labelPosition!.x, e.labelPosition!.y, (m.width + 16) / 2 + halo, (m.height + 16) / 2 + halo, e.points[i - 1]!, p) <= reach
+  })
+  return complete ? { best, allow, beside } : undefined
+}
+
+/** Exact hard claim/geometry mismatch. `bends` is the raw point-count
+ * contribution, not the rendered/format-aware bendCount. */
+export function hasUnexplainedRouteBends(bends: number, invariant: RouteInvariant | undefined): boolean {
+  return bends > 0 && invariant === 'straight'
+}
+
 function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, style: ResolvedRenderStyle, withSoftMetrics: boolean): RubricResult {
+  return assessLayoutRead<PositionedNode, PositionedEdge>({
+    get nodes() { return positioned.nodes }, get edges() { return positioned.edges },
+    id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition, claim: edge => edge.routeCertificate,
+    warnings() { const ids = positionedGraphEdgePublicIds(positioned); return edge => ids.get(edge)! },
+    nested: () => nestedSelfLoops(positioned.edges), bundleExempt: hasBundleRouteExemption,
+    approaches: (edge, source, target) => invalidEndpointApproaches(edge, source, target),
+    labelRelation(edge) { const m = edge.labelBlock ?? graphTextBlock(edge.label!, style, 'edge'); return labelRouteRelation(edge, m, style)! },
+    labelOffset: labelMidpointOffset, crossings: () => countEdgeCrossings(positioned.edges), hitches: () => findRouteHitches(positioned, graph, style),
+    indistinct: () => indistinctOccurrencePairs(positioned.edges), labelConflicts: () => measureLabelConflicts(positioned, style).total,
+    portRate: () => portEndpointRate(positioned), peerDelta: () => peerBarycenterDelta(positioned, graph),
+  }, withSoftMetrics)
+}
+
+/** Required genuine source authorities for the COMPLETE final rubric. This
+ * unbounded source assessment is distinct from the partial public G3 sweep. */
+export interface LayoutRubricRead<Node, Edge> {
+  readonly nodes: readonly Node[]
+  readonly edges: readonly Edge[]
+  id(node: Node): string
+  shape(node: Node): ShapeRoutingInput
+  edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'style' | 'label'>
+  points(edge: Edge): readonly Point[]
+  label(edge: Edge): Point | undefined
+  claim(edge: Edge): Pick<NonNullable<PositionedEdge['routeCertificate']>, 'invariant'> | undefined
+  warnings(): (edge: Edge) => string
+  nested(): ReadonlySet<Edge>
+  bundleExempt(edge: Edge): boolean
+  approaches(edge: Edge, source: Node | undefined, target: Node | undefined): number
+  labelRelation(edge: Edge): { best: number; allow: number; beside: boolean }
+  labelOffset(edge: Edge): number
+  crossings(): number
+  hitches(): readonly { edge: string; deviationPx: number }[]
+  indistinct(): readonly { a: Edge; b: Edge; reason: string }[]
+  labelConflicts(): number
+  portRate(): number
+  peerDelta(): number
+}
+
+/**
+ * The first segment (counted from 1) of a route that runs through a node's
+ * body, or 0. A node the route ends at is a body too, but for the segment
+ * meeting it at its port: any other part of the route inside its own endpoint
+ * runs behind it. Its ends attach to a fixed-size symbol, not to the label
+ * room beside it (whose text paint certification checks), so that symbol is
+ * the body. The rubric's edgeThroughNode and Basalt's hard-record count both
+ * apply this one rule.
+ */
+export function routeSegmentThroughNode(points: readonly Point[], shape: ShapeRoutingInput, ownSource: boolean, ownTarget: boolean): number {
+  const symbol = ownSource || ownTarget ? symbolPaintBox(shape) : undefined
+  const footprint = symbol ? { ...shape, ...symbol } : shape
+  for (let i = 1; i < points.length; i++) {
+    if ((ownSource && i === 1) || (ownTarget && i === points.length - 1)) continue
+    if (segmentThroughShape(points[i - 1]!, points[i]!, footprint)) return i
+  }
+  return 0
+}
+
+/** The maintained full source fold, including soft/final-only distinctions,
+ * violation records, severity and preference inputs, over authentic handles. */
+export function assessLayoutRead<Node, Edge>(read: LayoutRubricRead<Node, Edge>, withSoftMetrics: boolean): RubricResult {
   // Built without severity, then enriched + sorted by impact at the return.
   const violations: Array<Omit<RubricViolation, 'severity'>> = []
-  const nodeMap = new Map(positioned.nodes.map(n => [n.id, n]))
+  const nodeMap = new Map(read.nodes.map(n => [read.id(n), n]))
 
   let offOutline = 0
   let endpointApproaches = 0
@@ -423,14 +565,14 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
   let worstLabelOffset = 0
   // Targets name each edge as the edge operations do (`A->B#k` or its
   // authored id), so a repeated pair's violation reaches the right edge.
-  const warningIds = positionedEdgeWarningIds(positioned.edges)
-  const nested = nestedSelfLoops(positioned.edges)
+  const warningId = read.warnings()
+  const nested = read.nested()
 
-  for (const e of positioned.edges) {
-    const id = `${e.source}->${e.target}`, target = warningIds.get(e)!
-    const bends = Math.max(0, e.points.length - 2)
-    if (e.style !== 'invisible') {
-      const approaches = invalidEndpointApproaches(e, nodeMap.get(e.source), nodeMap.get(e.target))
+  for (const e of read.edges) {
+    const id = `${read.edge(e).source}->${read.edge(e).target}`, target = warningId(e)
+    const bends = Math.max(0, read.points(e).length - 2)
+    if (read.edge(e).style !== 'invisible') {
+      const approaches = read.approaches(e, nodeMap.get(read.edge(e).source), nodeMap.get(read.edge(e).target))
       if (approaches) {
         endpointApproaches += approaches
         violations.push({ metric: 'endpointApproaches', detail: `${id}: ${approaches} inward or tangent exact endpoint shaft(s)`, targets: [target] })
@@ -446,113 +588,94 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
     // penalty and the HARD hitch-invariant AGREE on what is justified. This does
     // NOT touch unexplainedBends (which fires only on 'straight'-certified edges,
     // and a bundle edge is never 'straight') or hitches (HARD, unchanged).
-    const justifiedConvergenceBend = hasBundleRouteExemption(e)
-    if (e.style !== 'invisible' && !justifiedConvergenceBend) {
+    const justifiedConvergenceBend = read.bundleExempt(e)
+    if (read.edge(e).style !== 'invisible' && !justifiedConvergenceBend) {
       const counted = nested.has(e) ? Math.min(bends, 2) : bends
       totalBends += counted
       maxBends = Math.max(maxBends, counted)
     }
 
-    if (bends > 0 && e.routeCertificate?.invariant === 'straight') {
+    if (bends > 0 && hasUnexplainedRouteBends(bends, read.claim(e)?.invariant)) {
       unexplainedBends += bends
       violations.push({ metric: 'unexplainedBends', detail: `${id} certified straight with ${bends} bends`, targets: [target] })
     }
 
-    for (let i = 1; i < e.points.length; i++) {
-      const a = e.points[i - 1]!, b = e.points[i]!
-      if (Math.abs(a.x - b.x) > 0.01 && Math.abs(a.y - b.y) > 0.01) {
+    for (let i = 1; i < read.points(e).length; i++) {
+      const a = read.points(e)[i - 1]!, b = read.points(e)[i]!
+      if (rubricSegmentIsDiagonal(a, b)) {
         diagonal++
         violations.push({ metric: 'diagonalSegments', detail: `${id} segment ${i}`, targets: [target] })
       }
     }
 
     for (const [nodeId, pt, label] of [
-      [e.source, e.points[0]!, 'source'],
-      [e.target, e.points[e.points.length - 1]!, 'target'],
+      [read.edge(e).source, read.points(e)[0]!, 'source'],
+      [read.edge(e).target, read.points(e)[read.points(e).length - 1]!, 'target'],
     ] as const) {
       const node = nodeMap.get(nodeId)
-      if (!node) continue
-      if (!pt || !onShapeOutline(node, pt)) {
+      if (node === undefined) continue
+      if (!pt || !onShapeOutline(read.shape(node), pt)) {
         offOutline++
-        violations.push({ metric: 'offOutlineEndpoints', detail: pt ? `${id} ${label} on ${nodeId}(${node.shape}) at (${pt.x.toFixed(1)},${pt.y.toFixed(1)})` : `${id} missing ${label} endpoint on ${nodeId}`, targets: [target, nodeId] })
+        violations.push({ metric: 'offOutlineEndpoints', detail: pt ? `${id} ${label} on ${nodeId}(${read.shape(node).shape}) at (${pt.x.toFixed(1)},${pt.y.toFixed(1)})` : `${id} missing ${label} endpoint on ${nodeId}`, targets: [target, nodeId] })
       }
     }
-    const srcNode = nodeMap.get(e.source)
-    const tgtNode = nodeMap.get(e.target)
-    const onPort = (node: PositionedNode | undefined, pt: Point | undefined) => node && pt ? onDesignatedPort(node, pt) : false
-    if (onPort(srcNode, e.points[0]!) || onPort(tgtNode, e.points[e.points.length - 1]!)) portAnchoredEdges++
+    const srcNode = nodeMap.get(read.edge(e).source)
+    const tgtNode = nodeMap.get(read.edge(e).target)
+    const onPort = (node: Node | undefined, pt: Point | undefined) => node !== undefined && pt ? onDesignatedPort(read.shape(node), pt) : false
+    if (onPort(srcNode, read.points(e)[0]!) || onPort(tgtNode, read.points(e)[read.points(e).length - 1]!)) portAnchoredEdges++
 
-    if (e.label && e.labelPosition && e.points.length >= 2) {
+    if (read.edge(e).label && read.label(e) && read.points(e).length >= 2) {
       // Layout retains the text the renderer actually draws. The explicit
       // style fallback admits callers constructing older unprepared artifacts.
-      const m = e.labelBlock ?? graphTextBlock(e.label, style, 'edge')
-      const allow = (m.height + 16) / 2 + 4
-      // A self-loop's label legitimately sits BESIDE the small loop stub (ELK's
-      // own placement), so its CENTRE is a pill-width from the stub while its
-      // body touches it. Measure pill-to-route for self-loops; centre-to-route
-      // for ordinary edges, where the label is meant to sit ON the line.
-      const selfLoop = e.source === e.target
-      let best = Infinity
-      for (let i = 1; i < e.points.length; i++) {
-        best = Math.min(best, selfLoop
-          ? rectToSegmentDistance(e.labelPosition.x, e.labelPosition.y, (m.width + 16) / 2, (m.height + 16) / 2, e.points[i - 1]!, e.points[i]!)
-          : pointToSegmentDistance(e.labelPosition, e.points[i - 1]!, e.points[i]!))
-      }
-      // A caption seated beside its run (captionBesideOffset) is on its
-      // route too: its halo reaches the line's stroke.
-      const reach = edgeStrokeWidth(e, style.lineWidth ?? 1) / 2 + 2 * CAPTION_BESIDE_GAP, halo = labelHaloExtension(e, style.lineWidth ?? 1)
-      const beside = best > allow && !selfLoop && e.points.some((p, i) => i > 0 && rectToSegmentDistance(e.labelPosition!.x, e.labelPosition!.y, (m.width + 16) / 2 + halo, (m.height + 16) / 2 + halo, e.points[i - 1]!, p) <= reach)
+      const { best, allow, beside } = read.labelRelation(e)
       if (best > allow && !beside) {
         labelOffRoute++
         violations.push({ metric: 'labelOffRoute', detail: `${id} label ${best.toFixed(1)}px from its route (allowed ${allow.toFixed(1)})`, targets: [target] })
       }
       // SOFT label-CENTRING aggregate: track the worst (most off-centre) label.
-      if (withSoftMetrics) worstLabelOffset = Math.max(worstLabelOffset, labelMidpointOffset(e))
+      if (withSoftMetrics) worstLabelOffset = Math.max(worstLabelOffset, read.labelOffset(e))
     }
   }
 
   let edgeThroughNode = 0
-  for (const e of positioned.edges) {
-    const bounds = routeBounds(e.points)
-    for (const node of positioned.nodes) {
-      if (node.id === e.source || node.id === e.target || routeMissesShapeBox(bounds, node)) continue
-      for (let i = 1; i < e.points.length; i++) {
-        if (segmentThroughShape(e.points[i - 1]!, e.points[i]!, node)) {
-          edgeThroughNode++
-          violations.push({ metric: 'edgeThroughNode', detail: `${e.source}->${e.target} segment ${i} through ${node.id}`, targets: [warningIds.get(e)!, node.id] })
-          break
-        }
+  for (const e of read.edges) {
+    const points = read.points(e)
+    const bounds = routeBounds(points)
+    for (const node of read.nodes) {
+      if (routeMissesShapeBox(bounds, read.shape(node))) continue
+      const segment = routeSegmentThroughNode(points, read.shape(node), read.id(node) === read.edge(e).source, read.id(node) === read.edge(e).target)
+      if (segment > 0) {
+        edgeThroughNode++
+        violations.push({ metric: 'edgeThroughNode', detail: `${read.edge(e).source}->${read.edge(e).target} segment ${segment} through ${read.id(node)}`, targets: [warningId(e), read.id(node)] })
       }
     }
   }
 
-  const crossings = withSoftMetrics ? countEdgeCrossings(positioned.edges) : 0
+  const crossings = withSoftMetrics ? read.crossings() : 0
 
   let nodeOverlaps = 0
-  for (let i = 0; i < positioned.nodes.length; i++) {
-    for (let j = i + 1; j < positioned.nodes.length; j++) {
-      const a = positioned.nodes[i]!, b = positioned.nodes[j]!
-      const ox = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
-      const oy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
-      if (ox > 0.5 && oy > 0.5) {
+  for (let i = 0; i < read.nodes.length; i++) {
+    for (let j = i + 1; j < read.nodes.length; j++) {
+      const a = read.nodes[i]!, b = read.nodes[j]!
+      if (nodeBodiesOverlap(read.shape(a), read.shape(b))) {
         nodeOverlaps++
-        violations.push({ metric: 'nodeOverlaps', detail: `${a.id} overlaps ${b.id}`, targets: [a.id, b.id] })
+        violations.push({ metric: 'nodeOverlaps', detail: `${read.id(a)} overlaps ${read.id(b)}`, targets: [read.id(a), read.id(b)] })
       }
     }
   }
 
-  const hitchList = findRouteHitches(positioned, graph, style)
+  const hitchList = read.hitches()
   for (const h of hitchList) violations.push({ metric: 'hitches', detail: `${h.edge} deviates ${h.deviationPx}px with a clear lane`, targets: [h.edge] })
 
-  const indistinct = withSoftMetrics ? indistinctOccurrencePairs(positioned.edges) : []
+  const indistinct = withSoftMetrics ? read.indistinct() : []
   for (const { a, b, reason } of indistinct) {
-    const name = (edge: PositionedEdge) => `${edge.source}->${edge.target}${edge.label ? ` "${edge.label}"` : ''}`
-    violations.push({ metric: 'indistinctOccurrences', detail: `${name(a)} and ${name(b)} ${reason === 'twin' ? 'share one complete route' : 'share one arrowhead that cannot stand for both'}`, targets: [`${a.source}->${a.target}`, `${b.source}->${b.target}`] })
+    const name = (edge: Edge) => `${read.edge(edge).source}->${read.edge(edge).target}${read.edge(edge).label ? ` "${read.edge(edge).label}"` : ''}`
+    violations.push({ metric: 'indistinctOccurrences', detail: `${name(a)} and ${name(b)} ${reason === 'twin' ? 'share one complete route' : 'share one arrowhead that cannot stand for both'}`, targets: [`${read.edge(a).source}->${read.edge(a).target}`, `${read.edge(b).source}->${read.edge(b).target}`] })
   }
 
   return {
     metrics: {
-      edges: positioned.edges.length,
+      edges: read.edges.length,
       offOutlineEndpoints: offOutline,
       endpointApproaches,
       diagonalSegments: diagonal,
@@ -562,13 +685,13 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
       labelOffRoute,
       edgeThroughNode,
       indistinctOccurrences: indistinct.length,
-      labelConflicts: withSoftMetrics ? measureLabelConflicts(positioned, style).total : 0,
+      labelConflicts: withSoftMetrics ? read.labelConflicts() : 0,
       edgeCrossings: crossings,
       totalBends,
       maxBendsPerEdge: maxBends,
-      portEndpointRate: portEndpointRate(positioned),
-      portAnchoredEdgeRate: positioned.edges.length === 0 ? 1 : portAnchoredEdges / positioned.edges.length,
-      peerBarycenterDelta: withSoftMetrics ? peerBarycenterDelta(positioned, graph) : 0,
+      portEndpointRate: read.portRate(),
+      portAnchoredEdgeRate: read.edges.length === 0 ? 1 : portAnchoredEdges / read.edges.length,
+      peerBarycenterDelta: withSoftMetrics ? read.peerDelta() : 0,
       worstLabelOffset,
     },
     violations: violations
@@ -585,7 +708,7 @@ export function measureRubricMetrics(
   requested: readonly RubricMetric[],
   style: ResolvedRenderStyle,
   bundled: ReadonlySet<PositionedEdge> = new Set(),
-  crossings: typeof countEdgeCrossings = countEdgeCrossings,
+  crossings: (edges: readonly PositionedEdge[], involved?: ReadonlySet<number>) => number = countEdgeCrossings,
 ): PassMetrics {
   const result: PassMetrics = {}
   for (const metric of requested) {
@@ -605,12 +728,11 @@ export function measureRubricMetrics(
         const nested = nestedSelfLoops(positioned.edges)
         result.bends = positioned.edges.reduce((sum, edge) => {
           if (edge.style === 'invisible' || (edge.routeCertificate ? hasBundleRouteExemption(edge) : bundled.has(edge) && hasConstructedBundleRoute(edge))) return sum
-          const bends = Math.max(0, edge.points.length - 2)
-          return sum + (nested.has(edge) ? Math.min(bends, 2) : bends)
+          return sum + routePointBends(edge.points.length, nested.has(edge))
         }, 0)
         break
       }
-      case 'straight': result.straight = positioned.edges.filter(edge => edge.style !== 'invisible' && edge.points.length === 2).length; break
+      case 'straight': result.straight = positioned.edges.filter(edge => edge.style !== 'invisible' && routePointStraight(edge.points.length) === 1).length; break
     }
   }
   return result
@@ -619,16 +741,21 @@ export function measureRubricMetrics(
 /** Certified self-loops that nest with a sibling loop of the same card: one
  * route's bounds enclose the other's. Such a loop counts at most the two bends
  * its arc needs to come back; its further turns carry it past the captions of
- * the loops inside it (planLoopNest), so like a bundle's spokes they are the
+ * the loops inside it (planSelfLoopNest), so like a bundle's spokes they are the
  * nest's shape, not a placement's cost. A lone loop counts every bend. */
 function nestedSelfLoops(edges: readonly PositionedEdge[]): Set<PositionedEdge> {
-  const loops = edges.filter(edge => edge.source === edge.target && edge.style !== 'invisible' && edge.routeCertificate?.invariant === 'self-loop' && edge.points.length >= 2)
-  const nested = new Set<PositionedEdge>()
-  const bounds = new Map(loops.map(loop => [loop, routeBounds(loop.points)]))
+  return nestedGeometrySelfLoops(edges, edge => edge, edge => edge.points, edge => edge.routeCertificate?.invariant)
+}
+
+/** Same certified nesting decision on source-ordered current route handles. */
+export function nestedGeometrySelfLoops<Edge>(edges: readonly Edge[], metadata: (edge: Edge) => Pick<PositionedEdge, 'source' | 'target' | 'style'>, points: (edge: Edge) => readonly Point[], invariant: (edge: Edge) => unknown): Set<Edge> {
+  const loops = edges.filter(edge => metadata(edge).source === metadata(edge).target && metadata(edge).style !== 'invisible' && invariant(edge) === 'self-loop' && points(edge).length >= 2)
+  const nested = new Set<Edge>()
+  const bounds = new Map(loops.map(loop => [loop, routeBounds(points(loop))]))
   for (const outer of loops) {
     const box = bounds.get(outer)!
     for (const inner of loops) {
-      if (inner === outer || inner.source !== outer.source) continue
+      if (inner === outer || metadata(inner).source !== metadata(outer).source) continue
       const held = bounds.get(inner)!
       if (held.x >= box.x && held.y >= box.y && held.x + held.width <= box.x + box.width && held.y + held.height <= box.y + box.height) {
         nested.add(outer)

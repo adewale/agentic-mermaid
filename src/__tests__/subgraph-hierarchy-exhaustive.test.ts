@@ -1,11 +1,11 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { knownStyles, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { convertToElkFormat, layoutGraphSync } from '../layout-engine.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
 import type { ElkNode, ElkExtendedEdge } from 'elkjs'
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
@@ -16,8 +16,24 @@ import { resolveRenderStyle } from '../styles.ts'
 import { routeBreaksHeader } from '../graph-group-header.ts'
 import { scanSvgStartTags, decodedSvgAttributeValue } from '../svg-structure.ts'
 import { measureRenderedText, renderedTextReady } from './helpers/rendered-text.ts'
-import { extractEdgesRecursively, type ElkHierarchySegment } from '../layout/passes/elk-edges.ts'
-import type { MermaidGraph, PositionedEdge } from '../types.ts'
+import { joinLayoutSegments } from '../layout/passes/elk-edges.ts'
+import { createPlacementTopology } from '../basalt/graph/place/topology.ts'
+import { prepareGraphPlacement, type LayoutEngineOptions } from '../basalt/graph/place/setup.ts'
+import { resolveLayoutHints } from '../layout/layout-hints.ts'
+import type { MermaidGraph } from '../types.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
+
+/** Basalt's placement input for a graph, read back as the ELK tree its
+ * request-local topology records. */
+function convertToElkFormat(graph: MermaidGraph, options: LayoutEngineOptions = {}): ElkNode {
+  const { target, topology } = createPlacementTopology()
+  const { elkGraph } = prepareGraphPlacement(graph, options, target)
+  const tree = (at: number): ElkNode => {
+    const row = topology.nodes[at]!
+    return { ...row.input, ...(row.children ? { children: row.children.map(tree), edges: row.edges!.map(edge => topology.edges[edge]!.input) } : {}) } as ElkNode
+  }
+  return tree(elkGraph)
+}
 
 beforeAll(renderedTextReady)
 
@@ -33,14 +49,9 @@ test.each([
   ['roundoff corner', [[0, 0], [348.04, 0]], [[348.03999999999996, 20], [400, 20]], [[0, 0], [348.04, 0], [348.04, 20], [400, 20]]],
   ['sub-pixel corner beyond roundoff', [[0, 0], [348.04, 0]], [[348.04001, 20], [400, 20]], [[0, 0], [348.04, 0], [348.04001, 20], [400, 20]]],
 ] as const)('hierarchy extraction preserves ink at a %s', (_name, first, second, expected) => {
-  const graph = parseMermaid('flowchart LR\nA-->B')
-  const segments: ElkHierarchySegment[] = [first, second].map((points, order) => ({
-    id: `part-${order}`, sources: ['A'], targets: ['B'], hierarchySegment: { edgeIndex: 0, order },
-    sections: [{ id: `section-${order}`, startPoint: { x: points[0][0], y: points[0][1] }, endPoint: { x: points[1][0], y: points[1][1] } }],
-  }))
-  const edges: PositionedEdge[] = []
-  extractEdgesRecursively({ id: 'root', edges: segments }, graph, edges, 0, 0)
-  expect(edges[0]!.points.map(point => [point.x, point.y])).toEqual(expected.map(point => [...point]))
+  // Basalt joins each source edge's ordered hierarchy parts with this rule.
+  const parts = [first, second].map((points, order) => ({ order, points: points.map(([x, y]) => ({ x, y })) }))
+  expect(joinLayoutSegments(parts, false).points.map(point => [point.x, point.y])).toEqual(expected.map(point => [...point]))
 })
 
 // The whole bounded model: every ordered pair of distinct endpoints among a
@@ -70,7 +81,7 @@ function nestedGraph(withDirectionOverride: boolean, from: string, to: string): 
 
 function assertCleanHierarchyCase(source: string, from: string, to: string) {
   const graph = parseMermaid(source)
-  const positioned = layoutGraphSync(graph)
+  const positioned = graphLayout(source).layout.positioned
   const edge = positioned.edges.find(e => e.source === from && e.target === to)
   expect(edge, `${from}->${to} edge should be present`).toBeDefined()
   expect(edge!.points.length).toBeGreaterThanOrEqual(2)
@@ -130,7 +141,8 @@ describe('public hierarchy endpoints', () => {
     const layout = layoutMermaidWithReceipt(source, { ...options, debug: true }).layout
     expect(layout.edges.map(edge => ({ from: edge.from, to: edge.to })))
       .toEqual([{ from: 'outside', to: 'subgraph1' }, { from: 'outside', to: 'top2' }, { from: 'top1', to: 'bottom1' }, { from: 'top2', to: 'bottom2' }])
-    const rendered = renderMermaidSVGWithReceipt(source, options), svg = rendered.svg
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)), svg = rendered.svg
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     const headers = measureRenderedText(svg).texts.filter(text => ['subgraph1', 'subgraph2'].includes(text.content))
     expect(headers).toHaveLength(2)
@@ -331,7 +343,7 @@ describe('group titles and hierarchy handling', () => {
     for (const name of [undefined, ...knownStyles()]) {
       const { style, face } = resolveStyleStackWithFace(name)
       const options = { style, styleFace: face }
-      const positioned = layoutGraphSync(parseMermaid(TITLED_GROUPS), options)
+      const positioned = graphLayout(TITLED_GROUPS, name === undefined ? {} : { style: name }).layout.positioned
       const group = positioned.groups.find(candidate => candidate.id === 'edge')!
       const web = positioned.nodes.find(candidate => candidate.id === 'web')!
       const noise = 8 * Number.EPSILON * Math.max(1, positioned.width, positioned.height)
@@ -395,7 +407,8 @@ function expectSharedHierarchyPorts(graph: MermaidGraph, options: NonNullable<Pa
   const visit = (node: ElkNode, x: number, y: number) => {
     x += node.x ?? 0; y += node.y ?? 0
     hosted.push({ host: node, x, y })
-    for (const port of node.ports ?? []) located.set(port.id, { x: x + (port.x ?? 0), y: y + (port.y ?? 0) })
+    // Synthetic boundary ports sit on groups; a leaf's ports are its own.
+    if (node.children?.length) for (const port of node.ports ?? []) located.set(port.id, { x: x + (port.x ?? 0), y: y + (port.y ?? 0) })
     for (const child of node.children ?? []) visit(child, x, y)
   }
   visit(elkResult, 0, 0)
@@ -467,7 +480,7 @@ describe('hierarchy parameter compatibility', () => {
   )
 
   test('nested adjacency retains one feasible sibling order with coherent fixed ports', () => {
-    const graph = parseMermaid(`flowchart LR
+    const source = `flowchart LR
       subgraph Outer
         direction TB
         X[First]
@@ -480,17 +493,19 @@ describe('hierarchy parameter compatibility', () => {
         X --> Z
         Y --> Z
         Z --> A
-      end`)
+      end`
+    const graph = parseMermaid(source)
     const layoutHints = { adjacent: [['Y', 'X']], shortEdges: ['Z->A'] }
-    const elk = convertToElkFormat(graph, { layoutHints }), outer = hierarchyScope(elk, 'Outer')
+    const placementHints = resolveLayoutHints(graph, layoutHints)
+    const elk = convertToElkFormat(graph, { placementHints }), outer = hierarchyScope(elk, 'Outer')
     expect(outer.children!.slice(0, 2).map(node => node.id)).toEqual(['Y', 'X'])
     expect(outer.layoutOptions!['elk.layered.crossingMinimization.forceNodeModelOrder']).toBe('false')
     expect(outer.layoutOptions!['elk.layered.considerModelOrder.strategy']).toBe('NODES_AND_EDGES')
     expect(outer.edges!.find(edge => edge.id === 'e3')!.layoutOptions!['elk.layered.priority.shortness']).toBe('100')
     expect(elk.layoutOptions!['elk.layered.crossingMinimization.forceNodeModelOrder']).toBe('true')
 
-    expectSharedHierarchyPorts(graph, { layoutHints }, 1)
-    const positioned = layoutGraphSync(graph, { layoutHints })
+    expectSharedHierarchyPorts(graph, { placementHints }, 1)
+    const positioned = graphLayout(source, { layoutHints }).layout.positioned
     const node = (id: string) => positioned.nodes.find(candidate => candidate.id === id)!
     // This connected same-rank fan-in is a feasible preference witness, not an
     // absolute adjacency guarantee for arbitrary hinted diagrams.
@@ -529,7 +544,7 @@ describe('hierarchy parameter compatibility', () => {
 
   test('the actual Cloud SVG retains four arrows without an opposing shared shaft', () => {
     expectSharedHierarchyPorts(parseMermaid(HIERARCHY_PARAMETER_CLOUD), {}, 4)
-    const { svg, receipt } = renderMermaidSVGWithReceipt(HIERARCHY_PARAMETER_CLOUD, { embedFontImport: false })
+    const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(HIERARCHY_PARAMETER_CLOUD, { embedFontImport: false }))
     expect(receipt.layoutCertification?.status).toBe('passed')
     const carriers = scanSvgStartTags(svg).filter(tag => decodedSvgAttributeValue(tag, 'data-role') === 'edge')
     expect(carriers).toHaveLength(4)
@@ -569,9 +584,9 @@ describe('hierarchy parameter compatibility', () => {
   api --> db`
     // Exact editorHash payload resolution: crisp/seed0 is reset before the
     // status-dashboard Look and Salmon Palette, with strict SVG sink policy.
-    const { svg, receipt } = renderMermaidSVGWithReceipt(source, {
+    const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, {
       embedFontImport: false, security: 'strict', style: ['status-dashboard', 'salmon'],
-    })
+    }))
     expect(['passed', 'unverified']).toContain(receipt.layoutCertification?.status ?? '')
     const tags = scanSvgStartTags(svg), root = tags.find(tag => tag.name === 'svg')!
     const width = Number(decodedSvgAttributeValue(root, 'width')), height = Number(decodedSvgAttributeValue(root, 'height'))
@@ -632,10 +647,11 @@ describe('protected UP synthetic boundary ports', () => {
   })
 
   // A titled group that flows with its graph declares the flow side of each
-  // port; one that turns its own direction leaves the side to ELK.
+  // port; one that turns its own direction takes its parent's flow faces,
+  // title band or not.
   test.each([
     ['TD', '', 'WEST', 'SOUTH'], ['LR', '', 'WEST', 'EAST'], ['RL', '', 'EAST', 'WEST'],
-    ['LR', 'direction TB\n', undefined, undefined], ['TD', 'direction LR\n', 'WEST', undefined],
+    ['LR', 'direction TB\n', 'WEST', 'EAST'], ['TD', 'direction LR\n', 'NORTH', 'SOUTH'],
   ] as const)('a %s scope %sdeclares its protected port sides', (direction, turn, incoming, outgoing) => {
     const elk = convertToElkFormat(parseMermaid(`flowchart ${direction}\nsubgraph G\n${turn}A --> B\nend\nX --> A\nB --> Y`), {separateHierarchy: true})
     expect(hierarchyScope(elk, 'G').ports!.map(port => port.layoutOptions?.['elk.port.side'])).toEqual([incoming, outgoing])
@@ -647,7 +663,7 @@ describe('protected UP synthetic boundary ports', () => {
   // and ran along the strip under its title into Workflow's right face.
   test('arrivals from the left enter an LR group through its left frame', () => {
     const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/xmiksay-mermaid-397.mmd'), 'utf8')
-    const positioned = layoutGraphSync(parseMermaid(source))
+    const positioned = graphLayout(source).layout.positioned
     const flow = positioned.nodes.find(node => node.id === 'flow')!
     for (const from of ['monitor', 'secrets']) {
       const points = positioned.edges.find(edge => edge.source === from && edge.target === 'flow')!.points
@@ -670,7 +686,7 @@ describe('protected UP synthetic boundary ports', () => {
   test('the actual base BT SVG keeps coherent ports, upward flow and crosses headers only perpendicularly', () => {
     const source = 'flowchart BT\nsubgraph S1\nA[One]\nend\nsubgraph S2\nB[Two]\nend\nA --> B'
     expectSharedHierarchyPorts(parseMermaid(source), {}, 2)
-    const {svg, receipt} = renderMermaidSVGWithReceipt(source, {embedFontImport: false})
+    const {svg, receipt} = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, {embedFontImport: false}))
     expect(receipt.layoutCertification?.status).toBe('passed')
     const tags = scanSvgStartTags(svg), carriers = tags.filter(tag => decodedSvgAttributeValue(tag, 'data-role') === 'edge')
     expect(carriers).toHaveLength(1)

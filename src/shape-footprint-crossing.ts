@@ -4,8 +4,8 @@
 // The rubric scores with it; route construction and family layouts reject
 // candidates with the same predicate.
 
-import type { Point, PositionedNode } from './types.ts'
-import { shapeRoutingProfile, symbolPaintBox } from './shape-outline.ts'
+import type { Point } from './types.ts'
+import { shapeRoutingProfile, symbolPaintBox, type ShapeRoutingInput } from './shape-outline.ts'
 import { rectangleFromEdges, type Rectangle } from './shared/rectangle.ts'
 
 /**
@@ -13,7 +13,7 @@ import { rectangleFromEdges, type Rectangle } from './shared/rectangle.ts'
  * renderer's geometry (shear = w * 0.15 for the trapezoid/parallelogram
  * family; the asymmetric flag indents its left point by 12px).
  */
-function slantedPolygonVertices(node: PositionedNode): number {
+function slantedPolygonVertices(node: ShapeRoutingInput): number {
   const { x, y, width: w, height: h } = node
   const inset = w * 0.15
   switch (node.shape) {
@@ -53,11 +53,11 @@ export function routeBounds(points: readonly Point[]): Rectangle {
   return rectangleFromEdges(minX, minY, maxX, maxY)
 }
 /** True only when no segment of the route can pass through the node (NaN never skips). */
-export function routeMissesShapeBox(bounds: Rectangle, node: PositionedNode): boolean {
+export function routeMissesShapeBox(bounds: Rectangle, node: ShapeRoutingInput): boolean {
   return bounds.right <= node.x || bounds.x >= node.x + node.width || bounds.bottom <= node.y || bounds.y >= node.y + node.height
 }
 
-export function segmentThroughShape(a: Point, b: Point, node: PositionedNode): boolean {
+export function segmentThroughShape<Node extends ShapeRoutingInput>(a: Point, b: Point, node: Node): boolean {
   const cx = node.x + node.width / 2
   const cy = node.y + node.height / 2
   const hw = node.width / 2

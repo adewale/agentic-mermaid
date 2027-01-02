@@ -1,0 +1,105 @@
+// Basalt's connector paint operations: each drawn edge's identity in final
+// draw order, its connector (an invisible route, or a stroked path or polyline
+// with its markers) and its companion label (halo, pill and text inside the
+// label's semantic wrapper). The shared kernels (route path commands, label
+// pill and halo geometry, display text) are called
+// on Basalt's own edge rows; nothing here reads a positioned graph or the old
+// edge painters.
+import { graphEdgePathCommands } from '../../graph-connectors.ts'
+import { graphTextBlock } from '../../graph-text.ts'
+import { calculatePathMidpoint } from '../../layout/geometry.ts'
+import type { GraphConnectorRecipe, GraphEdgeDrawingFactory, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
+import { displayText } from '../../multiline-utils.ts'
+import { prepareDisplayText, resolveLabelContent } from '../../shared/display-text.ts'
+import { LABEL_HALO_RADIUS, labelHaloExtension, labelHaloRectangle, pillRectangle } from '../../shared/edge-label-geometry.ts'
+import { arrowheadDirection } from '../../shared/relation-direction.ts'
+import { graphEdgeStroke } from '../../shared/edge-ink.ts'
+import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
+import { FLOWCHART_DOTTED_DASH, type ResolvedRenderStyle } from '../../styles.ts'
+import { edgeMarker, type ConnectorMarkers } from './markers.ts'
+import type { BasaltMarks } from './marks.ts'
+
+/** The SVG writer consumes the edge recipe directly. It needs neither
+ * retained-Scene source callbacks nor a second command geometry program. */
+export interface ConnectorSource<T> extends Pick<GraphEdgeDrawingFactory<T, number>, 'metadata' | 'points' | 'anchor' | 'block' | 'text'> {
+  connector(reference: number, recipe: GraphConnectorRecipe): T
+}
+/** One drawn edge: its row, its diagnostic id and its public id. */
+export interface ConnectorOccurrence<Ref = number> { readonly reference: Ref; readonly sceneId: string; readonly publicId: string }
+
+/** Edges with a route of at least two points, in draw order. The k-th edge
+ * between one ordered pair is `edge:A->B#k`, its diagnostic id; its public id
+ * is the one every surface names it by (edgePublicIds; a C4 relationship's
+ * allocated id). */
+export function connectorOccurrences<Ref>(references: readonly Ref[], metadata: (reference: Ref) => Pick<GraphEdgeDrawingMetadata, 'source' | 'target'>, pointCount: (reference: Ref) => number, publicId: (reference: Ref) => string): ConnectorOccurrence<Ref>[] {
+  const seen = new Map<string, number>(), result: ConnectorOccurrence<Ref>[] = []
+  for (const reference of references) {
+    if (pointCount(reference) < 2) continue
+    const edge = metadata(reference), pair = `${edge.source}->${edge.target}`, k = seen.get(pair) ?? 0
+    seen.set(pair, k + 1)
+    result.push({ reference, sceneId: `edge:${pair}#${k}`, publicId: publicId(reference) })
+  }
+  return result
+}
+
+/** The label wrapper's diagnostic id for a connector's. */
+export function connectorLabelId(connectorSceneId: string): string {
+  return connectorSceneId.startsWith('edge:') ? `edge-label:${connectorSceneId.slice('edge:'.length)}` : `${connectorSceneId}:label`
+}
+export function connectorLabelChildIds(labelId: string) {
+  return { halo: `${labelId}:halo`, pill: `${labelId}:pill`, text: `${labelId}:text` }
+}
+
+/** Paint one edge's connector. Authored class names are reduced to CSS
+ * identifier characters; an invisible link draws no stroke and no markers. */
+function paintConnector<T>(edges: ConnectorSource<T>, occurrence: ConnectorOccurrence, style: ResolvedRenderStyle, markers: ConnectorMarkers): T {
+  const { reference, sceneId, publicId } = occurrence
+  const edge = edges.metadata(reference), points = edges.points(reference)
+  const labelPlan = edge.label ? prepareDisplayText(resolveLabelContent(edge.label, edge.labelContent)) : undefined
+  const classNames = edge.classNames?.map(name => name.replace(/[^A-Za-z0-9_-]/g, '')).filter(Boolean) ?? []
+  const direction = edge.source === edge.target ? 'self' : arrowheadDirection(edge.hasArrowStart, edge.hasArrowEnd)
+  // The stroke every surface reads its ink decisions from (graphEdgeInk).
+  const stroke = graphEdgeStroke(edge, style), visible = stroke !== undefined
+  const commands = visible ? graphEdgePathCommands({ points, style: edge.style, inlineStyle: edge.inlineStyle, curve: edge.curve,
+    hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd, startMarker: edge.startMarker, endMarker: edge.endMarker }, style) : undefined
+  const end = visible && edge.hasArrowEnd ? edgeMarker(markers, edge, reference, 'end', style) : undefined
+  const start = visible && edge.hasArrowStart ? edgeMarker(markers, edge, reference, 'start', style) : undefined
+  return edges.connector(reference, {
+    id: sceneId, publicId, from: edge.source, to: edge.target, direction, style: edge.style, classNames,
+    hasArrowStart: edge.hasArrowStart, hasArrowEnd: edge.hasArrowEnd,
+    startMarker: edge.hasArrowStart ? edge.startMarker ?? 'arrow' : undefined, endMarker: edge.hasArrowEnd ? edge.endMarker ?? 'arrow' : undefined,
+    label: edge.label ? sanitizeDisplayLines(edge.label) : undefined,
+    accessibleLabel: labelPlan ? displayText(labelPlan, 'literal') : undefined,
+    curve: edge.curve || undefined, animation: edge.animate ? edge.animation ?? 'slow' : undefined,
+    geometry: commands ? { kind: 'path', commands } : { kind: 'polyline', points },
+    stroke: stroke ? {
+      ...stroke,
+      dash: edge.style === 'dotted' ? `${FLOWCHART_DOTTED_DASH.dash} ${FLOWCHART_DOTTED_DASH.gap}` : edge.animate ? '8 4' : undefined,
+    } : undefined,
+    markers: visible ? { start, end } : undefined,
+  })
+}
+
+/** Paint one labelled edge's label at its layout anchor (else the route's
+ * midpoint): a page-coloured halo, the pill around the text's own band, and
+ * the text, in the label's wrapper bound to `connector`. */
+export function paintConnectorLabel<T>(marks: BasaltMarks<T>, edges: ConnectorSource<T>, occurrence: ConnectorOccurrence, style: ResolvedRenderStyle, connector: T): T {
+  const reference = occurrence.reference, edge = edges.metadata(reference), id = connectorLabelId(occurrence.sceneId), ids = connectorLabelChildIds(id)
+  const mid = edges.anchor(reference) ?? calculatePathMidpoint(edges.points(reference))
+  const block = edges.block(reference) ?? graphTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style, 'edge')
+  const inner = pillRectangle(mid.x, mid.y, block), outer = labelHaloRectangle(inner, labelHaloExtension(edge, style.lineWidth))
+  const halo = marks.shape({ id: ids.halo, role: 'chrome', geometry: { kind: 'rect', x: outer.x, y: outer.y, width: outer.width, height: outer.height, rx: LABEL_HALO_RADIUS, ry: LABEL_HALO_RADIUS }, paint: { fill: 'var(--bg)', stroke: 'none' }, attributes: { className: 'edge-label-halo' } })
+  const pill = marks.shape({ id: ids.pill, role: 'chrome', geometry: { kind: 'rect', x: inner.x, y: inner.y, width: inner.width, height: inner.height, rx: 2, ry: 2 }, paint: { fill: 'var(--bg)', stroke: 'var(--_inner-stroke)', strokeWidth: '1' } })
+  const text = edges.text(marks, reference, { id: ids.text, role: 'label', text: block.text, block, x: mid.x, y: mid.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint: { fill: style.edgeTextColor ?? 'var(--_text-sec)' } })
+  return marks.graphEdgeLabelGroup({ id, connectorSceneId: occurrence.sceneId, connector, from: edge.source, to: edge.target, label: edge.label!,
+    children: [{ indent: 2, node: halo }, { indent: 2, node: pill }, { indent: 2, node: text }],
+  })
+}
+
+/** Every drawn edge's connector, then every labelled edge's label, appended
+ * to `parts` in that order. */
+export function paintConnectors<T>(marks: BasaltMarks<T>, edges: ConnectorSource<T>, occurrences: readonly ConnectorOccurrence[], style: ResolvedRenderStyle, markers: ConnectorMarkers, parts: T[]): void {
+  const first = parts.length
+  for (const occurrence of occurrences) parts.push(paintConnector(edges, occurrence, style, markers))
+  occurrences.forEach((occurrence, at) => { if (edges.metadata(occurrence.reference).label) parts.push(paintConnectorLabel(marks, edges, occurrence, style, parts[first + at]!)) })
+}

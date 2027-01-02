@@ -2,66 +2,30 @@
 import { graphEdgeTerminalClearance } from './graph-connectors.ts'
 import { graphEdgeTextBlock } from './graph-text.ts'
 import { hasConstructedBundleRoute } from './layout/bundle-routes.ts'
-import { labelPaintInputsStable, labelSeatPaintContext, labelShafts, orthogonalShaftInk } from './layout/graph-paint-support.ts'
-import { measureLabelConflicts } from './layout/label-conflicts.ts'
-import type { LabelSeatSearch, fixedLabelSeats } from './layout/label-seat-search.ts'
-import { besideSeatMasks, captionMasksLine, labelHaloPadding, labelPaintClearance, routeDistance, routeSeats, seatLayoutLabel, seatOnRoute } from './layout/label-seat.ts'
-import {
-  CLEARANCE,
-  EPS,
-  RECT_LIKE,
-  allocateRoutePorts,
-  axisFor,
-  axisPoint,
-  bendCount,
-  buildRouteLaneContext,
-  crossDeviation,
-  facingSide,
-  hasFacetAttachments,
-  indexRouteNodes,
-  invalidEndpointApproaches,
-  isMonotoneStaircase,
-  isStraightenable,
-  portAt,
-  routesCrossOrOverlap,
-  setRoutePoints,
-  simpleOrthogonal,
-  simplifyPolyline,
-  terminalHookLength,
-  withinLayoutPreferenceBudget,
-  type Axis,
-  type LabelMetricsStyle
-} from './layout/route-geometry.ts'
-import {
-  countRouteCrossings,
-  diamondSpreadTargetPortConstraint,
-  edgeId,
-  findLabelSlot,
-  hasDirectLaneBlocker,
-  laneContextFor,
-  portSharpness,
-  routeAddsCrossings,
-  routeEntersNodeBox,
-  satisfiesDiamondSpreadTargetPortConstraint,
-  sharedTrunkConflict,
-  tryStraighten
-} from './layout/route-lanes.ts'
-import { ownsLayoutRouteInputs, routeCandidateMarkersClear, routeMarkerPaintRegions } from './layout/route-marker-clearance.ts'
+import { labelPaintInputsStable, labelSeatPaintContext, measureLabelGeometryPaint, labelShafts, orthogonalShaftInk } from './layout/graph-paint-support.ts'
+import { positionedCaptionAccess, type CaptionSeatAccess } from './layout/caption-geometry.ts'
+import { measureLabelGeometryConflicts } from './layout/label-conflicts.ts'
+import type { PortLanePresentation } from './layout/passes/port-access.ts'
+import { besideGeometrySeatMasks, captionGeometryMasksLine, labelHaloPadding, labelGeometryPaintClearance, labelPaintClearance, routeDistance, routeSeats, seatLayoutLabelGeometry, seatOnRoute } from './layout/label-seat.ts'
+import { CLEARANCE, EPS, RECT_LIKE, allocateRoutePorts, axisFor, axisPoint, bendCount, buildRouteLaneContext, crossDeviation, facingSide, hasFacetAttachments, indexRouteNodes, invalidEndpointApproaches, isMonotoneStaircase, isStraightenable, portAt, routesCrossOrOverlap, simpleOrthogonal, simplifyPolyline, terminalHookLength, withinLayoutPreferenceBudget, type Axis, type LabelMetricsStyle } from './layout/route-geometry.ts'
+import { diamondSpreadTargetPortConstraint, edgeId, findLabelSlot, hasDirectLaneBlocker, laneContextFor, portSharpness, routeAddsCrossings, routeEntersNodeBox, routeThroughShape, satisfiesDiamondSpreadTargetPortConstraint, sharedTrunkConflict, sharedTrunkGeometryConflict, tryStraighten } from './layout/route-lanes.ts'
+import { routeCandidateMarkersClear, routeMarkerPaintRegions } from './layout/route-marker-clearance.ts'
 import { routeMeetsSelfLoop } from './layout/route-self-loops.ts'
 import { extendTerminalRuns, terminalRunLength } from './layout/terminal-clearance.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
-import { clearanceBoxes, routeClearanceFindings } from './route-clearance.ts'
+import type { ShapeRoutingInput } from './shape-outline.ts'
 import { endFront, pointOnRoutingBoundary, shapeRoutingProfile, type EndFront } from './shape-outline.ts'
 import { resolveLabelContent } from './shared/display-text.ts'
 import { countPointPairCrossings } from './shared/edge-crossing-pair.ts'
 import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, captionBesideOffset, captionCentredOnRun, captionOnRunOffset, edgeStrokeWidth, labelHaloMeetsShaft, labelHaloRectangle, labelRectangle, pillRectangle, segmentEntersLabelRectangle } from './shared/edge-label-geometry.ts'
-import { positionedEdgeWarningIds } from './shared/edge-selectors.ts'
+import { positionedGraphEdgePublicIds } from './shared/edge-selectors.ts'
+import { chargeComparisons } from './shared/ink-index.ts'
 import { rectangleFromSize, rectanglesOverlap, type Rectangle } from './shared/rectangle.ts'
 import { resolveRenderStyle } from './styles.ts'
 import { customTextMeasurementActive } from './text-measurement-profile.ts'
 import type { MermaidGraph, Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteCertificate, RouteClass } from './types.ts'
 export { PORT_EXACT,allocateRoutePorts,classifyRoutes,diamondFacetPorts,invalidEndpointApproaches,shapePorts,simplifyPolyline,trimBoundaryEndpointRuns,type LabelMetricsStyle,type RoutePortAllocation } from './layout/route-geometry.ts'
-export { directLaneBlockers,findLabelSlot,laneContextFor,straightLaneFor } from './layout/route-lanes.ts'
+export { findLabelSlot,laneContextFor } from './layout/route-lanes.ts'
 export { labelRectangle } from './shared/edge-label-geometry.ts'
 
 /** Bundle exemptions belong to the constructed route, including separated
@@ -82,30 +46,45 @@ export function hasBundleRouteExemption(edge: PositionedEdge): boolean {
  * straightening, which belongs to the certifying straightener alone.
  */
 export function recertifyReroutedEdge(edge: PositionedEdge, saved: RouteCertificate | undefined, sourceNode?: PositionedNode, targetNode?: PositionedNode): void {
+  recertifyReroutedGeometry<PositionedNode, PositionedEdge>({ points: edge => edge.points, port: portAt, constructed: hasConstructedBundleRoute,
+    setClaim(edge, claim) { edge.routeCertificate = claim },
+  }, edge, saved, sourceNode, targetNode)
+}
+
+/** Actual route/shape/construction and publication authority. The saved
+ * claim is read in place as source metadata, never treated as proof. */
+export interface RouteRecertificationRead<Node, Edge> {
+  points(edge: Edge): readonly Point[]
+  port(node: Node, point: Point): RouteCertificate['sourcePort']
+  constructed(edge: Edge): boolean
+  setClaim(edge: Edge, claim: RouteCertificate | undefined): void
+}
+
+export function recertifyReroutedGeometry<Node, Edge>(read: RouteRecertificationRead<Node, Edge>, edge: Edge, saved: RouteCertificate | undefined, sourceNode?: Node, targetNode?: Node): void {
   if (!saved) {
-    edge.routeCertificate = undefined
+    read.setClaim(edge, undefined)
     return
   }
   const base = {
     edgeIndex: saved.edgeIndex,
     routeClass: saved.routeClass,
-    bendCount: bendCount(edge.points),
+    bendCount: bendCount(read.points(edge)),
     directLaneClear: saved.directLaneClear,
     directLaneBlockedBy: saved.directLaneBlockedBy,
-    sourcePort: sourceNode && edge.points.length > 0 ? portAt(sourceNode, edge.points[0]!) : saved.sourcePort,
-    targetPort: targetNode && edge.points.length > 0 ? portAt(targetNode, edge.points[edge.points.length - 1]!) : saved.targetPort,
+    sourcePort: sourceNode !== undefined && read.points(edge).length > 0 ? read.port(sourceNode, read.points(edge)[0]!) : saved.sourcePort,
+    targetPort: targetNode !== undefined && read.points(edge).length > 0 ? read.port(targetNode, read.points(edge)[read.points(edge).length - 1]!) : saved.targetPort,
     sourcePortAssignment: saved.sourcePortAssignment,
     targetPortAssignment: saved.targetPortAssignment,
     ...(saved.loopSide !== undefined ? { loopSide: saved.loopSide } : {}),
   }
-  if (edge.points.length === 2 && bendCount(edge.points) === 0) {
-    edge.routeCertificate = { ...base, invariant: 'straight' }
+  if (read.points(edge).length === 2 && bendCount(read.points(edge)) === 0) {
+    read.setClaim(edge, { ...base, invariant: 'straight' })
     return
   }
-  edge.routeCertificate = {
+  read.setClaim(edge, {
     ...base,
-    invariant: saved.invariant === 'straight' || (saved.invariant === 'bundle' && !hasConstructedBundleRoute(edge)) ? 'explained-detour' : saved.invariant,
-  }
+    invariant: saved.invariant === 'straight' || (saved.invariant === 'bundle' && !read.constructed(edge)) ? 'explained-detour' : saved.invariant,
+  })
 }
 
 // =====================================================================// Validation (consumed by verifyMermaid as ROUTE_HITCH)
@@ -123,15 +102,10 @@ export interface RouteHitch {
  * edge or label repair — the tripwire issue #25 acceptance criterion 3 asks for.
  */
 export function findRouteHitches(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle = resolveRenderStyle({})): RouteHitch[] {
-  return scanRouteHitches(positioned, graph, style, false)
+  return scanGeometryRouteHitches(sourceRouteHitchScan(positioned, graph, style), false)
 }
 
-/** Run the final hitch proof over settled geometry. In closing mode, mutate
- * only edges for which that exact proof succeeds. Every successful mutation
- * removes one bent edge and never bends a straight edge, so repeated scans
- * terminate after at most `edges.length` rounds without relying on geometry
- * equality or an empirical retry count. */
-function scanRouteHitches(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle, close: boolean): RouteHitch[] {
+function sourceRouteHitchScan(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle): RouteHitchScanRead<PositionedNode, PositionedEdge> {
   // Reuse the producer's priority and occupancy rules with the final certified
   // classes. In particular, bundle-owned routes must not become audit-only
   // diamond-side competitors.
@@ -149,63 +123,112 @@ function scanRouteHitches(positioned: { nodes: PositionedNode[]; edges: Position
   )
   const nodeMap = indexRouteNodes(positioned.nodes)
   const sideUse = ctx.sideUse!
-  const hitches: RouteHitch[] = []
-  const closedEdges = new Set<PositionedEdge>()
-  const warningIds = positionedEdgeWarningIds(positioned.edges)
-
-  for (const edge of positioned.edges) {
-    const cert = edge.routeCertificate
-    if (!cert || hasBundleRouteExemption(edge)) continue
-    if (cert.routeClass !== 'primary-forward' && cert.routeClass !== 'feedback') continue
-    const edgeAxis: Axis = cert.routeClass === 'feedback' ? { ...axis, sign: axis.sign === 1 ? -1 : 1 } : axis
-    const points = simplifyPolyline(edge.points)
-    if (points.length <= 2) continue
-    const source = nodeMap.get(edge.source)
-    const target = nodeMap.get(edge.target)
-    if (!source || !target) continue
-    if (!isStraightenable(source)) continue
-    if (!isStraightenable(target)) continue
-    if (cert.routeClass !== 'feedback' && !isMonotoneStaircase(points, edgeAxis)) continue
-    const portConstraint = diamondSpreadTargetPortConstraint(edge, source, target, ctx, edgeAxis)
-    if (portConstraint && satisfiesDiamondSpreadTargetPortConstraint(edge, source, target, portConstraint)) continue
-    // Vertex-emit edges (single-line diamond side) bend deliberately when no
-    // straight vertex lane exists; their probe is restricted to that lane.
-    const srcSideUse = sideUse.get(`${edge.source}:${facingSide(edgeAxis, 1)}`) ?? 1
-    const emitFromVertex = cert.routeClass === 'primary-forward' && hasFacetAttachments(source) && srcSideUse === 1 && portSharpness(source) >= portSharpness(target)
-    const vertexLane = emitFromVertex ? source[edgeAxis.cross] + (edgeAxis.cross === 'y' ? source.height : source.width) / 2 : undefined
-    // Validation probes a copy; final closure applies the same proof to the
-    // actual edge. Because the context owns the live edge array, later edges
-    // see every earlier closure and cannot be admitted against stale routes.
-    const probe: PositionedEdge = close ? edge : { ...edge, points: points.map(p => ({ ...p })) }
-    const attempt = tryStraighten(probe, source, target, ctx, edgeAxis, vertexLane, edge)
-    if (attempt.applied) {
-      hitches.push({ edge: warningIds.get(edge)!, deviationPx: Math.round(crossDeviation(points, edgeAxis) * 10) / 10 })
-      if (close) closedEdges.add(edge)
-    }
+  const warningIds = positionedGraphEdgePublicIds(positioned)
+  const proof: RouteHitchRead<PositionedNode, PositionedEdge> = { edges: positioned.edges, axis, sideUse,
+    node: id => nodeMap.get(id), shape: node => node, edge: edge => edge, points: edge => edge.points,
+    claim: edge => edge.routeCertificate, bundleExempt: hasBundleRouteExemption, warning: edge => warningIds.get(edge)!,
+    spreadSatisfied(edge, source, target, edgeAxis) {
+      const constraint = diamondSpreadTargetPortConstraint(edge, source, target, ctx, edgeAxis)
+      return !!constraint && satisfiesDiamondSpreadTargetPortConstraint(edge, source, target, constraint)
+    },
+    probe(edge, source, target, points, edgeAxis, vertexLane) {
+      // The audit probes a copy. Later probes retain the original live peer
+      // roster and its current paint.
+      const probe = { ...edge, points: points.map(point => ({ ...point })) }
+      return tryStraighten(probe, source, target, ctx, edgeAxis, vertexLane, edge).applied
+    },
   }
+  return { proof, saved: edge => edge.routeCertificate, points: edge => edge.points,
+    allocatePorts() { const plan = allocateRoutePorts(positioned, graph, classes); return edge => plan.byEdge.get(edge) },
+    setClaim(edge, claim) { edge.routeCertificate = claim },
+  }
+}
 
+export interface RouteHitchScanRead<Node, Edge> {
+  readonly proof: RouteHitchRead<Node, Edge>
+  saved(edge: Edge): RouteCertificate | undefined
+  points(edge: Edge): readonly Point[]
+  allocatePorts(): (edge: Edge) => { source?: RouteCertificate['sourcePortAssignment']; target?: RouteCertificate['targetPortAssignment'] } | undefined
+  setClaim(edge: Edge, claim: RouteCertificate): void
+}
+
+/** Closing consumes the SAME genuine live straightener and final port plan;
+ * the ordinary audit's write-free copy is a distinct required dependency. */
+export function scanGeometryRouteHitches<Node, Edge>(read: RouteHitchScanRead<Node, Edge>, close: boolean): RouteHitch[] {
+  const proof = read.proof, found = findRouteHitchesGeometry(proof)
+  const hitches = found.map(({ edge, deviationPx }) => ({ edge, deviationPx }))
+  const closedEdges = close ? new Set(found.map(hit => hit.member)) : new Set<Edge>()
   if (closedEdges.size > 0) {
-    const finalPortPlan = allocateRoutePorts(positioned, graph, classes)
+    const finalPortPlan = read.allocatePorts()
     for (const edge of closedEdges) {
-      const saved = edge.routeCertificate
-      if (!saved || edge.points.length !== 2 || bendCount(edge.points) !== 0) continue
-      const source = nodeMap.get(edge.source)
-      const target = nodeMap.get(edge.target)
-      const assignments = finalPortPlan.byEdge.get(edge)
-      edge.routeCertificate = {
+      const saved = read.saved(edge)
+      if (!saved || read.points(edge).length !== 2 || bendCount(read.points(edge)) !== 0) continue
+      const source = proof.node(proof.edge(edge).source)
+      const target = proof.node(proof.edge(edge).target)
+      const assignments = finalPortPlan(edge)
+      read.setClaim(edge, {
         edgeIndex: saved.edgeIndex,
         routeClass: saved.routeClass,
         invariant: 'straight',
         bendCount: 0,
         directLaneClear: true,
-        sourcePort: source ? portAt(source, edge.points[0]!) : undefined,
-        targetPort: target ? portAt(target, edge.points[1]!) : undefined,
+        sourcePort: source !== undefined ? portAt(proof.shape(source), read.points(edge)[0]!) : undefined,
+        targetPort: target !== undefined ? portAt(proof.shape(target), read.points(edge)[1]!) : undefined,
         sourcePortAssignment: assignments?.source,
         targetPortAssignment: assignments?.target,
         straightened: true,
-      }
+      })
     }
   }
+  return hitches
+}
+
+/** Required read/probe authority for the existing hitch loop. A numeric
+ * consumer must obtain it from the genuine audit lane factory; ordinary
+ * claims or a caller-provided bundle bit cannot establish these dependencies. */
+export interface RouteHitchRead<Node, Edge> {
+  readonly edges: readonly Edge[]
+  readonly axis: Axis
+  readonly sideUse: ReadonlyMap<string, number>
+  node(id: string): Node | undefined
+  shape(node: Node): ShapeRoutingInput
+  edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target'>
+  points(edge: Edge): readonly Point[]
+  claim(edge: Edge): Pick<RouteCertificate, 'routeClass'> | undefined
+  bundleExempt(edge: Edge): boolean
+  warning(edge: Edge): string
+  spreadSatisfied(edge: Edge, source: Node, target: Node, axis: Axis): boolean
+  probe(edge: Edge, source: Node, target: Node, simplified: readonly Point[], axis: Axis, vertexLane: number | undefined): boolean
+}
+
+/** Same authored selection, actual probe and one-decimal deviation reading.
+ * This performs no context construction or certification of its own. */
+export function findRouteHitchesGeometry<Node, Edge>(read: RouteHitchRead<Node, Edge>): Array<RouteHitch & { member: Edge }> {
+  const hitches: Array<RouteHitch & { member: Edge }> = []
+  for (const edge of read.edges) {
+    const cert = read.claim(edge)
+    if (!cert || read.bundleExempt(edge)) continue
+    if (cert.routeClass !== 'primary-forward' && cert.routeClass !== 'feedback') continue
+    const edgeAxis: Axis = cert.routeClass === 'feedback' ? { ...read.axis, sign: read.axis.sign === 1 ? -1 : 1 } : read.axis
+    const points = simplifyPolyline(read.points(edge))
+    if (points.length <= 2) continue
+    const source = read.node(read.edge(edge).source)
+    const target = read.node(read.edge(edge).target)
+    if (source === undefined || target === undefined) continue
+    if (!isStraightenable(read.shape(source))) continue
+    if (!isStraightenable(read.shape(target))) continue
+    if (cert.routeClass !== 'feedback' && !isMonotoneStaircase(points, edgeAxis)) continue
+    if (read.spreadSatisfied(edge, source, target, edgeAxis)) continue
+    // Vertex-emit edges (single-line diamond side) bend deliberately when no
+    // straight vertex lane exists; their probe is restricted to that lane.
+    const srcSideUse = read.sideUse.get(`${read.edge(edge).source}:${facingSide(edgeAxis, 1)}`) ?? 1
+    const emitFromVertex = cert.routeClass === 'primary-forward' && hasFacetAttachments(read.shape(source)) && srcSideUse === 1 && portSharpness(read.shape(source)) >= portSharpness(read.shape(target))
+    const vertexLane = emitFromVertex ? read.shape(source)[edgeAxis.cross] + (edgeAxis.cross === 'y' ? read.shape(source).height : read.shape(source).width) / 2 : undefined
+    if (read.probe(edge, source, target, points, edgeAxis, vertexLane)) {
+      hitches.push({ member: edge, edge: read.warning(edge), deviationPx: Math.round(crossDeviation(points, edgeAxis) * 10) / 10 })
+    }
+  }
+
   return hitches
 }
 
@@ -239,9 +262,9 @@ function flattenGroups(groups: PositionedGroup[], out: Map<string, PositionedGro
 
 /** Label repairs share the same stable longest-segment and center-out order. */
 const LABEL_SEAT_SORT_DENIED = Symbol('label-seat-sort-denied')
-function orderedLabelSegments(edge: PositionedEdge): Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }>
-function orderedLabelSegments(edge: PositionedEdge, pay: (units: number) => boolean): Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }> | undefined
-function orderedLabelSegments(edge: PositionedEdge, pay?: (units: number) => boolean): Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }> | undefined {
+function orderedLabelSegments(edge: { points: readonly Point[] }): Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }>
+function orderedLabelSegments(edge: { points: readonly Point[] }, pay: (units: number) => boolean): Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }> | undefined
+function orderedLabelSegments(edge: { points: readonly Point[] }, pay?: (units: number) => boolean): Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }> | undefined {
   if (pay && !pay(1)) return undefined
   const segs: Array<{ a: Point; b: Point; vertical: boolean; len: number; i: number }> = []
   for (let i = 1; i < edge.points.length; i++) {
@@ -255,18 +278,17 @@ function orderedLabelSegments(edge: PositionedEdge, pay?: (units: number) => boo
   }
   if (pay && !pay(segs.length * 2 + 1)) return undefined
   const denied = LABEL_SEAT_SORT_DENIED
-  try { segs.sort((p, q) => { if (pay && !pay(4)) throw denied; return q.len - p.len || p.i - q.i }) }
+  try { chargeComparisons(segs, (p, q) => q.len - p.len || p.i - q.i, () => { if (pay && !pay(4)) throw denied }) }
   catch (error) { if (error === denied) return undefined; throw error }
   return segs
 }
 
 const LABEL_SAMPLES = 11
-export function centerOutLabelSamples(tMargin: number, work?: () => void): number[] {
-  work?.()
+export function centerOutLabelSamples(tMargin: number): number[] {
   const ts: number[] = []
   const N = LABEL_SAMPLES
-  for (let k = 0; k < N; k++) { work?.(); ts.push(tMargin + (1 - 2 * tMargin) * (k / (N - 1))) }
-  return ts.sort((a, b) => { work?.(); return Math.abs(a - 0.5) - Math.abs(b - 0.5) })
+  for (let k = 0; k < N; k++) ts.push(tMargin + (1 - 2 * tMargin) * (k / (N - 1)))
+  return ts.sort((a, b) => Math.abs(a - 0.5) - Math.abs(b - 0.5))
 }
 
 /** Reuse the fitting interval and interpolation without changing each pass's
@@ -287,60 +309,48 @@ function* labelSegmentSamples(segments: ReturnType<typeof orderedLabelSegments>,
   }
 }
 
-/**
- * Post-freeze label repair for ROUTE_LABEL_ON_SHARED_TRUNK. A labeled edge whose
- * pill sits on a trunk shared with another edge is illegible — the reader cannot
- * tell which edge the label names. An earlier pass can place such a label on a
- * congested segment (e.g. a labeled edge running alongside its fan-out siblings),
- * and applyRouteContracts only re-slots labels on edges it re-routes, so these
- * survive to the output. Here we re-run the clearance-aware findLabelSlot over
- * the edge's own axis-aligned segments (longest first — most room) and move ONLY
- * the label to the first position clear of every node and foreign segment.
- *
- * Prefer a geometry-preserving label seat. A fully shared run can instead
- * require a private channel; that bounded proposal retains both endpoint
- * normals and proves the route and its pill together before committing.
- */
-export function repairLabelsOnSharedTrunks(
-  positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] },
-  graph: MermaidGraph,
-  style: LabelMetricsStyle,
-): void {
+/** Same shared-trunk trial order over live caption handles. Channel construction
+ * is a required dependency; a direct caller must abort rather than skip it. */
+export function repairSharedTrunkCaptions<Node, Edge, Group>(access: CaptionSeatAccess<Node, Edge, Group>, style: LabelMetricsStyle,
+  channel: (edge: Edge, paint: ReturnType<typeof labelGeometryPaintClearance<Node, Edge, Group>>, owner?: Edge) => boolean): void {
+  const edges = access.edges, data = access.edge, points = access.points, label = access.label
+  const shared = (edge: Edge, point = label(edge)) => sharedTrunkGeometryConflict(edge, edges, data, points, style, point)
+  const segments = (edge: Edge) => orderedLabelSegments({ get points() { return points(edge) } })
   // Clear the shared-trunk ambiguity without covering a card or endpoint
   // marker. Perpendicular shaft crossings retain their established policy.
-  let clearance: ReturnType<typeof labelPaintClearance> | undefined
-  const channels: Array<{ edge: PositionedEdge; width: number }> = []
-  for (const edge of positioned.edges) {
-    if (!edge.label || !edge.labelPosition || edge.points.length < 2) continue
-    if (!sharedTrunkConflict(edge, positioned.edges, style)) continue
-    const paint = clearance ??= labelPaintClearance(positioned, style)
-    const halo = labelHaloPadding(edge, style)
-    const m = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), style)
+  let clearance: ReturnType<typeof labelGeometryPaintClearance<Node, Edge, Group>> | undefined
+  const channels: Array<{ edge: Edge; width: number }> = []
+  for (const edge of edges) {
+    if (!data(edge).label || !label(edge) || points(edge).length < 2) continue
+    if (shared(edge) === null) continue
+    const paint = clearance ??= labelGeometryPaintClearance(access, style)
+    const halo = labelHaloPadding(data(edge), style)
+    const m = data(edge).labelBlock ?? graphEdgeTextBlock(resolveLabelContent(data(edge).label!, data(edge).labelContent), style)
     const pw = m.width + 2 * LABEL_PILL_PADDING, ph = m.height + 2 * LABEL_PILL_PADDING
-    const segs = orderedLabelSegments(edge)
+    const segs = segments(edge)
     // A narrow private segment beside a shared trunk can have no centered
     // slot. Keep the shaft inside its pill while trying either side, then
     // every dense seat of the run; the route itself remains frozen. The one
     // seat rule ranks them, a seat on its own run first: beside it, the
-    // caption could name the trunk it is leaving. (seatClippedGraphCaptions
-    // moves a seat whose halo then cuts its own shaft once routes are final.)
+    // caption could name the trunk it is leaving. (Once routes are final, the
+    // clipped-caption settlement moves a seat whose halo then cuts its own shaft.)
     const shift = Math.min(pw, ph) / 2 - 1
     const candidates = function* (): Generator<Point> {
       for (const offset of [0, shift, -shift]) yield* labelSegmentSamples(segs, pw, ph, offset, false, true)
-      yield* routeSeats(edge.points)
+      yield* routeSeats(points(edge))
     }
-    const admit = (point: Point): boolean => !!paint.clearPaintRectangle(pillRectangle(point.x, point.y, m), halo, edge) && !sharedTrunkConflict(edge, positioned.edges, style, point)
-    if (!seatLayoutLabel(edge, positioned, style, candidates(), admit, true)) channels.push({ edge, width: m.width })
+    const admit = (point: Point): boolean => !!paint.clearPaintRectangle(pillRectangle(point.x, point.y, m), halo, edge) && shared(edge, point) === null
+    if (!seatLayoutLabelGeometry(access, edge, style, candidates(), admit, true)) channels.push({ edge, width: m.width })
   }
   // Seat short captions before wide ones reserve the outer channels. Label-
   // only repairs retain their original order and geometry-preserving priority.
   channels.sort((a, b) => a.width - b.width)
   for (const { edge } of channels) {
-    if (!sharedTrunkConflict(edge, positioned.edges, style)) continue
-    if (!repairSharedLabelChannel(edge, positioned, graph, style, clearance!)) {
-      for (let attempt = 0; attempt < positioned.edges.length; attempt++) {
-        const other = sharedTrunkConflict(edge, positioned.edges, style)
-        if (!other || !repairSharedLabelChannel(other, positioned, graph, style, clearance!, edge)) break
+    if (shared(edge) === null) continue
+    if (!channel(edge, clearance!)) {
+      for (let attempt = 0; attempt < edges.length; attempt++) {
+        const other = shared(edge)
+        if (other === null || !channel(other, clearance!, edge)) break
       }
     }
   }
@@ -349,48 +359,69 @@ export function repairLabelsOnSharedTrunks(
 const PRIVATE_CHANNEL_LANES = 128
 const LABEL_ROUTE_WORK = 1_000_000
 
-/** A fully shared label-bearing run has no label-only solution. Keep both
- * owned endpoint normals and propose a private orthogonal channel; admit the
- * complete route and pill together before publishing either. */
-function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle, paint: ReturnType<typeof labelPaintClearance>, owner = edge, masking?: { protectedHalos: readonly Rectangle[]; budget: { lanes: number }; prepare: (edge: PositionedEdge, points: Point[]) => boolean }): boolean {
-  if (!withinLayoutPreferenceBudget(graph) || customTextMeasurementActive() || edge.source === edge.target || positioned.groups.length || edge.curve || (style.edgeBendRadius ?? 0) > 0 || (style.lineWidth ?? 1) > 2 || edge.inlineStyle?.['stroke-width']) return false
-  const points = edge.points, start = points[0]!, end = points.at(-1)!, next = points[1]!, previous = points.at(-2)!
+export interface CaptionChannelRead<Node, Edge, Group> {
+  readonly nodes: readonly Node[]
+  readonly edges: readonly Edge[]
+  readonly groups: readonly Group[]
+  id(node: Node): string
+  shape(node: Node): ShapeRoutingInput
+  edge(edge: Edge): PortLanePresentation
+  points(edge: Edge): readonly Point[]
+  label(edge: Edge): Point | undefined
+  withinBudget(): boolean
+  ownsInputs(): boolean
+  rectangle(edge: Edge): Rectangle | null
+  markers(edge: Edge): ReturnType<typeof routeMarkerPaintRegions>
+  ink(edge: Edge): ReturnType<typeof orthogonalShaftInk>
+  markersClear(edge: Edge, points: readonly Point[]): boolean
+  invalid(edge: Edge, points: readonly Point[], source: Node, target: Node): number
+  copy(edge: Edge, changes: { points?: readonly Point[]; label?: string | undefined }): Edge
+  base(): { node(id: string): Node | undefined; blocked(edge: Edge, cross: number, lo: number, hi: number, axis: Axis): boolean; crossings(edge: Edge, points: readonly Point[]): number; slot(edge: Edge, start: Point, end: Point): Point | null | undefined }
+  publish(edge: Edge, points: Point[], label: Point | undefined, source: Node, target: Node): void
+}
+
+/** Entire existing private-channel controller, including real lane/marker and
+ * caption admission. Nothing supplies successful no-op or copied proof. */
+export function repairCaptionChannelGeometry<Node, Edge, Group>(read: CaptionChannelRead<Node, Edge, Group>, edge: Edge, style: LabelMetricsStyle,
+  paint: { clearPaintRectangle(pill: Rectangle, halo: number, edge: Edge): Rectangle | undefined }, owner = edge,
+  masking?: { protectedHalos: readonly Rectangle[]; budget: { lanes: number }; prepare: (edge: Edge, points: Point[]) => boolean }): boolean {
+  if (!read.withinBudget() || customTextMeasurementActive() || read.edge(edge).source === read.edge(edge).target || read.groups.length || read.edge(edge).curve || (style.edgeBendRadius ?? 0) > 0 || (style.lineWidth ?? 1) > 2 || read.edge(edge).inlineStyle?.['stroke-width']) return false
+  const points = read.points(edge), start = points[0]!, end = points.at(-1)!, next = points[1]!, previous = points.at(-2)!
   const axis = start.y === next.y ? 'x' : 'y', cross = axis === 'x' ? 'y' : 'x'
   if (start[cross] !== next[cross] || end[cross] !== previous[cross]) return false
   const from = Math.sign(next[axis] - start[axis]), to = Math.sign(previous[axis] - end[axis])
   if (!from || !to) return false
   const same = from === to, fixed = same ? axis : cross, main = same ? cross : axis
-  const m = (edge.label ? edge : owner).labelBlock ?? graphEdgeTextBlock(resolveLabelContent((edge.label ? edge : owner).label!, (edge.label ? edge : owner).labelContent), style)
+  const m = read.edge(read.edge(edge).label ? edge : owner).labelBlock ?? graphEdgeTextBlock(resolveLabelContent(read.edge(read.edge(edge).label ? edge : owner).label!, read.edge(read.edge(edge).label ? edge : owner).labelContent), style)
   const half = (fixed === 'x' ? m.width : m.height) / 2 + LABEL_PILL_PADDING + 8
-  const preferred = (edge.labelPosition ?? owner.labelPosition)![fixed]
+  const preferred = (read.label(edge) ?? read.label(owner))![fixed]
   const boundaries = (coordinate: 'x' | 'y', padding: number, includeRoutes: boolean): number[] => {
     const values: number[] = []
-    for (const node of positioned.nodes) values.push(node[coordinate] - padding - CLEARANCE, node[coordinate] + (coordinate === 'x' ? node.width : node.height) + padding + CLEARANCE)
-    for (const other of positioned.edges) {
-      if (includeRoutes) for (const point of other.points) values.push(point[coordinate] - padding - CLEARANCE, point[coordinate] + padding + CLEARANCE)
-      const r = other === edge && !includeRoutes ? null : labelRectangle(other, style)
+    for (const at of read.nodes) { const node = read.shape(at); values.push(node[coordinate] - padding - CLEARANCE, node[coordinate] + (coordinate === 'x' ? node.width : node.height) + padding + CLEARANCE) }
+    for (const other of read.edges) {
+      if (includeRoutes) for (const point of read.points(other)) values.push(point[coordinate] - padding - CLEARANCE, point[coordinate] + padding + CLEARANCE)
+      const r = other === edge && !includeRoutes ? null : read.rectangle(other)
       if (r) values.push((coordinate === 'x' ? r.x : r.y) - padding - 8 - EPS, (coordinate === 'x' ? r.right : r.bottom) + padding + 8 + EPS)
     }
     return values
   }
   const lanes = [preferred - half - CLEARANCE, preferred + half + CLEARANCE, ...boundaries(fixed, half, true)]
   lanes.sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred) || a - b)
-  const ctx = laneContextFor(positioned.nodes, positioned.edges, graph.direction, style, positioned.groups).ctx
-  ctx.fixedLabels = true; ctx.finalLabelClearance = true
-  const nodes = indexRouteNodes(positioned.nodes), source = nodes.get(edge.source), target = nodes.get(edge.target)
-  if (!source || !target) return false
-  const hooks = { start: terminalHookLength(style, edge, 'start'), end: terminalHookLength(style, edge, 'end') }
+  const ctx = read.base()
+  const source = ctx.node(read.edge(edge).source), target = ctx.node(read.edge(edge).target)
+  if (source === undefined || target === undefined) return false
+  const hooks = { start: terminalHookLength(style, read.edge(edge), 'start'), end: terminalHookLength(style, read.edge(edge), 'end') }
   const retainedLead = { start: terminalRunLength(points, true), end: terminalRunLength(points, false) }
   const stemAxis = same ? cross : axis
   const stems = [next[stemAxis], previous[stemAxis], ...boundaries(stemAxis, 0, false)]
   const markers: NonNullable<ReturnType<typeof routeMarkerPaintRegions>> = []
-  for (const other of positioned.edges) {
+  for (const other of read.edges) {
     if (other === edge) continue
-    const regions = routeMarkerPaintRegions(other, style)
+    const regions = read.markers(other)
     if (!regions) return false
     markers.push(...regions)
   }
-  const shaftHalf = (style.lineWidth ?? 1) * (edge.style === 'thick' ? 2 : 1) / 2 + EPS
+  const shaftHalf = (style.lineWidth ?? 1) * (read.edge(edge).style === 'thick' ? 2 : 1) / 2 + EPS
   const segmentClear = (p: Point, q: Point): boolean => {
     const vertical = p.x === q.x, main = vertical ? 'y' : 'x', cross = vertical ? 'x' : 'y'
     let lo = Math.min(p[main], q[main]), hi = Math.max(p[main], q[main])
@@ -411,7 +442,7 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: Pos
       const b = marker.bounds!
       return left - shaftHalf <= b.right && right + shaftHalf >= b.x && top - shaftHalf <= b.bottom && bottom + shaftHalf >= b.y
     })) return false
-    return !hasDirectLaneBlocker({ ...edge, label: undefined }, p[cross], lo, hi, ctx, { main, cross, sign: p[main] > q[main] ? 1 : -1 })
+    return !ctx.blocked(read.copy(edge, { label: undefined }), p[cross], lo, hi, { main, cross, sign: p[main] > q[main] ? 1 : -1 })
   }
   const endpointSpurs = (port: Point, sign: number, position: 'start' | 'end') => {
     let lead = hooks[position]
@@ -432,7 +463,7 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: Pos
       for (const value of choices) {
         const stub = { ...(same ? normal : port), [stemAxis]: value }, corner = { ...stub, [fixed]: lane }
         const spur = simplifyPolyline(same ? [port, normal, stub, corner] : [port, stub, corner])
-        if (positioned.nodes.some(node => routeEntersNodeBox(node.id === edge.source || node.id === edge.target ? spur.slice(1) : spur, node))) continue
+        if (read.nodes.some(node => routeEntersNodeBox(read.id(node) === read.edge(edge).source || read.id(node) === read.edge(edge).target ? spur.slice(1) : spur, read.shape(node)))) continue
         if (spur.slice(1).some((p, i) => !segmentClear(p, spur[i]!))) continue
         clear.push(spur)
         if (clear.length === 8) break
@@ -440,7 +471,7 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: Pos
       return clear
     }
   }
-  const owned = ownsLayoutRouteInputs(positioned.edges, style)
+  const owned = read.ownsInputs()
   const stable = !!masking || owned
   const headSpurs = stable ? endpointSpurs(start, from, 'start') : undefined
   const tailSpurs = stable ? endpointSpurs(end, to, 'end') : undefined
@@ -481,14 +512,14 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: Pos
     const lo = forward ? headMax : tailMax, hi = forward ? tailMin : headMin
     return main === 'x' ? [{ x: lo, y: lane }, { x: hi, y: lane }] : [{ x: lane, y: lo }, { x: lane, y: hi }]
   }
-  const beforeCrossings = countRouteCrossings(points, edge, ctx)
-  const peers = positioned.edges.filter(other => other !== edge && other.style !== 'invisible')
-  const crossingsBefore = peers.map(other => countPointPairCrossings(points, other.points))
+  const beforeCrossings = ctx.crossings(edge, points)
+  const peers = read.edges.filter(other => other !== edge && read.edge(other).style !== 'invisible')
+  const crossingsBefore = peers.map(other => countPointPairCrossings(points, read.points(other)))
   let best: { points: Point[]; label?: Point; crossings: number } | undefined
   const candidates = [...new Set(lanes)].slice(0, masking?.budget.lanes ?? PRIVATE_CHANNEL_LANES)
   if (masking) {
-    const rect = labelRectangle(owner, style)!
-    const halo = labelHaloRectangle(rect, labelHaloPadding(owner, style))
+    const rect = read.rectangle(owner)!
+    const halo = labelHaloRectangle(rect, labelHaloPadding(read.edge(owner), style))
     const lo = halo[fixed] - shaftHalf, hi = halo[fixed] + (fixed === 'x' ? halo.width : halo.height) + shaftHalf
     // Visit the nearest channels outside the blocked caption first. Keep
     // the exact same admitted lanes and the same shared work allowance.
@@ -503,45 +534,42 @@ function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: Pos
     const tails = (tailSpurs ?? endpointSpurs(end, to, 'end'))(lane)
     if (owned && masking) {
       const interior = commonInterior(heads, tails, lane)
-      if (interior && positioned.nodes.some(node => routeEntersNodeBox(interior, node))) continue
+      if (interior && read.nodes.some(node => routeEntersNodeBox(interior, read.shape(node)))) continue
     }
     for (const head of heads) for (const tail of tails) {
       const a = head.at(-1)!, b = tail.at(-1)!
       const route = simplifyPolyline([...head, ...tail.toReversed()])
-      if (!simpleOrthogonal(route) || route[1]![cross] !== start[cross] || route.at(-2)![cross] !== end[cross] || Math.abs(a[main] - b[main]) <= EPS || invalidEndpointApproaches({ ...edge, points: route }, source, target)) continue
-      if (positioned.nodes.some(node => routeEntersNodeBox(node.id === edge.source ? route.slice(1) : node.id === edge.target ? route.slice(0, -1) : route, node))) continue
+      if (!simpleOrthogonal(route) || route[1]![cross] !== start[cross] || route.at(-2)![cross] !== end[cross] || Math.abs(a[main] - b[main]) <= EPS || read.invalid(edge, route, source, target)) continue
+      if (read.nodes.some(node => routeEntersNodeBox(read.id(node) === read.edge(edge).source ? route.slice(1) : read.id(node) === read.edge(edge).target ? route.slice(0, -1) : route, read.shape(node)))) continue
       // Both spurs already passed segment clearance. Simplification retains
       // their point objects; prove the connecting run and any merged segments.
-      if (route.slice(1).some((p, i) => (!stable || !retainedSegment(head, p, route[i]!) && !retainedSegment(tail, p, route[i]!)) && !segmentClear(p, route[i]!)) || !routeCandidateMarkersClear(edge, route, positioned.edges, style)) continue
+      if (route.slice(1).some((p, i) => (!stable || !retainedSegment(head, p, route[i]!) && !retainedSegment(tail, p, route[i]!)) && !segmentClear(p, route[i]!)) || !read.markersClear(edge, route)) continue
       // Escaping a parallel corridor may cross a peer once on each side. Keep
       // that bounded per peer and prefer the candidate with fewest crossings.
       let crossings = 0
       if (peers.some((other, i) => {
-        const count = countPointPairCrossings(route, other.points)
+        const count = countPointPairCrossings(route, read.points(other))
         crossings += count
         return count > crossingsBefore[i]! + 2 || masking !== undefined && crossings > beforeCrossings
       }) || best && crossings >= best.crossings) continue
-      const candidate = { ...edge, points: route }
+      const candidate = read.copy(edge, { points: route })
       if (masking) {
-        const ink = orthogonalShaftInk(candidate, style)
+        const ink = read.ink(candidate)
         if (!ink || masking.protectedHalos.some(halo => ink.some(box => labelHaloMeetsShaft(halo, box)))) continue
       }
       let label: Point | undefined
-      if (edge.label) for (const segment of orderedLabelSegments(candidate)) {
-        const slot = findLabelSlot(candidate, segment.a, segment.b, ctx)
-        if (slot && paint.clearPaintRectangle(pillRectangle(slot.x, slot.y, m), labelHaloPadding(edge, style), edge) && !sharedTrunkConflict(candidate, positioned.edges, style, slot)) { label = slot; break }
+      if (read.edge(edge).label) for (const segment of orderedLabelSegments({ get points() { return read.points(candidate) } })) {
+        const slot = ctx.slot(candidate, segment.a, segment.b)
+        if (slot && paint.clearPaintRectangle(pillRectangle(slot.x, slot.y, m), labelHaloPadding(read.edge(edge), style), edge) && sharedTrunkGeometryConflict(candidate, read.edges, read.edge, read.points, style, slot) === null) { label = slot; break }
       }
-      if (edge.label && !label) continue
-      if (owner !== edge && sharedTrunkConflict(owner, [owner, candidate], style)) continue
+      if (read.edge(edge).label && !label) continue
+      if (owner !== edge && sharedTrunkGeometryConflict(owner, [owner, candidate], read.edge, read.points, style, read.label(owner)) !== null) continue
       best = { points: route, label, crossings }
       if (crossings <= beforeCrossings) break channels
     }
   }
   if (best && (!masking || masking.prepare(edge, best.points))) {
-    const saved = edge.routeCertificate
-    edge.points = best.points
-    if (edge.label) edge.labelPosition = best.label
-    recertifyReroutedEdge(edge, saved, source, target)
+    read.publish(edge, best.points, best.label, source, target)
     return true
   }
   return false
@@ -558,9 +586,7 @@ function segmentHitsLoopLabel(a: Point, b: Point, rect: Rectangle): boolean {
 }
 
 type LabelDrawing = { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }
-type LabelInputs = { positioned: LabelDrawing; style: LabelMetricsStyle }
-type LabelOptions = { preserveRouteClearance?: boolean; seats?: LabelSeatSearch }
-type FixedSeats = NonNullable<ReturnType<typeof fixedLabelSeats>>
+type LabelOptions = { preserveRouteClearance?: boolean }
 
 /**
  * Post-freeze label repair for pill-vs-pill collisions ACROSS edges. The
@@ -584,63 +610,74 @@ export function separateEdgeLabelPills(
   style: LabelMetricsStyle = resolveRenderStyle({}),
   options?: LabelOptions,
 ): void {
-  settleEdgeLabelPills({ mode: 'borrowed', positioned, style, options })
+  // Without a graph the settlement opens no channel and runs no graph seat
+  // rule, so neither the channel repair nor the hitch check is reached.
+  settleCaptionGeometryBody({ access: positionedCaptionAccess(positioned, style), style, options, route: edge => edge,
+    shafts: pay => labelShafts(positioned.edges, style, pay, 'route-finishing'),
+    paint: (pay, shafts, graphSeats) => labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts, graphSeats ? 'graph-rescue' : undefined),
+    channel: () => false,
+    markerContact: () => labelPaintClearance(positioned, style).overlapsMarker,
+  }, pay => labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay))
 }
 
-/** Only the C4 producer supplies detached geometry and its seat writer. */
-export function separateFixedLabelPills(view: FixedSeats): void {
-  settleEdgeLabelPills({ mode: 'fixed', view })
+type CaptionPaint<Edge> = NonNullable<ReturnType<typeof measureLabelGeometryPaint<unknown, Edge, unknown, unknown>>>
+type CaptionClearance<Node, Edge, Group> = ReturnType<typeof labelGeometryPaintClearance<Node, Edge, Group>>
+type CaptionSearch<Edge> = {
+  clear(edge: Edge, x: number, y: number, maskFree: boolean, others: readonly Edge[]): boolean
+  memo<A, B>(search: (a: A, b: B) => boolean): (a: A, b: B) => boolean
+}
+/** The source controller's dependencies are explicit. In particular the
+ * channel callback cannot be omitted or replaced with a successful no-op. */
+export interface CaptionSettlement<Node, Edge, Group> {
+  access: CaptionSeatAccess<Node, Edge, Group>
+  style: LabelMetricsStyle
+  graph?: MermaidGraph
+  route(edge: Edge): ReturnType<CaptionSeatAccess<Node, Edge, Group>['edge']> & { points: readonly Point[]; labelPosition?: Point }
+  options?: { preserveRouteClearance?: boolean; clippedOnly?: boolean }
+  seats?(labeled: Edge[], clear: CaptionClearance<Node, Edge, Group>['clearPaintRectangle'], rect: (edge: Edge) => Rectangle | null, intersects: (a: Rectangle, b: Rectangle) => boolean): CaptionSearch<Edge> | undefined
+  shafts(pay: (units: number) => boolean): (edge: Edge) => Rectangle[] | undefined
+  paint(pay: (units: number) => boolean, shafts: (edge: Edge) => Rectangle[] | undefined, graphSeats: boolean): CaptionPaint<Edge> | undefined
+  channel(edge: Edge, clearance: CaptionClearance<Node, Edge, Group>, owner: Edge, masking: { protectedHalos: readonly Rectangle[]; budget: { lanes: number }; prepare: CaptionPaint<Edge>['refreshRoute'] }): boolean
+  /** Measure markers again for each caption; absent when they are fixed. */
+  markerContact?(): (rect: Rectangle) => boolean
+  keepsHitches?(edge: Edge, point: Point): boolean
 }
 
-/** Only the settled graph pipeline can give a foreign shaft a private channel.
- * The label-only entry point also serves C4 and retains its fixed routes. */
-export function settleGraphEdgeLabels(positioned: LabelDrawing, graph: MermaidGraph, style: LabelMetricsStyle): void {
-  settleEdgeLabelPills({ mode: 'graph', positioned, style, graph, options: undefined })
+/** Shared search over actual authored handles, never a positioned graph copy. */
+export function settleCaptionGeometry<Node, Edge, Group>(input: CaptionSettlement<Node, Edge, Group>): void {
+  settleCaptionGeometryBody(input)
 }
 
-/** After the final route closure, a graph caption whose halo cuts its own
- * line beside the text, or that sits beside its run knocking out another
- * line, takes the rule's clear seat on its run or beside it. It runs once
- * the closer has folded what it can: a caption moved earlier
- * could block a fold the old seat left room for (cyclic-labelled-9-chains'
- * n1 --> n8 keeps its three-leg route to the allocated NE contact). */
-export function seatClippedGraphCaptions(positioned: LabelDrawing, graph: MermaidGraph, style: LabelMetricsStyle): void {
-  settleEdgeLabelPills({ mode: 'graph', positioned, style, graph, options: { clippedOnly: true } })
-}
-
-// The fixed view supplies the entire label pass. Only graph settlement
-// can open a channel, and borrowed searches retain their options receiver.
-function settleEdgeLabelPills(input:
-  | { mode: 'fixed'; view: FixedSeats }
-  | LabelInputs & { mode: 'borrowed'; options: LabelOptions | undefined }
-  | LabelInputs & { mode: 'graph'; graph: MermaidGraph; options: { clippedOnly: true } | undefined },
-): void {
-  const detached = input.mode === 'fixed'
-  const { positioned, style }: LabelInputs = detached ? input.view : input
-  const graph = input.mode === 'graph' ? input.graph : undefined
-  const options: LabelOptions & { clippedOnly?: boolean } | undefined = detached ? { seats: input.view.search } : input.options
+function settleCaptionGeometryBody<Node, Edge, Group>(input: CaptionSettlement<Node, Edge, Group>, borrowedPaintStable?: (pay: (units: number) => boolean) => boolean): void {
+  const { access, style, graph, options } = input
+  const data = access.edge, points = access.points, label = access.label
+  const route = input.route
+  const shared = (edge: Edge, point = label(edge)) => sharedTrunkGeometryConflict(edge, access.edges, data, points, style, point)
+  function segments(edge: Edge): ReturnType<typeof orderedLabelSegments>
+  function segments(edge: Edge, pay: (units: number) => boolean): ReturnType<typeof orderedLabelSegments> | undefined
+  function segments(edge: Edge, pay?: (units: number) => boolean) { return pay ? orderedLabelSegments({ get points() { return points(edge) } }, pay) : orderedLabelSegments({ get points() { return points(edge) } }) }
   let routeWork = LABEL_ROUTE_WORK
-  const edges = positioned.edges
-  const labeled = edges.filter(e => e.label && e.labelPosition && e.points.length >= 2)
+  const edges = access.edges
+  const labeled = edges.filter(e => data(e).label && label(e) && points(e).length >= 2)
   if (labeled.length === 0) return
-  const rectOf = (e: PositionedEdge): Rectangle | null => {
-    const r = labelRectangle(e, style)
-    const halo = labelHaloPadding(e, style)
+  const rectOf = (e: Edge): Rectangle | null => {
+    const r = labelRectangle(route(e), style)
+    const halo = labelHaloPadding(data(e), style)
     return r && labelHaloRectangle(r, halo)
   }
   const intersects = (a: Rectangle, b: Rectangle): boolean => Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0.5
 
-  const clearance = labelPaintClearance(positioned, style)
+  const clearance = labelGeometryPaintClearance(access, style)
   const { overlapsMarker, clearPaintRectangle } = clearance
-  const seats = options?.preserveRouteClearance ? undefined : options?.seats?.(positioned, style, labeled, clearPaintRectangle, rectOf, intersects)
-  const commit = detached ? input.view.commit : (edge: PositionedEdge, point: Point) => { edge.labelPosition = point }
+  const seats = options?.preserveRouteClearance ? undefined : input.seats?.(labeled, clearPaintRectangle, rectOf, intersects)
+  const commit = access.setLabel
 
-  const graphSeats = input.mode === 'graph' && ownsLayoutRouteInputs(edges, style)
-  const slots = function* (edge: PositionedEdge, others: PositionedEdge[], overhang = false, rescue?: { clear: (point: Point) => boolean; pay: (n: number) => boolean }, masking = true, dense = false): Generator<Point> {
+  const graphSeats = !!graph && access.ownsInputs()
+  const slots = function* (edge: Edge, others: Edge[], overhang = false, rescue?: { clear: (point: Point) => boolean; pay: (n: number) => boolean }, masking = true, dense = false): Generator<Point> {
     if (rescue && !rescue.pay(16)) return
-    const m = (edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style))
+    const m = (data(edge).labelBlock ?? graphEdgeTextBlock(resolveLabelContent(data(edge).label!, data(edge).labelContent), style))
     const pw = m.width + 2 * LABEL_PILL_PADDING, ph = m.height + 2 * LABEL_PILL_PADDING
-    const halo = labelHaloPadding(edge, style)
+    const halo = labelHaloPadding(data(edge), style)
     // Only the subject's anchor can move while this graph iterator is
     // suspended. Start afresh for every search, including after a joint move.
     // Borrowed searches and host measurement can move peers between trials.
@@ -651,8 +688,8 @@ function settleEdgeLabelPills(input:
         if (maskFree) recorded++
         else if (recorded) return !!relaxed[replay++]
       }
-      if (options?.clippedOnly && besideSeatMasks(edge, { x, y }, positioned.edges, style)) return false
-      if (rescue) return rescue.pay(3) && rescue.clear({ x, y }) && !sharedTrunkConflict(edge, positioned.edges, style, { x, y })
+      if (options?.clippedOnly && besideGeometrySeatMasks(access, edge, { x, y }, style)) return false
+      if (rescue) return rescue.pay(3) && rescue.clear({ x, y }) && shared(edge, { x, y }) === null
       if (seats) return seats.clear(edge, x, y, maskFree, others)
       if (options?.preserveRouteClearance && routeWork <= 0) return false
       const pill = clearPaintRectangle(pillRectangle(x, y, m), halo, edge)
@@ -665,21 +702,21 @@ function settleEdgeLabelPills(input:
       }
       // Separating opaque label halos must not move a label onto a shared
       // route and undo the earlier ownership repair.
-      if (sharedTrunkConflict(edge, positioned.edges, style, { x, y })) return false
+      if (shared(edge, { x, y }) !== null) return false
       if (relaxed && maskFree) relaxed[recorded - 1] = 1
       // The opaque pill may not mask another edge's line. The legacy ELK
       // ladder allows it as a last resort (parallel siblings closer than two
       // pills have no other seat), after every offset that masks nothing.
-      if (options?.preserveRouteClearance || maskFree) for (const other of positioned.edges) {
-        if (other === edge || other.style === 'invisible') continue
-        for (let index = 1; index < other.points.length; index++) {
+      if (options?.preserveRouteClearance || maskFree) for (const other of access.edges) {
+        if (other === edge || data(other).style === 'invisible') continue
+        for (let index = 1; index < points(other).length; index++) {
           if (options?.preserveRouteClearance && --routeWork < 0) return false
-          if (segmentEntersLabelRectangle(other.points[index - 1]!, other.points[index]!, pill)) return false
+          if (segmentEntersLabelRectangle(points(other)[index - 1]!, points(other)[index]!, pill)) return false
         }
       }
       return true
     }
-    const segs = rescue ? orderedLabelSegments(edge, rescue.pay) : orderedLabelSegments(edge)
+    const segs = rescue ? segments(edge, rescue.pay) : segments(edge)
     if (!segs) return
     // Offset ladder: on-route first, then perpendicular offsets up to the
     // rubric's labelOffRoute allowance (ph/2 + 4, the same formula
@@ -691,12 +728,12 @@ function settleEdgeLabelPills(input:
     // names (merman#183's "No" sat 3px beside its back edge), so the settled
     // graph first tries offsets that keep the run inside the pill, 1px short
     // of its edge. Those seats leave room for the closer's folds; once routes
-    // are final, seatClippedGraphCaptions moves a caption whose halo then
+    // are final, the clipped-caption settlement moves a caption whose halo then
     // cuts its own line beside the text onto its run or beside it, its halo
     // against the line (captionBesideOffset), knocking out no other line.
     // The label-only entry (C4) keeps its own ladder.
     const allow = ph / 2 + 4, shift = Math.min(pw, ph) / 2 - 1
-    const beside = (vertical: boolean): number => captionBesideOffset(edge, style.lineWidth ?? 1, vertical ? pw : ph)
+    const beside = (vertical: boolean): number => captionBesideOffset(data(edge), style.lineWidth ?? 1, vertical ? pw : ph)
     const offsets: Array<number | ((vertical: boolean) => number)> = options?.clippedOnly
       ? [beside, vertical => -beside(vertical)]
       : graph
@@ -715,8 +752,8 @@ function settleEdgeLabelPills(input:
     // The settled graph also offers every dense seat of its own route that
     // is paint-safe and off shared trunks. The one seat rule ranks them after
     // the ladder by the captions and shafts they actually cover.
-    if (dense) for (const point of routeSeats(edge.points)) {
-      if (clearPaintRectangle(pillRectangle(point.x, point.y, m), halo, edge) && !sharedTrunkConflict(edge, positioned.edges, style, point)) yield point
+    if (dense) for (const point of routeSeats(points(edge))) {
+      if (clearPaintRectangle(pillRectangle(point.x, point.y, m), halo, edge) && shared(edge, point) === null) yield point
     }
     // On its run is anywhere the run passes under the middle half of the
     // text (captionCentredOnRun), not only its centre: a caption whose
@@ -733,7 +770,7 @@ function settleEdgeLabelPills(input:
       for (const point of labelSegmentSamples(segs, pw, ph, vertical => sign * captionOnRunOffset(vertical ? m.width : m.height))) if (clearAt(point.x, point.y, true)) yield point
     }
   }
-  const slide = (edge: PositionedEdge, masking = true): boolean => {
+  const slide = (edge: Edge, masking = true): boolean => {
     // A settled graph caption takes the least-conflicted seat by the one seat
     // rule; a clear first slot is kept as it is.
     if (graph) {
@@ -741,9 +778,9 @@ function settleEdgeLabelPills(input:
       // seat that costs strictly less than staying: nullean/mermaider#49's
       // nested self-loop caption, clear of every other caption but crossed
       // by the outer loops, otherwise moved onto the innermost loop's.
-      const incumbent = edge.labelPosition!
+      const incumbent = label(edge)!
       const candidates = function* (): Generator<Point> { yield* slots(edge, labeled.filter(other => other !== edge), false, undefined, masking, true); yield incumbent }
-      const seat = seatLayoutLabel(edge, positioned, style, candidates(), () => true)
+      const seat = seatLayoutLabelGeometry(access, edge, style, candidates(), () => true)
       return !!seat && seat !== incumbent
     }
     for (const point of slots(edge, labeled.filter(other => other !== edge), false, undefined, masking)) {
@@ -753,14 +790,14 @@ function settleEdgeLabelPills(input:
     return false
   }
   const trySlide = seats ? seats.memo(slide) : slide
-  const pair = (a: PositionedEdge, b: PositionedEdge): boolean => {
+  const pair = (a: Edge, b: Edge): boolean => {
     const others = labeled.filter(edge => edge !== a && edge !== b)
     // Search only after neither label can move alone. Each label still clears
     // every node and foreign pill; joint candidates also clear each other.
     // A final fallback may span an interior bend while its center stays on
     // its own route. This admits long pills on almost-collinear short runs.
     for (const overhang of [false, true]) {
-      const candidates = (edge: PositionedEdge): Point[] => {
+      const candidates = (edge: Edge): Point[] => {
         const result: Point[] = []
         for (const point of slots(edge, others, overhang)) {
           result.push(point)
@@ -772,8 +809,8 @@ function settleEdgeLabelPills(input:
         second = candidates(b)
       for (const p of first)
         for (const q of second) {
-          const ra = rectOf({ ...a, labelPosition: p })!,
-            rb = rectOf({ ...b, labelPosition: q })!
+          const ra = labelHaloRectangle(labelRectangle({ ...data(a), labelPosition: p }, style)!, labelHaloPadding(data(a), style)),
+            rb = labelHaloRectangle(labelRectangle({ ...data(b), labelPosition: q }, style)!, labelHaloPadding(data(b), style))
           if (intersects(ra, rb)) continue
           commit(a, p)
           commit(b, q)
@@ -795,38 +832,37 @@ function settleEdgeLabelPills(input:
       return true
     }
     if (!pay(8)) return
-    const fixed = detached ? input.view.rescue(pay) : undefined
-    if (detached ? !fixed : !labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay)) return
-    const owned = ownsLayoutRouteInputs(positioned.edges, style)
-    const shafts = fixed?.shafts ?? labelShafts(positioned.edges, style, pay, 'route-finishing')
-    const foreignRouteContacts = function* (subject: PositionedEdge, rect: Rectangle): Generator<{ edge: PositionedEdge; box: Rectangle } | true, undefined> {
-      for (const other of positioned.edges) {
+    if (borrowedPaintStable && !borrowedPaintStable(pay)) return
+    const owned = access.ownsInputs()
+    const shafts = input.shafts(pay)
+    const foreignRouteContacts = function* (subject: Edge, rect: Rectangle): Generator<{ edge: Edge; box: Rectangle } | true, undefined> {
+      for (const other of access.edges) {
         if (!pay(1)) return
-        if (other === subject || other.style === 'invisible') continue
+        if (other === subject || data(other).style === 'invisible') continue
         const ink = shafts(other)
         if (ink) {
           for (const box of ink) {
             if (!pay(1)) return
             if (labelHaloMeetsShaft(rect, box)) { yield { edge: other, box }; break }
           }
-        } else for (let index = 1; index < other.points.length; index++) {
+        } else for (let index = 1; index < points(other).length; index++) {
           if (!pay(1)) return
-          if (segmentEntersLabelRectangle(other.points[index - 1]!, other.points[index]!, rect)) { yield true; break }
+          if (segmentEntersLabelRectangle(points(other)[index - 1]!, points(other)[index]!, rect)) { yield true; break }
         }
       }
     }
     // A short legal interval can fall between the regular center-out samples.
     // Try the nearest written shaft boundaries while staying on the same route.
-    const slideBeside = (edge: PositionedEdge, rect: Rectangle, contact: Rectangle, clearSeat: NonNullable<ReturnType<typeof labelSeatPaintContext>>['clear']): boolean => {
-      if (edge.source === edge.target) return false
-      const center = edge.labelPosition!, positions = new Map<PositionedEdge, Point>()
-      const segments = orderedLabelSegments(edge, pay)
-      if (!segments) return false
-      for (const seg of segments) {
+    const slideBeside = (edge: Edge, rect: Rectangle, contact: Rectangle, clearSeat: CaptionPaint<Edge>['clear']): boolean => {
+      if (data(edge).source === data(edge).target) return false
+      const center = label(edge)!, positions = new Map<Edge, Point>()
+      const runs = segments(edge, pay)
+      if (!runs) return false
+      for (const seg of runs) {
         if (!pay(12)) return false
         const main = seg.vertical ? 'y' : 'x', cross = seg.vertical ? 'x' : 'y'
         const low = Math.min(seg.a[main], seg.b[main]), high = Math.max(seg.a[main], seg.b[main])
-        const tolerance = rect.height / 2 - labelHaloPadding(edge, style) + 4
+        const tolerance = rect.height / 2 - labelHaloPadding(data(edge), style) + 4
         if (center[main] < low || center[main] > high || Math.abs(center[cross] - seg.a[cross]) > tolerance) continue
         const beside = (shaft: Rectangle, axis: 'x' | 'y'): number[] => {
           const half = (axis === 'y' ? rect.height : rect.width) / 2
@@ -850,35 +886,35 @@ function settleEdgeLabelPills(input:
       return false
     }
     const channelBudget = { lanes: PRIVATE_CHANNEL_LANES }
-    let paint: ReturnType<typeof labelSeatPaintContext>
+    let paint: CaptionPaint<Edge> | undefined
     for (const edge of labeled) {
       // Charge the same two possible endpoint resources per live edge,
       // including when its marker footprints are already measured.
-      if (!pay(64 + (edge.label?.length ?? 0) * 12 + 2 * positioned.edges.length)) return
+      if (!pay(64 + (data(edge).label?.length ?? 0) * 12 + 2 * access.edges.length)) return
       const rect = rectOf(edge)
       if (!rect) continue
       if (!owned) paint = undefined
       const contacts = foreignRouteContacts(edge, rect)
-      const markerContact = paint?.markerContact ?? (owned || fixed ? overlapsMarker : labelPaintClearance(positioned, style).overlapsMarker)
+      const markerContact = paint?.markerContact ?? (owned || !input.markerContact ? overlapsMarker : input.markerContact())
       const contact = markerContact(rect) || contacts.next().value
       if (!contact) continue
-      if (!pay(edge.points.length + 2)) return
-      if (edge.curve || (style.edgeBendRadius ?? 0) !== 0 || edge.points.some((p, i) => i > 0 && p.x !== edge.points[i - 1]!.x && p.y !== edge.points[i - 1]!.y)) continue
-      if (!fixed) paint ??= labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts, graphSeats ? 'graph-rescue' : undefined)
-      const clearSeat = fixed ? fixed.measureClearance() : paint?.clear
+      if (!pay(points(edge).length + 2)) return
+      if (data(edge).curve || (style.edgeBendRadius ?? 0) !== 0 || points(edge).some((p, i) => i > 0 && p.x !== points(edge)[i - 1]!.x && p.y !== points(edge)[i - 1]!.y)) continue
+      paint ??= input.paint(pay, shafts, graphSeats)
+      const clearSeat = paint?.clear
       if (!clearSeat || !pay(8)) return
       if (typeof contact === 'object' && slideBeside(edge, rect, contact.box, clearSeat)) continue
-      const blockers = new Set<PositionedEdge>(), single = new Map<PositionedEdge, Point>()
-      const candidates = (subject: PositionedEdge, overhang: boolean, ignored: PositionedEdge | ReadonlySet<PositionedEdge> | undefined, blocked?: Set<PositionedEdge>, firstOnly = false): Point[] | undefined => {
+      const blockers = new Set<Edge>(), single = new Map<Edge, Point>()
+      const candidates = (subject: Edge, overhang: boolean, ignored: Edge | ReadonlySet<Edge> | undefined, blocked?: Set<Edge>, firstOnly = false): Point[] | undefined => {
         if (!pay(8)) return undefined
-        const result: Point[] = [], staged = new Map<PositionedEdge, Point>()
+        const result: Point[] = [], staged = new Map<Edge, Point>()
         // The other member is excluded ONLY while proposing; final transaction
         // validation below sees BOTH staged seats against ALL live paint.
         const clear = (point: Point): boolean => {
-          if (subject.source === subject.target) {
-            if (!pay(subject.points.length + 8)) return false
-            const rect = labelRectangle({ ...subject, labelPosition: point }, style)
-            if (!rect || subject.points.some((p, index) => index > 0 && segmentHitsLoopLabel(subject.points[index - 1]!, p, rect))) return false
+          if (data(subject).source === data(subject).target) {
+            if (!pay(points(subject).length + 8)) return false
+            const rect = labelRectangle({ ...data(subject), labelPosition: point }, style)
+            if (!rect || points(subject).some((p, index) => index > 0 && segmentHitsLoopLabel(points(subject)[index - 1]!, p, rect))) return false
           }
           return clearSeat(subject, point, staged, blocked, ignored)
         }
@@ -898,17 +934,17 @@ function settleEdgeLabelPills(input:
         if (clearSeat(edge, point, single)) { commit(edge, point); accepted = true; break }
       }
       if (accepted) continue
-      const movable = labeled.filter(peer => blockers.has(peer) && !peer.curve && !peer.points.some((p, i) => i > 0 && p.x !== peer.points[i - 1]!.x && p.y !== peer.points[i - 1]!.y))
+      const movable = labeled.filter(peer => blockers.has(peer) && !data(peer).curve && !points(peer).some((p, i) => i > 0 && p.x !== points(peer)[i - 1]!.x && p.y !== points(peer)[i - 1]!.y))
       for (const peer of labeled) {
         if (!pay(1)) return
         if (!movable.includes(peer)) continue
-        if (!pay(peer.points.length + 6)) return
+        if (!pay(points(peer).length + 6)) return
         for (const overhang of [false, true]) {
           const first = candidates(edge, overhang, peer), second = candidates(peer, overhang, edge)
           if (!first || !second) return
           transaction: for (const a of first) for (const b of second) {
             if (!pay(16)) return // outer/two inner tuple arrays plus map header/entries
-            const positions = new Map<PositionedEdge, Point>([[edge, a], [peer, b]])
+            const positions = new Map<Edge, Point>([[edge, a], [peer, b]])
             if (!clearSeat(edge, a, positions) || !clearSeat(peer, b, positions)) continue
             commit(edge, a); commit(peer, b); accepted = true; break transaction
           }
@@ -927,7 +963,7 @@ function settleEdgeLabelPills(input:
           if (!first) return
           transaction: for (const a of first) {
             if (!pay(8 + 4 * movable.length)) return
-            const positions = new Map<PositionedEdge, Point>([[edge, a]])
+            const positions = new Map<Edge, Point>([[edge, a]])
             for (const peer of movable) {
               const options = candidates(peer, overhang, edge)
               if (!options) return
@@ -943,26 +979,26 @@ function settleEdgeLabelPills(input:
           if (accepted) break
         }
       }
-      if (accepted || !graph || !paint || !channelBudget.lanes || positioned.groups.length || !withinLayoutPreferenceBudget(graph)) continue
+      if (accepted || !graph || !paint || !channelBudget.lanes || access.groups.length || !withinLayoutPreferenceBudget(graph)) continue
       // The label-only search has found no clear seat. Move only a shaft that
       // actually touches this halo, and preserve each previously clear label.
       // A second blocker can need just a local slide after the first one moves.
       let rerouted = false
       for (let hit: typeof contact | undefined = contact; hit && channelBudget.lanes; hit = contacts.next().value) {
         if (!pay(1)) return
-        if (hit === true || hit.edge.label) continue
+        if (hit === true || data(hit.edge).label) continue
         const peer = hit.edge, protectedHalos = paint.protectedHalos(edge, peer)
         if (!protectedHalos) return
-        if (!repairSharedLabelChannel(peer, positioned, graph, style, clearance, edge, { protectedHalos, budget: channelBudget, prepare: paint.refreshRoute })) continue
+        if (!input.channel(peer, clearance, edge, { protectedHalos, budget: channelBudget, prepare: paint.refreshRoute })) continue
         rerouted = true
         const next = foreignRouteContacts(edge, rect).next().value
         if (!next || typeof next === 'object' && slideBeside(edge, rect, next.box, clearSeat)) break
       }
       // The channel moved a route; a caption still in conflict takes the
       // rule's seat on the new routes, unless its own seat is no worse.
-      if (rerouted && measureLabelConflicts(positioned, style, new Set([positioned.edges.indexOf(edge)])).total) {
-        const incumbent = edge.labelPosition!
-        seatLayoutLabel(edge, positioned, style, (function* () { yield incumbent; yield* slots(edge, labeled.filter(other => other !== edge), false, undefined, true, true) })(), () => true)
+      if (rerouted && measureLabelGeometryConflicts(access, style, new Set([access.edges.indexOf(edge)])).total) {
+        const incumbent = label(edge)!
+        seatLayoutLabelGeometry(access, edge, style, (function* () { yield incumbent; yield* slots(edge, labeled.filter(other => other !== edge), false, undefined, true, true) })(), () => true)
       }
     }
   }
@@ -1000,13 +1036,13 @@ function settleEdgeLabelPills(input:
   // `clips`: it cuts its own line beside the text, the line not passing under
   // the middle half of the text (captionCentredOnRun). `masks`: it cuts
   // another edge's line.
-  const blockOf = (edge: PositionedEdge) => edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style)
-  const knockout = (edge: PositionedEdge, point: Point, line: PositionedEdge) => labelHaloRectangle(pillRectangle(point.x, point.y, blockOf(edge)), labelHaloPadding(edge, style) + edgeStrokeWidth(line, style.lineWidth ?? 1) / 2)
+  const blockOf = (edge: Edge) => data(edge).labelBlock ?? graphEdgeTextBlock(resolveLabelContent(data(edge).label!, data(edge).labelContent), style)
+  const knockout = (edge: Edge, point: Point, line: Edge) => labelHaloRectangle(pillRectangle(point.x, point.y, blockOf(edge)), labelHaloPadding(data(edge), style) + edgeStrokeWidth(data(line), style.lineWidth ?? 1) / 2)
   const meets = (rect: Rectangle, route: readonly Point[]): boolean => route.some((p, i) => i > 0 && segmentEntersLabelRectangle(route[i - 1]!, p, rect))
-  const clips = (edge: PositionedEdge, point: Point): boolean => !captionCentredOnRun(point, blockOf(edge), edge.points) && meets(knockout(edge, point, edge), edge.points)
-  const masks = (edge: PositionedEdge, point: Point): boolean => captionMasksLine(edge, point, positioned.edges, style)
+  const clips = (edge: Edge, point: Point): boolean => !captionCentredOnRun(point, blockOf(edge), points(edge)) && meets(knockout(edge, point, edge), points(edge))
+  const masks = (edge: Edge, point: Point): boolean => captionGeometryMasksLine(access, edge, point, style)
   if (graph) {
-    if (options?.clippedOnly) seatClippedCaptions(graph)
+    if (options?.clippedOnly) seatClippedCaptions()
     else returnToOwnRuns()
   }
 
@@ -1017,22 +1053,11 @@ function settleEdgeLabelPills(input:
   // the rule's seat on one of its runs or beside one (captionBesideOffset),
   // whichever slot is clear, knocks out no other line and leaves no route a
   // hitch; a caption with no such seat stays where it is.
-  function seatClippedCaptions(graph: MermaidGraph): void {
-    // The closer has run: a seat that frees the lane a jog was kept off
-    // would leave that jog a hitch (Queue --> Choice beside a moved "No").
-    let hitches: number | undefined
-    const keepsHitches = (edge: PositionedEdge, point: Point): boolean => {
-      hitches ??= findRouteHitches(positioned, graph, style).length
-      const incumbent = edge.labelPosition
-      edge.labelPosition = point
-      const after = findRouteHitches(positioned, graph, style).length
-      edge.labelPosition = incumbent
-      return after <= hitches
-    }
+  function seatClippedCaptions(): void {
     for (const edge of labeled) {
-      if (edge.source === edge.target || !clips(edge, edge.labelPosition!) && !besideSeatMasks(edge, edge.labelPosition!, positioned.edges, style)) continue
+      if (data(edge).source === data(edge).target || !clips(edge, label(edge)!) && !besideGeometrySeatMasks(access, edge, label(edge)!, style)) continue
       const others = labeled.filter(other => other !== edge)
-      seatLayoutLabel(edge, positioned, style, (function* () { for (const point of slots(edge, others, false, undefined, false, true)) if (!clips(edge, point) && !masks(edge, point)) yield point })(), point => keepsHitches(edge, point))
+      seatLayoutLabelGeometry(access, edge, style, (function* () { for (const point of slots(edge, others, false, undefined, false, true)) if (!clips(edge, point) && !masks(edge, point)) yield point })(), point => input.keepsHitches!(edge, point))
     }
   }
 
@@ -1045,34 +1070,35 @@ function settleEdgeLabelPills(input:
   // first; the seat nearest its current one wins and may add no conflict of
   // any kind.
   function returnToOwnRuns(): void {
-    const twin = (a: PositionedEdge, b: PositionedEdge): boolean => a.source === b.source && a.target === b.target || a.source === b.target && a.target === b.source
-    const aside: Array<{ edge: PositionedEdge; index: number; ambiguity: number }> = []
+    const twin = (a: Edge, b: Edge): boolean => data(a).source === data(b).source && data(a).target === data(b).target || data(a).source === data(b).target && data(a).target === data(b).source
+    const aside: Array<{ edge: Edge; index: number; ambiguity: number }> = []
     labeled.forEach((edge, index) => {
-      if (edge.source === edge.target) return
-      const rect = labelRectangle(edge, style)
-      if (!rect || edge.points.some((point, i) => i > 0 && segmentEntersLabelRectangle(edge.points[i - 1]!, point, rect))) return
-      let nearest: PositionedEdge | undefined, other = Infinity
-      for (const peer of positioned.edges) {
-        if (peer === edge || peer.style === 'invisible' || peer.points.length < 2) continue
-        const distance = routeDistance(edge.labelPosition!, peer.points)
+      if (data(edge).source === data(edge).target) return
+      const rect = labelRectangle(route(edge), style)
+      if (!rect || points(edge).some((point, i) => i > 0 && segmentEntersLabelRectangle(points(edge)[i - 1]!, point, rect))) return
+      let nearest: Edge | undefined, other = Infinity
+      for (const peer of access.edges) {
+        if (peer === edge || data(peer).style === 'invisible' || points(peer).length < 2) continue
+        const distance = routeDistance(label(edge)!, points(peer))
         if (distance < other) { other = distance; nearest = peer }
       }
-      if (nearest && twin(edge, nearest)) return
-      aside.push({ edge, index, ambiguity: routeDistance(edge.labelPosition!, edge.points) / other })
+      if (nearest !== undefined && twin(edge, nearest)) return
+      aside.push({ edge, index, ambiguity: routeDistance(label(edge)!, points(edge)) / other })
     })
     aside.sort((a, b) => b.ambiguity - a.ambiguity || a.index - b.index)
     for (const { edge } of aside) {
-      if (seatOnRoute(edge.labelPosition!, edge.points)) continue
-      const incumbent = edge.labelPosition!, involved = new Set([positioned.edges.indexOf(edge)])
-      const before = measureLabelConflicts(positioned, style, involved).total
+      if (seatOnRoute(label(edge)!, points(edge))) continue
+      const incumbent = label(edge)!, involved = new Set([access.edges.indexOf(edge)])
+      const before = measureLabelGeometryConflicts(access, style, involved).total
       const onRun: Point[] = []
-      for (const point of slots(edge, labeled.filter(other => other !== edge), false, undefined, false)) if (seatOnRoute(point, edge.points)) onRun.push(point)
+      for (const point of slots(edge, labeled.filter(other => other !== edge), false, undefined, false)) if (seatOnRoute(point, points(edge))) onRun.push(point)
       onRun.sort((a, b) => Math.hypot(a.x - incumbent.x, a.y - incumbent.y) - Math.hypot(b.x - incumbent.x, b.y - incumbent.y))
-      edge.labelPosition = onRun.find(point => {
-        edge.labelPosition = point
-        const counts = measureLabelConflicts(positioned, style, involved)
+      const selected = onRun.find(point => {
+        access.setLabel(edge, point)
+        const counts = measureLabelGeometryConflicts(access, style, involved)
         return counts.total <= before && counts.labelEdge === 0
       }) ?? incumbent
+      access.setLabel(edge, selected)
     }
   }
 }
@@ -1080,55 +1106,108 @@ function settleEdgeLabelPills(input:
 /** Restore endpoint lead lost by late obstacle/port rewrites. Runs before label
  * seating; the final closer retains its bend-removal-only contract. */
 export function repairMarkerTerminals(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: Pick<MermaidGraph, 'direction'>, style: LabelMetricsStyle): void {
-  let terminalContext: ReturnType<typeof laneContextFor> | undefined
-  for (const edge of positioned.edges) {
-    if (edge.style === 'invisible' || edge.points.length < 3 || !edge.hasArrowStart && !edge.hasArrowEnd) continue
-    const clearance = graphEdgeTerminalClearance(edge, style)
-    if (terminalRunLength(edge.points, true) + 1e-7 >= clearance.start && terminalRunLength(edge.points, false) + 1e-7 >= clearance.end) continue
-    const points = extendTerminalRuns(edge.points, clearance)
+  repairMarkerTerminalGeometry<PositionedNode, PositionedEdge>({
+    edges: positioned.edges, edge: edge => edge, points: edge => edge.points,
+    clearance: edge => graphEdgeTerminalClearance(edge, style),
+    extend: (edge, clearance) => extendTerminalRuns(edge.points, clearance),
+    base() {
+      const { ctx } = laneContextFor(positioned.nodes, positioned.edges, graph.direction, style, positioned.groups)
+      return {
+        source: edge => ctx.nodes.find(node => node.id === edge.source),
+        target: edge => ctx.nodes.find(node => node.id === edge.target),
+        invalidApproaches: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points }, source, target),
+        addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx),
+        markersClear: (edge, points) => routeCandidateMarkersClear(edge, points, positioned.edges, style),
+        blocked: (edge, a, b, axis) => hasDirectLaneBlocker(edge, a[axis.cross], Math.min(a[axis.main], b[axis.main]), Math.max(a[axis.main], b[axis.main]), ctx, axis, false),
+      }
+    },
+    caption: (edge, points) => captionKeptOffMovedTurnGeometry({
+      edges: positioned.edges, points: edge => edge.points, label: edge => edge.labelPosition,
+      rectangle: edge => labelRectangle(edge, style), padding: edge => labelHaloPadding(edge, style),
+      paintClear: (pill, padding, edge) => labelPaintClearance(positioned, style).clearPaintRectangle(pill, padding, edge),
+    }, edge, points),
+    publish(edge, points: Point[], caption, source, target) {
+      edge.points = points
+      if (caption) edge.labelPosition = caption
+      recertifyReroutedEdge(edge, edge.routeCertificate, source, target)
+    },
+  })
+}
+
+/** Required genuine BASE lane authority; the final/audit lane policy is not
+ * interchangeable with the producer's lazy source context. */
+export interface MarkerTerminalLane<Node, Edge> {
+  source(edge: Edge): Node | undefined
+  target(edge: Edge): Node | undefined
+  invalidApproaches(edge: Edge, points: readonly Point[], source: Node | undefined, target: Node | undefined): number
+  addsCrossings(edge: Edge, points: readonly Point[]): boolean
+  markersClear(edge: Edge, points: readonly Point[]): boolean
+  blocked(edge: Edge, a: Point, b: Point, axis: Axis): boolean
+}
+export interface MarkerTerminalRead<Node, Edge> {
+  readonly edges: readonly Edge[]
+  edge(edge: Edge): Pick<PositionedEdge, 'style' | 'hasArrowStart' | 'hasArrowEnd'>
+  points(edge: Edge): readonly Point[]
+  clearance(edge: Edge): { start: number; end: number }
+  extend(edge: Edge, clearance: { start: number; end: number }): readonly Point[] | undefined
+  base(): MarkerTerminalLane<Node, Edge>
+  caption(edge: Edge, points: readonly Point[]): Point | undefined
+  publish(edge: Edge, points: readonly Point[], caption: Point | undefined, source: Node | undefined, target: Node | undefined): void
+}
+
+/** Unchanged source selection and admission sequence. No default/fallback
+ * lane context, certificate synthesis or numeric enrollment is supplied. */
+export function repairMarkerTerminalGeometry<Node, Edge>(read: MarkerTerminalRead<Node, Edge>): void {
+  let terminalContext: MarkerTerminalLane<Node, Edge> | undefined
+  for (const edge of read.edges) {
+    if (read.edge(edge).style === 'invisible' || read.points(edge).length < 3 || !read.edge(edge).hasArrowStart && !read.edge(edge).hasArrowEnd) continue
+    const clearance = read.clearance(edge)
+    if (terminalRunLength(read.points(edge), true) + 1e-7 >= clearance.start && terminalRunLength(read.points(edge), false) + 1e-7 >= clearance.end) continue
+    const points = read.extend(edge, clearance)
     if (!points) continue
-    terminalContext ??= laneContextFor(positioned.nodes, positioned.edges, graph.direction, style, positioned.groups)
-    const { ctx } = terminalContext
-    const source = ctx.nodes.find(node => node.id === edge.source), target = ctx.nodes.find(node => node.id === edge.target)
-    const candidate = { ...edge, points }
-    if (invalidEndpointApproaches(candidate, source, target) || routeAddsCrossings(points, edge, ctx) || !routeCandidateMarkersClear(edge, points, positioned.edges, style)) continue
-    // The caption is not a lane property of each run: label seating runs
-    // next and settles it on the repaired route. Asking every run to carry
-    // it refused every labelled route, whose terminal run is always shorter.
+    terminalContext ??= read.base()
+    const source = terminalContext.source(edge), target = terminalContext.target(edge)
+    if (terminalContext.invalidApproaches(edge, points, source, target) || terminalContext.addsCrossings(edge, points) || !terminalContext.markersClear(edge, points)) continue
+    // Captions settle next; they are not a lane property of every run.
     let clear = true
     for (let i = 1; i < points.length && clear; i++) {
       const a = points[i - 1]!, b = points[i]!, axis = axisFor(a.x === b.x ? 'TB' : 'LR')
-      clear = !hasDirectLaneBlocker(edge, a[axis.cross], Math.min(a[axis.main], b[axis.main]), Math.max(a[axis.main], b[axis.main]), ctx, axis, false)
+      clear = !terminalContext.blocked(edge, a, b, axis)
     }
     if (!clear) continue
-    const caption = captionKeptOffMovedTurn(edge, points, positioned, style)
-    edge.points = points
-    if (caption) edge.labelPosition = caption
-    recertifyReroutedEdge(edge, edge.routeCertificate, source, target)
+    const caption = read.caption(edge, points)
+    read.publish(edge, points, caption, source, target)
   }
 }
 
-/** A terminal repair slides a turn along its neighbouring run. When that
- * brings the turn under the route's own caption halo, the caption slides with
- * it, so the repair does not hide the bend it drew; a caption that cannot
- * move clear stays where it was. */
-function captionKeptOffMovedTurn(edge: PositionedEdge, points: readonly Point[], positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, style: LabelMetricsStyle): Point | undefined {
-  const rect = labelRectangle(edge, style), seat = edge.labelPosition
+export interface MovedTurnCaptionRead<Edge> {
+  readonly edges: readonly Edge[]
+  points(edge: Edge): readonly Point[]
+  label(edge: Edge): Point | undefined
+  rectangle(edge: Edge): Rectangle | null | undefined
+  padding(edge: Edge): number
+  paintClear(pill: Rectangle, padding: number, edge: Edge): Rectangle | undefined
+}
+
+/** A terminal repair slides a turn along its neighbouring run. A caption
+ * that cannot move clear stays where it was; it does not veto the route. */
+export function captionKeptOffMovedTurnGeometry<Edge>(read: MovedTurnCaptionRead<Edge>, edge: Edge, points: readonly Point[]): Point | undefined {
+  const rect = read.rectangle(edge), seat = read.label(edge)
   if (!rect || !seat) return undefined
-  const padding = labelHaloPadding(edge, style)
+  const padding = read.padding(edge)
   const masks = (halo: Rectangle, p: Point) => p.x > halo.x && p.x < halo.right && p.y > halo.y && p.y < halo.bottom
   const halo = labelHaloRectangle(rect, padding)
   for (let i = 1; i < points.length - 1; i++) {
-    const before = edge.points[i]!, after = points[i]!
+    const before = read.points(edge)[i]!, after = points[i]!
     if (before.x === after.x && before.y === after.y || !masks(halo, after) || masks(halo, before)) continue
     const dx = after.x - before.x, dy = after.y - before.y, moved = { x: seat.x + dx, y: seat.y + dy }
-    if (seatOnRoute(seat, edge.points) && !seatOnRoute(moved, points)) return undefined
+    if (seatOnRoute(seat, read.points(edge)) && !seatOnRoute(moved, points)) return undefined
     const pill = rectangleFromSize(rect.x + dx, rect.y + dy, rect.width, rect.height), next = labelHaloRectangle(pill, padding)
-    if (points.slice(1, -1).some(p => masks(next, p)) || !labelPaintClearance(positioned, style).clearPaintRectangle(pill, padding, edge)) return undefined
-    if (positioned.edges.some(other => {
-      const r = other !== edge && labelRectangle(other, style)
+    if (points.slice(1, -1).some(p => masks(next, p)) || !read.paintClear(pill, padding, edge)) return undefined
+    if (read.edges.some(other => {
+      const r = other !== edge && read.rectangle(other)
       if (!r) return false
-      const o = labelHaloRectangle(r, labelHaloPadding(other, style))
+      const o = labelHaloRectangle(r, read.padding(other))
       return Math.min(next.right, o.right) > Math.max(next.x, o.x) && Math.min(next.bottom, o.bottom) > Math.max(next.y, o.y)
     })) return undefined
     return moved
@@ -1136,12 +1215,10 @@ function captionKeptOffMovedTurn(edge: PositionedEdge, points: readonly Point[],
   return undefined
 }
 
-/** Each group frame the route crosses, with its crossing count. A shortcut
- * may enter and leave the same containers, but not trade one frame for
- * another or add a pass through a sibling. */
-function frameCrossingSignature(points: readonly Point[], groups: readonly PositionedGroup[]): string {
+export function frameGeometryCrossingSignature<Group>(points: readonly Point[], read: { readonly groups: readonly Group[]; group(group: Group): Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height'>; children(group: Group): readonly Group[] }): string {
   const counts: string[] = []
-  const visit = (group: PositionedGroup): void => {
+  const visit = (at: Group): void => {
+    const group = read.group(at)
     const x0 = group.x, x1 = group.x + group.width, y0 = group.y, y1 = group.y + group.height
     let crossings = 0
     for (let i = 1; i < points.length; i++) {
@@ -1155,51 +1232,68 @@ function frameCrossingSignature(points: readonly Point[], groups: readonly Posit
       }
     }
     if (crossings) counts.push(`${group.id}:${crossings}`)
-    group.children.forEach(visit)
+    read.children(at).forEach(visit)
   }
-  groups.forEach(visit)
+  read.groups.forEach(visit)
   return counts.join(',')
 }
 
 /** A perpendicular jog this short between two parallel runs reads as a hitch. */
 export const HITCH_JOG = 2 * CLEARANCE
 
-/** Remove a single orthogonal excursion after captions have settled. The
- * inner run can move to the nearest endpoint lane without moving either
- * contact or rotating its ray. A route is read along its own final run, so
- * one drawn across the graph's flow (a same-rank link, or a link inside a
- * subgraph laid out in another direction) is shortened like any other. No
- * distance threshold makes a bend optional:
- * the replacement and its translated caption must clear the actual paint.
- * Inside a grouped graph the replacement also keeps every frame crossing and
- * adds no run along a frame or card border. */
-function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle): void {
-  if (!ownsLayoutRouteInputs(positioned.edges, style) || !withinLayoutPreferenceBudget(graph)) return
-  let boxes: ReturnType<typeof clearanceBoxes> | undefined
-  const { ctx } = laneContextFor(positioned.nodes, positioned.edges, graph.direction, style, positioned.groups)
-  ctx.fixedLabels = true
-  ctx.finalLabelClearance = true
-  let nodes: Map<string, PositionedNode> | undefined
+export interface RouteExcursionRead<Node, Edge, Group> {
+  readonly edges: readonly Edge[]
+  readonly groups: readonly Group[]
+  edge(edge: Edge): PortLanePresentation
+  points(edge: Edge): readonly Point[]
+  label(edge: Edge): Point | undefined
+  saved(edge: Edge): RouteCertificate | undefined
+  shape(node: Node): ShapeRoutingInput
+  nodeMap(): ReadonlyMap<string, Node>
+  ownsInputs(): boolean
+  withinBudget(): boolean
+  copy(edge: Edge, changes: { style: PositionedEdge['style'] }): Edge
+  ink(edge: Edge): ReturnType<typeof orthogonalShaftInk>
+  rectangle(edge: Edge): Rectangle | null
+  constructed(edge: Edge): boolean
+  frameSignature(points: readonly Point[]): string
+  clearance(edge: Edge, points?: readonly Point[]): number
+  markersClear(edge: Edge, points: readonly Point[]): boolean
+  invalid(edge: Edge, points: readonly Point[], source: Node, target: Node): number
+  base(): { addsCrossings(edge: Edge, points: readonly Point[]): boolean; blocked(edge: Edge, before: Point, point: Point, axis: Axis): boolean }
+  paint(pay: (units: number) => boolean, envelope: (edge: Edge) => Edge): CaptionPaint<Edge> | undefined
+  setPoints(edge: Edge, points: Point[]): void
+  setLabel(edge: Edge, point: Point | undefined): void
+  setClaim(edge: Edge, saved: RouteCertificate): void
+  recertify(edge: Edge, saved: RouteCertificate, source: Node, target: Node): void
+  hitches(): RouteHitch[]
+}
+
+/** Whole existing optional excursion/final-hitch closure. Exact source
+ * publication and fresh-array restoration are retained without a new limit. */
+export function shortenRouteExcursionGeometry<Node, Edge, Group>(read: RouteExcursionRead<Node, Edge, Group>, style: LabelMetricsStyle): void {
+  if (!read.ownsInputs() || !read.withinBudget()) return
+  const ctx = read.base()
+  let nodes: ReadonlyMap<string, Node> | undefined
   let remaining = LABEL_ROUTE_WORK
   const pay = (units: number): boolean => { remaining -= units; return remaining >= 0 }
-  let paint: ReturnType<typeof labelSeatPaintContext>
-  let positions: Map<PositionedEdge, Point> | undefined
+  let paint: CaptionPaint<Edge> | undefined
+  let positions: Map<Edge, Point> | undefined
   // A dotted route paints butt-capped dashes of its solid line (miter joins),
   // so the solid shaft model bounds its ink for every clearance proof here.
-  const envelope = (edge: PositionedEdge): PositionedEdge => edge.style === 'dotted' ? { ...edge, style: 'solid' } : edge
+  const envelope = (edge: Edge): Edge => read.edge(edge).style === 'dotted' ? read.copy(edge, { style: 'solid' }) : edge
   // Adopt `route` for `edge` when it keeps both contacts valid, adds no
   // crossing, frame crossing or clearance finding, needs no lane its old route
   // did not already draw, clears the actual paint and leaves no other route a
   // new hitch. 'stop' ends the pass (its paint budget is spent).
-  const adopt = (edge: PositionedEdge, saved: RouteCertificate, points: readonly Point[], route: Point[], label: Point | undefined): 'adopted' | 'rejected' | 'stop' => {
+  const adopt = (edge: Edge, saved: RouteCertificate, points: readonly Point[], route: Point[], label: Point | undefined): 'adopted' | 'rejected' | 'stop' => {
     if (!simpleOrthogonal(route)) return 'rejected'
-    nodes ??= indexRouteNodes(positioned.nodes)
-    const source = nodes.get(edge.source), target = nodes.get(edge.target)
-    if (!source || !target || invalidEndpointApproaches({ ...edge, points: route }, source, target) || routeAddsCrossings(route, edge, ctx)) return 'rejected'
-    if (positioned.groups.length) {
-      if (frameCrossingSignature(route, positioned.groups) !== frameCrossingSignature(points, positioned.groups)) return 'rejected'
-      boxes ??= clearanceBoxes(positioned)
-      if (routeClearanceFindings([{ ...edge, points: route }], boxes).length > routeClearanceFindings([edge], boxes).length) return 'rejected'
+    nodes ??= read.nodeMap()
+    const source = nodes.get(read.edge(edge).source), target = nodes.get(read.edge(edge).target)
+    if (source === undefined || target === undefined || read.invalid(edge, route, source, target) || ctx.addsCrossings(edge, route)) return 'rejected'
+    if (read.groups.length) {
+      if (read.frameSignature(route) !== read.frameSignature(points)) return 'rejected'
+      if (read.clearance(edge, route) > read.clearance(edge)) return 'rejected'
     }
     // Only new ink needs a lane proof: a run the route already draws keeps
     // whatever neighbours it had.
@@ -1210,28 +1304,27 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
     })
     if (route.slice(1).some((point, i) => {
       const before = route[i]!, segmentAxis = axisFor(before.x === point.x ? 'TB' : 'LR')
-      return !drawn(before, point) && hasDirectLaneBlocker(edge, before[segmentAxis.cross], Math.min(before[segmentAxis.main], point[segmentAxis.main]), Math.max(before[segmentAxis.main], point[segmentAxis.main]), ctx, segmentAxis, false)
-    }) || !routeCandidateMarkersClear(edge, route, positioned.edges, style)) return 'rejected'
+      return !drawn(before, point) && ctx.blocked(edge, before, point, segmentAxis)
+    }) || !read.markersClear(edge, route)) return 'rejected'
     if (!paint) {
-      const shafts = labelShafts(positioned.edges, style, pay, 'route-finishing')
-      paint = labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, (owner, routePoints = owner.points) => shafts(envelope(owner), routePoints))
+      paint = read.paint(pay, envelope)
     }
     if (!paint) return 'stop'
     const retained = paint.routeShafts(edge)
     if (!paint.refreshRoute(edge, route)) return 'stop'
-    const clear = paint.clearRoute(edge, route, retained, true) && (!label || !edge.label || paint.clear(edge, label, positions ??= new Map()))
+    const clear = paint.clearRoute(edge, route, retained, true) && (!label || !read.edge(edge).label || paint.clear(edge, label, positions ??= new Map()))
     if (!clear) return paint.refreshRoute(edge) ? 'rejected' : 'stop'
-    const oldLabel = edge.labelPosition
-    setRoutePoints(ctx, edge, route)
-    if (edge.label) edge.labelPosition = label
-    recertifyReroutedEdge(edge, saved, source, target)
+    const oldLabel = read.label(edge)
+    read.setPoints(edge, route)
+    if (read.edge(edge).label) read.setLabel(edge, label)
+    read.recertify(edge, saved, source, target)
     // An optional local change must not leave another edge needing a new
     // whole-route repair. The legacy closer has already reached its fixed
     // point; preserve it rather than silently invoking a different proposal.
-    if (scanRouteHitches(positioned, graph, style, false).length) {
-      setRoutePoints(ctx, edge, [...points])
-      if (edge.label) edge.labelPosition = oldLabel
-      edge.routeCertificate = saved
+    if (read.hitches().length) {
+      read.setPoints(edge, [...points])
+      if (read.edge(edge).label) read.setLabel(edge, oldLabel)
+      read.setClaim(edge, saved)
       return paint.refreshRoute(edge) ? 'rejected' : 'stop'
     }
     return 'adopted'
@@ -1240,9 +1333,9 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
   // (mermaid-v13#674's Act --> LLM API leaves a hexagon's slanted side beside
   // its point) the face moves along the run as it slides. `toward` is the
   // route's next point from `at`, so the run leaves or enters the side facing it.
-  const slid = (node: PositionedNode | undefined, at: Point, toward: Point, lane: number, vertical: boolean): Point => {
+  const slid = (node: Node | undefined, at: Point, toward: Point, lane: number, vertical: boolean): Point => {
     const side: PortSide = vertical ? (toward.y > at.y ? 'S' : 'N') : (toward.x > at.x ? 'E' : 'W')
-    const onFace = node && pointOnRoutingBoundary(shapeRoutingProfile(node).boundary, side, lane)
+    const onFace = node === undefined ? undefined : pointOnRoutingBoundary(shapeRoutingProfile(read.shape(node)).boundary, side, lane)
     return onFace ?? (vertical ? { x: lane, y: at.y } : { x: at.x, y: lane })
   }
   // The last jog of a longer route, between two runs heading the same way,
@@ -1251,7 +1344,7 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
   // slot). The arrival slides along its face onto the run before, or else
   // that run moves onto the arrival's lane; a caption on the moved run moves
   // with it. The route before those runs is kept as drawn.
-  const foldFinalHitch = (edge: PositionedEdge, saved: RouteCertificate, points: readonly Point[]): ReturnType<typeof adopt> => {
+  const foldFinalHitch = (edge: Edge, saved: RouteCertificate, points: readonly Point[]): ReturnType<typeof adopt> => {
     if (points.length < 5 || !simpleOrthogonal(points)) return 'rejected'
     const [a, b, c, d, end] = points.slice(-5) as [Point, Point, Point, Point, Point]
     const vertical = b.x === c.x && d.x === end.x && c.y === d.y, horizontal = b.y === c.y && d.y === end.y && c.x === d.x
@@ -1259,21 +1352,21 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
     const main = vertical ? 'y' : 'x', cross = vertical ? 'x' : 'y'
     const jog = Math.abs(d[cross] - c[cross])
     if (!(jog > 0 && jog < HITCH_JOG) || Math.sign(c[main] - b[main]) !== Math.sign(end[main] - d[main])
-      || !orthogonalShaftInk(envelope(edge), style)?.length) return 'rejected'
+      || !read.ink(envelope(edge))?.length) return 'rejected'
     const head = points.slice(0, -4).map(point => ({ ...point }))
-    const label = edge.label ? edge.labelPosition : undefined
-    if (edge.label && !label) return 'rejected'
+    const label = read.edge(edge).label ? read.label(edge) : undefined
+    if (read.edge(edge).label && !label) return 'rejected'
     const rides = (from: Point, to: Point): boolean => !!label && Math.abs(label[cross] - from[cross]) < 1
       && label[main] >= Math.min(from[main], to[main]) && label[main] <= Math.max(from[main], to[main])
-    nodes ??= indexRouteNodes(positioned.nodes)
-    const arrival = slid(nodes.get(edge.target), end, d, b[cross], vertical)
+    nodes ??= read.nodeMap()
+    const arrival = slid(nodes.get(read.edge(edge).target), end, d, b[cross], vertical)
     const outcome = adopt(edge, saved, points, [...head, { ...b }, arrival], label && rides(d, end) ? { ...label, [cross]: b[cross] } : label)
     if (outcome !== 'rejected' || (end[cross] - a[cross]) * (b[cross] - a[cross]) <= 0) return outcome
     return adopt(edge, saved, points, [...head, { ...b, [cross]: end[cross] }, { ...end }], label && rides(b, c) ? { ...label, [cross]: end[cross] } : label)
   }
-  const close = (edge: PositionedEdge): ReturnType<typeof adopt> => {
-    const saved = edge.routeCertificate, points = edge.points
-    if (!saved || saved.routeClass !== 'primary-forward' && saved.routeClass !== 'cross-hierarchy' || hasConstructedBundleRoute(edge) || edge.style === 'invisible') return 'rejected'
+  const close = (edge: Edge): ReturnType<typeof adopt> => {
+    const saved = read.saved(edge), points = read.points(edge)
+    if (!saved || saved.routeClass !== 'primary-forward' && saved.routeClass !== 'cross-hierarchy' || read.constructed(edge) || read.edge(edge).style === 'invisible') return 'rejected'
     // A three-run route whose middle run is a hitch: one endpoint slides along
     // its face onto the other's lane and the route runs straight. The source
     // slide is tried first, then the target's, then both ends meeting midway
@@ -1287,17 +1380,17 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
       const [start, b, c, end] = points as [Point, Point, Point, Point]
       const vertical = start.x === b.x && c.x === end.x && b.y === c.y, horizontal = start.y === b.y && c.y === end.y && b.x === c.x
       const jog = vertical ? Math.abs(c.x - b.x) : horizontal ? Math.abs(c.y - b.y) : 0
-      if (jog > 0 && jog < HITCH_JOG && orthogonalShaftInk(envelope(edge), style)?.length) {
-        nodes ??= indexRouteNodes(positioned.nodes)
-        const source = nodes.get(edge.source), target = nodes.get(edge.target)
+      if (jog > 0 && jog < HITCH_JOG && read.ink(envelope(edge))?.length) {
+        nodes ??= read.nodeMap()
+        const source = nodes.get(read.edge(edge).source), target = nodes.get(read.edge(edge).target)
         let outcome: ReturnType<typeof adopt> = 'rejected'
         const from = vertical ? start.x : start.y, to = vertical ? end.x : end.y, midway = (from + to) / 2
-        const cross = vertical ? 'x' : 'y', main = vertical ? 'y' : 'x', label = edge.label ? edge.labelPosition : undefined, rect = label && labelRectangle(edge, style)
+        const cross = vertical ? 'x' : 'y', main = vertical ? 'y' : 'x', label = read.edge(edge).label ? read.label(edge) : undefined, rect = label && read.rectangle(edge)
         const rides = (p: Point, q: Point): boolean => !!label && !!rect && rect[main] >= Math.min(p[main], q[main]) - LABEL_INTERIOR_TOLERANCE
           && rect[main] + (main === 'x' ? rect.width : rect.height) <= Math.max(p[main], q[main]) + LABEL_INTERIOR_TOLERANCE
           && Math.abs(label[cross] - p[cross]) <= (cross === 'x' ? rect.width : rect.height) / 2
-        const runCross = !edge.label ? undefined : rides(start, b) ? from : rides(c, end) ? to : undefined
-        if (edge.label && runCross === undefined) return 'rejected'
+        const runCross = !read.edge(edge).label ? undefined : rides(start, b) ? from : rides(c, end) ? to : undefined
+        if (read.edge(edge).label && runCross === undefined) return 'rejected'
         for (const [lane, route] of [
           [to, [slid(source, start, b, to, vertical), { ...end }]],
           [from, [{ ...start }, slid(target, end, c, from, vertical)]],
@@ -1324,18 +1417,18 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
       || c[main] !== d[main] || d[cross] !== end[cross] || lane === b[cross] || head.length > 0 && lane !== end[cross]
       || !simpleOrthogonal(points) || (a[main] - start[main]) * axis.sign <= 0
       || (c[main] - b[main]) * axis.sign <= 0 || (end[main] - d[main]) * axis.sign <= 0) return foldFinalHitch(edge, saved, points)
-    const oldInk = orthogonalShaftInk(envelope(edge), style)
+    const oldInk = read.ink(envelope(edge))
     if (!oldInk?.length) return 'rejected'
     const jog = lane === end[cross] ? a[main] : d[main]
     const route = [...head.map(point => ({ ...point })), { ...start }, axisPoint(axis, jog, start[cross]), axisPoint(axis, jog, end[cross]), { ...end }]
-    let label = edge.labelPosition
-    if (edge.label) {
+    let label = read.label(edge)
+    if (read.edge(edge).label) {
       // The caption stays on the run it moves with; a sub-pixel overhang of a
       // corner enters no pill interior. A caption on the first or last run
       // stays put: the new route draws those runs whole (xmiksay/mermaid#397:
       // "Notify / page" sat on Workflow --> Chat channel's last run while its
       // final 4.2px jog stayed a hitch).
-      const rect = labelRectangle(edge, style)
+      const rect = read.rectangle(edge)
       if (!label || !rect) return 'rejected'
       const rides = (p: Point, q: Point): boolean => rect[main] >= Math.min(p[main], q[main]) - LABEL_INTERIOR_TOLERANCE
         && rect[main] + (main === 'x' ? rect.width : rect.height) <= Math.max(p[main], q[main]) + LABEL_INTERIOR_TOLERANCE
@@ -1349,22 +1442,19 @@ function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: Po
   // Probe --> Case manager stepped 3.3px and then 1.5px into its slot), so
   // an edge is closed again after each adopted route. Every adopted route
   // has fewer points, so this ends.
-  for (const edge of positioned.edges) {
+  for (const edge of read.edges) {
     for (let outcome = close(edge); outcome !== 'rejected'; outcome = close(edge)) if (outcome === 'stop') return
   }
 }
 
-/** Close the route contract over settled label geometry. Each scan changes
- * only routes accepted by the final hitch proof, so the closer and auditor
- * cannot disagree about lane occupancy. A successful change removes one bent
- * edge and never introduces a bend; at most `edges.length` scans are needed.
- * Then shorten excursions the scan leaves. */
-export function closeRouteContracts(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle): RouteCertificate[] {
-  for (let round = 0; round < positioned.edges.length; round++) {
-    if (scanRouteHitches(positioned, graph, style, true).length === 0) break
+/** Whole existing round/shortening/claim-return controller. Enclosing stage17
+ * retains its own straight/bend budget; no new execution limit is supplied. */
+export function closeGeometryRouteContracts<Edge>(read: { readonly edges: readonly Edge[]; saved(edge: Edge): RouteCertificate | undefined; scan(): RouteHitch[]; shorten(): void }): RouteCertificate[] {
+  for (let round = 0; round < read.edges.length; round++) {
+    if (read.scan().length === 0) break
   }
-  shortenRouteExcursions(positioned, graph, style)
-  return positioned.edges.flatMap(edge => (edge.routeCertificate ? [edge.routeCertificate] : []))
+  read.shorten()
+  return read.edges.flatMap(edge => (read.saved(edge) ? [read.saved(edge)!] : []))
 }
 
 export function auditRouteContracts(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle = resolveRenderStyle({})): RouteAuditFinding[] {
@@ -1374,7 +1464,7 @@ export function auditRouteContracts(positioned: { nodes: PositionedNode[]; edges
   const TOL = 1
   // Findings name edges as the edge operations do, so parallel edges and
   // self-loops are told apart (`A->A#1`).
-  const warningIds = positionedEdgeWarningIds(positioned.edges)
+  const warningIds = positionedGraphEdgePublicIds(positioned)
   const warningId = (edge: PositionedEdge): string => warningIds.get(edge) ?? edgeId(edge)
 
   for (const edge of positioned.edges) {
@@ -1440,7 +1530,7 @@ export function auditRouteContracts(positioned: { nodes: PositionedNode[]; edges
     // obstacles in the middle of a route.
     for (const node of positioned.nodes) {
       if (node.id === edge.source || node.id === edge.target) continue
-      if (routeEntersNodeBox(edge.points, node)) findings.push({ code: 'ROUTE_STALE_AFTER_NODE_MOVE', edge: id, node: node.id })
+      if (routeThroughShape(edge.points, node)) findings.push({ code: 'ROUTE_STALE_AFTER_NODE_MOVE', edge: id, node: node.id })
     }
 
     // ROUTE_LABEL_ON_SHARED_TRUNK: a label pill sitting on a piece of line

@@ -95,16 +95,18 @@ test('explicit wrapping wins over viewport search and authored line breaks survi
 })
 
 test('nested renders own independent optional work and restore the outer ledger', () => {
-  let nested = false
+  let nested = false, childCalls: number | undefined
   const renderer = createMermaidRenderer({ textMeasurement: { id: 'test:nested-layout', version: '1.0.0', measure: input => {
     if (!nested) {
       nested = true
       const child = withPerformanceExperiments(['text-spans'], () => renderMermaidSVGWithReceipt(CROSSING, { graphLayout: { quality: 'balanced' } }))
-      expect(child.receipt.layoutOptimization?.additionalProducerCalls).toBe(1)
+      childCalls = child.receipt.layoutOptimization?.additionalProducerCalls
     }
     return input.text.length * 8
   } } })
   const result = renderer.renderMermaidSVGWithReceipt('flowchart LR; A[Hello]-->B[World]', { graphLayout: { quality: 'balanced' } })
+  // Checked here: the layout would take a failure while measuring for a failed candidate.
+  expect(childCalls).toBe(1)
   expect(result.receipt.layoutOptimization?.additionalProducerCalls).toBe(0)
   expect(result.receipt.layoutOptimization?.primaryProducerCalls).toBe(1)
 })

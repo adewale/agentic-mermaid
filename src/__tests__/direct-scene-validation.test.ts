@@ -350,24 +350,76 @@ function expectDrawnSceneLimit(draw: () => unknown, resource: string, limit: num
   expect(error).toMatchObject({ code: 'DIAGRAM_WORK_LIMIT', resource, requested: limit + 1, message: expect.stringContaining(`more than ${limit} scene`) })
 }
 
-test('direct text and point budgets accumulate across transient leaves', () => {
-  const text = createDirectSceneValidator(header)
+// A built-in producer's own drawing is trusted (owner decision 17) but keeps
+// these work limits, reported exactly as full validation reports them.
+test.each([false, true])('direct text and point budgets accumulate across transient leaves (trusted=%s)', trusted => {
+  const text = createDirectSceneValidator(header, { trusted })
   const textMark = Object.freeze(label('x'.repeat(40_000)))
   for (let index = 0; index < 50; index++) text.node(textMark)
   expectDrawnSceneLimit(() => text.node(textMark), 'sceneTextBytes', SCENE_VALIDATION_LIMITS.maxTextBytes)
 
-  const points = createDirectSceneValidator(header)
+  const points = createDirectSceneValidator(header, { trusted })
   const line = (id: string, count: number) => marks.shape({ id, role: 'chrome', geometry: { kind: 'polyline', points: Array.from({ length: count }, (_, index) => ({ x: index % 100, y: 10 })) }, paint: { stroke: '#111' } })
   points.node(line('first', 25_000))
   points.node(line('second', 25_000))
   expectDrawnSceneLimit(() => points.node(line('third', 2)), 'scenePoints', SCENE_VALIDATION_LIMITS.maxPoints)
 })
 
-test('direct admission enforces per-fragment and aggregate serialization limits', () => {
-  expect(() => createDirectSceneValidator(header).serialization('x'.repeat(SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode + 1))).toThrow(/oversized SVG serialization/)
-  const validator = createDirectSceneValidator(header)
+// Oversized geometry is refused with the same diagnostics either way, so a
+// drawing that outgrows a limit is reported as it was before trust. The
+// polyline also exceeds the per-array point bound; the path's data holds more
+// parameter groups than the point limit (found by a 60,000-point xychart).
+test.each([
+  ['an oversized polyline', () => marks.shape({ id: 'big', role: 'chrome', geometry: { kind: 'polyline', points: Array.from({ length: SCENE_VALIDATION_LIMITS.maxNodes + 1 }, (_, index) => ({ x: index % 100, y: 10 })) }, paint: { stroke: '#111' } })],
+  ['oversized path data', () => marks.shape({ id: 'big', role: 'chrome', geometry: { kind: 'path', d: `M0 0${' L1 1'.repeat(SCENE_VALIDATION_LIMITS.maxPoints + 1)}` }, paint: { stroke: '#111' } })],
+])('trusted admission refuses %s as full validation does', (_name, draw) => {
+  const refusal = (trusted: boolean) => {
+    try { createDirectSceneValidator(header, { trusted }).node(draw()) } catch (error) { return { name: (error as Error).name, message: (error as Error).message } }
+  }
+  const full = refusal(false)
+  expect(full).toBeDefined()
+  expect(refusal(true)).toEqual(full)
+})
+
+// A family that writes an authored paint it did not admit must be stopped here
+// (Venn once wrote `fill="url(http://…)"`), wherever a mark holds a paint.
+const FETCHING = 'url(http://zq.example/f#a)'
+const boxMark = (paint: object, extra: object = {}) => ({ ...marks.shape({ id: 'box', role: 'chrome', geometry: { kind: 'rect', x: 0, y: 0, width: 9, height: 9 }, paint: { fill: '#111' } }), paint, ...extra })
+const linkMark = (change: (mark: any) => object) => {
+  const mark = marks.connector({ id: 'link', role: 'relationship', geometry: { kind: 'line', x1: 0, y1: 0, x2: 9, y2: 9 }, lineStyle: 'solid', paint: { stroke: '#111', strokeWidth: '1' } })
+  return { ...mark, ...change(mark) }
+}
+const textMark = (extra: object) => ({ ...label('x'), ...extra })
+test.each<[string, () => object]>([
+  ['a shape fill', () => boxMark({ fill: FETCHING })],
+  ['a shape stroke inside var()', () => boxMark({ stroke: `var(--a,${FETCHING})` })],
+  ['a dash list', () => boxMark({ fill: '#111', strokeDasharray: 'zqx' })],
+  ['a stroke width', () => boxMark({ fill: '#111', strokeWidth: 'zqx' })],
+  ['an opacity', () => boxMark({ fill: '#111', fillOpacity: 'zqx' })],
+  ['a conditional paint', () => boxMark({ fill: '#111' }, { visibility: 'conditional', conditionalPaint: { fill: FETCHING } })],
+  ['a compound child paint', () => ({ ...marks.shape({ id: 'two', role: 'chrome', geometry: { kind: 'compound', children: [{ kind: 'rect', x: 0, y: 0, width: 9, height: 9 }] }, paint: { fill: '#111' } }), childPaints: [{ fill: FETCHING }] })],
+  ['a text paint', () => textMark({ paint: { fill: FETCHING } })],
+  ['a text run', () => textMark({ spans: [{ text: 'x', fill: FETCHING }] })],
+  ['a group paint', () => ({ ...marks.group({ id: 'group', role: 'chrome', open: '<g>', close: '</g>', children: [] }), paint: { fill: FETCHING } })],
+  ['a connector stroke', () => linkMark(mark => ({ stroke: { ...mark.stroke, color: FETCHING } }))],
+  ['a connector dash', () => linkMark(mark => ({ stroke: { ...mark.stroke, dash: { array: 'zqx' } } }))],
+  ['a connector label', () => linkMark(() => ({ labels: [{ text: 'x', paint: { fill: FETCHING } }] }))],
+  ['a connector label halo', () => linkMark(() => ({ labels: [{ text: 'x', halo: { color: FETCHING, width: 1 } }] }))],
+])('trusted admission refuses %s that is not safe, as full validation does', (_name, draw) => {
+  const refusal = (trusted: boolean): string => {
+    try { createDirectSceneValidator(header, { trusted }).node(draw() as Parameters<ReturnType<typeof createDirectSceneValidator>['node']>[0], 0, '<g></g>'); return 'drawn' } catch (error) { return (error as Error).message }
+  }
+  expect(refusal(false)).toContain('Scene validation failed')
+  // Full validation may add what trusted mode does not check.
+  expect(refusal(true)).toContain('must be ')
+  expect(refusal(false)).toStartWith(refusal(true))
+})
+
+test.each([false, true])('direct admission enforces per-fragment and aggregate serialization limits (trusted=%s)', trusted => {
+  expect(() => createDirectSceneValidator(header, { trusted }).serialization('x'.repeat(SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode + 1))).toThrow(/oversized SVG serialization/)
+  const validator = createDirectSceneValidator(header, { trusted })
   const { maxSerializationBytesPerNode: perNode, maxAggregateSerializationBytes: total } = SCENE_VALIDATION_LIMITS
-  expect(() => createDirectSceneValidator(header).serialization('中'.repeat(Math.floor(perNode / 3) + 1))).toThrow(/oversized SVG serialization/)
+  expect(() => createDirectSceneValidator(header, { trusted }).serialization('中'.repeat(Math.floor(perNode / 3) + 1))).toThrow(/oversized SVG serialization/)
   const content = (id: string, bytes: number) => marks.documentContent({ id, role: 'chrome' }, '🌐'.repeat(Math.floor(bytes / 4)) + 'x'.repeat(bytes % 4))
   for (let index = 0; index < 3; index++) validator.node(content(`metadata:${index}`, perNode))
   validator.node(content('metadata:last', total - 3 * perNode))
@@ -375,7 +427,7 @@ test('direct admission enforces per-fragment and aggregate serialization limits'
 
   // An oversized fragment can also exceed the aggregate by more than the
   // per-node counter can see. Both diagnostics must survive in order.
-  const oversized = createDirectSceneValidator(header)
+  const oversized = createDirectSceneValidator(header, { trusted })
   oversized.node(content('first', perNode))
   oversized.node(content('second', perNode))
   let failure: unknown
@@ -401,7 +453,8 @@ test.each([false, true])('direct groups preserve nested whitespace, repeated chi
     return { ...header, parts: [factory.documentContent({ id: 'root', role: 'chrome' }, '<svg>'), outer, factory.documentClose()] }
   }
   const drawing = drawDirect(producer, context, 'flowchart', {}, owned)
-  expect(drawing.svg).toBe('<svg>\n<rect width="200" height="100" fill="var(--bg)" data-backdrop="page" />\n'
+  // The enrolled producer's own drawing is written with its colours resolved.
+  expect(drawing.svg).toBe(`<svg>\n<rect width="200" height="100" fill="${owned ? '#fff' : 'var(--bg)'}" data-backdrop="page" />\n`
     + '<g> <g>\n   α\n   \n   β\n   \n \n </g>' + expected + '</g>\n</svg>')
 })
 
@@ -422,8 +475,8 @@ test('owned groups count a split surrogate pair once at the UTF-8 limit even for
   expect(() => render(1)).toThrow('scene.serialization: has an oversized SVG serialization')
 })
 
-test('direct admission bounds total node count even when each leaf is tiny', () => {
-  const validator = createDirectSceneValidator(header)
+test.each([false, true])('direct admission bounds total node count even when each leaf is tiny (trusted=%s)', trusted => {
+  const validator = createDirectSceneValidator(header, { trusted })
   const node = marks.documentClose()
   for (let index = 0; index < SCENE_VALIDATION_LIMITS.maxNodes; index++) validator.node(node)
   expectDrawnSceneLimit(() => validator.node(node), 'sceneNodes', SCENE_VALIDATION_LIMITS.maxNodes)

@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs'
 import { renderMermaidSVG, renderMermaidASCII } from '../index.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
-import { layoutC4Diagram } from '../c4/layout.ts'
-import { placeC4PixelLabels } from '../c4/pixel-labels.ts'
-import { lowerC4Scene } from '../c4/renderer.ts'
+import { layoutC4OnBasalt } from '../basalt/families/c4/layout.ts'
+import { placeC4PixelLabels } from '../basalt/families/c4/labels.ts'
+import { C4_SVG_HOOKS } from '../svg-family-hooks/c4.ts'
 import type { Point, PositionedGroup } from '../types.ts'
 import { measureRenderedText, renderedTextReady } from './helpers/rendered-text.ts'
 
@@ -51,7 +51,7 @@ describe('built-in C4 geometry and display', () => {
 
   test('the checkout example keeps complete relationship label halos clear of all card surfaces', () => {
     const source = readFileSync(new URL('../../docs/design/families/c4-context-demo.mmd', import.meta.url), 'utf8')
-    const positioned = layoutC4Diagram(parseC4Diagram(source))
+    const positioned = layoutC4OnBasalt(parseC4Diagram(source))
     for (const edge of positioned.edges) {
       const at = edge.labelPosition!, block = edge.labelBlock!
       const label = { x: at.x - block.width / 2 - 10, y: at.y - block.height / 2 - 8, width: block.width + 20, height: block.height + 16 }
@@ -63,7 +63,7 @@ describe('built-in C4 geometry and display', () => {
     const base = 'C4Context\nSystem(hub,"API")\nSystem(a,"A")\nRel(hub,a,"Uses")'
     const fanout = base + '\nSystem(b,"B")\nSystem(c,"C")\nSystem(d,"D")\nRel(hub,b,"Uses")\nRel(hub,c,"Uses")\nRel(hub,d,"Uses")'
     const repeated = base + '\nRel(hub,a,"Second")\nRel_Back(hub,a,"Reply")'
-    const hub = (source: string) => layoutC4Diagram(parseC4Diagram(source)).nodes.find(node => node.id === 'hub')!
+    const hub = (source: string) => layoutC4OnBasalt(parseC4Diagram(source)).nodes.find(node => node.id === 'hub')!
     expect(hub(fanout).height).toBe(hub(base).height)
     expect(hub(repeated).height).toBeGreaterThan(hub(base).height)
   })
@@ -82,7 +82,7 @@ describe('built-in C4 geometry and display', () => {
 
   for (const [macro, axis, sign] of [['Rel_L', 'x', -1], ['Rel_R', 'x', 1], ['Rel_U', 'y', -1], ['Rel_D', 'y', 1]] as const) test(`${macro} moves the target without reversing the arrow`, () => {
     const source = `C4Context\nSystem(a, "A")\nSystem(b, "B")\n${macro}(a,b,"Uses")`
-    const positioned = layoutC4Diagram(parseC4Diagram(source)), a = center(positioned.nodes.find(n => n.id === 'a')!), b = center(positioned.nodes.find(n => n.id === 'b')!)
+    const positioned = layoutC4OnBasalt(parseC4Diagram(source)), a = center(positioned.nodes.find(n => n.id === 'a')!), b = center(positioned.nodes.find(n => n.id === 'b')!)
     expect((b[axis] - a[axis]) * sign).toBeGreaterThan(0)
     expect(positioned.edges[0]).toMatchObject({ source: 'a', target: 'b', hasArrowEnd: true, hasArrowStart: false })
     const terminal = renderMermaidASCIIWithMeta(source, { colorMode: 'none' }), card = (id: string) => terminal.regions.find(region => region.id === id && region.kind === 'node')!
@@ -131,8 +131,8 @@ Rel(a,b,"First\trequest", $tags="async")
 Rel(a,b,"Again", $tags="async")
 Rel_Back(a,b,"Reply")
 Rel(b,b,"Retry")`
-    const positioned = layoutC4Diagram(parseC4Diagram(source), { diagramTitle: 'Composition title' })
-    const scene = lowerC4Scene({ positioned, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } })
+    const positioned = layoutC4OnBasalt(parseC4Diagram(source), { diagramTitle: 'Composition title' })
+    const scene = C4_SVG_HOOKS.lowerScene({ positioned, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } })
     expect(scene.parts.slice(0, 8).map(part => part.id)).toEqual([
       'prelude', 'defs', 'diagram-title', 'c4:scope:frame',
       'c4:c4-rel-1:relationship#1', 'c4:c4-rel-2:relationship', 'c4:c4-rel-3:relationship', 'c4:c4-rel-4:relationship',
@@ -163,7 +163,7 @@ Rel(b,b,"Retry")`
   })
 
   test('nested boundary endpoints reach actual frames while routes and labels clear leaf cards and header bands', () => {
-    const model = parseC4Diagram(NESTED), positioned = layoutC4Diagram(model), frames = groups(positioned.groups)
+    const model = parseC4Diagram(NESTED), positioned = layoutC4OnBasalt(model), frames = groups(positioned.groups)
     for (const edge of positioned.edges) {
       for (const [id, point] of [[edge.source, edge.points[0]!], [edge.target, edge.points.at(-1)!]] as const) {
         const frame = frames.find(frame => frame.id === id)
@@ -186,10 +186,10 @@ Rel(b,b,"Retry")`
 
   test('mixed directional constraints and row counts change both independent allocations', () => {
     const source = 'C4Context\nSystem(a,"A")\nSystem(b,"B")\nSystem(c,"C")\nRel_R(a,b,"Right")\nRel_D(b,c,"Down")'
-    const p = layoutC4Diagram(parseC4Diagram(source)), a = center(p.nodes[0]!), b = center(p.nodes[1]!), c = center(p.nodes[2]!)
+    const p = layoutC4OnBasalt(parseC4Diagram(source)), a = center(p.nodes[0]!), b = center(p.nodes[1]!), c = center(p.nodes[2]!)
     expect(b.x).toBeGreaterThan(a.x); expect(c.y).toBeGreaterThan(b.y)
     const rows = 'C4Context\nSystem(a,"A")\nSystem(b,"B")\nSystem(c,"C")\nUpdateLayoutConfig($c4ShapeInRow="1")'
-    const one = layoutC4Diagram(parseC4Diagram(rows)), three = layoutC4Diagram(parseC4Diagram(rows.replace('="1"', '="3"')))
+    const one = layoutC4OnBasalt(parseC4Diagram(rows)), three = layoutC4OnBasalt(parseC4Diagram(rows.replace('="1"', '="3"')))
     expect(one.height).toBeGreaterThan(three.height)
     expect(renderMermaidASCII(rows).split('\n').length).toBeGreaterThan(renderMermaidASCII(rows.replace('="1"', '="3"')).split('\n').length)
   })
@@ -218,7 +218,7 @@ SHOW_LEGEND()`
 
   test('a crowded caption takes the nearest flush gap before moving beside its run', () => {
     const body = parseC4Diagram('C4Context\nSystem(a,"A")\nSystem(b,"B")\nRel(a,b,"Calls")\nUpdateRelStyle(a,b,$offsetX="20")')
-    const { edges } = layoutC4Diagram(body), edge = edges[0]!
+    const { edges } = layoutC4OnBasalt(body), edge = edges[0]!
     edge.points = [{ x: 0, y: 0 }, { x: 400, y: 0 }]
     edge.labelBlock = { ...edge.labelBlock!, width: 20, height: 4 }
     const block = (x: number, width: number, height: number) => ({ x, y: -height / 2, width, height, id: String(x), label: '', shape: 'rectangle' as const })
@@ -239,7 +239,7 @@ SHOW_LEGEND()`
 
   test('large authored label offsets remain inside the final canvas', () => {
     const source = 'C4Context\nSystem(a,"A")\nSystem(b,"B")\nRel(a,b,"Calls")\nUpdateRelStyle(a,b,$offsetX="-1000",$offsetY="-1000")'
-    const positioned = layoutC4Diagram(parseC4Diagram(source)), edge = positioned.edges[0]!, at = edge.labelPosition!, block = edge.labelBlock!
+    const positioned = layoutC4OnBasalt(parseC4Diagram(source)), edge = positioned.edges[0]!, at = edge.labelPosition!, block = edge.labelBlock!
     expect(at.x - block.width / 2 - 10).toBeGreaterThanOrEqual(0)
     expect(at.y - block.height / 2 - 8).toBeGreaterThanOrEqual(0)
     expect(at.x + block.width / 2 + 10).toBeLessThanOrEqual(positioned.width)

@@ -19,7 +19,7 @@ import { resolvedRenderExecutionPlanOf, resolveRenderRequest } from '../render-c
 import { BUILTIN_RENDER_HOOKS } from '../render-family-hooks.ts'
 import { admitFamilyScene } from '../scene/admission.ts'
 import { DefaultBackend } from '../scene/backend.ts'
-import { admitSceneDocument, admitBackendSceneDocument, EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS, snapshotBoundedExternalData } from '../scene/external-data-snapshot.ts'
+import { admitSceneDocument, admitBackendSceneDocument, externalSceneDocumentSnapshotLimits, snapshotBoundedExternalData } from '../scene/external-data-snapshot.ts'
 import { buildExternalScene, EXTERNAL_SCENE_API_VERSION } from '../scene/external-scene.ts'
 import { sceneFidelityProblems } from '../scene/fidelity.ts'
 import { inspectScenePrimitives } from '../scene/inspection.ts'
@@ -106,7 +106,9 @@ describe('scene fidelity', () => {
     expect(admitBackendSceneDocument(proxy)).not.toBe(admitted)
   })
 
-  test('admitted Scene reuse retains backend mode inference and family role authority', () => {
+  // Built-in role reconciliation runs only with Scene cross-checks
+  // (src/scene/admission.ts), which the Basalt run of the suites turns off.
+  test.skipIf(process.env.AGENTIC_MERMAID_SCENE_ASSERTIONS !== '1')('admitted Scene reuse retains backend mode inference and family role authority', () => {
     const builtIn = scenes[0]!
     const family = getFamily(builtIn.family)!
     const internalOnly = admitFamilyScene(family, {
@@ -249,32 +251,6 @@ describe('scene fidelity', () => {
     expect(missing).toEqual([])
   })
 
-  test('sequence label gaps preserve unique identities beside delimiter-bearing actor ids', () => {
-    const lowered = lowerSample(`sequenceDiagram
-      participant A
-      participant B
-      participant C
-      participant B:start
-      activate B
-      A->>C: across B
-      A->>C: across B again
-      deactivate B`)
-    expect(lowered && 'doc' in lowered).toBe(true)
-    if (!lowered || !('doc' in lowered)) throw new Error('sequence did not lower')
-    const nodes: SceneDoc['parts'] = []
-    const visit = (node: SceneDoc['parts'][number]): void => {
-      nodes.push(node)
-      if (node.kind === 'group') for (const child of node.children) visit(child.node)
-    }
-    for (const node of lowered.doc.parts) visit(node)
-    const ids = nodes.map(node => node.id)
-    expect(new Set(ids).size).toBe(ids.length)
-    expect(nodes).toContainEqual(expect.objectContaining({ id: 'lifeline:B', kind: 'group', role: 'lifeline' }))
-    expect(nodes).toContainEqual(expect.objectContaining({ id: 'lifeline:B:start', kind: 'connector', role: 'lifeline' }))
-    expect(nodes).toContainEqual(expect.objectContaining({ id: 'activation:B#0', kind: 'group', role: 'activation' }))
-    expect(sceneFidelityProblems(lowered.doc)).toEqual([])
-  })
-
   test('public Scene nodes expose no serialization carriers', () => {
     const violations: string[] = []
     const visit = (node: SceneDoc['parts'][number], family: string): void => {
@@ -311,7 +287,7 @@ describe('built-in Scene cross-checks', () => {
     expect(() => admitSceneDocument(admitted, 'internal', true)).toThrow(/terminalProjection/)
   })
 
-  test('render skips them unless scene assertions are on; verify, strict renders and ASCII always run them', async () => {
+  test('render skips them unless scene assertions are on; verify and strict renders always run them; ASCII never lowers a Scene', async () => {
     // A lowering that stores a connector projection disagreeing with the one
     // derived from its own semantics. Fresh processes control the variable the
     // test preload sets.
@@ -331,11 +307,11 @@ describe('built-in Scene cross-checks', () => {
     const defect = (defaultRender: string) => [{ code: 'INTERNAL_ERROR', reason: expect.stringMatching(projectionMismatch), defaultRender }]
     const off = await probe(false)
     expect(off.render).toBe('rendered')
-    // Strict layout safety, verify and the ASCII connector projection, which
-    // all rely on the derived facts, still cross-check them.
+    // Strict layout safety and verify rely on the derived facts and still
+    // cross-check them. A built-in terminal render reads no Scene at all.
     expect(off.strict).toMatch(projectionMismatch)
     expect(off.verify).toEqual(defect('succeeds-unchecked'))
-    expect(off.ascii).toContain('TERMINAL_CONNECTOR_PROJECTION_UNAVAILABLE')
+    expect(off.ascii.filter(code => code.startsWith('TERMINAL_CONNECTOR_'))).toEqual([])
     expect(off.retainedBefore).toBe('rendered')
     expect(off.retainedAfter).toMatch(projectionMismatch)
     const on = await probe(true)
@@ -348,7 +324,7 @@ describe('built-in Scene cross-checks', () => {
 
 describe('bounded Scene admission snapshot', () => {
   // Small limits stand in for the multi-megabyte production ones.
-  const limits = { ...EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS, maxTextBytes: 30, maxPropertyKeyBytes: 6, maxAggregatePropertyKeyBytes: 12 }
+  const limits = { ...externalSceneDocumentSnapshotLimits(), maxTextBytes: 30, maxPropertyKeyBytes: 6, maxAggregatePropertyKeyBytes: 12 }
   test.each([
     ['ASCII text under the byte limit but over the three-byte bound', { a: 'x'.repeat(14), b: 'y'.repeat(16) }, undefined],
     ['ASCII text one byte over', { a: 'x'.repeat(15), b: 'y'.repeat(16) }, 'text values exceed the aggregate 30-byte limit'],

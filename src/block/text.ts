@@ -1,17 +1,16 @@
 import { normalizeBrTags } from '../multiline-utils.ts'
-import { prepareDisplayText, replaceDisplayTextTokens, preparedDisplayTextValue } from '../shared/display-text.ts'
-import { decodeHtmlEntityReference } from '../shared/html-entity-table.ts'
+import { prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens } from '../shared/display-text.ts'
+import { lineBreakReferencesAs, readReferenceToken, REFERENCE_TOKEN_RE } from '../shared/character-references.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
-import { TERMINAL_CONTROL_RE } from '../shared/mermaid-entities.ts'
+
+const BLOCK_TOKEN_RE = new RegExp(`${REFERENCE_TOKEN_RE.source}|#\\w+;`, 'g')
 
 /** Preserve the authored label in the Block body. Read formatting before entity
- * expansion so an encoded tag remains visible text rather than new markup. */
+ * expansion so an encoded tag remains visible text rather than new markup; a
+ * character reference reads as its characters (a line break as one). */
 export function blockTextPlan(authored: string) {
-  return replaceDisplayTextTokens(prepareDisplayText(normalizeBrTags(authored)), /&(?:#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]+);|#\w+;/g, token => {
-    const value = token.startsWith('&') ? decodeHtmlEntityReference(token) : decodeMermaidEntities(token)
-    if (TERMINAL_CONTROL_RE.test(value)) throw new SyntaxError('Block label entity must display printable text')
-    return value
-  })
+  return replaceDisplayTextTokens(prepareDisplayText(normalizeBrTags(lineBreakReferencesAs(authored, '<br>'))), BLOCK_TOKEN_RE, token =>
+    token.startsWith('#') ? decodeMermaidEntities(token) : readReferenceToken(token))
 }
 export function blockDisplayText(authored: string): string {
   return preparedDisplayTextValue(blockTextPlan(authored))

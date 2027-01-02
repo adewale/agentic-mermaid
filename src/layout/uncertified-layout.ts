@@ -21,6 +21,18 @@ export interface UncertifiedLayoutReceipt {
   readonly violations: readonly LayoutCertificationViolation[]
 }
 
+/** The one constructor of an uncertified receipt: built from its own copies
+ * and frozen through where it is made, so the layout result, the output cache
+ * and every receipt share it by reference. */
+export function uncertifiedLayoutReceipt(strategy: string, attempts: number, violations: readonly LayoutCertificationViolation[]): UncertifiedLayoutReceipt {
+  return Object.freeze({
+    status: 'uncertified',
+    strategy,
+    attempts,
+    violations: Object.freeze(violations.map(violation => Object.freeze({ ...violation, targets: Object.freeze([...violation.targets]) }))),
+  })
+}
+
 /** Merge final-seam findings into an earlier uncertified receipt, keeping the
  * earlier strategy and dropping repeated findings. */
 export function mergeUncertifiedLayout(earlier: UncertifiedLayoutReceipt | undefined, strategy: string, violations: readonly LayoutCertificationViolation[], attempts = 1): UncertifiedLayoutReceipt | undefined {
@@ -31,6 +43,5 @@ export function mergeUncertifiedLayout(earlier: UncertifiedLayoutReceipt | undef
     const key = `${violation.kind}\n${violation.detail}`
     if (!seen.has(key)) { seen.add(key); merged.push(violation) }
   }
-  return { status: 'uncertified', strategy: earlier?.strategy ?? strategy, attempts: earlier?.attempts ?? attempts, violations: merged }
+  return uncertifiedLayoutReceipt(earlier?.strategy ?? strategy, earlier?.attempts ?? attempts, merged)
 }
-

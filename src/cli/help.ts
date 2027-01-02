@@ -15,7 +15,8 @@ Commands:
   format <file|->        Idempotent reformat
   describe <file|->      Prose summary or AX-tree JSON
   capabilities           Emit JSON describing families + warning codes + mutation ops
-  batch                  Read JSONL ops from stdin; emit one JSON envelope per line
+  batch                  One process for many diagrams (CI, hooks, scripts, agent loops):
+                         JSONL ops on stdin, one JSON envelope per line
   render-markdown <file> Render fenced mermaid blocks in Markdown (SVG or --ascii)
   styles                 List registered styles (looks + themes); see also render --style
   llms-txt               Emit the agent discovery digest
@@ -28,7 +29,9 @@ Flags:
   --ops <JSON|file>      For mutate: JSON array of MutationOps
   --canonical            For mutate: re-serialize the whole diagram instead of keeping
                          untouched authored lines (the default)
-  --output <FILE>        Write render/preview output to FILE instead of stdout
+  --output <FILE>, -o    Write render/preview output to FILE instead of stdout; an
+                         existing FILE is replaced whole (owner, group and mode kept; extended
+                         attributes and ACLs not), or left as it was if the write fails
   --open                 For preview: open generated HTML in browser
   --force                For init-agent: refresh generated skill/MCP files
   --style <NAMES|file>   Style stack — comma-separated names and/or .json spec files
@@ -39,18 +42,20 @@ Flags:
   --system-fonts         For render png: load every OS font, so diagrams can name installed families
   --suppress <CODES>     For verify: comma-separated WarningCodes to suppress
   --label-cap <N>        For verify: LABEL_OVERFLOW char cap (default 40)
-  --certificates         For render --format layout: include route/family certificates
+  --certificates         For render: compute the paint certificate and include it in the receipt
+                         (with --format layout, also route/family certificates)
   --gantt-today <DATE>   For render: draw the gantt today marker at DATE (rendering never reads the wall clock)
   --target-width <CELLS> Hard terminal-cell bound for ASCII/Unicode output
   --timeout <SECONDS>    For render, verify, mutate, describe, preview, render-markdown: stop the
                          command after SECONDS and exit 124 (default 120; 0 = no limit; not with --watch)
   --agent-instructions   Print the canonical agent-use guide
   --version, -v          Print the package version (with --json: {"ok":true,"version":...})
-  --help                 Show this message (or per-command help: am <cmd> --help)
+  --help, -h             Show this message (or per-command help: am <cmd> --help)
 
 Exit codes:
   0  ok
-  2  arg / parse error (bad flag, missing file, malformed JSON), or a render the input refuses
+  2  arg / parse error (bad flag, missing file, malformed JSON), a render the input refuses,
+     or an output file that cannot be written (OUTPUT_WRITE_FAILED: the path and system reason)
   3  verify reported errors (severity 'error')
   4  internal failure: an INTERNAL_ERROR render, or verify errors that are all INTERNAL_ERROR
   124 the command exceeded its --timeout deadline and was stopped (RENDER_TIMEOUT)
@@ -69,10 +74,18 @@ function codesWithSeverity(severity: WarningSeverity): string {
 }
 
 export const COMMAND_HELP: Record<string, string> = {
-  render: `am render <file|-> [--format ${CLI_RENDER_FORMATS.join('|')}] [--json]
+  render: `am render <file|-> [--format ${CLI_RENDER_FORMATS.join('|')}] [--output FILE] [--json]
 Render a diagram. Default is ${DEFAULT_CLI_RENDER_FORMAT.toUpperCase()}.
 ${cliRenderFormatHelpLines()}
-  --certificates     With --format layout, include route/family certificates
+  --output <FILE>, -o <FILE> Write the artifact to FILE instead of stdout (one
+                    input only). An existing FILE is replaced whole by a new
+                    file with its owner, group and mode; extended attributes
+                    and ACLs are not carried (where they matter, write to a new
+                    path or to stdout). If the write fails FILE is left as it
+                    was and the error is OUTPUT_WRITE_FAILED (exit 2)
+  --certificates     Compute the paint certificate and include it in --json
+                    receipts (default: none is computed); with --format layout,
+                    also route/family certificates
   --style <S>       Style stack: comma-separated names and/or .json spec files,
                     merged left → right (e.g. --style hand-drawn,dracula or
                     --style ./brand.json). Applies to graphical and terminal
@@ -216,7 +229,24 @@ am mutate does; preserveSource: false rewrites the whole diagram. Emits one JSON
 envelope per nonblank line, in order, without waiting for EOF:
 { ok, op, data?, error? }. Malformed JSON or unknown ops surface as ok:false;
 the batch continues and exits 0 even if lines errored. Input/output failures
-exit nonzero. Slow output consumers apply backpressure.`,
+exit nonzero. Slow output consumers apply backpressure.
+
+Use one batch process, not one per-file command per diagram, whenever a
+workflow handles more than one diagram without a person in the loop: CI
+checks, pre-commit hooks, scripts over a docs tree, agent loops. Start-up
+dominates per-file runs. Per-file commands remain the one-shot path.
+Envelopes carry no request id: pair them with requests by line order.
+Check ok on every envelope; a verify line with an error finding is ok:false
+with error.code VERIFY_FAILED, and one whose source does not parse or names no
+drawable family has the code am verify and am render report (PARSE_FAILED,
+UNKNOWN_HEADER, UNSUPPORTED_FAMILY, FAMILY_DESCRIPTOR_MISMATCH). Limits: render refuses png, so render PNG
+files one at a time with 'am render <file> --format png --output <file.png>';
+and batch takes no --timeout, so bound the process from outside, as in
+'timeout 600 am batch --jsonl < requests.jsonl'. Render SVG ids are
+namespaced by line (d0-, d1-, ...) for embedding several diagrams in one page,
+so a diagram's SVG depends on its line; a workflow writing one SVG file per
+diagram passes its own options.idPrefix (used verbatim, for example derived
+from the file path) or renders per file.`,
   'render-markdown': `am render-markdown <file.md> [--ascii]
 Render fenced Mermaid blocks: CommonMark \`\`\` or ~~~ fences whose info string
 starts with mermaid (any case), including fences in list items and block quotes.

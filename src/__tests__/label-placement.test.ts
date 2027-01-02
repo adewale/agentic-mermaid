@@ -27,9 +27,9 @@
 
 import { describe, test, expect } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { labelMidpointOffset } from '../layout-rubric.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const THRESHOLD = 0.18
 
@@ -66,7 +66,7 @@ describe('label centring (labelMidpointOffset)', () => {
   for (const { name, source } of GRAPHS) {
     test(`${name}: every labelled edge's label is centred on its route`, () => {
       const graph = parseMermaid(source)
-      const positioned = layoutGraphSync(graph)
+      const positioned = graphLayout(source).layout.positioned
       expect(positioned.edges.filter(edge => edge.label).map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.filter(edge => edge.label).map(edge => [edge.source, edge.target, edge.label]).sort())
       for (const edge of positioned.edges.filter(edge => edge.label)) expect(edge.labelPosition).toBeDefined()
       const labelled = positioned.edges.filter(e => e.label && e.labelPosition)

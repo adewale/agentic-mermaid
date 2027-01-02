@@ -13,6 +13,7 @@ import type {
 } from './types.ts'
 import { gridKey, gridCoordDirection } from './types.ts'
 import { mkCanvas, setCanvasSizeToGrid } from './canvas.ts'
+import { assertTerminalCanvas } from './terminal-limits.ts'
 import { determinePath, determineLabelLine } from './edge-routing.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { analyzeEdgeBundles, processBundles } from './edge-bundling.ts'
@@ -472,6 +473,15 @@ function reserveProtectedEnvelopes(graph: AsciiGraph): void {
   }
 }
 
+/** Refuse the grid's canvas, from its column widths and row heights, before
+ * any box is drawn into it. */
+function assertGridCanvas(graph: AsciiGraph): void {
+  let width = 0, height = 0
+  for (const columnWidth of graph.columnWidth.values()) width += columnWidth
+  for (const rowHeight of graph.rowHeight.values()) height += rowHeight
+  assertTerminalCanvas(width, height)
+}
+
 /** Measure cards and complete nested frames from the same grid projection. */
 function projectNodeEnvelopes(graph: AsciiGraph): Map<AsciiNode, Rectangle> {
   const projected = new Map<AsciiNode, Rectangle>()
@@ -712,9 +722,39 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
   // sibling node, until it is placed.
   const waitsForGroup = (node: AsciiNode): boolean => (groupPredecessors.get(node) ?? [])
     .some(p => nodeSources.get(node)?.has(p) ? p.gridCoord === null : (placedIn.get(p) ?? pass) >= pass)
-  // Its members no member of it links to start it together, in its first
-  // layer across its own direction (CHANNELS's S, E and P in a column).
-  const firstMember = new Map<AsciiSubgraph, AsciiNode>()
+  // Its members no member of it links to start it, in parts: the members
+  // its own links join, at any depth. The SVG lays its crossing routes on the
+  // graph's flow faces, so its parts sit side by side across the graph's
+  // flow, in the order they start (frankenmermaid#14's CHANNELS: S with H
+  // after it, then E, then P, in a row down a TB chart). A part's own starts
+  // share its first layer, across the subgraph's direction.
+  const partOf = new Map<AsciiNode, AsciiNode[]>(), partSpan = new Map<AsciiNode[], number>()
+  for (const group of crossed) {
+    const inner = links.filter(link => link.from !== link.to && group.nodes.includes(link.from) && group.nodes.includes(link.to))
+    for (const member of group.nodes) {
+      if (partOf.has(member)) continue
+      const part = [member]
+      partOf.set(member, part)
+      for (let at = 0; at < part.length; at++) for (const link of inner) {
+        const next = link.from === part[at] ? link.to : link.to === part[at] ? link.from : undefined
+        if (next && !partOf.has(next)) { partOf.set(next, part); part.push(next) }
+      }
+      // Levels it spans along the subgraph's direction: its longest chain of
+      // forward links, in nodes.
+      const depth = new Map<AsciiNode, number>(), steps = forward.filter(link => link.from !== link.to && part.includes(link.from) && part.includes(link.to))
+      const deepest = (node: AsciiNode, seen: Set<AsciiNode>): number => {
+        const known = depth.get(node)
+        if (known !== undefined) return known
+        seen.add(node)
+        const value = 1 + Math.max(0, ...steps.filter(link => link.from === node && !seen.has(link.to)).map(link => deepest(link.to, seen)))
+        seen.delete(node)
+        depth.set(node, value)
+        return value
+      }
+      partSpan.set(part, Math.max(...part.map(node => deepest(node, new Set()))))
+    }
+  }
+  const firstMember = new Map<AsciiSubgraph, AsciiNode>(), partStarts = new Map<AsciiNode[], AsciiNode>(), startedParts = new Map<AsciiSubgraph, AsciiNode[][]>()
   const gated = graph.nodes.filter(node => !entered.has(node) && groupPredecessors.has(node))
   const levelOf = (node: AsciiNode): number => dir === 'LR' ? node.gridCoord!.x : node.gridCoord!.y
   // For each gated node, the other nodes placing each member of its own
@@ -874,13 +914,24 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
           && (forwardParents.get(child.name) ?? []).some(p => getNodeSubgraph(graph, p) === childSg)) continue
         const starts = childSg !== null && crossed.has(childSg) && parentSg !== childSg
           && !(forwardParents.get(child.name) ?? []).some(p => getNodeSubgraph(graph, p) === childSg)
-        const first = starts ? firstMember.get(childSg) : undefined
-        if (first) {
-          reserve(graph.nodes[child.index]!, { ...first.gridCoord! }, childSg!.direction)
+        const first = starts ? firstMember.get(childSg) : undefined, part = starts ? partOf.get(child) : undefined
+        if (first && part) {
+          const partStart = partStarts.get(part)
+          if (partStart) reserve(graph.nodes[child.index]!, { ...partStart.gridCoord! }, childSg!.direction)
+          else {
+            const before = startedParts.get(childSg!)!, offset = 4 * before.reduce((sum, earlier) => sum + partSpan.get(earlier)!, 0)
+            const at = first.gridCoord!
+            reserve(graph.nodes[child.index]!, childSg!.direction === 'LR' ? { x: at.x + offset, y: at.y } : { x: at.x, y: at.y + offset }, graph.config.graphDirection)
+            partStarts.set(part, graph.nodes[child.index]!)
+            before.push(part)
+          }
           placedCount++
           continue
         }
-        if (starts) firstMember.set(childSg, graph.nodes[child.index]!)
+        if (starts) {
+          firstMember.set(childSg, graph.nodes[child.index]!)
+          if (part) { partStarts.set(part, graph.nodes[child.index]!); startedParts.set(childSg, [part]) }
+        }
 
         // Longest path: the child's level comes from its deepest placed
         // forward parent, not from whichever parent iterates first.
@@ -888,6 +939,15 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
         if (edgeDir === graph.config.graphDirection) {
           for (const parent of [...forwardParents.get(child.name) ?? [], ...groupPredecessors.get(child) ?? []]) {
             if (parent.gridCoord === null) continue
+            parentLevel = Math.max(parentLevel, edgeDir === 'LR' ? parent.gridCoord.x : parent.gridCoord.y)
+          }
+        } else if (parentSg && parentSg === childSg) {
+          // Inside a subgraph laid across the flow, along its direction: after
+          // its deepest forward parent in it, as the SVG lays the subgraph out
+          // as a graph of its own (frankenmermaid#14's V2 after V1 for the
+          // dotted V1 -.-> V2, not beside it from EDU).
+          for (const parent of forwardParents.get(child.name) ?? []) {
+            if (parent.gridCoord === null || getNodeSubgraph(graph, parent) !== childSg) continue
             parentLevel = Math.max(parentLevel, edgeDir === 'LR' ? parent.gridCoord.x : parent.gridCoord.y)
           }
         }
@@ -1018,6 +1078,7 @@ export function createMapping(graph: AsciiGraph, options: { rootsInDeclarationOr
   }
   reserveSubgraphHeaders(graph)
   spillSeats(graph)
+  assertGridCanvas(graph)
 
   // Analyze edges for bundling (parallel links like A & B --> C)
   // This groups edges that share sources or targets for cleaner visualization
@@ -1077,6 +1138,7 @@ export function createMapping(graph: AsciiGraph, options: { rootsInDeclarationOr
     graph.trunkJunctions = original.junctions.filter(junction => retainedTrunks.has(junction.trunk))
     reserveGraphEdgeCapacity(graph, () => projectNodeEnvelopes(graph), selected)
     reserveProtectedEnvelopes(graph)
+    assertGridCanvas(graph)
     for (const node of graph.nodes) {
       node.drawn = original.drawn.get(node)!
       node.drawingCoord = gridToDrawingCoord(graph, node.gridCoord!)
@@ -1182,7 +1244,7 @@ function shareSiblingEdgeTrunks(graph: AsciiGraph): void {
     // Bundled edges already share a routed trunk via processBundles; sharing
     // again here would fight that routing (issues #111/#113).
     if (edge.bundle) continue
-    const key = `${edge.from.name}:${edge.startDir.x},${edge.startDir.y}:${edge.style}:${edge.inlineStyle?.stroke ?? ''}`
+    const key = `${edge.from.name}:${edge.startDir.x},${edge.startDir.y}:${edge.style}${edge.markersOnly ? ':markers-only' : ''}:${edge.inlineStyle?.stroke ?? ''}`
     const list = groups.get(key) ?? []
     list.push(edge)
     groups.set(key, list)

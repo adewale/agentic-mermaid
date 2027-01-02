@@ -42,6 +42,19 @@ render results expose the same receipt. Use `validateSerializableRenderOptions(v
 `sharedRenderOptionsJsonSchema()` for untrusted advanced option objects, or
 `styleInputJsonSchema()` for a standalone convenience `style` field; unknown
 fields, `null`, functions, prototype keys, and non-finite values are rejected.
+`validateSerializableRenderOptions` runs the render's own admission, as do the
+async entries, `registerStyle` and the ZenUML backend for their inputs, so it
+accepts exactly the options a render draws. Admission copies what it sees: each
+own enumerable field is read once, a getter included, into a frozen copy that
+everything later reads; a non-enumerable or symbol-keyed property (a compiled
+module's `__esModule`, a module namespace's `Symbol.toStringTag`) is not part of
+the options, and a field whose value is `undefined` is absent. The options
+object itself may be any object (a class instance, an object with defaults on
+its prototype): its own enumerable fields are the options. Below it only the
+value is refused: an object that is not plain (a class instance, `Map` or
+`Date`; a module namespace counts as plain), a function, a cycle, a sparse
+array, a non-finite number, a field whose getter throws, or data over the size
+limits.
 Graphical receipts name an explicitly selected pixel `textMeasurement` profile
 (`id` and `version`). Trusted hosts can select custom metrics through the
 renderer factories described below; their callback never enters a receipt.
@@ -233,15 +246,25 @@ label and endpoint on the canvas. It draws the candidate with the fewest
 misleading violations (containment, overlaps, edges through or detached from
 nodes, labels away from their edge), then the fewest violations, then the first
 in candidate order. The positioned graph carries `uncertifiedLayout` instead of
-`certification`, `receipt.layoutCertification.geometry` names the candidate and
-its failed checks, and `verifyMermaid` fails with `LAYOUT_UNCERTIFIED` (or
+`certification`, `receipt.layoutCertification.geometry` (computed when the
+field is read, or when the render asked for certification) names the candidate
+and its failed checks, and `verifyMermaid` fails with `LAYOUT_UNCERTIFIED` (or
 `GROUP_BREACH`) per check. A failed final paint proof (covered text or markers,
 a connector across an unrelated card) follows the same rule; paint outside the
 final viewport still refuses. `layoutSafety: 'strict'`, a candidate
 that would lose or change content, and a broken layout-pass contract still
 throw (`LayoutCertificationError`, code `LAYOUT_CERTIFICATION_FAILED`, with
 per-candidate reasons, or the pass-contract error); verify reports those as
-`INTERNAL_ERROR`.
+`INTERNAL_ERROR`. When an authored value caused the refusal (an XYChart
+`width`/`height` or Quadrant `chartWidth`/`chartHeight`/`pointRadius` that
+pushes content off the canvas, or an ER `er.rankSpacing`/`layerSpacing` that
+leaves a relationship no corridor), the render throws `AuthoredGeometryError`
+(code `AUTHORED_GEOMETRY`) naming those fields, and verify reports
+`RENDER_FAILED` with origin `config`. The cause is shown, not assumed: the
+refusing render lays the diagram out again with each field at its default (then
+all of them), and names the fields whose defaults draw; when none does, the
+original refusal stands. The extra layouts run only on a render that already
+refuses, and never replace what it draws.
 
 The family registry is the operation authority. Use `am capabilities --json`
 for the current roster and field schemas, or call `describeOps(family)` and
@@ -372,7 +395,7 @@ This is the current authoritative inventory. See the
 | Terminal output projection | `AsciiRenderOptions` (`useAscii`, `paddingX`, `paddingY`, `boxBorderPadding`, `colorMode`, `theme`, `targetWidth`/`maxWidth`, `onProjectionDiagnostic`) | Selects Unicode/ASCII encoding, cell spacing, width policy, ANSI/HTML colors, terminal-only theme overrides, and projection-loss reporting | Output-adapter customization, not a second shared Style system. Serializable fields have transport-specific availability; the diagnostic callback is host-only and remains outside receipts. |
 | Fonts and installed resources | `font`, Node PNG `fontDirs`/`loadSystemFonts`/`onWarning`, browser `BrowserPngRasterizer`, `ResourceManifest`, and repository host tooling via `NodeResourceResolver` | Selects a safe font stack, supplies host-dependent raster fonts, reports missing glyph coverage, or verifies bounded installed bytes | Font family names do not install fonts. Browser and warning callbacks remain outside serializable options and every digest. Node `fontDirs`/`loadSystemFonts` are trusted host inputs outside shared `RenderOptions` and the shared/appearance digests, but their resolved PNG output policy is included in the output-specific request digest; runtime provenance still marks host-dependent resources explicitly. Manifests require path, size, media-type, digest, and licence evidence and never fall back to network access. |
 | Graphical backend | `registerBackend`, `runBackendConformance`, `createMermaidRenderer`, `createMermaidPNGRenderer`, `createMermaidBrowserPNGRenderer` (each with a host-only `backendPolicy`) | Serializes the typed Scene contract with a different drawing implementation for SVG, native Node/Bun PNG, and injected-rasterizer browser PNG | Trusted in-process host only. Host registrations must explicitly declare compatible core and Scene ranges; identity/compatibility admission precedes executable conformance. Registration then must pass bounded, deterministic, semantic, well-formed, secure SVG conformance plus an exact witness for every built-in core Scene primitive/feature/operation claim; namespaced extension claims without a core witness remain explicitly unverified. All listed factories use the same admitted and secured graphical request; PNG adapters do not reparse or rerender source. Serializable styles and `RenderOptions` cannot select arbitrary executable backends. |
-| Diagram family | `registerFamily`, `getFamilyConformanceReport`, `parseRegisteredMermaid`, `projectPositionedView` | Adds a namespaced language with detection, parse/preservation, verification, layout, Scene/SVG, terminal, and discovery claims | Every versioned `family:<owner/name>` descriptor declares a compatible core range and supplies one bounded canonical `example`. It also lists consumed family-scoped shared fields in `applicableRenderOptions`; omission means none, unknown or duplicate fields fail registration, and the frozen declaration appears in the capability report. Registration stages the frozen candidate, runs native claims twice through canonical parse/serialize, non-empty positive-bounds layout, strict SVG, portable PNG pre-raster, terminal, Scene and verify paths, and rolls back on failure, reentrancy or nondeterminism. Discovery reports `native` only beside a passed per-capability witness. Native tuples still require layout + `projectPositioned`, Scene requires layout + `lowerScene`, and extension verification requires its hook plus executable SVG. An external Scene family additionally declares a compatible Scene range, and its example witnesses every positive role/primitive cell. Built-in-only unions stay closed; extension bodies use the open envelope. Remote transports gain the family only when their trusted host installs it. |
+| Diagram family | `registerFamily`, `getFamilyConformanceReport`, `parseRegisteredMermaid`, `projectPositionedView` | Adds a namespaced language with detection, parse/preservation, verification, layout, Scene/SVG, terminal, and discovery claims | Every versioned `family:<owner/name>` descriptor declares a compatible core range and supplies one bounded canonical `example`. It also lists consumed family-scoped shared fields in `applicableRenderOptions`; omission means none, unknown or duplicate fields fail registration, and the frozen declaration appears in the capability report. Registration stages the frozen candidate, runs native claims twice through canonical parse/serialize, non-empty positive-bounds layout, strict SVG, portable PNG pre-raster, terminal, Scene and verify paths, and rolls back on failure, reentrancy or nondeterminism. Discovery reports `native` only beside a passed per-capability witness. Native tuples still require layout + `projectPositioned`, Scene requires layout + `lowerScene`, and extension verification requires its hook plus executable SVG. An external Scene family additionally declares a compatible Scene range, and its example witnesses every positive role/primitive cell. Built-in-only unions stay closed; extension bodies use the open envelope. A parse hook's `body.data` and a request normalizer's result are admitted by the rule render options use: each own enumerable field read once into a frozen copy, refused only for its value (see `validateSerializableRenderOptions` above). A refused `body.data` is `FAMILY_DESCRIPTOR_CONTRACT`; a refused normalizer result fails the render as the family's defect, which verify reports as `INTERNAL_ERROR` with origin `engine`, not as the caller's configuration. Remote transports gain the family only when their trusted host installs it. |
 | Scene semantics | `SceneDoc`, typed connectors/markers/hit geometry, namespaced `SceneRole` | Lets a family/backend exchange identity, relationship, accessibility, geometry, and terminal-projection intent | This is a versioned typed contract, not a raw SVG hook. Unknown namespaced roles deliberately receive inert identity-only traits and cannot acquire core behavior by local-name collision. There is no public arbitrary Scene primitive/trait mutation registry. |
 | Browser PNG host adapter | `renderMermaidPNGInBrowserWithReceipt(..., rasterize)` or reusable `createMermaidBrowserPNGRenderer({ rasterize, backendPolicy? })` | Supplies Canvas/OffscreenCanvas rasterization and reports font provenance | Trusted callback receives only the admitted, secured canonical SVG; the library re-applies the PNG color-profile gate and retains the same logical receipt as the native PNG path. |
 | Identity plumbing | `canonicalExtensionId`, `parseExtensionId`, `createExtensionIdentity`, `registerExtension`, `ExtensionCollisionError` | Gives kind-specific registries stable names, parsing, versions, provenance, compatibility ranges, and collision rejection | Low-level plumbing, not a stand-alone extension registry or rendering hook. Stable short inputs belong to kind-specific descriptors. |
@@ -396,7 +419,8 @@ Treatment seam is a separate decision and is not implied by B4.
 
 ## Graph layout hints
 
-Flowchart and State graphical renders accept explicit deterministic preferences:
+Flowchart, State, Use Case, AgentFlow and Swimlane graphical renders accept
+explicit deterministic preferences:
 
 ```ts
 const options = {
@@ -409,10 +433,20 @@ const options = {
 ```
 
 Ranks are ordered ELK partitions, with unlisted nodes in partition zero; they
-are not absolute pixel positions. Adjacency prefers consecutive sibling model
-order within one container. Short-edge preferences use authored IDs or
+are not absolute pixel positions. Hints that ask for nothing (empty lists, or
+ranks that leave every node at zero) draw exactly as no hints. Ranks order
+the members of one container along the direction that container is drawn in:
+its own `direction` where it sets one (a group whose members no link touches
+lines them up along it; a rank orders them along it), except that a group
+whose members are linked from outside it but not to each other is drawn, and
+ranked, along its parent's direction, as without hints. Adjacency prefers consecutive sibling model
+order within one container: it orders nodes within a rank, and links are
+reversed to break cycles exactly as without the hint (on the real-diagram
+corpus no hinted drawing turns a link that is on no cycle). Short-edge preferences use authored IDs or
 `from->to` / `from->to#k` occurrence IDs. All references are checked; unknown
-identities and conflicting adjacency groups fail explicitly. These preferences
+identities and conflicting adjacency groups fail explicitly. A Swimlane places
+its tasks by rank and adjacency across all lanes and ignores short-edge
+preferences, though it still checks their references. These preferences
 never delete relationships, remain subject to geometry certification, and do not
 guarantee a shortest route or fixed positions. Retain render options beside the
 Mermaid source; hints participate in request digests, editor config, and receipts.

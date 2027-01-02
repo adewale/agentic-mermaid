@@ -11,6 +11,7 @@
 // ============================================================================
 
 import { resolve } from 'node:path'
+import { certificationAskAt } from '../shared/certification-ask.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 
@@ -47,11 +48,13 @@ function certificate(render: () => Certified): Certificate {
  * renderer of the checkout at `root` and returns each render's certificate. */
 export async function certificationApi(root = ROOT): Promise<(source: string, options?: { look?: string }) => Certificates> {
   const api = await import(`${root}/src/index.ts`) as Api
+  // Ask up front, keeping a failed certificate as the result it reports.
+  const ask = await certificationAskAt(root, 'report')
   return (source, options = {}) => {
     const style = options.look ? { style: [options.look] } : {}
-    const terminal = (useAscii: boolean) => certificate(() => api.renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', ...style }))
+    const terminal = (useAscii: boolean) => certificate(() => ask(() => api.renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', ...style })))
     return {
-      SVG: certificate(() => api.renderMermaidSVGWithReceipt(source, { embedFontImport: false, ...style })),
+      SVG: certificate(() => ask(() => api.renderMermaidSVGWithReceipt(source, { embedFontImport: false, ...style }))),
       ASCII: terminal(true),
       Unicode: terminal(false),
     }

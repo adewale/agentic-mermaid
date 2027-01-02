@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
@@ -135,7 +136,8 @@ describe('Section A transport and backend parity receipts', () => {
       const library = layoutMermaidWithReceipt(family.example, layoutOptions)
       const cli = renderSourceToFormatWithReceipt(family.example, 'layout', layoutOptions)
       expect(cli.output).toEqual(library.layout)
-      expect(cli.receipt).toEqual(library.receipt)
+      // The CLI receipt carries no certificate unless asked (plan decision 45).
+      expect(cli.receipt).toEqual(receiptWithoutCertification(library.receipt))
     }
   })
 
@@ -186,6 +188,7 @@ describe('Section A transport and backend parity receipts', () => {
         source: SOURCE,
         useAscii,
         receipt: 'full',
+        certify: true,
         options: OPTIONS,
       }), hostedContext()))
       expect(hosted.receipt).toEqual(library.receipt)
@@ -255,6 +258,7 @@ architecture-beta
       options: OPTIONS,
       output: 'base64',
       receipt: 'full',
+      certify: true,
     }
     const local = payloadOf(await handleRequest(call('render_png', pngArgs)))
     const hosted = payloadOf(await handleHostedRequest(call('render_png', pngArgs), hostedContext()))
@@ -284,6 +288,7 @@ architecture-beta
       scale: 0.1,
       fitTo: { width: 64 },
       receipt: 'full',
+      certify: true,
       options: { style },
     }), hostedContext()))
     const dir = temp.dir('am-section-a-png-')
@@ -310,7 +315,7 @@ architecture-beta
     expect(readFileSync(output)).toEqual(Buffer.from(library.png))
     expect(decodePng(library.png).width).toBe(64)
     expect([...decodePng(library.png).rgba.slice(0, 4)]).toEqual([40, 42, 54, 255])
-    expect(payload.receipt).toEqual(library.receipt)
+    expect(payload.receipt).toEqual(receiptWithoutCertification(library.receipt))
     expect(hosted.receipt).toEqual(hostedProjection.receipt)
     expect(hosted.receipt).not.toEqual(library.receipt)
     expect(payload.runtime).toEqual(PNG_NAPI_RUNTIME)

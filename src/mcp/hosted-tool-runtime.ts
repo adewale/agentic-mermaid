@@ -4,6 +4,8 @@
 // JSON, so the isolate path is the inline path with a JSON round trip.
 
 import { runSourceTool, type SourceToolName } from './source-tools.ts'
+import { withMcpCertification } from './receipt-summary.ts'
+import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import { renderPortablePngGraphicalProjection, type PngGraphicalProjection } from '../png-graphical.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import type { PortablePngOutputOptions } from '../png-contract.ts'
@@ -19,7 +21,7 @@ import { estimateLayoutCost, layoutCostExceedsThresholds } from '../layout/layou
  * in the parent Worker, which holds the wasm rasterizer and fonts. */
 export type HostedToolRequest =
   | { readonly name: SourceToolName; readonly args: Record<string, unknown> }
-  | { readonly name: 'png_projection'; readonly source: string; readonly renderOptions: RenderOptions; readonly outputOptions: PortablePngOutputOptions }
+  | { readonly name: 'png_projection'; readonly source: string; readonly renderOptions: RenderOptions; readonly outputOptions: PortablePngOutputOptions; readonly certify?: boolean }
 
 export type HostedToolPayload = { ok: boolean } & Record<string, unknown>
 
@@ -50,7 +52,10 @@ export function runHostedTool(request: HostedToolRequest): HostedToolPayload {
     : typeof request.args?.source === 'string' ? request.args.source : undefined
   try {
     if (request.name === 'png_projection') {
-      return { ok: true, projection: renderPortablePngGraphicalProjection(request.source, request.renderOptions, request.outputOptions) }
+      const projection = withMcpCertification({ certify: request.certify }, () => renderPortablePngGraphicalProjection(request.source, request.renderOptions, request.outputOptions))
+      // The payload crosses the isolate boundary as JSON; a caller who did not
+      // ask gets no certificate back, so none is computed for it (plan decision 45).
+      return { ok: true, projection: request.certify ? projection : { ...projection, receipt: receiptWithoutCertification(projection.receipt) as typeof projection.receipt } }
     }
     return runSourceTool(request.name, request.args)
   } catch (error) {

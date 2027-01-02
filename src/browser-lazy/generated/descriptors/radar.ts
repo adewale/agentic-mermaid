@@ -144,7 +144,6 @@ const descriptorData = Object.freeze({
   "example": "radar-beta\n  title Skills\n  axis speed[\"Speed\"], power[\"Power\"], range[\"Range\"]\n  curve now[\"Current\"]{4, 3, 5}\n  curve goal[\"Target\"]{5, 5, 4}\n  max 5"
 } as const),
   detect: familyDetection.detectsRadarFamily,
-  detectLoose: familyDetection.detectsRadarFamily,
 })
 
 export default descriptorData

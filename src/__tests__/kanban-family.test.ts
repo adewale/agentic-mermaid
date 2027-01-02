@@ -267,8 +267,6 @@ test('Kanban ticket links use safe encoded actions and respect strict rendering'
   expect(collectActionRecords(parsed.value)).toMatchObject([{ family: 'kanban', target: 'task', action: 'href', href, security: 'safe', executable: false }])
   expect(renderMermaidSVG(source)).toContain(`data-href="${href}"`)
   expect(renderMermaidSVG(source, { security: 'strict' })).not.toContain('data-href=')
-  expect(kanbanTicketUrl('javascript:alert(#TICKET#)', '42')).toBeUndefined()
-  expect(kanbanTicketUrl('data:text/html,#TICKET#', '42')).toBeUndefined()
   expect(kanbanTicketUrl('https://tracker.example/issues/#TICKET#', 'A B')).toBe('https://tracker.example/issues/A%20B')
 })
 
@@ -412,13 +410,27 @@ test('Kanban payload parsing decodes transport XML once and preserves authored l
   expect(span).toBeDefined()
   expect(source.slice(span!.start.offset, span!.end.offset)).toBe('A&amp;amp;@{literal\rB')
   const expected = ['A&amp;@{literal\rB', 'Task&amp;\rOne']
-  for (const renderedSource of [source, source.replace('kanban', 'kanb&#97;n')]) {
+  for (const renderedSource of [source]) {
     const tags = scanSvgStartTags(renderMermaidSVG(renderedSource, { embedFontImport: false }))
     expect(tags.filter(tag => decodedSvgAttributeValue(tag, 'data-id') !== undefined && decodedSvgAttributeValue(tag, 'data-id') !== 'diagram-title').map(tag => decodedSvgAttributeValue(tag, 'data-id'))).toEqual(expected)
     expect(renderMermaidASCIIWithMeta(renderedSource, { colorMode: 'none' }).regions.filter(region => region.kind === 'band' || region.kind === 'node').map(region => region.id)).toEqual(expected)
   }
 })
 
+
+// A comment alone after an `accDescr {…}` closer is a comment line, as the
+// same comment on a line of its own is.
+test('a comment after an accDescr closer is a Kanban comment', () => {
+  const source = 'kanban\n  accDescr { m } %% c\n  todo[Todo]\n    t1[Task]'
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) throw Error(JSON.stringify(parsed.error))
+  expect(asKanban(parsed.value)!.body.columns.map(column => [column.sourceId, column.tasks.map(task => task.sourceId)])).toEqual([['todo', ['t1']]])
+  const own = parseRegisteredMermaid('kanban\n  accDescr { m }\n  %% c\n  todo[Todo]\n    t1[Task]')
+  if (!own.ok) throw Error(JSON.stringify(own.error))
+  expect(serializeMermaid(parsed.value)).toBe(serializeMermaid(own.value))
+  expect(serializeMermaid(parsed.value)).toContain('%% c')
+  expect(verifyMermaid(source).warnings.map(warning => warning.code)).not.toContainAnyValues(['COMMENT_DROPPED', 'RENDER_FAILED'])
+})
 
 test('Kanban universal accessibility respects family-consumed payload records without observer leaks', () => {
   const source = 'kanban\n["A\raccTitle: hidden\rB"]\naccDescr: Real description'

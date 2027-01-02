@@ -22,6 +22,8 @@
 // error still surfaces.
 // ============================================================================
 
+import { authoredFamilySource } from '../shared/parser-source.ts'
+import { writeReferenceText } from '../shared/character-references.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import type {
   Accessibility, RadarBody, RadarMutationOp,
@@ -34,6 +36,7 @@ import { resolveRadarScale } from '../radar/scale.ts'
 import { mermaidNumber as formatNumber } from '../shared/mermaid-number.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
+import { ACCESSIBILITY_LINE } from '../shared/accessibility-directives.ts'
 import { statementAccessibilityConflicts } from './accessibility-envelope.ts'
 
 // ---- Shared lexical shapes --------------------------------------------------
@@ -60,7 +63,7 @@ export function parseRadarBody(lines: string[]): { body: RadarBody; accessibilit
   // A line inside a quoted label is text, whatever it holds.
   const ends = radarStatementEnds(lines)
   for (let index = 0; index < lines.length; index = ends[index]! + 1) {
-    if (/^\s*acc(?:Title|Descr)\b/i.test(lines[index]!)) return null
+    if (ACCESSIBILITY_LINE.test(lines[index]!)) return null
   }
   try {
     const chart = parseRadarChart(['radar-beta', ...lines])
@@ -113,7 +116,7 @@ export function radarBodyProblem(body: RadarBody, allowEmptyDraft = false): stri
 
 function renderAxisLabel(id: string, label: string): string {
   if (label === id) return id
-  const escaped = label
+  const escaped = writeReferenceText(label, 'raw')
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')
     .replace(/\r/g, '\\r')
@@ -124,7 +127,7 @@ function renderAxisLabel(id: string, label: string): string {
 
 export function renderRadar(body: RadarBody): string {
   const lines: string[] = ['radar-beta']
-  if (body.title !== undefined) lines.push(`  title ${body.title.replace(/\r\n?|\n/g, '<br/>')}`)
+  if (body.title !== undefined) lines.push(`  title ${writeReferenceText(body.title, '<br/>')}`)
   if (body.axes.length > 0) {
     lines.push('  axis ' + body.axes.map(a => renderAxisLabel(a.id, a.label)).join(', '))
   }
@@ -387,7 +390,7 @@ function reorder(len: number, from: unknown, to: unknown, what: string): Result<
 export function radarUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarning[] {
   const source = normalizeMermaidSource(canonicalSource)
   let chart: ReturnType<typeof parseRadarChart>
-  try { chart = parseRadarChart(source.familyLines) } catch { return [] }
+  try { chart = parseRadarChart(authoredFamilySource(source).familyLines) } catch { return [] }
   const warnings: LayoutWarning[] = []
   for (const [role, items] of [['axis', chart.axes], ['curve', chart.curves]] as const) {
     for (const { id } of items) {

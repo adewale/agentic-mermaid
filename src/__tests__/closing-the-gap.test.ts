@@ -4,9 +4,9 @@ import { layoutMindmap } from '../mindmap/layout.ts'
 import { parseMindmap } from '../mindmap/parser.ts'
 import { parseSequenceDiagram } from '../sequence/parser.ts'
 import { parseClassDiagram } from '../class/parser.ts'
-import { layoutClassDiagram } from '../class/layout.ts'
+import { layoutClass } from './helpers/class-layout.ts'
 import { parseErDiagram } from '../er/parser.ts'
-import { layoutErDiagram } from '../er/layout.ts'
+import { layoutEr } from './helpers/er-layout.ts'
 import { parseXYChart } from '../xychart/parser.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { parseQuadrantChart } from '../quadrant/parser.ts'
@@ -178,7 +178,7 @@ describe('Closing The Gap — official Mermaid 11.16 contracts', () => {
     expect(canonical).toContain('Whole *--o Part')
     expect(canonical).toContain('Caller <..> Callee')
 
-    const collisionLayout = layoutClassDiagram(parseClassDiagram(lines('classDiagram\n  A --> B\n  note for A "a deliberately wide note that used to cover B"')))
+    const collisionLayout = layoutClass(parseClassDiagram(lines('classDiagram\n  A --> B\n  note for A "a deliberately wide note that used to cover B"')))
     const note = collisionLayout.notes[0]!
     for (const cls of collisionLayout.classes) {
       const overlaps = note.x < cls.x + cls.width && note.x + note.width > cls.x && note.y < cls.y + cls.height && note.y + note.height > cls.y
@@ -224,14 +224,14 @@ describe('Closing The Gap — official Mermaid 11.16 contracts', () => {
     const canonical = serializeMermaid(agent.value)
     expect(parseMermaid(canonical).ok).toBe(true)
 
-    const routed = layoutErDiagram(parseErDiagram(lines(`erDiagram
+    const routed = layoutEr(parseErDiagram(lines(`erDiagram
   subgraph local
     direction TB
     A ||--|| B : local
   end
   C ||--|| D : unrelated`)))
     const unrelated = routed.relationships.find(relation => relation.entity1 === 'C' && relation.entity2 === 'D')!
-    const withoutScopedDirection = layoutErDiagram(parseErDiagram(lines(`erDiagram
+    const withoutScopedDirection = layoutEr(parseErDiagram(lines(`erDiagram
   subgraph local
     A ||--|| B : local
   end
@@ -257,7 +257,7 @@ describe('Closing The Gap — official Mermaid 11.16 contracts', () => {
       const a = unrelated.points[index - 1]!, b = unrelated.points[index]!
       expect(Math.abs(a.x - b.x) < 0.01 || Math.abs(a.y - b.y) < 0.01).toBe(true)
     }
-    const groupOnly = layoutErDiagram(parseErDiagram(lines(`erDiagram
+    const groupOnly = layoutEr(parseErDiagram(lines(`erDiagram
   subgraph a [Alpha]
   end
   subgraph b [Beta]

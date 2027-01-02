@@ -35,6 +35,8 @@
 // is a parse failure of a modeled statement (Mermaid rejects it too).
 // ============================================================================
 
+import { characterReferences, writeReferenceText } from '../shared/character-references.ts'
+import { MIDLINE_ACCESSIBILITY_MESSAGE, midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import type {
   QuadrantBody, QuadrantAxis, QuadrantMutationOp, QuadrantPointStyle,
@@ -46,13 +48,8 @@ import { appendAccessibilityLines } from './accessibility-envelope.ts'
 import { isValidPointClassName, renderPointStyleEntries } from '../quadrant/point-style.ts'
 import { parseQuadrantChart, QuadrantCoordinateError, quadrantPointIds, quadrantStatementEnds, quadrantTextSource, quadrantTextWritable } from '../quadrant/parser.ts'
 import { statementText } from '../shared/trailing-comment.ts'
+import { mermaidNumber } from '../shared/mermaid-number.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
-
-// ---- Number format ----------------------------------------------------------
-
-function formatNumber(n: number): string {
-  return String(n)
-}
 
 function isCoord(n: unknown): n is number {
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1
@@ -128,7 +125,7 @@ function quadrantWriteProblems(body: QuadrantContent): Array<{ syntax: string; m
 export function parseQuadrantBody(lines: string[]): QuadrantBody | null {
   try {
     const parsed = parseQuadrantChart(['quadrantChart', ...lines])
-    if (quadrantWriteProblems(parsed).length > 0) return null
+    if (parsed.unusableClassDef || quadrantWriteProblems(parsed).length > 0) return null
     const body: QuadrantBody = {
       kind: 'quadrant',
       ...(parsed.title === undefined ? {} : { title: parsed.title }),
@@ -154,15 +151,15 @@ export function parseQuadrantBody(lines: string[]): QuadrantBody | null {
 
 /** Mermaid represents semantic line breaks inside one statement as `<br/>`. */
 function encodeMultilineText(text: string): string {
-  return text.replaceAll('&', '&amp;').replace(/\r?\n/g, '<br/>')
+  return writeReferenceText(text, '<br/>')
 }
 
 /** Label, axis or quadrant text, quoted where Mermaid reads it only quoted.
  * A "…" string runs across a line break, so the break is written as one. */
 function renderText(text: string): string {
-  // The shared render request resolves XML transport references once. Keep
-  // literal reference-looking text intact through that same source boundary.
-  return quadrantTextSource(text.replaceAll('&', '&amp;'), true)
+  // The reader reads a character reference as the character it names: an
+  // `&` that would start one, and a control, are written as references.
+  return quadrantTextSource(writeReferenceText(text, 'raw'), true)
 }
 
 function renderAxis(keyword: 'x-axis' | 'y-axis', axis: QuadrantAxis): string {
@@ -187,7 +184,7 @@ export function renderQuadrant(body: QuadrantBody): string {
   for (const p of body.points) {
     const cls = p.className !== undefined ? `:::${p.className}` : ''
     const tail = renderPointStyleEntries(p.style && canonicalStyle(p.style))
-    lines.push(`  ${renderText(p.label)}${cls}: [${formatNumber(p.x)}, ${formatNumber(p.y)}]${tail ? ` ${tail}` : ''}`)
+    lines.push(`  ${renderText(p.label)}${cls}: [${mermaidNumber(p.x)}, ${mermaidNumber(p.y)}]${tail ? ` ${tail}` : ''}`)
   }
   // classDefs after points (the upstream docs' canonical order).
   for (const [name, style] of Object.entries(body.classDefs ?? {})) {
@@ -398,9 +395,24 @@ export function quadrantUnsupportedSyntaxWarnings(canonicalSource: string): Layo
       index = directive.endIndex
       continue
     }
+    if (/^\s*(?!title\s)[^\s"][^":]*:/i.test(lines[index]!) && midlineAccessibilityWords(lines[index]!, /[A-Za-z]$/).some(at => !lines[index]!.slice(0, at).includes(':'))) warnings.push({
+      code: 'UNSUPPORTED_SYNTAX', syntax: 'quadrant_accessibility_name', line: index + 1,
+      message: `${MIDLINE_ACCESSIBILITY_MESSAGE}, or put the whole text in double quotes.`,
+    })
+    // A named reference keeps its `;` to Mermaid's lexer, where SEMI ends
+    // the statement; a numeric one is an entity code its prepass reads first.
+    const statement = statementText(lines, index, ends[index]!).trim()
+    const unquoted = statement.replace(/"[^"]*"/g, '')
+    if (/^(?:[xy]-axis|quadrant-[1-4])\s|^[^:\s][^:]*:\s*\[/i.test(statement)) {
+      const named = characterReferences(unquoted).map(reference => unquoted.slice(reference.start, reference.end)).find(spelling => /^&[A-Za-z]/.test(spelling))
+      if (named !== undefined) warnings.push({
+        code: 'UNSUPPORTED_SYNTAX', syntax: 'quadrant_unquoted_text', line: index + 1,
+        message: `Quadrant text holds the named reference ${named} outside a quoted string, and is read as the character it names. Pinned Mermaid rejects this, as its \`;\` ends the statement; put the whole text in double quotes.`,
+      })
+    }
     try {
       const rejections: string[] = []
-      const parsed = parseQuadrantChart(['quadrantChart', statementText(lines, index, ends[index]!).trim()], what => rejections.push(what))
+      const parsed = parseQuadrantChart(['quadrantChart', statement], what => rejections.push(what))
       for (const what of rejections) warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'quadrant_unquoted_text', line: index + 1,
         message: `${what}, and is read as written. Pinned Mermaid rejects this; put the whole text in double quotes.`,

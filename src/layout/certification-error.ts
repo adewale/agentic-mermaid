@@ -5,9 +5,11 @@ export interface LayoutCertificationAttempt {
 
 /** Shared by graph certification and the family-neutral final geometry veto. */
 export class LayoutCertificationError extends Error {
+  readonly attempts: readonly LayoutCertificationAttempt[]
   readonly code = 'LAYOUT_CERTIFICATION_FAILED'
-  constructor(readonly attempts: readonly LayoutCertificationAttempt[]) {
+  constructor(attempts: readonly LayoutCertificationAttempt[]) {
     super(`No certified layout after ${attempts.length} bounded attempts: ${attempts.map(attempt => `${attempt.strategy}: ${attempt.violations.join('; ')}`).join(' | ')}`)
+    this.attempts = attempts
     this.name = 'LayoutCertificationError'
   }
 }
@@ -15,8 +17,12 @@ export class LayoutCertificationError extends Error {
 /** Internal control flow for an async entry's not-yet-loaded provider.
  * Synchronous entries retain their bundled provider and never throw this. */
 export class DeferredDependencyError extends Error {
-  constructor(readonly dependency: string, readonly load: () => Promise<void>) {
+  readonly dependency: string
+  readonly load: () => Promise<void>
+  constructor(dependency: string, load: () => Promise<void>) {
     super(`${dependency} has not loaded`)
+    this.dependency = dependency
+    this.load = load
   }
 }
 

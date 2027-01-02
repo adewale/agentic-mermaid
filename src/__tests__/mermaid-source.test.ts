@@ -5,6 +5,7 @@ import fc from 'fast-check'
 
 import { BUILTIN_FAMILY_METADATA, getFamily } from '../agent/families.ts'
 import { parseRegisteredMermaid } from '../agent/parse.ts'
+import { serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import {
   detectDiagramType,
   getFrontmatterMap,
@@ -17,6 +18,7 @@ import {
   stripMermaidInitDirectives,
 } from '../mermaid-source.ts'
 import { mermaidFirstLine } from '../mermaid-source-wrapper.ts'
+import { MermaidReferenceSyntaxError } from '../shared/syntax-error.ts'
 
 describe('preprocessMermaidSource', () => {
   it.each(['\n', '\r\n'])('maps token boundaries independently of init-deletion and entity affinity with %j rows', newline => {
@@ -59,10 +61,10 @@ describe('preprocessMermaidSource', () => {
       },
     }
     const source = 'flowchart TD\nA --> B'
-    expect(preprocessMermaidSource(source, {}, family).frontmatter).toEqual({})
+    expect(preprocessMermaidSource(source, undefined, family).frontmatter).toEqual({})
     expect(reads).toBe(1)
     fail = true
-    expect(() => preprocessMermaidSource(source, {}, family)).toThrow('descriptor failed')
+    expect(() => preprocessMermaidSource(source, undefined, family)).toThrow('descriptor failed')
     expect(reads).toBe(2)
   })
 
@@ -291,14 +293,50 @@ describe('normalizeMermaidSource', () => {
     expect(parsed.value.body).toEqual(expected.value.body)
   })
 
+  // A character reference is content, never syntax (owner decision 110):
+  // admission refuses one in the header declaration, the separator after it,
+  // a line break on the header line, or whitespace before the keyword, naming
+  // the reference and its authored line, in both views. After that a
+  // reference is the family grammar's to read.
+  it.each<[string, string | null, number]>([
+    ['erDiagram&#32;A ||--o{ B : r', '&#32;', 1],
+    ['%% c\nerDiagram&#32;A ||--o{ B : r', '&#32;', 2],
+    ['---\ntitle: t\n---\nerDiagram&#32;A ||--o{ B : r', '&#32;', 4],
+    ['%%{init: {"theme": "dark"}}%%\n&#10;kanban\na', '&#10;', 2],
+    ['&#106;ourney\nsection Work', '&#106;', 1],
+    ['stateDiagram-v2&#59;A --> B', '&#59;', 1],
+    ['stateDiagram-v2 &#59;A --> B', '&#59;', 1],
+    ['quadrantChart;&#32;A: [0.3, 0.4]', '&#32;', 1],
+    ['kanban&NewLine;a', '&NewLine;', 1],
+    ['xychart-beta horizontal&#x20;\nbar [1]', '&#x20;', 1],
+    ['pie title Plans&#10;"a": 1', '&#10;', 1],
+    ['gitGraph&#x0000000020;commit', '&#x0000000020;', 1],
+    ['pie title x&#59;y\n"a": 1', null, 0],
+    ['journey title Day&#32;one\nsection W', null, 0],
+    ['%% c&#10;\nflowchart LR\nA[x&#59;y]', null, 0],
+    ['flowchart LR\n&#10;A', null, 0],
+    ['erDiagram &foo;\nA', null, 0],
+    ['flowchart LR&#59;A-->B', '&#59;', 1],
+    ['swimlane-beta LR&#32;subgraph a', '&#32;', 1],
+    ['%%{init: {\n"theme": "d&#97;rk"\n}} %%\nflowchart TD\nA-->B', null, 0],
+    ['%%{init: {\n"theme": "dark"\n}} %%\nflowchart&#32;TD\nA-->B', '&#32;', 4],
+    // A family whose detector takes any text after its keyword reads that
+    // text as statements: a reference there is content.
+    ...['wardley-beta', 'railroad-beta', 'railroad-ebnf-beta', 'venn-beta', 'usecase-beta', 'cynefin-beta', 'treeView-beta', 'C4Context', 'xychart-beta', 'pie', 'radar-beta', 'timeline'].map(header => [`${header} title R&amp;D Caf&eacute; &#38; &lt;b&gt;`, null, 0] as [string, null, number]),
+  ])('admission reads the header of %j', (source, reference, line) => {
+    for (const read of [(text: string) => normalizeMermaidSource(text), (text: string) => normalizeMermaidSource(text, {}, 'render')]) {
+      if (reference === null) read(source)
+      else expect(() => read(source)).toThrow(new MermaidReferenceSyntaxError(reference, line))
+    }
+    if (reference !== null) expect(new MermaidReferenceSyntaxError(reference, line).message).toBe(`Character reference ${reference} on line ${line} stands where Mermaid syntax is required; write the character itself`)
+  })
+
   // Mermaid rejects these, so the statement is not read off the header line.
   it.each([
     'erDiagram direction LR\n  A ||--o{ B : r',
     'stateDiagram-v2 direction TB\n  A',
     'stateDiagram-v2 A --> B : direction LR',
     'gitGraph LR commit\n  commit',
-    'erDiagram&#32;A ||--o{ B : r',
-    'pie&#32;"a": 1',
     'mindmap  root\n  a',
     'mindmap layout s}}es}}election',
     'mindmap  This String containing []is a comment root((the root))',

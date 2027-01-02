@@ -14,7 +14,7 @@ import {
 import { createMermaidPNGRenderer } from '../agent/png.ts'
 import { getFamily } from '../agent/core.ts'
 import { parseClassDiagram } from '../class/parser.ts'
-import { layoutClassDiagram } from '../class/layout.ts'
+import { layoutClass } from './helpers/class-layout.ts'
 import { primitiveCapabilityClaimKey } from '../scene/capabilities.ts'
 import { pngFixture } from './helpers/png-fixture.ts'
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
@@ -29,7 +29,7 @@ function firstPartyBackends() {
 describe('claim-keyed backend capability conformance', () => {
   test.each(['open', 'close'] as const)('preserves the untouched group field after redefining %s as equal own data', field => {
     for (const { backend } of firstPartyBackends()) {
-      const positioned = layoutClassDiagram(parseClassDiagram(['classDiagram', 'class A']))
+      const positioned = layoutClass(parseClassDiagram(['classDiagram', 'class A']))
       const scene = getFamily('class')!.lowerScene!({ positioned,
         colors: { bg: '#fff', fg: '#111', embedFontImport: false }, resolved: { renderOptions: {} } })
       const group = scene.parts.find(part => part.kind === 'group' && part.role === 'class-box')!

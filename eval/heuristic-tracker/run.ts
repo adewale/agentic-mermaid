@@ -27,7 +27,6 @@ import { compactnessLintWarnings, graphCompactnessWarnings } from '../../src/age
 import { assessJourneyLayout, assessRenderedLayout, assessSankeyLayout, familyHardViolations } from '../../src/family-rubric.ts'
 import { layoutJourneyDiagram, resolveJourneyRequestAppearance } from '../../src/journey/layout.ts'
 import { parseJourneyDiagram } from '../../src/journey/parser.ts'
-import { layoutGraphSync } from '../../src/layout-engine.ts'
 import { assessLayout } from '../../src/layout-rubric.ts'
 import { toMermaidLines } from '../../src/mermaid-source.ts'
 import { parseMermaid } from '../../src/parser.ts'
@@ -35,6 +34,7 @@ import { diamondFacetPorts, shapePorts } from '../../src/route-contracts.ts'
 import { resolveSankeyVisualConfig } from '../../src/sankey/config.ts'
 import { layoutSankeyDiagram } from '../../src/sankey/layout.ts'
 import { parseSankeyDiagram } from '../../src/sankey/parser.ts'
+import { publicGraphLayout } from '../shared/public-graph-layout.ts'
 import { trackedExamples } from './catalog.ts'
 
 interface Row {
@@ -183,7 +183,7 @@ export function scoreFamily(source: string, family: DiagramKind): ScoreResult {
 export function score(source: string): ScoreResult {
   let pos: any
   try {
-    pos = layoutGraphSync(parseMermaid(source))
+    pos = publicGraphLayout(source)
   } catch (e) {
     return { error: String(e).slice(0, 60) }
   }

@@ -60,6 +60,37 @@ describe('built-in Venn', () => {
     if (!styled.ok) throw Error(styled.error.message)
     expect(parseVennDiagram(renderVenn(styled.value)).styles.at(-1)).toEqual({ targets: ['A', 'B'], styles: { fill: 'var(--brand, #35; [literal])' } })
   })
+  // A bare style value means what its quoted form means: `3px` lexes as a
+  // number touching a name, and must not reach the Scene as `3 px`.
+  test.each([
+    ['stroke-width', '3px', 'draws'],
+    ['stroke-width', '2.5px', 'draws'],
+    ['stroke-width', '3PX', 'refused'],
+    ['stroke-width', '3', 'draws'],
+    ['stroke-width', '3 px', 'refused'],
+    ['stroke-width', 'thin', 'refused'],
+    ['stroke-width', 'none', 'refused'],
+    ['fill-opacity', '0.5', 'draws'],
+    ['fill-opacity', '3px', 'refused'],
+    ['fill-opacity', '2.5px', 'refused'],
+    ['fill-opacity', '3PX', 'refused'],
+    ['fill-opacity', '3', 'refused'],
+  ] as const)('bare style %s:%s reads as its quoted form (%s)', (key, value, outcome) => {
+    const render = (written: string): string => {
+      try {
+        return `svg:${renderMermaidSVG(`venn-beta\nset A:20\nset B:12\nunion A,B:4\nstyle A ${key}:${written}`)}`
+      } catch (error) {
+        return `${(error as Error).name}:${(error as Error).message}`
+      }
+    }
+    const quoted = render(`"${value}"`)
+    expect(quoted.startsWith(outcome === 'draws' ? 'svg:' : 'SceneValidationError:')).toBe(true)
+    expect(render(value)).toBe(quoted)
+  })
+  test.each(['stroke-width', 'fill-opacity'])('bare %s:var(--w) is refused by the reader, as Mermaid\'s lexer refuses it', key => {
+    expect(() => renderMermaidSVG(`venn-beta\nset A:20\nstyle A ${key}:var(--w)`)).toThrow(/unrecognized text/)
+    expect(renderMermaidSVG(`venn-beta\nset A:20\nstyle A ${key}:"var(--w)"`)).toContain('var(--w)')
+  })
   test.each(['quoted', 'bare'] as const)('keeps accessibility-looking lines inside a %s multiline label', form => {
     const label = 'First\n  AccTitle: literal\n\naccDescr {\n  Not metadata\n}\nLast'
     const input = `venn-beta\naccTitle: Real metadata\nset A[${form === 'quoted' ? `"${label}"` : label}]:10`

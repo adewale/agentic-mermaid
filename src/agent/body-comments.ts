@@ -40,7 +40,7 @@ function stateScopes(body: StateBody): Array<{ parent: string | null; region: nu
 /** Rebase identities before reparsing can mistake a deleted anchor for a new
  * occurrence with the same spelling. A removed anchor becomes unassociated. */
 export function snapshotBodyCommentAnchors(diagram: ParsedDiagram): ParsedDiagram {
-  if (!diagram.meta.bodyComments?.length || diagram.body.kind !== 'flowchart') return diagram
+  if (!diagram.meta.bodyComments?.length || (diagram.body.kind !== 'flowchart' && diagram.body.kind !== 'agentflow')) return diagram
   // An owned batch can edit the same graph again. Rebase needs the preceding
   // edge identities, not a second copy of all node/style/group data.
   return { ...diagram, body: { ...diagram.body, graph: { ...diagram.body.graph, edges: diagram.body.graph.edges.map(edge => ({ ...edge })) } } } as ParsedDiagram
@@ -56,7 +56,7 @@ export function rebaseBodyComments(diagram: ParsedDiagram, next: ParsedDiagram['
     return id
   }
   const edges = new Map<string, string>()
-  if (diagram.body.kind === 'flowchart' && next.kind === 'flowchart') {
+  if ((diagram.body.kind === 'flowchart' || diagram.body.kind === 'agentflow') && next.kind === diagram.body.kind) {
     const removed = op.kind === 'remove_edge' && typeof op.id === 'string' ? findEdgeIndexById(diagram.body.graph, op.id) : -1
     const beforeOccurrences = new Map<string, number>()
     const afterPairs = new Set(next.graph.edges.map(edge => JSON.stringify([edge.source, edge.target])))
@@ -111,7 +111,7 @@ export function rebaseBodyComments(diagram: ParsedDiagram, next: ParsedDiagram['
   const bodyComments = diagram.meta.bodyComments.map(comment => {
     if (!comment.anchor) return comment
     const { collection, id } = comment.anchor
-    const mapped = collection === 'edges' && (next.kind === 'flowchart' || next.kind === 'state') ? edges.get(id) : rename(id)
+    const mapped = collection === 'edges' && (next.kind === 'flowchart' || next.kind === 'agentflow' || next.kind === 'state') ? edges.get(id) : rename(id)
     const exists = mapped !== undefined && (statements
       ? statements.some(statement => statement.collection === collection && statement.id === mapped)
       : map?.[collection].has(mapped))
@@ -164,8 +164,11 @@ export function retainBodyComments(diagram: ParsedDiagram, authored: string): vo
   // a bare CR. Splitting on fewer would keep a CR inside a retained comment.
   const lines = authored.split(/\r\n?|\n/)
   const stateLines = diagram.kind === 'state' ? scanStateComments(lines) : undefined
+  // An accessibility directive is no statement: a comment after one alone
+  // (after an `accDescr {…}` closer) is a comment line.
+  const statementLines = /acc(?:Title|Descr)/i.test(authored) ? maskAccessibilityDirectivesForSourceMap(authored).split(/\r\n?|\n/) : lines
   const statements = (diagram.kind === 'state' ? stateCommentStatements(authored)
-    : diagram.kind !== 'flowchart' ? [] : (['nodes', 'edges', 'groups'] as const).flatMap(collection =>
+    : diagram.kind !== 'flowchart' && diagram.kind !== 'agentflow' ? [] : (['nodes', 'edges', 'groups'] as const).flatMap(collection =>
       [...(diagram.source.spans?.[collection] ?? [])].map(([id, span]) => ({ collection, id, line: span.start.line, endLine: span.end.line }))))
     // An edge's inline node declaration is part of that edge statement. Its
     // incidental node span must not steal a comment when the source reloads.
@@ -177,7 +180,7 @@ export function retainBodyComments(diagram: ParsedDiagram, authored: string): vo
     let marker = stateLines ? stateLines[comment.line - 1]?.commentIndex ?? -1 : line.indexOf('%%')
     while (!stateLines && marker >= 0 && line.slice(marker + 2).trim() !== comment.text.trim()) marker = line.indexOf('%%', marker + 2)
     const raw = marker >= 0 ? line.slice(marker) : `%% ${comment.text}`
-    const inline = marker > 0 && line.slice(0, marker).trim().length > 0
+    const inline = marker > 0 && (statementLines[comment.line - 1] ?? '').slice(0, marker).trim().length > 0
     const afterStatement = inline && comment.line !== diagram.source.spans?.preserved.header.start.line
     const target = afterStatement ? statements.find(statement => statement.line <= comment.line && statement.endLine >= comment.line) : statements.find(statement => statement.line > comment.line)
     return { raw, ...(target ? { anchor: { collection: target.collection, id: target.id } } : {}), placement: afterStatement && target ? 'after' as const : 'before' as const }

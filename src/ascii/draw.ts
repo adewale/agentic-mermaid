@@ -25,7 +25,7 @@ import { terminalBandInsets, terminalNodeBandInsets, terminalShapeCue, type Term
 import { getShapeAttachmentPoint } from './shapes/index.ts'
 import { safeCssColor } from '../shared/css-color.ts'
 import { paintContainerTitle } from './container-title.ts'
-import { measuredText, terminalCellConnections, terminalOwnedStrokeMask, terminalEdgeLineStyle, terminalEdgeMarker, type MeasuredTerminalText, type TerminalCell, type TerminalLineStyle, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
+import { measuredText, terminalCellConnections, terminalOwnedStrokeMask, terminalEdgeLineStyle, terminalEdgeMarker, type MeasuredTerminalText, type TerminalPaint, type TerminalCell, type TerminalLineStyle, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
 import type { PathOccupancy } from './occupancy.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { allocateFacePort } from './terminal-geometry.ts'
@@ -171,10 +171,21 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   const to: DrawingCoord = { x: w, y: h }
   const box = mkCanvas(Math.max(from.x, to.x), Math.max(from.y, to.y))
 
-  const parent = graph.subgraphs.filter(group => group.nodes.includes(node)).at(-1)
-  return box.scope({ id: node.name, kind: 'node', ...(parent ? { parent: { id: parent.id, kind: graph.containerKind ?? 'subgraph' } } : {}) }, () => {
-  box.fill(1, 1, Math.max(0, w - 1), Math.max(0, h - 1))
+  return box.scope(nodeBoxOwner(node, graph), () => {
   const cue = terminalShapeCue(node.shape, node.semanticShape)
+  // Interior bands, inside the border: a database's rims are strokes (they
+  // match top and bottom); rules and waves are marks (see TerminalShapeCue).
+  const inset = terminalBandInsets(cue)
+  // The label centres between the rows the bands keep at both ends.
+  const labelInset = terminalNodeBandInsets(cue)
+  const lines = splitLines(node.displayLabel)
+  const top = from.y + 1 + labelInset.top, bottom = to.y - 1 - labelInset.bottom, left = from.x + 1 + inset.left, right = to.x - 1
+  const startY = Math.floor((top + bottom) / 2) - Math.floor((lines.length - 1) / 2)
+  // Of the blank interior, only the label's rows are drawn here, for the
+  // label's text block to take in; paintNodeBox fills the rest on the
+  // canvas, beneath this box, so a box's blank cells are not held twice.
+  const labelTop = Math.max(1, startY), labelBottom = Math.min(h, startY + lines.length)
+  box.fill(1, labelTop, Math.max(0, w - 1), Math.max(0, labelBottom - labelTop))
   const corners = useAscii ? cue.corners.ascii : cue.corners.unicode
 
   // State-end uses double border to differentiate from state-start
@@ -204,11 +215,6 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
     if (cue.strokedCorners === 'square' || rounded || (isDoubleBox && !useAscii)) box.stroke(x, y, mask, { ...border, rounded })
     else box.put(x, y, glyph, { role: 'border', kind: 'marker' })
   }
-  // Interior bands, inside the border: a database's rims are strokes (they
-  // match top and bottom); rules and waves are marks (see TerminalShapeCue).
-  const inset = terminalBandInsets(cue)
-  // The label centres between the rows the bands keep at both ends.
-  const labelInset = terminalNodeBandInsets(cue)
   const bandRow = (y: number, band: TerminalBand) => {
     for (let x = from.x + 1; x < to.x; x++) {
       if (band === 'rim') box.stroke(x, y, 10, border)
@@ -220,11 +226,6 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   if (cue.bands?.left) for (let y = from.y + 1 + inset.top; y < to.y - inset.bottom; y++) box.put(from.x + 1, y, useAscii ? '|' : '│', { role: 'border', kind: 'marker' })
 
   // Center the multi-line display label in the box inside its bands
-  const label = node.displayLabel
-  const lines = splitLines(label)
-  const top = from.y + 1 + labelInset.top, bottom = to.y - 1 - labelInset.bottom, left = from.x + 1 + inset.left, right = to.x - 1
-  const startY = Math.floor((top + bottom) / 2) - Math.floor((lines.length - 1) / 2)
-
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
     const textX = Math.floor((left + right) / 2) - Math.ceil(visualWidth(line) / 2) + 1
@@ -240,6 +241,22 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
 
   return box
   })
+}
+
+/** The owner a node's box is drawn under. */
+function nodeBoxOwner(node: AsciiNode, graph: AsciiGraph): TerminalOwner {
+  const parent = graph.subgraphs.filter(group => group.nodes.includes(node)).at(-1)
+  return { id: node.name, kind: 'node', ...(parent ? { parent: { id: parent.id, kind: graph.containerKind ?? 'subgraph' } } : {}) }
+}
+
+/** Paint a node's box onto `document` at `at`: its blank interior, then the
+ * border and label `drawing` holds (drawNode), which leaves the interior to
+ * this. Every adapter paints node boxes through here, so a box owns its
+ * whole interior. `attribution` re-owns the drawing and its interior. */
+export function paintNodeBox(document: Canvas, node: AsciiNode, graph: AsciiGraph, drawing: Canvas, at: { x: number; y: number }, attribution?: { owner: TerminalOwner; paint: Omit<TerminalPaint, 'owner'> }): void {
+  const strokeColor = safeCssColor(node.styleClass.styles.stroke)
+  document.fill(at.x + 1, at.y + 1, Math.max(0, drawing.width - 2), Math.max(0, drawing.height - 2), { ...attribution?.paint, owner: attribution?.owner ?? nodeBoxOwner(node, graph), ...(strokeColor ? { color: strokeColor } : {}) })
+  document.overlay(attribution ? drawing.attribute(attribution.owner, attribution.paint) : drawing, at.x, at.y)
 }
 
 /**
@@ -1047,16 +1064,22 @@ interface GraphLabel {
   owner: TerminalOwner
   rows: Array<{ x: number; y: number; text: MeasuredTerminalText }>
   color?: string
+  /** A hidden line's caption: no route ink to sit on or beside, so it keeps
+   * the place its layout gave it, or the nearest free one not touching the
+   * link's markers. */
+  hidden?: true
 }
 
 /** Keep measured authored text separate from route ink until placement. */
 function planArrowLabel(graph: AsciiGraph, edge: AsciiEdge): GraphLabel | undefined {
-  if (!edge.text.length || edge.style === 'invisible') return undefined
+  // A hidden link keeps its caption, as the SVG draws it (graphEdgeInk).
+  if (!edge.text.length) return undefined
+  const hidden = edge.style === 'invisible' || edge.markersOnly ? { hidden: true as const } : {}
   if (edge.cellRoute) {
     const origin = edge.cellRoute.label
     if (!origin) return undefined
     const color = safeCssColor(edge.inlineStyle?.color ?? edge.inlineStyle?.stroke)
-    return { owner: terminalEdgeOwner(graph, edge), rows: splitLines(edge.text).map((text, index) => ({ x: origin.x, y: origin.y + index, text: measuredText(text) })), ...(color ? { color } : {}) }
+    return { owner: terminalEdgeOwner(graph, edge), rows: splitLines(edge.text).map((text, index) => ({ x: origin.x, y: origin.y + index, text: measuredText(text) })), ...(color ? { color } : {}), ...hidden }
   }
   const start = edge.fromSubgraph
     ? getSubgraphAttachmentPoint(graph, edge.fromSubgraph, edge.from, edge.startDir)
@@ -1086,7 +1109,7 @@ function planArrowLabel(graph: AsciiGraph, edge: AsciiEdge): GraphLabel | undefi
   const isLeftwardEdge = edge.path.length >= 2
     && edge.path[edge.path.length - 1]!.x < edge.path[0]!.x
   const color = safeCssColor(edge.inlineStyle?.color ?? edge.inlineStyle?.stroke)
-  return { owner: terminalEdgeOwner(graph, edge), rows: textOnLine(drawingLine, edge.text, isUpwardEdge, isLeftwardEdge), ...(color ? { color } : {}) }
+  return { owner: terminalEdgeOwner(graph, edge), rows: textOnLine(drawingLine, edge.text, isUpwardEdge, isLeftwardEdge), ...(color ? { color } : {}), ...hidden }
 }
 
 /**
@@ -2102,7 +2125,9 @@ function feasibleLabel(document: Canvas, label: GraphLabel, route: readonly Draw
         if (document.cell(nx!, ny!)?.owners.some(owns)) touchesRoute = true
       }
     }
-    return touchesRoute
+    // A hidden line's caption stands clear of the markers it still draws:
+    // text against a lone marker would read as the route reaching it.
+    return label.hidden ? !touchesRoute : touchesRoute
   }
   // Text over its own route sits on a straight run of it: what it covers is
   // all along its rows, or one column down through it, never a turn or a jog.
@@ -2250,7 +2275,7 @@ function retainedRouteConflicts(graph: AsciiGraph, overlapping: ReadonlySet<Asci
   const cards = graph.nodes.filter(node => node.drawing && node.drawingCoord).map(node => ({ ...node.drawingCoord!, width: node.drawing!.width, height: node.drawing!.height }))
   for (const [id, ports] of edgeRegionPorts(projected)) {
     const edge = edges.get(id)
-    if (!edge || edge.cellAllocation || edge.style === 'invisible' || overlapping.has(edge)) continue
+    if (!edge || edge.cellAllocation || edge.style === 'invisible' || edge.markersOnly || overlapping.has(edge)) continue
     const start = ports?.find(port => port.end === 'start'), end = ports?.find(port => port.end === 'end')
     if (!start?.side || !end?.side) { conflicts.add(edge); continue }
     const [sx, sy, sourceOut, sourceContact] = normals[start.side], [tx, ty, , targetContact] = normals[end.side]
@@ -2358,10 +2383,12 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
       node.drawn = true
     } else if (!node.drawn && node.drawingCoord && node.drawing) {
       const owner = { id: node.name, kind: 'node' as const, ...(parentFor.has(node.name) ? { parent: { id: parentFor.get(node.name)!, kind: containerKind } } : {}) }
-      document.overlay(node.drawing.attribute(owner, { role: 'border' }), node.drawingCoord.x, node.drawingCoord.y)
+      const box = { x: node.drawingCoord.x, y: node.drawingCoord.y, width: node.drawing.width, height: node.drawing.height }, sides = drawnSides(node, graph)
+      paintNodeBox(document, node, graph, node.drawing, box, { owner, paint: { role: 'border' } })
+      // Only the box's size is read after this.
+      node.drawing = node.drawing.blank()
       // A rectangle may leave authored sides open (`borders`); those sides
       // are openings of its frame, corners included.
-      const box = { x: node.drawingCoord.x, y: node.drawingCoord.y, width: node.drawing.width, height: node.drawing.height }, sides = drawnSides(node, graph)
       const openings: Array<{ x: number; y: number }> = []
       for (let x = box.x; x < box.x + box.width; x++) for (const [side, y] of [['t', box.y], ['b', box.y + box.height - 1]] as const) if (!sides.includes(side)) openings.push({ x, y })
       for (let y = box.y; y < box.y + box.height; y++) for (const [side, x] of [['l', box.x], ['r', box.x + box.width - 1]] as const) if (!sides.includes(side)) openings.push({ x, y })
@@ -2410,9 +2437,8 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
         if (bundle.type === 'fan-out' && edge.hasArrowEnd) add(3, drawBundledEdgeArrowhead(graph, edge), owner, 'arrow')
       } else {
         const [path, start, endHead, startHead, corners] = drawArrow(graph, edge, protectedCells)
-        add(0, path, owner, 'line'); add(1, corners, owner, 'corner')
-        add(3, endHead, owner, 'arrow'); add(4, start, owner, 'junction')
-        add(5, startHead, owner, 'arrow')
+        if (!edge.markersOnly) { add(0, path, owner, 'line'); add(1, corners, owner, 'corner'); add(4, start, owner, 'junction') }
+        add(3, endHead, owner, 'arrow'); add(5, startHead, owner, 'arrow')
       }
     }
   }
@@ -2422,8 +2448,8 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
     const members = trunks.get(edge.sharedTrunk) ?? []; members.push(edge); trunks.set(edge.sharedTrunk, members)
   }
   for (const junction of graph.trunkJunctions) {
-    // Members share one style; an invisible trunk has no junction to draw.
-    const members = (trunks.get(junction.trunk) ?? []).filter(edge => edge.style !== 'invisible')
+    // Members share one style; a trunk that draws no line has no junction.
+    const members = (trunks.get(junction.trunk) ?? []).filter(edge => edge.style !== 'invisible' && !edge.markersOnly)
     // The junction has an arm toward each neighbour its members' paths reach
     // it from or leave it for, and no other.
     const arms = members.reduce((mask, edge) => mask | junctionArms(edge.path, junction), 0)

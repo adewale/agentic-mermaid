@@ -56,3 +56,12 @@ test('every membrane proxy rejects writes and answers descriptor/prototype reads
     sdk: { ...writes, getOwnPropertyDescriptor: { value: 'configurable,enumerable,value,writable:function' }, getPrototypeOf: { value: 'null' } },
   })
 })
+
+test('falsy values cross the membrane as themselves, alone and in an array', async () => {
+  const result = await executeInSandbox(`
+    const parsed = mermaid.parseRegisteredMermaid('---\\nzero: 0\\nempty: ""\\noff: false\\nnone: null\\nlist: [0, "", false, null]\\n---\\nflowchart TD\\n  A --> B')
+    const { zero, empty, off, none, list } = parsed.value.meta.frontmatter
+    return { zero, empty, off, none, read: [list[0], list.at(1), list[2], list.at(3)], found: list.includes(0) && list.includes(null) }
+  `)
+  expect(result).toMatchObject({ ok: true, value: { zero: 0, empty: '', off: false, none: null, read: [0, '', false, null], found: true } })
+})

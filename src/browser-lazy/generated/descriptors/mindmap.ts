@@ -146,7 +146,6 @@ const descriptorData = Object.freeze({
   "example": "mindmap\n  root((Product))\n    Research\n      Interviews\n      Evidence\n    Delivery\n      Launch"
 } as const),
   detect: familyDetection.detectsMindmapFamily,
-  detectLoose: familyDetection.detectsMindmapFamilyLoose,
 })
 
 export default descriptorData

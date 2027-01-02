@@ -3,30 +3,29 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import type { ElkNode } from 'elkjs'
 import { parseMermaid } from '../parser.ts'
 import { renderMermaidSVG, renderMermaidASCII, parseSequenceDiagram as parseTypedSequenceDiagram } from '../index.ts'
-import { verifyMermaid } from '../agent/index.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import { layoutMermaidWithReceipt, verifyMermaid } from '../agent/index.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
 import * as elkAdapter from '../elk-instance.ts'
 import * as terminalGrid from '../ascii/grid.ts'
 import * as terminalConverter from '../ascii/converter.ts'
 import * as preparedText from '../shared/prepared-text.ts'
 import * as cellText from '../ascii/prepared-text.ts'
-import { assertLayoutGraphWork, assertMermaidGraphWork, DIAGRAM_WORK_LIMITS, DiagramWorkLimitError } from '../shared/diagram-limits.ts'
-import { parseClassDiagram } from '../class/parser.ts'
+import { assertMermaidGraphWork, DIAGRAM_WORK_LIMITS, DiagramWorkLimitError } from '../shared/diagram-limits.ts'
+import { assertLayoutGraphWork } from '../shared/family-work-limits.ts'
 import { parseErDiagram } from '../er/parser.ts'
-import { layoutClassDiagram } from '../class/layout.ts'
 import { ClassLayoutWorkLimitError } from '../class/errors.ts'
-import { layoutErDiagram } from '../er/layout.ts'
+import { layoutEr } from './helpers/er-layout.ts'
 import { parseArchitectureDiagram, architectureToMermaidGraph } from '../architecture/parser.ts'
-import { parseBlockDiagram } from '../block/parser.ts'
-import { layoutBlockDiagram } from '../block/layout.ts'
-import { parseRequirementDiagram } from '../requirement/parser.ts'
+import { parseBlockDiagram, readBlockDiagram } from '../block/parser.ts'
+import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
+import { readRequirementDiagram } from '../requirement/parser.ts'
 import { layoutRequirementDiagram } from '../requirement/layout.ts'
 import { parseTreemapDiagram } from '../treemap/parser.ts'
 import { layoutTreemapDiagram } from '../treemap/layout.ts'
 import { parseIshikawaDiagram } from '../ishikawa/parser.ts'
 import { layoutIshikawaDiagram } from '../ishikawa/layout.ts'
 import { withPerformanceObserver, type PerformanceWorkOwner } from '../performance-observations.ts'
+import { withRenderStageObserver } from '../render-stages.ts'
 
 function cartesian(sources: number, targets: number): string {
   const from = Array.from({ length: sources }, (_, i) => `a${i}`).join(' & ')
@@ -99,6 +98,15 @@ describe('graph work admission', () => {
     expect(() => renderMermaidSVG(configured)).toThrow(/, with its configuration, exceeds/)
   })
 
+  // Output options are the last field of the request receipt, so their
+  // containers share its node budget with the receipt's internal fields, and
+  // crossing it names the node limit, not the source.
+  test.each([99_925, 100_500])('layout output options of %i empty objects cross the receipt node limit', count => {
+    const regions = Array.from({ length: Math.ceil(count / 4000) }, (_, chunk) => Array.from({ length: Math.min(4000, count - chunk * 4000) }, () => ({})))
+    expect(() => layoutMermaidWithReceipt('flowchart TD\nA-->B', { regions } as never))
+      .toThrow(/JSON\/config admission: \$\.outputOptions\.regions\[24\]\[3924\] exceeds the aggregate 100000-node limit/)
+  })
+
   test('metadata YAML expansion shares the source budget and retains its resource error', () => {
     const alphabet = Array.from({ length: 0x1900 }, (_, index) => String.fromCharCode(0xe000 + index)).join('')
     const value = alphabet.repeat(20) + '#x;'.repeat(40_000)
@@ -112,16 +120,6 @@ describe('graph work admission', () => {
       expect(verified.checks?.renderability).toBe('failed')
       expect(verified.warnings).toContainEqual({ code: 'RENDER_FAILED', origin: 'source', reason: expect.stringContaining('DIAGRAM_WORK_LIMIT') })
     }
-  })
-
-  test('programmatic graphs are bounded before graph conversion', () => {
-    const graph = parseMermaid('flowchart TD\nA --> B')
-    graph.edges = Array.from({ length: 5001 }, () => ({ ...graph.edges[0]! }))
-    const elk = spyOn(elkAdapter, 'elkLayoutSync').mockImplementation(() => { throw new Error('ELK started before work admission') })
-    try {
-      expect(() => layoutGraphSync(graph)).toThrow(/DIAGRAM_WORK_LIMIT.*edges/)
-      expect(elk).not.toHaveBeenCalled()
-    } finally { elk.mockRestore() }
   })
 
   test('counts existing containers when later source statements add nodes', () => {
@@ -160,12 +158,9 @@ describe('graph work admission', () => {
       for (const source of cases) {
         for (const render of [renderMermaidSVG, renderMermaidASCII]) expect(() => render(source)).toThrow(/DIAGRAM_WORK_LIMIT/)
       }
-      const classes = parseClassDiagram(['classDiagram', 'class C'])
-      classes.classes = Array.from({ length: 5001 }, (_, i) => ({ ...classes.classes[0]!, id: `C${i}` }))
-      expect(() => layoutClassDiagram(classes)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
       const er = parseErDiagram(['erDiagram', 'A'])
       er.groups = Array.from({ length: 5000 }, (_, i) => ({ id: `G${i}`, label: `G${i}`, entityIds: [] }))
-      expect(() => layoutErDiagram(er)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
+      expect(() => layoutEr(er)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
       const architecture = parseArchitectureDiagram(['architecture-beta', 'service S[Service]'])
       architecture.services = Array.from({ length: 5001 }, (_, i) => ({ id: `S${i}`, label: 'Service' }))
       expect(() => architectureToMermaidGraph(architecture)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
@@ -181,16 +176,24 @@ describe('graph work admission', () => {
       [header, ...Array.from({ length: sources }, (_, a) => Array.from({ length: targets }, (_, b) => `  A${a} --> B${b}`)).flat()].join('\n')
     const complete = (size: number): string =>
       ['classDiagram', ...Array.from({ length: size }, (_, i) => Array.from({ length: size - 1 - i }, (_, k) => `  K${i} <|-- K${i + k + 1}`)).flat()].join('\n')
-    const elk = spyOn(elkAdapter, 'elkLayoutSync').mockImplementation(() => { throw new Error('ELK started') })
-    try {
-      for (const [source, options] of [[table(30, 30), {}], [table(40, 40, 'classDiagram\ndirection LR'), {}], [complete(40), {}],
-        [table(30, 30), { graphLayout: {} }]] as const) expect(() => renderMermaidSVG(source, options)).toThrow(ClassLayoutWorkLimitError)
-      expect(elk).not.toHaveBeenCalled()
-      // Rounded routes skip that admission; 19 x 19 (145 bent pairs) renders.
-      for (const [source, options] of [[table(30, 30), { style: { roles: { edge: { bendRadius: 6 } } } }], [table(19, 19), {}]] as const) {
-        expect(() => renderMermaidSVG(source, options)).toThrow('ELK started')
-      }
-    } finally { elk.mockRestore() }
+    // Whether ELK placed the cards, observed at the public 'elk' render stage.
+    const elkStages = (run: () => unknown): { stages: number; error?: unknown } => {
+      let stages = 0
+      try { withRenderStageObserver(sample => { if (sample.stage === 'elk') stages++ }, run) } catch (error) { return { stages, error } }
+      return { stages }
+    }
+    for (const [source, options] of [[table(30, 30), {}], [table(40, 40, 'classDiagram\ndirection LR'), {}], [complete(40), {}],
+      [table(30, 30), { graphLayout: {} }]] as const) {
+      const run = elkStages(() => renderMermaidSVG(source, options))
+      expect(run.error).toBeInstanceOf(ClassLayoutWorkLimitError)
+      expect(run.stages).toBe(0)
+    }
+    // Rounded routes skip that admission; 19 x 19 (145 bent pairs) passes it.
+    for (const [source, options] of [[table(30, 30), { style: { roles: { edge: { bendRadius: 6 } } } }], [table(19, 19), {}]] as const) {
+      const run = elkStages(() => renderMermaidSVG(source, options))
+      expect(run.error).not.toBeInstanceOf(ClassLayoutWorkLimitError)
+      expect(run.stages).toBeGreaterThan(0)
+    }
   })
 
   test('graph and ELK admission count exactly 64 containers without counting the leaf as nesting', () => {
@@ -243,16 +246,52 @@ describe('graph work admission', () => {
     } finally { measurement.mockRestore(); terminalMeasurement.mockRestore() }
   })
 
+  // A work limit is the host's refusal whichever call reaches it: the layout
+  // call reports it as the SVG call does, never inside the family hook's
+  // wrapper (review R82-2).
+  const nested = (depth: number, open: (i: number) => string, leaf: string, close: string) => `${Array.from({ length: depth }, (_, i) => open(i)).join('\n')}\n${leaf}\n${`${close}\n`.repeat(depth)}`
+  const indented = (depth: number, line: (i: number) => string) => Array.from({ length: depth }, (_, i) => `${' '.repeat(i)}${line(i)}`).join('\n')
+  test.each([
+    ['Flowchart nodes', `flowchart TD\n${Array.from({ length: 5001 }, (_, i) => `n${i}`).join('\n')}`],
+    ['Flowchart nesting', `flowchart TD\n${nested(65, i => `subgraph g${i}`, 'A', 'end')}`],
+    ['State edges', `stateDiagram-v2\n${'A --> B\n'.repeat(5001)}`],
+    ['Kanban nodes', `kanban\n  todo[Todo]\n${Array.from({ length: 5000 }, (_, i) => `    t${i}[Task]`).join('\n')}`],
+    ['Class nesting', `classDiagram\n${nested(65, i => `namespace N${i} {`, 'class C', '}')}`],
+    ['ER nesting', `erDiagram\n${nested(65, i => `subgraph G${i}`, 'A', 'end')}`],
+    ['Block nesting', `block\n${nested(65, () => 'block', 'A', 'end')}`],
+    ['Requirement relations', `requirementDiagram\nrequirement A {\n}\n${'A - traces -> A\n'.repeat(5001)}`],
+    ['Architecture nodes', `architecture-beta\n${Array.from({ length: 5001 }, (_, i) => `service S${i}[Service]`).join('\n')}`],
+    ['Treemap nesting', `treemap\n${indented(65, () => '"Group"')}`],
+    ['Treeview nesting', `treeView-beta\n${indented(65, i => `n${i}`)}`],
+    ['Packet nodes', `packet\n${'+1: "x"\n'.repeat(5001)}`],
+    ['Ishikawa nesting', `ishikawa\nEffect\n${indented(65, () => 'Cause')}`],
+  ])('the layout call reports a %s limit as the SVG call does', (_name, source) => {
+    const failure = (run: () => unknown) => { try { run() } catch (error) { return { name: (error as Error).name, message: (error as Error).message } } return 'drawn' }
+    const svg = failure(() => renderMermaidSVG(source))
+    expect(svg).toMatchObject({ name: 'DiagramWorkLimitError', message: expect.stringMatching(/^DIAGRAM_WORK_LIMIT: /) })
+    expect(failure(() => layoutMermaidWithReceipt(source))).toEqual(svg)
+  })
+
+  // Verify reports the work limit with the SVG call's message, not as a
+  // fault of the family's layout hook (review R84-3).
+  test('verify reports an ER work limit with the SVG call\'s message', () => {
+    const source = `erDiagram\n${nested(65, i => `subgraph G${i}`, 'A', 'end')}`
+    let message = ''
+    try { renderMermaidSVG(source) } catch (error) { message = (error as Error).message }
+    expect(message).toStartWith('DIAGRAM_WORK_LIMIT: ')
+    expect(verifyMermaid(source).warnings).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source', reason: message }))
+  })
+
   test('built-in programmatic bodies are admitted before preparing text and count container depth without the leaf', () => {
-    const block = parseBlockDiagram('block\nA'), requirement = parseRequirementDiagram('requirementDiagram\nrequirement A {\n}'),
+    const block = readBlockDiagram('block\nA'), requirement = readRequirementDiagram('requirementDiagram\nrequirement A {\n}'),
       treemap = parseTreemapDiagram('treemap\n"A": 1'), ishikawa = parseIshikawaDiagram('ishikawa\nEffect')
-    block.root.children = Array.from({ length: 5001 }, (_, i) => ({ id: `b${i}`, type: 'square' }))
-    requirement.relations = Array.from({ length: 5001 }, (_, i) => ({ id: `r${i}`, src: 'A', dst: 'A', type: 'traces' }))
+    block.body.root.children = Array.from({ length: 5001 }, (_, i) => ({ id: `b${i}`, type: 'square' }))
+    requirement.body.relations = Array.from({ length: 5001 }, (_, i) => ({ id: `r${i}`, src: 'A', dst: 'A', type: 'traces' }))
     treemap.nodes = Array.from({ length: 5001 }, (_, i) => ({ id: `t${i}`, label: 'Leaf', value: 1 }))
     ishikawa.nodes = Array.from({ length: 5001 }, (_, i) => ({ id: `i${i}`, label: 'Cause' }))
     const measurement = spyOn(preparedText, 'preparePixelText').mockImplementation(() => { throw new Error('measurement before admission') })
     try {
-      for (const layout of [() => layoutBlockDiagram(block), () => layoutRequirementDiagram(requirement), () => layoutTreemapDiagram(treemap), () => layoutIshikawaDiagram(ishikawa)]) expect(layout).toThrow(/DIAGRAM_WORK_LIMIT/)
+      for (const layout of [() => layoutBlockOnBasalt(block), () => layoutRequirementDiagram(requirement), () => layoutTreemapDiagram(treemap), () => layoutIshikawaDiagram(ishikawa)]) expect(layout).toThrow(/DIAGRAM_WORK_LIMIT/)
       expect(measurement).not.toHaveBeenCalled()
     } finally { measurement.mockRestore() }
     const nested = `block\n${'block\n'.repeat(64)}A\n${'end\n'.repeat(64)}`

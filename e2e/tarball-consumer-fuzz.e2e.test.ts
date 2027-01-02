@@ -29,7 +29,6 @@ import '../src/__tests__/fc-seed.preload.ts'
 import { verifyMermaid, renderMermaidSVG, renderMermaidASCII, renderMermaidPNG, BUILTIN_FAMILY_METADATA } from '../src/agent/index.ts'
 import { runGettingStartedCommands } from './helpers/getting-started.ts'
 import { FAMILY_CONFORMANCE_PROFILES } from '../src/__tests__/helpers/family-conformance-profiles.ts'
-import { maintainedMarkdownFiles } from '../scripts/docs/maintained-docs.ts'
 
 const REPO = join(import.meta.dir, '..')
 const BUILD_TIMEOUT_MS = 180_000
@@ -317,11 +316,22 @@ import { TUFTE_STYLE_ALIAS as coreAlias } from 'agentic-mermaid/agent/core';
     }
   })
 
-  test('all maintained documentation shipped in the package resolves local link and image resources', async () => {
+  // The upstream ZenUML renderer needs a URL for the frame script the package
+  // ships; a consumer can only serve it if the exports map reaches it.
+  test('the installed package resolves the shipped ZenUML frame script', () => {
     expect(haveConsumer).toBe(true)
-    const maintained = new Set(maintainedMarkdownFiles(REPO))
+    const resolved = spawnSync(NODE!, ['--input-type=module', '-e', `import { fileURLToPath } from 'node:url'; console.log(fileURLToPath(import.meta.resolve('agentic-mermaid/zenuml/frame')))`], { cwd: work, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+    expect({ status: resolved.status, stderr: resolved.stderr }).toEqual({ status: 0, stderr: '' })
+    expect(sha(readFileSync(resolved.stdout.trim()))).toBe(sha(readFileSync(join(REPO, 'dist/zenuml-frame.global.js'))))
+  })
+
+  // Every Markdown file the package ships is read by someone (the skill bundle
+  // installs its references; CHANGELOG ships for upgraders), so each must
+  // resolve its local links, not only the maintained guides.
+  test('all documentation shipped in the package resolves local link and image resources', async () => {
+    expect(haveConsumer).toBe(true)
     const documents = [...new Bun.Glob('**/*.md').scanSync({ cwd: packageDir, onlyFiles: true })]
-      .filter(file => maintained.has(file)).sort()
+      .filter(file => !file.startsWith('node_modules/')).sort()
     expect(documents.length).toBeGreaterThan(0)
     const missing: Array<{ document: string; href: string }> = []
     await Promise.all(documents.map(async document => {

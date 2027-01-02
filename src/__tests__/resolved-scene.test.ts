@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs'
 import raynerTitles from './testdata/rayner-528/xy-axis-titles.json'
 import raynerGroups from './testdata/rayner-528/architecture-groups.json'
 import { createScenePartCapture } from '../scene/part-capture.ts'
+import { withoutCertificationOperations } from './helpers/certification-operations.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 describe('renderResolvedScene', () => {
   test('host-bound scenes use the snapshotted font metrics for source and parsed inputs', () => {
@@ -21,10 +23,12 @@ describe('renderResolvedScene', () => {
     for (const style of [undefined, 'hand-drawn']) {
       const options = { ...(style ? { style } : {}), font: 'Outline Font', seed: 7, compact: true, idPrefix: 'host-', security: 'strict' as const }
       for (const input of [source, parsed.value]) {
-        const { scene, receipt } = renderer.renderResolvedSceneWithReceipt(input, options)
-        const svg = renderer.renderMermaidSVGWithReceipt(input, options)
+        // The certificates are read, so the renders ask for them (plan decision 45).
+        const { scene, receipt } = withCertificationAsked('report', () => renderer.renderResolvedSceneWithReceipt(input, options))
+        const svg = withCertificationAsked('report', () => renderer.renderMermaidSVGWithReceipt(input, options))
         expect(scene.svg).toBe(svg.svg)
-        expect(receipt).toEqual(svg.receipt)
+        // Each surface counts its own certification work (plan decision 28).
+        expect(withoutCertificationOperations(receipt)).toEqual(withoutCertificationOperations(svg.receipt))
         expect(renderer.renderResolvedScene(input, options)).toEqual(scene)
         expect(scene.parts.flatMap(part => part.primitives)).toContainEqual(expect.objectContaining({ kind: 'text', text: 'Hello world', textLength: 110 }))
         expect(receipt.textMeasurement).toEqual({ id: 'test:resolved-font', version: '1.0.0' })
@@ -86,11 +90,13 @@ describe('renderResolvedScene', () => {
     const source = 'flowchart LR\nA[Hello world] --> B[Ready]'
     for (const style of [undefined, 'hand-drawn']) {
       const options = { ...(style ? { style } : {}), seed: 7, idPrefix: 'receipt-', security: 'strict' as const }
-      const result = renderResolvedSceneWithReceipt(source, options)
-      const svg = renderMermaidSVGWithReceipt(source, options)
+      const result = withCertificationAsked('report', () => renderResolvedSceneWithReceipt(source, options))
+      const svg = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
       expect(result.scene).toEqual(renderResolvedScene(source, options))
       expect(result.scene.svg).toBe(svg.svg)
-      expect(result.receipt).toEqual(svg.receipt)
+      // The two surfaces certify different drawings, so only their work counts
+      // may differ (decision 28); everything else in the receipt is shared.
+      expect(withoutCertificationOperations(result.receipt)).toEqual(withoutCertificationOperations(svg.receipt))
       expect(result.receipt).toBe(result.receipt)
       expect(result.receipt.textMeasurement).toBeUndefined()
     }

@@ -1,4 +1,5 @@
-import { assertArchitectureDiagramWork, assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
+import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
+import { assertArchitectureDiagramWork } from '../shared/family-work-limits.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 import type { MermaidGraph, MermaidSubgraph, Direction } from '../types.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'

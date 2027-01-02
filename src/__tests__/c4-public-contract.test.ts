@@ -160,7 +160,7 @@ BiRel(client,store,"Synchronizes")`)
     expect(asC4(reloaded.value)!.body.relationships[0]!.label).toBe(expected)
     expect(describeMermaidFacts(reloaded.value)).toEqual(describeMermaidFacts(result.value))
     // Exercise the typed body as well as source dispatch. Pixel casing must
-    // never replace the untransformed text claimed by terminal receipts.
+    // never replace the untransformed text drawn in terminal cells.
     for (const input of [result.value, reloaded.value, edit ? exported : source]) {
       for (const style of [undefined, { roles: { edge: { textTransform: 'uppercase' as const, letterSpacing: 2 } } }]) {
         const svg = renderMermaidSVG(input, { style })
@@ -169,7 +169,6 @@ BiRel(client,store,"Synchronizes")`)
         for (const useAscii of [false, true]) {
           const terminal = renderMermaidASCIIWithReceipt(input, { colorMode: 'none', useAscii, style })
           expect(terminal.text).toContain(expected)
-          expect(terminal.terminalStyle.connectorProjection.connectors.flatMap(connector => connector.labels.map(label => label.text))).toEqual([expected])
         }
       }
     }

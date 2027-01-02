@@ -29,7 +29,7 @@ const protocol = {
   warm: 'three warmups, nine measured fully consumed SVG+receipt calls per child',
   memory: 'separate fresh children; process lifetime RSS high-water mark (platform units), JS heap/RSS phase snapshots; GC requested',
   resourceLimits: '60-second timeout per child; failures retained',
-  recomputation: 'AGENTIC_MERMAID_ELK_CACHE=0 and position-cache experiment disabled; text preparation optimization retained',
+  recomputation: 'AGENTIC_MERMAID_ELK_CACHE=0 and output-cache experiment disabled; text preparation optimization retained',
   viewport: { width: 800, height: 600 },
   rawResults: 'append-only JSONL per independent round; no overwritten prior attempts',
 }

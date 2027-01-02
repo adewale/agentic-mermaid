@@ -37,7 +37,7 @@ const invoke = (root: string, variant: { id: string; features: string[] }, item:
   const result = spawnSync(process.execPath, [join(import.meta.dir, mode.startsWith('png') ? 'png-worker.ts' : 'worker.ts')], {
     cwd: root, encoding: 'utf8', timeout: 60_000, maxBuffer: 8 * 1024 * 1024,
     input: JSON.stringify({ root, mode: mode === 'recompute' || mode === 'cached' ? 'latency' : mode, out, features: variant.features, backend, repetitions: 9, item }),
-    env: { ...process.env, AGENTIC_MERMAID_ELK_CACHE: cached ? '1' : '0', AGENTIC_MERMAID_EXPERIMENTS: cached ? 'text-spans,position-cache' : 'text-spans', AGENTIC_MERMAID_LAYOUT_FEATURES: variant.features.filter(name => name !== 'fonts').join(',') },
+    env: { ...process.env, AGENTIC_MERMAID_ELK_CACHE: cached ? '1' : '0', AGENTIC_MERMAID_EXPERIMENTS: cached ? 'text-spans,output-cache' : 'text-spans', AGENTIC_MERMAID_LAYOUT_FEATURES: variant.features.filter(name => name !== 'fonts').join(',') },
   })
   let observation: unknown
   try { observation = JSON.parse(result.stdout.trim().split('\n').at(-1)!) } catch { observation = { failure: result.error ? String(result.error) : result.stderr || result.stdout } }

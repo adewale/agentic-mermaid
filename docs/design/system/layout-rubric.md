@@ -69,7 +69,7 @@ fixture battery and over randomized diagrams (property tests):
 | `hitches` | edge bends while a clear direct lane exists (re-proved on final geometry) | Ware continuity; issue #25 |
 | `nodeOverlaps` | node bbox interiors intersect | hygiene |
 | `labelOffRoute` | label pill farther from its own route than pill-height/2 + 4px, unless it sits beside the route with its halo reaching the line's stroke (`captionBesideOffset`) | Kakoulis–Tollis unambiguity |
-| `edgeThroughNode` | edge segment through a non-incident node interior | gdMetriX closest-element; hygiene |
+| `edgeThroughNode` | edge segment through a node interior: any node but its own two, and its own end node except for the segment meeting that node at its port | gdMetriX closest-element; hygiene |
 
 SOFT metrics — reported per diagram and gated per fixture class
 (`eval/visual-rubric/fixtures.ts` carries the thresholds; e.g. crossings = 0

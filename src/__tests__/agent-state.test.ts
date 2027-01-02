@@ -16,6 +16,7 @@ import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
 import { synthesizeFromGraph, renderMermaidASCII, layoutMermaidWithReceipt } from '../agent/core.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { mutate } from '../agent/mutate.ts'
 import { graphGeometryWarnings, verifyMermaid } from '../agent/verify.ts'
 import { positionFamilyArtifact } from '../agent/family-layouts.ts'
@@ -257,8 +258,9 @@ describe('state round-trip identity', () => {
     expect(geometry(parsed)).toEqual(drawn)
     expect(geometry(serializeMermaid(parsed))).toEqual(drawn)
     const options = { graphLayout: {} }
-    const original = renderMermaidSVGWithReceipt(source, options)
-    const roundtrip = renderMermaidSVGWithReceipt(parsed, options)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const original = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
+    const roundtrip = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(parsed, options))
     expect(roundtrip.svg).toBe(original.svg)
     expect(roundtrip.receipt.layoutCertification).toEqual(original.receipt.layoutCertification)
   })
@@ -551,7 +553,7 @@ describe('state verify — geometric Tier 2 projection (parity with flowchart)',
     // themselves are proven on a doctored state layout below.
     const body = '  [*] --> A\n  A --> B\n  A --> B\n  C --> D\n  D --> C\n  D --> B'
     const expected: LayoutWarning[] = [
-      { code: 'DUPLICATE_EDGE', edge: 'A->B#1', duplicateOf: 'A->B#0', from: 'A', to: 'B' },
+      { code: 'DUPLICATE_EDGE', edge: 'A->B#1', duplicateOf: 'A->B', from: 'A', to: 'B' },
       { code: 'UNREACHABLE_NODE', node: 'C' },
       { code: 'UNREACHABLE_NODE', node: 'D' },
     ]

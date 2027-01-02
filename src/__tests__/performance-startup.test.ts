@@ -4,16 +4,15 @@ import { useTestChildren } from './helpers/test-child.ts'
 
 const runChild = useTestChildren(20_000)
 
-// Observing zero ELK calls on the repeat proves positioned reuse after the
-// lower-level ELK result cache has been cleared.
+// Observing zero ELK calls on the repeat proves the output cache served it.
 test.each([
-  { id: 'default', setting: undefined, browser: false, flags: ['text-spans', 'position-cache'], cached: true },
+  { id: 'default', setting: undefined, browser: false, flags: ['text-spans', 'output-cache'], cached: true },
   { id: 'disabled', setting: '', browser: false, flags: [], cached: false },
   { id: 'explicit subset', setting: 'text-spans', browser: false, flags: ['text-spans'], cached: false },
   { id: 'browser disabled', setting: '', browser: true, flags: [], cached: false },
-  { id: 'browser selected', setting: 'text-spans,position-cache', browser: true, flags: ['text-spans', 'position-cache'], cached: true },
+  { id: 'browser selected', setting: 'text-spans,output-cache', browser: true, flags: ['text-spans', 'output-cache'], cached: true },
 ])('startup $id preserves complete SVG and selects the requested layout paths', async ({ setting, browser, flags, cached }) => {
-  const env: Record<string, string | undefined> = { ...process.env, AGENTIC_MERMAID_ELK_CACHE: '1' }
+  const env: Record<string, string | undefined> = { ...process.env }
   delete env.AGENTIC_MERMAID_EXPERIMENTS
   if (!browser && setting !== undefined) env.AGENTIC_MERMAID_EXPERIMENTS = setting
   // Keep the worker event loop free; the helper owns SIGKILL cleanup and

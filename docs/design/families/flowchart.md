@@ -8,7 +8,11 @@ output uses the existing circular corner markers and preserves the node's
 ellipse identity and complete label.
 
 Flowchart `classDef` declarations apply through explicit `class` assignments.
-A `style` directive overrides the assigned classes property by property.
+`classDef default` styles every node, wherever the line stands: a node's own
+classes override it, and a `style` directive overrides both, property by
+property. A subgraph takes it only when it is given the class `default`.
+Swimlane, Agentflow and State read it the same way, except that a collapsed
+Agentflow flow and a State note do not take it.
 Subgraphs paint their own body and header with `fill`, `stroke`, `stroke-width`
 and `stroke-dasharray`. A translucent fill covers the header and body once.
 Header ink uses the composed surface where the backdrop is known, and an
@@ -33,8 +37,8 @@ Status: living contract for the flowchart-family elevation
 Last updated: 2026-09-28.
 
 Flowchart is the flagship family: the legacy `src/parser.ts` grammar feeds the
-ELK layout engine (`src/layout-engine.ts`), the SceneGraph SVG renderer
-(`src/renderer.ts`), the ASCII grid, and the structured agent body
+Basalt layout (`src/basalt/graph/`), which Basalt's Scene paint draws, the
+ASCII grid, and the structured agent body
 (`src/agent/flowchart-body.ts`). This document records the contracts added by
 the elevation; the parser conformance floor lives in
 [flowchart-parser-conformance.md](./flowchart-parser-conformance.md).

@@ -108,73 +108,12 @@ describe('forward-compatible unregistered family envelopes', () => {
     expect(rasterized).toBe(false)
   })
 
-  test('entity-decoded family detection retains exact authored preservation spans on every adapter', async () => {
-    const fixtures = [
-      {
-        source: 'futureDiagram&#45;v99\n  payload\n',
-        authoredHeader: 'futureDiagram&#45;v99',
-        semanticHeader: 'futureDiagram-v99',
-        code: 'UNKNOWN_HEADER',
-      },
-      {
-        source: 'flowchart&#45;elk\n  A --> B\n',
-        authoredHeader: 'flowchart&#45;elk',
-        semanticHeader: 'flowchart-elk',
-        code: 'UNSUPPORTED_FAMILY',
-      },
-    ] as const
-
-    for (const fixture of fixtures) {
-      const parsed = parseRegisteredMermaid(fixture.source)
-      expect(parsed.ok).toBe(true)
-      if (!parsed.ok) continue
-      expect(parsed.value.body.kind).toBe('preserved')
-      if (parsed.value.body.kind !== 'preserved') continue
-      expect(parsed.value.body.preservation.header).toBe(fixture.semanticHeader)
-      const span = parsed.value.body.spans.header
-      expect(fixture.source.slice(span.start.offset, span.end.offset)).toBe(fixture.authoredHeader)
-
-      const assertDiagnostic = (error: unknown): void => {
-        expect(error).toBeInstanceOf(MermaidFamilyDetectionError)
-        const diagnostic = error as MermaidFamilyDetectionError
-        expect(diagnostic.code).toBe(fixture.code)
-        expect(diagnostic.preservation.header).toBe(fixture.semanticHeader)
-        const authored = diagnostic.preservation.spans!.header
-        expect(fixture.source.slice(authored.start.offset, authored.end.offset)).toBe(fixture.authoredHeader)
-      }
-      for (const render of [() => renderMermaidSVG(fixture.source), () => renderMermaidASCII(fixture.source, { colorMode: 'none' }), () => layoutMermaidWithReceipt(fixture.source), () => renderMermaidPNG(fixture.source)]) {
-        try {
-          render()
-          throw new Error('entity-encoded unregistered family unexpectedly rendered')
-        } catch (error) {
-          assertDiagnostic(error)
-        }
-      }
-      try {
-        await renderMermaidPNGInBrowserWithReceipt(fixture.source, {}, 1, async () => ({ png: new Uint8Array() }))
-        throw new Error('entity-encoded unregistered family unexpectedly rasterized')
-      } catch (error) {
-        assertDiagnostic(error)
-      }
-    }
-  })
-
   test('documented Event Modeling has typed identities and public output support', () => {
     const source = 'eventmodeling\ntf 01 ui CartUI\ntf 02 cmd AddItem\ntf 03 evt ItemAdded'
     const parsed = parseRegisteredMermaid(source)
     expect(parsed).toMatchObject({ ok: true, value: { kind: 'eventmodeling', body: { kind: 'eventmodeling', frames: [{ id: '01', entity: 'CartUI' }, { id: '02', entity: 'AddItem' }, { id: '03', entity: 'ItemAdded' }] } } })
     expect(renderMermaidSVG(source)).toContain('ItemAdded')
     expect(renderMermaidASCII(source)).toContain('AddItem')
-  })
-
-  test('entity-encoded registered headers have parse, render, terminal, and layout parity', () => {
-    const encoded = 'flowchart&#32;LR\n  A[Alpha] --> B[Beta]'
-    const decoded = 'flowchart LR\n  A[Alpha] --> B[Beta]'
-    const parsed = parseRegisteredMermaid(encoded)
-    expect(parsed).toMatchObject({ ok: true, value: { kind: 'flowchart' } })
-    expect(renderMermaidSVG(encoded)).toBe(renderMermaidSVG(decoded))
-    expect(renderMermaidASCII(encoded, { colorMode: 'none' })).toBe(renderMermaidASCII(decoded, { colorMode: 'none' }))
-    expect(layoutMermaidWithReceipt(encoded).layout).toEqual(layoutMermaidWithReceipt(decoded).layout)
   })
 
   test('runtime preservation and diagnostics match the unregistered capability states', () => {

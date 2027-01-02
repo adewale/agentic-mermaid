@@ -26,27 +26,28 @@ import type { RailroadNode, RailroadRule } from './types.ts';
 
 // `railroad-beta`: Mermaid's own notation, one constructor call per node.
 
-const enum T {
-  keyword,
-  nonterminal,
-  zeroOrMore,
-  oneOrMore,
-  sequence,
-  optional,
-  terminal,
-  special,
-  choice,
-  equals,
-  semicolon,
-  open,
-  comma,
-  close,
-  title,
-  accTitle,
-  accDescr,
-  id,
-  string,
-}
+const T = {
+  keyword: 0,
+  nonterminal: 1,
+  zeroOrMore: 2,
+  oneOrMore: 3,
+  sequence: 4,
+  optional: 5,
+  terminal: 6,
+  special: 7,
+  choice: 8,
+  equals: 9,
+  semicolon: 10,
+  open: 11,
+  comma: 12,
+  close: 13,
+  title: 14,
+  accTitle: 15,
+  accDescr: 16,
+  id: 17,
+  string: 18,
+} as const
+type T = (typeof T)[Exclude<keyof typeof T, number>]
 
 const ID = identifier('RR_ID');
 const word = (name: string): TokenType => literal(name, [ID]);

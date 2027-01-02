@@ -65,13 +65,3 @@ export function compactBrowserModulesPlugin(): Plugin {
     },
   }
 }
-
-/** Bun has already written these file-backed artifacts. Read each complete
- * module before replacing its file; rewriting an artifact onto itself truncates
- * it. Callers bind browserOptimizerRecipe into Bun's banner before name hashing. */
-export async function compactBunBrowserModules(outputs: readonly { path: string; text(): Promise<string> }[]): Promise<void> {
-  const modules = await Promise.all(outputs.filter(output => /\.m?js$/.test(output.path)).map(async output => ({
-    path: output.path, code: await minifyBrowserRuntime(await output.text()),
-  })))
-  await Promise.all(modules.map(module => Bun.write(module.path, module.code)))
-}

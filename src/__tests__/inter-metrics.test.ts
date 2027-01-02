@@ -58,7 +58,7 @@ test('immutable bundled geometry reuses its own cache without trusting a host id
     expect(first).toBe(second)
     expect(first).not.toBe(estimated)
     expect(renderMermaidSVG(source)).toBe(estimated)
-    expect(events).toContainEqual({ version: 1, kind: 'cache', owner: 'positioned-layout', outcome: 'hit' })
+    expect(events).toContainEqual({ version: 1, kind: 'cache', owner: 'graphical-output', outcome: 'hit' })
     let width = 80
     const host = createMermaidRenderer({ textMeasurement: {
       id: BUNDLED_INTER_TEXT_MEASUREMENT.id, version: BUNDLED_INTER_TEXT_MEASUREMENT.version,
@@ -69,7 +69,7 @@ test('immutable bundled geometry reuses its own cache without trusting a host id
     width = 160
     const after = withPerformanceObserver(event => hostEvents.push(event), () => host.renderMermaidSVG(source))
     expect(after).not.toBe(before)
-    expect(hostEvents).toContainEqual({ version: 1, kind: 'cache', owner: 'positioned-layout', outcome: 'bypass', reason: 'custom-text-measurement' })
-    expect(hostEvents.some(event => event.kind === 'cache' && event.owner === 'positioned-layout' && event.outcome === 'hit')).toBe(false)
+    expect(hostEvents).toContainEqual({ version: 1, kind: 'cache', owner: 'graphical-output', outcome: 'bypass', reason: 'custom-text-measurement' })
+    expect(hostEvents.some(event => event.kind === 'cache' && event.owner === 'graphical-output' && event.outcome === 'hit')).toBe(false)
   })
 })

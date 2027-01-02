@@ -2,6 +2,7 @@
  * Integration tests for ER diagrams — end-to-end parse → layout → render.
  */
 import { describe, it, expect } from 'bun:test'
+import { verifyMermaid } from '../agent/index.ts'
 import { renderMermaidSVG } from '../index.ts'
 
 describe('renderMermaidSVG – ER diagrams', () => {
@@ -382,6 +383,73 @@ describe('renderMermaidSVG – ER label positioning (multi-segment paths)', () =
         expect(dist).toBeGreaterThan(10) // at least 10px apart
       }
     }
+  })
+
+  // Every ER text draws a control character by one rule, and verify agrees.
+  it.each([
+    ['type', 'A {\n  c&#1;d n\n}'],
+    ['name', 'A {\n  int c&#127;d\n}'],
+    ['comment', 'A {\n  int n "c&#1;d"\n}'],
+    ['relationship label', 'A ||--|| B : "c&#1;d"'],
+    ['entity name', '"c&#1;d" ||--|| B : x'],
+    ['entity alias', 'A["c&#1;d"] {\n  int n\n}'],
+  ])('draws a control character in an ER %s as `?`', (_, body) => {
+    expect(renderMermaidSVG(`erDiagram\n${body}`)).toContain('>c?d<')
+    expect(verifyMermaid(`erDiagram\n${body}`).ok).toBe(true)
+  })
+
+  // A reference in an attribute is content the writer keeps as written; a
+  // bare name holds only references the one reader reads (`&foo;` is none).
+  it.each([
+    ['A {\n  varchar&#40;10&#41; code\n}', 'er_attribute_form', true],
+    ['A&amp;B ||--o{ C : r', 'er_name_reference', true],
+    ['A&foo;B ||--o{ C : r', 'er_statement', false],
+  ] as const)('verify reads %j without dropping content, reporting %s', (body, syntax, ok) => {
+    const warnings = verifyMermaid(`erDiagram\n${body}`).warnings
+    expect(warnings.filter(warning => warning.code === 'CONTENT_DROPPED_ON_ROUNDTRIP')).toEqual([])
+    expect(warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [warning.syntax] : [])).toEqual([syntax])
+    expect(warnings.some(warning => warning.code === 'RENDER_FAILED')).toBe(!ok)
+  })
+
+  // Captions of lines that run side by side each need room on their own line.
+  it.each<string[]>([
+    ['PERSON ||--|| CAR : "is"', 'CAR }o--|| PERSON : "of"', 'DRIVER |o--o| PERSON : "to"'],
+    ['CAR }|--o{ PERSON : "is"', 'CAR }|--o| PERSON : "of"', 'CAR }o--|| PERSON : ""'],
+    ['CAR }|--o| PERSON : "has many"', 'CAR |o--|| PERSON : "places an order for"', 'PERSON }o--o{ CAR : ""'],
+  ])('draws neighbouring relationships %j, %j, %j', (...relationships) => {
+    const svg = renderMermaidSVG(`erDiagram\n${relationships.join('\n')}`)
+    const labels = relationships.map(line => /"(.*)"/.exec(line)![1]!).filter(Boolean)
+    const seats = labelsOnOwnPolyline(svg, new Map(labels.map(label => [label, labelPill(svg, label)])))
+    expect(seats).toEqual(Object.fromEntries(labels.map(label => [label, true])))
+  })
+
+  // One line runs past card D's whole face. Square lines leave it no room
+  // beside D's circles, and touching one would read as joined; a rounded
+  // line's wider lane does.
+  it('never draws a line against another relationship\'s cardinality', () => {
+    const source = `erDiagram
+      direction BT
+      D }o--o{ E : "of"
+      F }o--o| E : "has many"
+      E |o--|| F : "is"
+      E ||--o| C : ""
+      H |o--o| F : "x"
+      F }|--|| G : "to"
+      D ||--o{ E : "has many"`
+    expect(() => renderMermaidSVG(source)).toThrow('no clear frame corridor')
+    const rounded = renderMermaidSVG(source, { style: { roles: { edge: { bendRadius: 8 } } } })
+    expect(rounded.match(/class="er-relationship"/g)).toHaveLength(7)
+    // A line turning beside a cardinality is as near as its curve, not as the
+    // empty corner of the curve's box.
+    expect(renderMermaidSVG(`erDiagram
+      direction RL
+      D }|--o{ C : ""
+      E }o..|{ B : "of"
+      A ||..|{ C : ""
+      E |o--o| C : "is"
+      E ||--|| C : "has many"
+      B }o--|| B : ""
+      B }o--|{ C : x`, { style: { roles: { edge: { bendRadius: 8 } } } }).match(/class="er-relationship"/g)).toHaveLength(7)
   })
 
   it('label background pill also sits on the polyline', () => {

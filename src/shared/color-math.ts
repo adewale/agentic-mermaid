@@ -8,6 +8,7 @@
 // ASCII, and chart color paths.
 // ============================================================================
 
+import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { CSS_NAMED_COLORS } from './css-named-colors.ts'
 
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
@@ -99,6 +100,26 @@ export function ensureContrast(
   minimum: number,
   preferredFallback?: string,
 ): string {
+  // A pure function of its four arguments. It is rarely asked twice within
+  // one drawing; the repeats are across drawings in one theme, so the cache
+  // lives across renders (plan decision 100). Its keys are caller-controlled
+  // colour spellings, so the cache is bounded in entries and key length.
+  const cacheable = typeof candidate === 'string' && typeof background === 'string' && typeof minimum === 'number'
+    && (preferredFallback === undefined || typeof preferredFallback === 'string')
+    && candidate.length + background.length + (preferredFallback?.length ?? 0) <= CONTRAST_KEY_UNITS
+  // JSON keeps each spelling whole: no two argument lists share a key.
+  const key = cacheable ? JSON.stringify([candidate, background, String(minimum), preferredFallback ?? null]) : undefined
+  const known = key === undefined ? undefined : contrastCache.get(key)
+  if (known !== undefined) return known
+  const result = mixedForContrast(candidate, background, minimum, preferredFallback)
+  if (key !== undefined) contrastCache.set(key, result, key.length + result.length)
+  return result
+}
+
+const CONTRAST_KEY_UNITS = 192
+const contrastCache = new WeightedLru<string, string>(512, 512 * 2 * (CONTRAST_KEY_UNITS + 32))
+
+function mixedForContrast(candidate: string, background: string, minimum: number, preferredFallback: string | undefined): string {
   const current = contrastRatio(candidate, background)
   if (current === null || current >= minimum) return candidate
 
@@ -158,6 +179,8 @@ export function luma255(r: number, g: number, b: number): number {
 
 /** Parse concrete CSS colors used by Mermaid config into RGBA. */
 export function tryParseCssColor(color: string): RgbaColor | null {
+  // Most paint in a drawing is a theme variable, which no form below reads.
+  if (color.startsWith('var(')) return null
   const value = color.trim().toLowerCase()
   const named = Object.hasOwn(CSS_NAMED_COLORS, value) ? CSS_NAMED_COLORS[value] : undefined
   if (named) {

@@ -4,7 +4,7 @@ import type { FamilyPositionedView } from '../agent/families.ts'
 import type { Finite, RenderedLayoutGroup, RenderedLayoutNode } from '../agent/types.ts'
 import { toFinite } from '../agent/types.ts'
 export { toFinite }
-export { retainedLabelBounds, retainedLabelGeometry } from '../agent/layout-to-rendered.ts'
+export { retainedLabelBounds, retainedLabelGeometry } from './label-geometry.ts'
 
 export const canvasOf = (p: { width: number; height: number }) => ({ x: 0, y: 0, width: p.width, height: p.height })
 export const labelContainerBounds = (r: { x: number; y: number; width: number; height: number }) => ({ x: toFinite(r.x), y: toFinite(r.y), w: toFinite(r.width), h: toFinite(r.height) })
@@ -63,12 +63,6 @@ export function pointOnRawRectBoundary(x: number, y: number, n: { x: number; y: 
   const onVertical = (Math.abs(x - n.x) <= tol || Math.abs(x - (n.x + n.width)) <= tol) && y >= n.y - tol && y <= n.y + n.height + tol
   const onHorizontal = (Math.abs(y - n.y) <= tol || Math.abs(y - (n.y + n.height)) <= tol) && x >= n.x - tol && x <= n.x + n.width + tol
   return onVertical || onHorizontal
-}
-
-export function labelMidpoint(points: Array<{ x: number; y: number }>, text: string): { x: Finite; y: Finite; text: string } | undefined {
-  if (points.length === 0) return undefined
-  const mid = points[Math.floor(points.length / 2)]!
-  return { x: f(mid.x), y: f(mid.y), text }
 }
 
 export function elementCertificates(family: ElementCertificateFamily, layout: FamilyPositionedView, invariant: ElementCertificateInvariant, referenceGroup?: RenderedLayoutGroup, containment: 'bounds' | 'center' = 'bounds'): RegionContainmentCertificate[] {

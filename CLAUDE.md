@@ -6,8 +6,8 @@ Guidance for AI agents working in this repository.
 
 **Agentic Mermaid** (`agentic-mermaid` on npm) — a fork of `lukilabs/beautiful-mermaid`
 that renders Mermaid diagrams to SVG/PNG/ASCII/Unicode with a typed, agent-native
-editing surface. Source lives in `src/`; the layout pipeline is in
-`src/layout-engine.ts`, the deterministic layout-quality rubric in `src/layout-rubric.ts`.
+editing surface. Source lives in `src/`; the Flowchart and State layout is
+Basalt's (`src/basalt/graph/`), the deterministic layout-quality rubric in `src/layout-rubric.ts`.
 Project terms (admission, receipt, custody, witness, certification, segment,
 native, narrowed) are defined in `docs/contributing/glossary.md`. A term there
 has one meaning: check it before naming a concept, do not give a listed word a

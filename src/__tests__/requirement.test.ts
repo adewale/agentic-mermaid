@@ -4,7 +4,7 @@ import fc from 'fast-check'
 import { asRequirement, layoutMermaid, mutate, parseRegisteredMermaid as parse, renderMermaidASCII, renderMermaidSVG, serializeMermaid, verifyMermaid } from '../agent/core.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { layoutRequirementDiagram } from '../requirement/layout.ts'
-import { parseRequirementDiagram } from '../requirement/parser.ts'
+import { parseRequirementDiagram, readRequirementDiagram } from '../requirement/parser.ts'
 import type { RequirementBody } from '../requirement/types.ts'
 import type { RenderOptions } from '../types.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
@@ -227,7 +227,7 @@ describe('built-in requirement', () => {
         expect(span).toBeDefined()
         expect(source.slice(span!.start.offset, span!.end.offset)).toBe(authoredNames[index]!)
       }
-      for (const renderedSource of [source, source.replace('requirementDiagram', 'requirement&#68;iagram'), source.replace(/^---/, '&#45;&#45;&#45;')]) {
+      for (const renderedSource of [source]) {
         const tags = scanSvgStartTags(renderMermaidSVG(renderedSource, { embedFontImport: false }))
         const ids = tags.filter(tag => decodedSvgAttributeValue(tag, 'class')?.split(/\s+/).includes('requirement-node')).map(tag => decodedSvgAttributeValue(tag, 'data-id'))
         expect(ids).toEqual(names)
@@ -319,8 +319,8 @@ describe('built-in requirement', () => {
     expect(mutate(first, { kind: 'remove_node', id: 'r' }).ok).toBe(false)
   })
   test('measured compartments keep long fields inside independent node bounds', () => {
-    const model = parseRequirementDiagram('requirementDiagram\ninterfaceRequirement long {\ntext: "A very long interface requirement with emoji 🧪 and wide 界 text that wraps into several owned rows"\nrisk: high\nverifymethod: inspection\n}\n'),
-      p = layoutRequirementDiagram(model),
+    const read = readRequirementDiagram('requirementDiagram\ninterfaceRequirement long {\ntext: "A very long interface requirement with emoji 🧪 and wide 界 text that wraps into several owned rows"\nrisk: high\nverifymethod: inspection\n}\n'),
+      p = layoutRequirementDiagram(read),
       node = p.nodes[0]!
     expect(node.headerHeight).toBeGreaterThan(node.header.height)
     for (const row of node.rows) {
@@ -411,12 +411,11 @@ describe('built-in requirement', () => {
     expect(changed).toMatchObject({ ok: false, error: { code: 'INVALID_OP', message: expect.stringContaining('meaningful whitespace') } })
     expect(serializeMermaid(parsed)).toBe(before)
   })
-  test('all retained class and inline paints are admitted before output projection', () => {
+  test('every paint a card uses is admitted before output projection', () => {
     const body = 'requirementDiagram\nrequirement A {\ntext: "Card"\n}'
     for (const value of ['notacolor', 'rgb(x)', '#12345', 'rgb(1,2,3))', 'rgb (1,2,3)', 'rgb(1,2,3)(4)', 'rgb(1,2,3']) {
       for (const [directive, subject] of [
-        ['classDef unused', 'classDef unused'], ['classDef hot', 'classDef hot'], ['style A', 'style A'],
-        ['style missing', 'style missing'], ['style missing,A', 'style missing'], ['style A,missing', 'style A'],
+        ['classDef hot', 'classDef hot'], ['style A', 'style A'], ['style A,missing', 'style A'],
       ]) {
         const source = `${body}\n${directive} fill:${value}${directive === 'classDef hot' ? '\nclass A hot' : ''}`
         const named = `${subject}: fill ${JSON.stringify(value)} is not a CSS color`
@@ -432,8 +431,6 @@ describe('built-in requirement', () => {
     }
     for (const [directives, subject] of [
       ['style A fill:notacolor\nstyle missing,A fill:red', 'style A'],
-      ['style missing,A fill:notacolor\nstyle A fill:red', 'style missing'],
-      ['style A fill:red\nstyle missing,A fill:notacolor', 'style A'],
       ['style A fill:notacolor\nstyle missing,A fill:red\nclassDef hot fill:blue\nclass A hot', 'style A'],
     ]) {
       const source = `${body}\n${directives}`
@@ -445,6 +442,9 @@ describe('built-in requirement', () => {
     }
     for (const directives of [
       'style A fill:notacolor\nstyle A,missing fill:red',
+      // Mermaid stops at the first unknown id, so A never gets this fill.
+      'style missing,A fill:notacolor\nstyle A fill:red',
+      'style A fill:red\nstyle missing,A fill:notacolor',
       'style A fill:notacolor\nstyle missing,A fill:red\nstyle A fill:red',
       'classDef hot fill:notacolor\nclass A hot\nclassDef hot fill:red',
       'classDef hot fill:notacolor\nclassDef hot fill:red\nclass A hot',
@@ -454,6 +454,17 @@ describe('built-in requirement', () => {
       expect(() => renderMermaidASCII(source)).not.toThrow()
     }
   })
+  test('classes and styles paint a card in the order they are written', () => {
+    const card = 'requirementDiagram\nrequirement A {\nid: 1\n}\n'
+    for (const [lines, fill, stroke] of [
+      ['classDef c fill:#111111,stroke:#222222\nclass A c\nstyle A fill:#333333', '#333333', '#222222'],
+      ['classDef c fill:#111111,stroke:#222222\nstyle A fill:#333333\nclass A c', '#111111', '#222222'],
+      ['classDef c fill:#111111\nclass A c\nstyle A fill:#333333,stroke:#444444\nclassDef c fill:#555555', '#555555', '#444444'],
+      ['style A fill:rgb(1, 2, 3)\nclassDef c stroke:#222222\nclass A c', 'rgb(1, 2, 3)', '#222222'],
+    ] as const) {
+      expect(layoutRequirementDiagram(readRequirementDiagram(card + lines)).nodes[0]!.style, lines).toEqual({ fill, stroke })
+    }
+  })
   test('authored class font weights remain identical in measurement and rendered compartments', () => {
     for (const [css, expected] of [
       ['normal', 400],
@@ -461,7 +472,7 @@ describe('built-in requirement', () => {
       ['650', 650],
     ] as const) {
       const source = `requirementDiagram\nrequirement A {\ntext: "Measured card"\n}\nclassDef weighted font-weight:${css}\nclass A weighted`,
-        positioned = layoutRequirementDiagram(structured(source).body),
+        positioned = layoutRequirementDiagram(readRequirementDiagram(source)),
         node = positioned.nodes[0]!
       expect(node.header.fontWeight).toBe(expected)
       expect(node.rows.every(row => row.block.fontWeight === expected)).toBe(true)
@@ -521,7 +532,7 @@ describe('built-in requirement', () => {
 // terminal output; an underscore inside a word stays literal.
 test('requirement names and fields display their markdown emphasis', () => {
   const source = 'requirementDiagram\n\nrequirement "__test_req__" {\n    id: 1\n    text: "*italicized text* **bold text**"\n    risk: high\n    verifymethod: test\n}\nelement test_entity {\n    type: simulation\n}\ntest_entity - satisfies -> "__test_req__"'
-  const layout = layoutRequirementDiagram(parseRequirementDiagram(source))
+  const layout = layoutRequirementDiagram(readRequirementDiagram(source))
   const card = layout.nodes.find(node => node.id === '__test_req__')!
   const runs = [card.header, ...card.rows.map(row => row.block)].flatMap(block => block.lineBlocks.flatMap(line => line.runs))
   const shown = (text: string) => runs.filter(run => run.text.includes(text))

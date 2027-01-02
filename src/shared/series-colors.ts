@@ -9,7 +9,7 @@
 // palette, and both the SVG and ASCII renderers.
 // ============================================================================
 
-import { parseHex, toHex, mixHex, isSixDigitHex } from './color-math.ts'
+import { parseHex, toHex, isSixDigitHex } from './color-math.ts'
 
 /** Default accent for charts when the theme doesn't provide one. */
 export const CHART_ACCENT_FALLBACK = '#3b82f6' // blue-500
@@ -79,15 +79,6 @@ export function isValidHex(color: string): boolean {
  */
 export function isDarkBackground(bgHex: string): boolean {
   return hexToHsl(bgHex)[2] < 50
-}
-
-/**
- * Mix two hex colors in RGB space.
- * `ratio` controls how much of `fgHex` shows: 0 = pure bg, 1 = pure fg.
- * Equivalent to alpha-compositing fg over bg at the given opacity.
- */
-export function mixHexColors(bgHex: string, fgHex: string, ratio: number): string {
-  return mixHex(fgHex, bgHex, ratio * 100)
 }
 
 /**

@@ -137,7 +137,7 @@ export const WARNING_CATALOG: Readonly<Record<WarningCode, WarningDescription>> 
     origins: ['source', 'config'],
   },
   LAYOUT_UNCERTIFIED: {
-    summary: 'No layout candidate passed certification, so the diagram was drawn from the best one anyway (fewest misleading, then fewest violations). One warning per failed check: `violation` names it (a hard rubric metric such as `endpointApproaches` or `edgeThroughNode`, `groupHeaderBand`, or a paint issue such as `CONNECTOR_CARD_CROSSING`) and `targets` the ids involved; a containment failure is `GROUP_BREACH`. Render still succeeds; `receipt.layoutCertification.geometry` names the candidate drawn. `layoutSafety: "strict"` refuses instead.',
+    summary: 'No layout candidate passed certification, so the diagram was drawn from the best one anyway (fewest misleading, then fewest violations). One warning per failed check: `violation` names it (a hard rubric metric such as `endpointApproaches` or `edgeThroughNode`, `groupHeaderBand`, or a paint issue such as `CONNECTOR_CARD_CROSSING`) and `targets` the ids involved; a containment failure is `GROUP_BREACH`. Render still succeeds, and the MCP render tools report this warning too; an asked certificate names the candidate drawn as `receipt.layoutCertification.geometry` (read the field, `am render --certificates`, MCP `certify: true`). `layoutSafety: "strict"` refuses instead.',
     guideNote: 'no layout candidate passed certification, so the drawing was rendered from the best one anyway; `violation` names the failed check and `targets` its ids — an engine limitation, not a source error: report it rather than rewriting the diagram, or render with `layoutSafety: "strict"` to refuse such drawings',
     what: 'no bounded layout candidate passed certification, so the drawing was made from the best candidate anyway and may look wrong where <code>targets</code> point.',
     triggers: 'Edges that leave or enter a node through its body, cross a group title band, a node or a label, or run diagonally; overlapping nodes or groups; a label away from its edge; or final paint where artwork covers text or a marker, a connector crosses an unrelated card, or text runs past its region. Dense subgraphs, self-loops in groups with their own direction, and looks that enlarge nodes make these likelier.',
@@ -285,13 +285,22 @@ export const WARNING_CATALOG: Readonly<Record<WarningCode, WarningDescription>> 
   },
   INEFFECTIVE_CONFIG: {
     summary:
-      "A Mermaid config field has no effect on this family's geometry or paint: it is accepted for config-shape compatibility but not wired (e.g. Journey's sequence-era fields `boxMargin`, `rightAngles`, …), unknown to the family's config section, or given an invalid value. Payload names the `field`. Accepting-and-ignoring silently misleads migrating users; this lint says so.",
-    guideNote: "a Mermaid config field has no effect on this family's output — it was accepted for compatibility but is not wired, is unknown to the family, or has an invalid value (the warning names the field)",
-    what: 'a Mermaid config field has no effect on this family’s geometry or paint: it was accepted for compatibility but is not wired, is unknown to the family, or has an invalid value.',
-    triggers: 'Copying configuration between diagram families, using a documented upstream option that this deterministic renderer has not wired, supplying an unknown field under a known family section, or giving a field a value of the wrong type or range. The warning names the exact field.',
+      "A Mermaid config field has no effect on this family's geometry or paint: it is accepted for config-shape compatibility but not wired (e.g. Journey's sequence-era fields `boxMargin`, `rightAngles`, …), unknown to the family's config section, or given an invalid value. Also an authored style value that cannot be used, in a style that applies to nothing drawn (an unused `classDef`, a `linkStyle` past the last link); the same value on something drawn is `RENDER_FAILED`. Payload names the `field`. Accepting-and-ignoring silently misleads migrating users; this lint says so.",
+    guideNote: "a Mermaid config field has no effect on this family's output — it was accepted for compatibility but is not wired, is unknown to the family, or has an invalid value, or an unused style holds a value that cannot be drawn (the warning names the field)",
+    what: 'a Mermaid config field has no effect on this family’s geometry or paint: it was accepted for compatibility but is not wired, is unknown to the family, or has an invalid value. Also reported for an authored style value that cannot be used, when the style applies to nothing drawn.',
+    triggers: 'Copying configuration between diagram families, using a documented upstream option that this deterministic renderer has not wired, supplying an unknown field under a known family section, or giving a field a value of the wrong type or range. In the source, a value such as <code>fill:notacolor</code> in a <code>classDef</code> nothing uses. The warning names the exact field.',
     fix: 'Remove the inert field, correct an invalid value, move the setting under the family that supports it, or use a wired render option. Do not rely on the accepted value until verify stops reporting it.',
     example: '---\nconfig:\n  flowchart:\n    madeUpKey: 1\n---\nflowchart LR\n  A --> B',
-    origins: ['config'],
+    origins: ['source', 'config'],
+  },
+  LINK_NOT_DRAWN: {
+    summary:
+      'An authored link (a Flowchart or Class `click`, a Gantt `click … href`, a Sequence `link`/`links` entry, a Kanban ticket, a C4 `$link`) is kept in the source and the typed body but left out of the drawing, because its target is empty or has an active scheme (`javascript:`, `data:`, …) or a control character. Payload names the `target` element, the `href` as the drawing reads it and its `line`. The drawing, the actions sidecar and this report read the same parsed link, and one check decides it; strict security draws no link at all and is not reported.',
+    what: 'an authored link is kept in the source and the typed body, but its target is refused, so the drawing leaves the link out.',
+    triggers: 'A link target with a scheme other than <code>http:</code>, <code>https:</code> or <code>mailto:</code> (for example <code>javascript:</code>), an empty one, or one holding a control character. A relative target such as <code>/docs</code> is drawn.',
+    fix: 'Point the link at an http(s) or mailto URL, or a relative path; remove it if no safe target exists.',
+    example: 'flowchart LR\n  A --> B\n  click A href "javascript:alert(1)"',
+    origins: ['source', 'config'],
   },
   LOW_CONTRAST: {
     summary:

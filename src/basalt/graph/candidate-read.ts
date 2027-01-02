@@ -1,0 +1,127 @@
+import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
+import type { GraphLayoutDecision } from '../../layout/backend.ts'
+import { layoutCorrespondenceFindings, layoutGeometryBaseViolations, layoutGeometryFindings, retainLayoutMembership, type FinalCandidateAuthority, type FinalLayoutRead, type LayoutCertificationReceipt } from '../../layout/certification.ts'
+import { assessLayoutRead, countEdgeCrossings, labelMidpointOffset, labelRouteRelation, nestedGeometrySelfLoops, nodeBodyInsideGroup, peerGeometryBarycenterDelta, portGeometryCounts } from '../../layout-rubric.ts'
+import { withinLayoutPreferenceBudget, invalidEndpointApproaches } from '../../layout/route-geometry.ts'
+import { layoutOptimization } from '../../layout/optimization-context.ts'
+import { measureLabelGeometryConflicts } from '../../layout/label-conflicts.ts'
+import { assignTerminalRoster } from '../../layout/terminal-assignment.ts'
+import { indistinctGeometryPairs } from '../../layout/route-marker-clearance.ts'
+import { findRouteHitchesGeometry } from '../../route-finishing.ts'
+import { graphGroupHeaderFromBlock, routeEntersOrLeavesGroup } from '../../graph-group-header.ts'
+import { labelRectangle } from '../../shared/edge-label-geometry.ts'
+import { rectangleFromSize } from '../../shared/rectangle.ts'
+import { measureRouteContacts } from '../../shared/edge-crossings.ts'
+import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
+import type { RouteGeometryProducer, ProducedRouteGeometry } from './production.ts'
+
+import { createRouteAuditLanes } from './route/contract-lanes.ts'
+import type { RouteTitle } from './route/title.ts'
+
+type Retained = { layoutCost?: LayoutCostReceipt; layoutDecision?: GraphLayoutDecision; certification?: LayoutCertificationReceipt; uncertifiedLayout?: UncertifiedLayoutReceipt; title?: RouteTitle; membership: Map<number, readonly string[]> }
+
+/** Complete source predicates over one genuine production. The scalar reads
+ * below are ephemeral queries of its live slab, not positioned graph records. */
+function finalRead(produced: ProducedRouteGeometry, retained: Retained) {
+  const input = (produced.state).final, geometry = input.geometry
+  const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), notes = input.notes.notes.map((_, at) => at)
+  const box = (at: number) => ({ x: geometry.boxes.x[at]!, y: geometry.boxes.y[at]!, width: geometry.boxes.width[at]!, height: geometry.boxes.height[at]! })
+  const nodeBox = (at: number) => box(input.nodes[at]!.box), groupBox = (at: number) => box(input.groups[at]!.box)
+  const shape = input.nodeShape
+  const edge = (at: number) => input.edges[at]!.presentation
+  const points = (at: number) => input.pathPoints(input.edges[at]!.path)
+  const label = (at: number) => { const anchor = input.edges[at]!.label; return anchor === undefined ? undefined : input.point(anchor) }
+  const data = (at: number) => {
+    const value = edge(at)
+    return { id: value.id, source: value.source, target: value.target, edgeIndex: value.edgeIndex, style: value.style,
+      label: value.label, labelContent: value.labelContent, labelBlock: input.edges[at]!.labelBlock,
+      hasArrowStart: value.hasArrowStart, hasArrowEnd: value.hasArrowEnd, startMarker: value.startMarker, endMarker: value.endMarker,
+      curve: value.curve, animate: value.animate, animation: value.animation, inlineStyle: value.inlineStyle, classNames: value.classNames }
+  }
+  const claim = (at: number) => input.edges[at]!.presentation.routeCertificate
+  const warnings = () => (at: number) => input.edges[at]!.presentation.publicId
+  const group = (at: number) => ({ ...groupBox(at), id: input.groups[at]!.id, headerHeight: input.groups[at]!.headerHeight, labelBlock: input.groups[at]!.labelBlock, concurrencyRegion: input.groups[at]!.concurrencyRegion })
+  const children = (at: number) => input.groups[at]!.children
+  const read: FinalLayoutRead<number, number, number, number> = {
+    nodes, edges, groups: input.groupRoots, notes,
+    nodeId: at => input.nodes[at]!.source.id, nodeLabel: at => input.nodes[at]!.source.label, nodeBlock: at => input.nodes[at]!.labelBlock,
+    nodeBox, nodeFrame(at) { const value = nodeBox(at); return rectangleFromSize(value.x, value.y, value.width, value.height) },
+    groupId: at => input.groups[at]!.id, groupLabel: at => input.groups[at]!.label, groupBlock: at => input.groups[at]!.labelBlock,
+    groupBox, groupFrame(at) { const value = groupBox(at); return rectangleFromSize(value.x, value.y, value.width, value.height) },
+    groupWidth: at => geometry.boxes.width[input.groups[at]!.box]!, entersOrLeaves: (at, start, end) => routeEntersOrLeavesGroup(groupBox(at), start, end),
+    children, membership: at => retained.membership.get(at) ?? input.groups[at]!.nodeIds,
+    retainMembership(at, members) { retained.membership.set(at, (members)) },
+    concurrency: at => input.groups[at]!.concurrencyRegion, sideHeader: at => input.groups[at]!.sideHeader,
+    header(at) {
+      const row = input.groups[at]!, block = row.labelBlock
+      if (!block) throw new TypeError('Final group header requires its actual prepared block')
+      return graphGroupHeaderFromBlock({ ...groupBox(at), headerHeight: row.headerHeight, sideHeader: row.sideHeader }, block, input.style)
+    },
+    edge, edgeBlock: at => input.edges[at]!.labelBlock, points, label,
+    labelFrame: at => labelRectangle({ ...data(at), labelPosition: label(at) }, input.style), warnings,
+    noteId: at => input.notes.notes[at]!.source.id, noteBox: at => box(input.notes.notes[at]!.box),
+    width: () => geometry.boxes.width[produced.canvas]!, height: () => geometry.boxes.height[produced.canvas]!,
+    title() { const title = retained.title; return title ? { text: title.text, block: title.block, ...input.point(title.anchor) } : undefined },
+  }
+  const assess = () => {
+    const inside = (at: number): boolean => {
+      const visit = (groups: readonly number[]): boolean => groups.some(group => nodeBodyInsideGroup(nodeBox(at), groupBox(group)) || visit(children(group)))
+      return visit(input.groupRoots)
+    }
+    const caption = { nodes, edges, groups: input.groupRoots, id: read.nodeId, shape, edge: data, points, label, group, children, ownsInputs: () => input.ownsInputs() }
+    const result = assessLayoutRead<number, number>({ nodes, edges, id: read.nodeId, shape, edge, points, label, claim, warnings,
+      nested: () => nestedGeometrySelfLoops(edges, edge, points, at => claim(at)?.invariant),
+      bundleExempt: at => claim(at)?.invariant === 'bundle' && input.hasConstructed(at),
+      approaches: (at, source, target) => invalidEndpointApproaches({ points: points(at) }, source === undefined ? undefined : shape(source), target === undefined ? undefined : shape(target)),
+      labelRelation(at) {
+        const block = input.edges[at]!.labelBlock
+        if (!block) throw new TypeError('Final label assessment requires its actual prepared block')
+        const value = labelRouteRelation({ ...data(at), points: points(at), labelPosition: label(at) }, block, input.style)
+        if (!value) throw new TypeError('Final label relation is unavailable')
+        return value
+      },
+      labelOffset: at => labelMidpointOffset({ label: edge(at).label, labelPosition: label(at), points: points(at) }),
+      crossings: () => countEdgeCrossings(edges.map(at => ({ style: edge(at).style, points: points(at) }))),
+      hitches: () => findRouteHitchesGeometry(createRouteAuditLanes(produced.state)),
+      indistinct: () => indistinctGeometryPairs<number>(edges, edge, points, assignTerminalRoster<number>(edges, edge)),
+      labelConflicts: () => measureLabelGeometryConflicts<number, number, number>(caption, input.style).total,
+      portRate() { const value = portGeometryCounts(nodes, edges, read.nodeId, shape, edge, points); return value.measured ? value.attached / value.measured : 1 },
+      peerDelta: () => peerGeometryBarycenterDelta({ nodes, edges, id: read.nodeId, shape, edge, inside }, produced.graph),
+    }, true)
+    return result
+  }
+  return { input, geometry, read, assess }
+}
+
+
+/** The existing full source assessment authority over authenticated productions.
+ * This owns no request, title projection, publication or final receipt issuer. */
+export function createRouteCandidateRead<Produced extends ProducedRouteGeometry>(producer: RouteGeometryProducer<Produced>) {
+  // One entry per production, made on its first read. Its final inputs and
+  // rosters are complete before a producer returns the handle.
+  const productions = new Map<Produced, { produced: Produced; retained: Retained } & ReturnType<typeof finalRead>>()
+  const facts = (produced: Produced) => {
+    let value = productions.get(produced)
+    if (!value) {
+      const retained: Retained = { membership: new Map() }
+      value = { produced, retained, ...finalRead(produced, retained) }
+      productions.set(produced, value)
+    }
+    return value
+  }
+  const authority: FinalCandidateAuthority<Produced> = {
+    correspondence: handle => { const value = facts(handle); return layoutCorrespondenceFindings(value.input.authored, value.read, value.input.style) },
+    baseGeometry: handle => { const value = facts(handle); return layoutGeometryBaseViolations(value.read) },
+    geometry: handle => { const value = facts(handle); return layoutGeometryFindings(value.read) },
+    assess: handle => { const value = facts(handle); return value.assess() },
+    area: handle => { const value = facts(handle); return value.read.width() * value.read.height() },
+    routeContacts: handle => { const value = facts(handle); return measureRouteContacts(value.read.edges.map(at => ({ points: value.read.points(at), visible: value.read.edge(at).style !== 'invisible', ends: [value.read.edge(at).source, value.read.edge(at).target] }))) },
+    retainMetrics: (handle, metrics, unreadable) => layoutOptimization()?.retainComparisonMetrics(handle, metrics, unreadable),
+    optionalBudgetExceeded: error => layoutOptimization()?.isOptionalLayoutBudgetExceeded(error),
+    withinPreferenceBudget: () => withinLayoutPreferenceBudget(producer.graph),
+    retainMembership: handle => { const value = facts(handle); return retainLayoutMembership(value.input.authored, value.read) },
+    retainReceipt(handle, receipt) { const value = facts(handle); value.retained.certification = receipt; return handle },
+    retainUncertified(handle, receipt) { const value = facts(handle); delete value.retained.certification; value.retained.uncertifiedLayout = receipt; return handle },
+  }
+  return { facts, authority }
+}

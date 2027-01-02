@@ -1,6 +1,7 @@
 import { defineConfig } from 'tsup'
 import { runtimeRenderContractPlugin } from './scripts/build/runtime-render-contract.ts'
 import { compactBrowserModulesPlugin } from './scripts/build/compact-browser-modules.ts'
+import { dropUnreachableChunksPlugin } from './scripts/build/emitted-graph.ts'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -30,15 +31,15 @@ export default defineConfig({
   // ELK, YAML, the HTML5 entity table and the indexed crossing counter load
   // only when a diagram needs them.
   // Build-only facade twins preserve the synchronous source/Node APIs.
-  esbuildPlugins: [runtimeRenderContractPlugin({ schemaDocumentation: false, terminalAdapter: false, conformanceObservations: false, coalesceRuntimePrimitives: true, sourceOnlySceneAdmission: true, lazyLayoutOptimization: true }), {
+  esbuildPlugins: [runtimeRenderContractPlugin({ schemaDocumentation: false, terminalAdapter: false, coalesceRuntimePrimitives: true, sourceOnlySceneAdmission: true, lazyLayoutOptimization: true }), {
     name: 'lazy-browser-dependencies',
     setup(build) {
       // The lazy SVG API exposes rendering and receipts, not the Node option
-      // and pass/shape inspectors. Omit their literal documentation prose while
+      // and shape inspectors. Omit their literal documentation prose while
       // retaining validation, shape aliases/geometry and executable contracts.
       // The SVG graph excludes agent verification, which uses shape prose in
       // substitution warnings; Node/IIFE keep that public documentation.
-      build.onLoad({ filter: /\/(?:layout-engine|render-contract|flowchart-shapes)\.ts$/ }, async args => ({
+      build.onLoad({ filter: /\/(?:render-contract|flowchart-shapes)\.ts$/ }, async args => ({
         contents: (await readFile(args.path, 'utf8')).replace(/\b(doc|description): '(?:\\.|[^'\\])*'/g, "$1: ''"),
         loader: 'ts',
       }))
@@ -64,10 +65,15 @@ export default defineConfig({
       // A flowchart reaches the Swimlane layout only with `layout: swimlane`.
       build.onResolve({ filter: /\/flowchart-lanes\.ts$/ }, args =>
         ({ path: resolve(args.resolveDir, args.path.replace(/\.ts$/, '.lazy.ts')) }))
+      // An ER diagram reaches these only with a subgraph, a card or subgraph
+      // joined to itself, or a solved route that cannot stay. The demands
+      // module asks for the first two before placement.
+      build.onResolve({ filter: /\/(?:demands|frames|arches|detours)\.ts$/ }, args =>
+        args.kind === 'dynamic-import' || !args.resolveDir.endsWith('/basalt/families/er') ? undefined : { path: resolve(args.resolveDir, args.path.replace(/\.ts$/, '.lazy.ts')) })
       build.onResolve({ filter: /\/builtin-font-metrics\.ts$/ }, args =>
         ({ path: resolve(args.resolveDir, args.path.replace(/\.ts$/, '.lazy.ts')) }))
     },
-  }, compactBrowserModulesPlugin()],
+  }, compactBrowserModulesPlugin(), dropUnreachableChunksPlugin()],
   esbuildOptions(options) {
     options.chunkNames = 'browser-lazy/chunks/[name]-[hash]'
     options.assetNames = 'browser-lazy/assets/[name]-[hash]'

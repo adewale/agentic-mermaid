@@ -14,15 +14,17 @@ import { parserObservationActive, observeParserStatement, observeParserMutation 
 // ============================================================================
 
 import type {
-  GanttModel, GanttModelTask, GanttTaskTag,
+  GanttClick, GanttModel, GanttModelTask, GanttTaskTag,
   GanttCalendarToken, GanttWeekday, GanttStartExpr, GanttEndExpr, GanttTickUnit,
 } from './types.ts'
 import { GanttError } from './types.ts'
 import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
 import { getFrontmatterMap, getFrontmatterScalar } from '../mermaid-source.ts'
+import { boolean, configValue, nonEmptyString, oneOfInsensitive, positiveSpacing, rule, type ConfigValueRule } from '../shared/config-value-rules.ts'
 import { parseAccessibilityDirective, type ParsedAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { stripTrailingComment, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { readGanttTaskLabel } from './task-text.ts'
+import { characterReferences, decodeCharacterReferences, spelledCharacters } from '../shared/character-references.ts'
 import { parseTodayMarkerStyle } from './today-marker.ts'
 
 export const GANTT_TASK_TAGS: readonly GanttTaskTag[] = ['active', 'done', 'crit', 'milestone', 'vert']
@@ -56,6 +58,14 @@ export function ganttDuration(raw: string): string | null {
   return `${named[1]}${GANTT_DURATION_UNIT_NAMES.find(([name]) => name.test(named[2]!))![1]}`
 }
 const TICK_INTERVAL_RE = /^([1-9][0-9]*)(millisecond|second|minute|hour|day|week|month)$/
+
+/** The `gantt` keys this renderer reads, and the values it admits; its
+ * diagnostics read the same table. */
+export const GANTT_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = {
+  displayMode: oneOfInsensitive('compact'), barHeight: positiveSpacing, topAxis: boolean,
+  axisFormat: nonEmptyString,
+  tickInterval: rule('a positive Mermaid interval such as "1day" or "2week"', value => typeof value === 'string' && TICK_INTERVAL_RE.test(value)),
+}
 
 export interface ParsedTaskMeta {
   tags: GanttTaskTag[]
@@ -148,16 +158,63 @@ const DIRECTIVE_RES = {
 // reads what follows as the next statement (a task whose label starts with
 // the `;`). A todayMarker's CSS keeps its `;`.
 const SEMICOLON_DIRECTIVE_RE = /^(?:dateFormat|axisFormat|tickInterval|excludes|includes)\s/i
-const FREE_TEXT_STATEMENT_RE = /^(?:title|section|click|todayMarker|weekday|weekend|acc(?:Title|Descr))\b/i
+const FREE_TEXT_STATEMENT_RE = /^(?:(?:title|section|click|todayMarker|weekday|weekend)\b|acc(?:Title\s*:|Descr\s*[:{]))/i
+
+/** The first `;` at or after `from` that separates statements: not the
+ * one ending a character reference, which is content (owner decision 110). */
+function separatorSemicolon(line: string, from: number): number {
+  const referenceEnds = line.includes('&') ? new Set(characterReferences(line).map(reference => reference.end - 1)) : undefined
+  for (let at = line.indexOf(';', from); at >= 0; at = line.indexOf(';', at + 1)) if (!referenceEnds?.has(at)) return at
+  return -1
+}
 
 /** Where `;` ends the statement on `line`, or -1. */
+
 function ganttSemicolonEnd(line: string): number {
-  if (SEMICOLON_DIRECTIVE_RE.test(line)) return line.indexOf(';')
+  if (SEMICOLON_DIRECTIVE_RE.test(line)) return separatorSemicolon(line, 0)
   const colon = line.indexOf(':')
   if (FREE_TEXT_STATEMENT_RE.test(line) || colon <= 0) return -1
-  const semicolon = line.indexOf(';', colon + 1)
+  const semicolon = separatorSemicolon(line, colon + 1)
   const comment = trailingCommentStart(line.slice(colon + 1))
   return comment >= 0 && semicolon > colon + comment ? -1 : semicolon
+}
+
+/** A click's link target, read once, for the drawing, the actions sidecar,
+ * verify and the writer: a double-quoted string read as Mermaid reads it (no
+ * escapes: it ends at the next `"`), a single-quoted one, or else the first
+ * word; null for a quoted string with text against its closing quote
+ * (`"a\"b"`), which reads as no link. `token` is the target as spelled.
+ * `mermaid`: Mermaid reads this spelling as the same target. Its lexer takes
+ * a target only between double quotes, not empty, followed by nothing or a
+ * `call`, and rejects every other spelling. */
+export function ganttClickTarget(rest: string): { href: string; token: string; mermaid: boolean } | null {
+  const quoted = rest.match(/^"([^"]*)"(?=\s|$)|^'([^']*)'(?=\s|$)/)
+  if (!quoted && /^["']/.test(rest)) return null
+  const token = quoted ? quoted[0] : rest.split(/\s/)[0]!
+  const href = quoted ? (quoted[1] ?? quoted[2]!) : token
+  return { href, token, mermaid: quoted?.[1] !== undefined && href !== '' && /^(?:\s*$|\s+call\s)/i.test(rest.slice(token.length)) }
+}
+
+/** The drawing's link: the target found on the authored statement, then
+ * its references read as the characters they spell, so a reference is never
+ * the quote that ends the target. */
+const ganttClickHref = (rest: string): { href?: string } => {
+  const target = ganttClickTarget(rest)
+  return target ? { href: spelledCharacters(target.href) } : {}
+}
+
+/** Each task's link as read: the last `click … href` naming a task id. The
+ * one reading that the drawing and the actions sidecar share. */
+export function ganttTaskLinks(model: Pick<GanttModel, 'tasks' | 'clicks'>): Array<{ taskIndex: number; click: GanttClick & { href: string } }> {
+  const taskIndexById = new Map(model.tasks.flatMap(task => (task.id ? [[task.id, task.index] as const] : [])))
+  const links = new Map<number, { taskIndex: number; click: GanttClick & { href: string } }>()
+  for (const click of model.clicks) {
+    const taskIndex = taskIndexById.get(click.taskId)
+    if (taskIndex === undefined || click.href === undefined) continue
+    links.delete(taskIndex)
+    links.set(taskIndex, { taskIndex, click: click as GanttClick & { href: string } })
+  }
+  return [...links.values()]
 }
 
 const CLICK_TASK_RE = /^click\s+[\w-]+$/i
@@ -191,6 +248,14 @@ export type GanttSourceStatement = GanttSyntax & {
   valueColumn?: number
   /** Follows a `;` that ended the statement before it on its line. */
   afterSemicolon?: true
+}
+
+/** Whether a line is a task with dates to schedule: `accTitle Sales: by year`
+ * has the shape of one, but neither Mermaid nor ours finds its end date. */
+export function readsGanttTask(text: string): boolean {
+  const dated = (expr: GanttStartExpr | GanttEndExpr | undefined): boolean => expr?.kind !== 'date' || /\d/.test(expr.raw)
+  return readGanttStatements([text]).every(statement => statement.kind === 'comment'
+    || (statement.kind === 'task' && dated(statement.meta.start) && dated(statement.meta.end)))
 }
 
 /** One statement authority; render and edit projections choose their own
@@ -325,6 +390,7 @@ export function parseGanttModel(lines: string[]): GanttModel {
   if (parserObservationActive('gantt')) observeParserMutation('gantt', 'initialize', model)
   const seenIds = new Set<string>()
   let currentSection = 0
+  let todayPayload: string | undefined
 
   for (const statement of readGanttStatements(lines.slice(1))) {
     const lineNo = statement.startLine + 1
@@ -335,7 +401,7 @@ export function parseGanttModel(lines: string[]): GanttModel {
       else model.accDescr = statement.directive.value.replace(/\s*\n\s*/g, ' ')
       if (parserObservationActive('gantt')) observeParserMutation('gantt', statement.directive.title ? 'setAccessibilityTitle' : 'setAccessibilityDescription', statement.directive.title ? model.accTitle : model.accDescr, { line: lineNo, unit: 'normalized' })
     } else if (statement.kind === 'title') {
-      model.title = statement.value
+      model.title = decodeCharacterReferences(statement.value)
       if (parserObservationActive('gantt')) observeParserMutation('gantt', 'setTitle', model.title, { line: lineNo, unit: 'normalized' })
     }
     else if (statement.kind === 'directive') {
@@ -362,7 +428,7 @@ export function parseGanttModel(lines: string[]): GanttModel {
           if (parserObservationActive('gantt')) observeParserMutation('gantt', 'appendIncludes', tokens, { line: lineNo, unit: 'normalized' })
           break
         }
-        case 'todayMarker': model.todayMarker = value.toLowerCase() === 'off' ? { off: true } : { off: false, style: value }; break
+        case 'todayMarker': model.todayMarker = { off: value.toLowerCase() === 'off' }; todayPayload = model.todayMarker.off ? undefined : value; break
         case 'weekday': model.weekStart = value.toLowerCase() as GanttWeekday; break
         case 'weekend': model.weekendStart = value.toLowerCase() as 'friday' | 'saturday'; break
       }
@@ -372,10 +438,10 @@ export function parseGanttModel(lines: string[]): GanttModel {
         if (statement.name !== 'excludes' && statement.name !== 'includes' && (statement.name !== 'tickInterval' || TICK_INTERVAL_RE.test(value))) observeParserMutation('gantt', `set:${field}`, model[field], { line: lineNo, unit: 'normalized' })
       }
     } else if (statement.kind === 'click') {
-      model.clicks.push({ taskId: statement.taskId, action: statement.action, rest: statement.rest, line: lineNo })
+      model.clicks.push({ taskId: statement.taskId, action: statement.action, rest: statement.rest, ...(statement.action === 'href' ? ganttClickHref(statement.rest) : {}), line: lineNo })
       if (parserObservationActive('gantt')) observeParserMutation('gantt', 'addClick', model.clicks.at(-1), { line: lineNo, unit: 'normalized' })
     } else if (statement.kind === 'section') {
-      model.sections.push({ label: statement.value, taskIndexes: [], line: lineNo })
+      model.sections.push({ label: decodeCharacterReferences(statement.value), taskIndexes: [], line: lineNo })
       currentSection = model.sections.length - 1
       if (parserObservationActive('gantt')) observeParserMutation('gantt', 'addSection', { index: currentSection, ...model.sections[currentSection] }, { line: lineNo, unit: 'normalized' })
     } else if (statement.kind === 'task') {
@@ -401,8 +467,11 @@ export function parseGanttModel(lines: string[]): GanttModel {
     }
   }
 
-  // Admit authored marker paint before output or clock selection can skip it.
-  if (model.todayMarker?.style !== undefined) parseTodayMarkerStyle(model.todayMarker.style)
+  // Only the last directive styles the marker, so only its values are admitted.
+  if (todayPayload !== undefined) {
+    model.todayMarker!.style = parseTodayMarkerStyle(todayPayload)
+    if (parserObservationActive('gantt')) observeParserMutation('gantt', 'set:todayMarkerStyle', model.todayMarker!.style)
+  }
   return model
 }
 
@@ -439,17 +508,15 @@ export function resolveGanttFrontmatterConfig(
   const ganttMode = ganttMap ? getFrontmatterScalar<string>(frontmatter, ['gantt', 'displayMode']) : undefined
   const mode = ganttMode ?? topLevelMode
   if (typeof mode === 'string' && mode.toLowerCase() === 'compact') resolved.displayMode = 'compact'
-  const barHeight = getFrontmatterScalar<number>(frontmatter, ['gantt', 'barHeight'])
-  if (typeof barHeight === 'number' && Number.isFinite(barHeight) && barHeight > 0) resolved.barHeight = barHeight
+  const barHeight = configValue<number>(GANTT_VALUE_RULES, ganttMap, 'barHeight')
+  if (barHeight !== undefined) resolved.barHeight = barHeight
   const topAxis = getFrontmatterScalar<boolean>(frontmatter, ['gantt', 'topAxis'])
   if (topAxis === true) resolved.topAxis = true
   const axisFormat = getFrontmatterScalar<string>(frontmatter, ['gantt', 'axisFormat'])
   if (typeof axisFormat === 'string') resolved.axisFormat = axisFormat
-  const tickInterval = getFrontmatterScalar<string>(frontmatter, ['gantt', 'tickInterval'])
-  if (typeof tickInterval === 'string') {
-    const tm = tickInterval.match(TICK_INTERVAL_RE)
-    if (tm) resolved.tickInterval = { count: Number(tm[1]), unit: tm[2] as GanttTickUnit }
-  }
+  const tickInterval = configValue<string>(GANTT_VALUE_RULES, ganttMap, 'tickInterval')
+  const tm = tickInterval?.match(TICK_INTERVAL_RE)
+  if (tm) resolved.tickInterval = { count: Number(tm[1]), unit: tm[2] as GanttTickUnit }
   return resolved
 }
 

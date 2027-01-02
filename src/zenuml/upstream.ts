@@ -1,6 +1,6 @@
 import type { StyleInput } from '../scene/style-registry.ts'
-import { snapshotDeclarativeStyleValue, withStyleAdmission } from '../shared/declarative-style.ts'
-import { assertJsonConfigAdmission } from '../shared/json-config-admission.ts'
+import { withStyleAdmission } from '../shared/declarative-style.ts'
+import { snapshotJsonConfigAdmission } from '../shared/json-config-admission.ts'
 import { createSettlement } from '../shared/settlement.ts'
 import type { ZenUMLAppearance } from './appearance.ts'
 
@@ -39,7 +39,8 @@ export interface UpstreamZenUMLRenderOptions {
   style?: StyleInput | StyleInput[]
 }
 export interface UpstreamZenUMLOptions extends UpstreamZenUMLRenderOptions {
-  /** URL of the shipped zenuml-frame.global.js, served by the consumer. */
+  /** Same-origin URL where the consumer serves the shipped frame script,
+   * exported as `agentic-mermaid/zenuml/frame`. */
   backendURL: string | URL
 }
 export interface UpstreamZenUMLRenderer {
@@ -51,13 +52,9 @@ export interface UpstreamZenUMLRenderer {
 
 function captureStyle(style: StyleInput | StyleInput[]): StyleInput | StyleInput[] {
   try {
-    return withStyleAdmission(() => {
-      const captured = snapshotDeclarativeStyleValue(style)
-      // Built-in style resolution immediately rejects non-declarative values;
-      // this async consumer must do so before caller-owned objects can change.
-      assertJsonConfigAdmission(captured, 'ZenUML style', { allowUndefinedObjectProperties: true })
-      return captured as StyleInput | StyleInput[]
-    })
+    // This async consumer copies the style by the admission rule before
+    // caller-owned objects can change; only the copy is read after.
+    return withStyleAdmission(() => snapshotJsonConfigAdmission(style, 'ZenUML style') as StyleInput | StyleInput[])
   }
   catch (error) { throw new ZenUMLBackendError('UNSUPPORTED_APPEARANCE', error instanceof Error ? error.message : String(error)) }
 }

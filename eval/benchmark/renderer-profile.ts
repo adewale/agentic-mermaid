@@ -24,9 +24,8 @@ const agentic: Engine = { label: 'candidate', name: 'agentic-mermaid', version: 
 if (prior && (prior.status !== 'completed' || prior.rounds !== rounds || [agentic, bezel].some(engine => prior.engines.find((p: Engine) => p.label === engine.label)?.identity.bundleSha256 !== engine.identity.bundleSha256))) throw new Error('Timing report must be complete and use identical artifacts and rounds')
 const entry = `import { renderMermaidSVGWithReceipt } from '${resolve(import.meta.dir, '../../src/svg.ts')}';
 import { withRenderStageObserver } from '${resolve(import.meta.dir, '../../src/render-stages.ts')}';
-import { clearElkLayoutCache } from '${resolve(import.meta.dir, '../../src/elk-instance.ts')}';
 globalThis.amRaw = source => renderMermaidSVGWithReceipt(source).svg;
-globalThis.amStages = (source, consumedReceipt = false) => { const stages = []; clearElkLayoutCache(); let error; const start = performance.now();
+globalThis.amStages = (source, consumedReceipt = false) => { const stages = []; let error; const start = performance.now();
 try { withRenderStageObserver(sample => stages.push(sample), () => { const artifact = renderMermaidSVGWithReceipt(source); if (consumedReceipt) JSON.stringify(artifact.receipt); }); } catch(e) { error = String(e); }
 return { totalMs: performance.now() - start, stages, error }; };`
 const build = await Bun.build({ entrypoints: ['diagnostic'], target: 'browser', format: 'iife', minify: false,

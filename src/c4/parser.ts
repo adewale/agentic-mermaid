@@ -1,11 +1,13 @@
-import { assertC4DiagramWork, assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
+import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
+import { assertC4DiagramWork } from '../shared/family-work-limits.ts'
 import { observeParserMutation, observeParserStatement, observeParserToken, parserObservationActive } from '../shared/parser-observation.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
+import { withAccessibilityColonsIn } from '../shared/accessibility-colon.ts'
+import { colonlessWord, type FamilyStatement } from '../shared/statement-reader.ts'
 import { breakLineTags } from '../multiline-utils.ts'
-import { decodeXML } from 'entities'
 import { mermaidLineEnd } from '../shared/mermaid-cleanup.ts'
 import { c4ShapeOverride } from './config.ts'
 import { MermaidSyntaxError } from '../shared/syntax-error.ts'
@@ -74,15 +76,10 @@ function statements(source: string): C4Statement[] {
       awaitingHeader = false
       const newline = mermaidLineEnd(source, start)
       const lineEnd = newline < 0 ? source.length : newline
-      let headerEnd = lineEnd
-      for (let index = start; index < lineEnd; index++) {
-        if (source[index] === '&') {
-          const entity = /^&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/i.exec(source.slice(index, lineEnd))
-          if (entity) { index += entity[0].length - 1; continue }
-        }
-        if (source[index] === ';') { headerEnd = index; break }
-      }
-      const candidate = decodeXML(source.slice(start, headerEnd)).trim()
+      // Admission refuses a reference in the header, so a `;` here ends it.
+      const semicolon = source.indexOf(';', start)
+      const headerEnd = semicolon >= 0 && semicolon < lineEnd ? semicolon : lineEnd
+      const candidate = source.slice(start, headerEnd).trim()
       if (C4_VARIANTS.some(variant => variant.toLowerCase() === candidate.toLowerCase())) { emit(headerEnd, 'header'); continue }
     }
     if (source[start] === '}') { emit(start + 1, 'boundary-close'); continue }
@@ -149,14 +146,47 @@ function argumentValue(raw: string, decode = true): string {
   return decode ? decodeMermaidEntities(text) : text
 }
 
-/** Legacy C4 displays literal text with authored line-break tags. Decode only
- * after interpreting those tags, so encoded tag-like characters stay literal. */
-export function c4DisplayArgument(args: readonly C4Argument[], names: readonly string[], key: string): string | undefined {
+/** The last argument named `key` (by `$key=` or by position), trimmed and
+ * unquoted as authored: its entity codes not yet read. */
+function c4RawArgument(args: readonly C4Argument[], names: readonly string[], key: string): string | undefined {
   let found: C4Argument | undefined
   for (let index = 0; index < args.length; index++) if ((args[index]!.name ?? names[index]) === key) found = args[index]
   if (!found) return undefined
-  const raw = found.name ? found.raw.replace(/^\s*\$[A-Za-z_][A-Za-z_0-9]*\s*=/, '') : found.raw
-  return decodeMermaidEntities(breakLineTags(argumentValue(raw, false)))
+  return argumentValue(found.name ? found.raw.replace(/^\s*\$[A-Za-z_][A-Za-z_0-9]*\s*=/, '') : found.raw, false)
+}
+
+/** Legacy C4 displays literal text with authored line-break tags. Decode only
+ * after interpreting those tags, so encoded tag-like characters stay literal. */
+export function c4DisplayArgument(args: readonly C4Argument[], names: readonly string[], key: string): string | undefined {
+  const raw = c4RawArgument(args, names, key)
+  return raw === undefined ? undefined : decodeMermaidEntities(breakLineTags(raw))
+}
+
+/** HTML numeric character references, split out of a link's text. */
+const CHARACTER_REFERENCE_SPLIT = /(&#(?:\d+|[xX][0-9a-fA-F]+);)/
+
+/** A link target as the author spelled it: Mermaid's entity codes are read
+ * (`#37;` is `%`), and an HTML character reference (`&#115;`) is kept whole,
+ * as flowchart labels keep one, rather than read as `&` before an entity code.
+ * The link-target check (drawableLinkTarget) then decodes the reference, so
+ * `java&#115;cript:` is judged as `javascript:`. Pointer: the shared reference
+ * tokenizer (basalt/reference-content) replaces this split. */
+export function readC4Link(text: string): string {
+  return text.split(CHARACTER_REFERENCE_SPLIT).map((run, index) => index % 2 === 1 ? run : decodeMermaidEntities(run)).join('')
+}
+
+/** The link argument, read by readC4Link. */
+export function c4LinkArgument(args: readonly C4Argument[], names: readonly string[]): string | undefined {
+  const raw = c4RawArgument(args, names, 'link')
+  return raw === undefined ? undefined : readC4Link(raw)
+}
+
+/** Write a link so that readC4Link reads it back: character references stay
+ * whole, the text between them is entity-encoded, and a literal `&` before a
+ * `#` or a space (which the writer may encode as `#32;`) is written `#amp;`,
+ * so it never starts a reference. */
+export function writeC4Link(value: string, encode: (text: string) => string): string {
+  return value.split(CHARACTER_REFERENCE_SPLIT).map((run, index) => index % 2 === 1 ? run : encode(run).replace(/&(?=[#\s])/g, '#amp;')).join('')
 }
 
 export function parseC4Arguments(text: string): C4Argument[] {
@@ -373,16 +403,15 @@ export function resolveC4Directives(body: C4Body, admitWork = false): void {
       body.layout.direction = directive.name === 'LAYOUT_LEFT_RIGHT' ? 'LR' : 'TB'
       if (parserObservationActive('c4')) observeParserMutation('c4', 'set-direction', body.layout.direction)
     } else if (directive.name === 'AddElementLink') {
-      const fields = c4ArgumentFields(directive.args, ['alias', 'link'])
-      const target = declarations.get(fields.alias!)
+      const target = declarations.get(c4ArgumentFields(directive.args, ['alias']).alias!)
       if (target) {
-        target.effectiveLink = fields.link
+        target.effectiveLink = c4LinkArgument(directive.args, ['alias', 'link'])
         if (parserObservationActive('c4')) observeParserMutation('c4', 'set-effective-link', { id: target.id, link: target.effectiveLink })
       }
     } else if (directive.name === 'AddRelLink') {
-      const fields = c4ArgumentFields(directive.args, ['from', 'to', 'link'])
+      const fields = c4ArgumentFields(directive.args, ['from', 'to'])
       for (const target of pairs.get(pairKey(fields.from, fields.to)) ?? []) {
-        target.effectiveLink = fields.link
+        target.effectiveLink = c4LinkArgument(directive.args, ['from', 'to', 'link'])
         if (parserObservationActive('c4')) observeParserMutation('c4', 'set-effective-link', { id: target.id, link: target.effectiveLink })
       }
     }
@@ -391,8 +420,8 @@ export function resolveC4Directives(body: C4Body, admitWork = false): void {
   body.legend = {
     visible: body.directives.some(directive => directive.category === 'legend'),
     entries: [
-      ...[...elementTags.entries()].map(([tag, style]) => ({ id: legendIds(`c4-tag-${tag}`, ['element-tag', tag]), label: style.legendText ?? tag, kind: 'element' as const, style: { ...style } })),
-      ...[...relationTags.entries()].map(([tag, style]) => ({ id: legendIds(`c4-tag-${tag}`, ['relationship-tag', tag]), label: style.legendText ?? tag, kind: 'relationship' as const, style: { ...style } })),
+      ...[...elementTags.entries()].map(([tag, style]) => ({ id: legendIds(`c4-tag-${tag}`, ['element-tag', tag]), label: style.legendText ?? tag, kind: 'element' as const, tag, style: { ...style } })),
+      ...[...relationTags.entries()].map(([tag, style]) => ({ id: legendIds(`c4-tag-${tag}`, ['relationship-tag', tag]), label: style.legendText ?? tag, kind: 'relationship' as const, tag, style: { ...style } })),
     ],
   }
   if (parserObservationActive('c4')) observeParserMutation('c4', 'set-legend', body.legend)
@@ -400,6 +429,14 @@ export function resolveC4Directives(body: C4Body, admitWork = false): void {
 
 /** Lossless semantic reader. Unknown source is explicit and retained; strict
  * rendering calls parseC4Diagram instead, which refuses deferred semantics. */
+/** Each statement's lines: an argument list may run across several
+ * (FamilyOperations.statements). An accTitle or accDescr line is none, with its
+ * colon or without. */
+export function c4Statements(lines: readonly string[]): FamilyStatement[] {
+  return statements(lines.join('\n')).flatMap(({ kind, raw, span }) => kind === 'trivia' || kind === 'accessibility' ? []
+    : [{ line: span.line - 1, column: 0, endLine: span.line + raw.split('\n').length - 2, own: colonlessWord(raw) === undefined }])
+}
+
 export function readC4Source(input: string | readonly string[]): C4Body {
   return readC4(input, false)
 }
@@ -434,8 +471,7 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
     sharesLine = true
     commented = false
     if (!header) {
-      const headerText = decodeXML(text)
-      const variant = C4_VARIANTS.find(candidate => candidate.toLowerCase() === headerText.toLowerCase())
+      const variant = C4_VARIANTS.find(candidate => candidate.toLowerCase() === text.toLowerCase())
       if (!variant) throw new Error('C4: expected C4Context, C4Container, C4Component, C4Dynamic, or C4Deployment')
       observeC4Statement(statement, 'header')
       body.variant = variant
@@ -458,7 +494,8 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
       if (parserObservationActive('c4')) observeParserMutation('c4', 'set-title', body.title)
       statement.kind = 'title'; statement.signature = body.title; continue
     }
-    const accessibility = parseAccessibilityDirective(text.split(/\r\n?|\n/), 0)
+    statement.raw = withAccessibilityColonsIn(statement.raw, null)
+    const accessibility = parseAccessibilityDirective(statement.raw.trim().split(/\r\n?|\n/), 0)
     if (accessibility) {
       observeC4Statement(statement, 'accessibility')
       if (parents.length) diagnostic(body, statement.id, 'c4_nested_header_directive', 'Metadata inside a boundary is read as global. Pinned Mermaid requires it at document scope; the writer moves it after the header')
@@ -525,7 +562,7 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
         shape: element[1] === 'Person' ? 'person' : element[2] === 'Db' ? 'database' : element[2] === 'Queue' ? 'queue' : 'rectangle',
         label: argumentLabel(args, c4ElementFields(macro), fields, macro),
         technology: optional(c4DisplayArgument(args, c4ElementFields(macro), 'techn')), description: optional(c4DisplayArgument(args, c4ElementFields(macro), 'descr')),
-        parentId: parents.at(-1), tags: tags(fields.tags), link: optional(fields.link), sprite: optional(fields.sprite), style: {}, args, statementId: statement.id,
+        parentId: parents.at(-1), tags: tags(fields.tags), link: optional(c4LinkArgument(args, c4ElementFields(macro))), sprite: optional(fields.sprite), style: {}, args, statementId: statement.id,
       }
       if (admitWork) assertDiagramWorkLimit('nodes', body.elements.length + body.boundaries.length + 1)
       body.elements.push(record)
@@ -541,7 +578,7 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
       const record: C4Boundary = {
         id, macro, kind: BOUNDARIES[macro]!, label: argumentLabel(args, c4BoundaryFields(macro), fields, macro),
         type: optional(c4DisplayArgument(args, c4BoundaryFields(macro), 'type')), description: optional(c4DisplayArgument(args, c4BoundaryFields(macro), 'descr')),
-        parentId: parents.at(-1), tags: tags(fields.tags), link: optional(fields.link), sprite: optional(fields.sprite), style: {}, args, statementId: statement.id,
+        parentId: parents.at(-1), tags: tags(fields.tags), link: optional(c4LinkArgument(args, c4BoundaryFields(macro))), sprite: optional(fields.sprite), style: {}, args, statementId: statement.id,
         ...(macro === 'Node_L' ? { alignment: 'left' } : macro === 'Node_R' ? { alignment: 'right' } : {}),
       }
       if (admitWork) {
@@ -560,7 +597,7 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
         id: '', macro, from, to, source: reversed ? to : from, target: reversed ? from : to,
         label: argumentLabel(args, c4RelationshipFields(macro), fields, macro),
         technology: optional(c4DisplayArgument(args, c4RelationshipFields(macro), 'techn')), description: optional(c4DisplayArgument(args, c4RelationshipFields(macro), 'descr')),
-        tags: tags(fields.tags), link: optional(fields.link), sprite: optional(fields.sprite), style: {}, args, statementId: statement.id,
+        tags: tags(fields.tags), link: optional(c4LinkArgument(args, c4RelationshipFields(macro))), sprite: optional(fields.sprite), style: {}, args, statementId: statement.id,
         index: macro === 'RelIndex' ? required(fields, 'index', macro) : undefined,
         order: body.relationships.length + 1, bidirectional: macro === 'BiRel', reversed, direction: DIRECTIONS[macro.slice(4)],
       }

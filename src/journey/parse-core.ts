@@ -3,7 +3,7 @@
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { ENTITY_MARKER_RE, toEntityMarkers } from '../shared/mermaid-entities.ts'
 import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
-import { prepareDisplayText, replaceDisplayTextTokens, type LabelContent, type PreparedDisplayText } from '../shared/display-text.ts'
+import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, type LabelContent, type PreparedDisplayText } from '../shared/display-text.ts'
 import { journeyGrammarText } from './family-source.ts'
 // Journey parse core — the single grammar shared by the renderer parser
 // (src/journey/parser.ts), the structured agent parser
@@ -76,7 +76,7 @@ function journeyText(value: string, actor = false): { value: string; content?: L
   const prepared = replaceDisplayTextTokens(prepareDisplayText(normalized), ENTITY_MARKER_RE, token => projectEntityMarkers(token))
   return JSON.stringify(journeyTextRuns(prepared)) === JSON.stringify(journeyTextRuns(prepareDisplayText(text)))
     ? { value: text }
-    : { value: text, content: { value: text, prepared } }
+    : { value: text, content: { value: text, prepared: freezeDisplayPlan(prepared) } }
 }
 
 function journeyTextRuns(plan: PreparedDisplayText): unknown {
@@ -143,10 +143,6 @@ export function walkJourneyLines(lines: string[], startIndex: number, events: Jo
     // Mermaid protects entity tokens before recognizing comments. A writer's
     // leading #106; or #lt; belongs to task text, not to a hash comment.
     if (isJourneyComment(authored) && !/^#\w+;/.test(authored)) continue
-    const line = journeyEntityMarkers(journeyGrammarText(lines[i]!.trim()))
-    if (!line) continue
-    if (isJourneyComment(line)) continue
-
     // Block-form accessibility spans lines, so it is classified before the
     // `;`-statement split; block interiors are free text.
     const accessibility = parseAccessibilityDirective(lines, i)
@@ -154,7 +150,7 @@ export function walkJourneyLines(lines: string[], startIndex: number, events: Jo
         const outcome = events.issue?.({
           code: 'unclosed_accdescr',
           lineIndex: i,
-          statement: line,
+          statement: authored,
           detail: 'Journey accDescr block is missing a closing "}"',
         })
         if (outcome === 'stop') return
@@ -166,9 +162,9 @@ export function walkJourneyLines(lines: string[], startIndex: number, events: Jo
       const suffix = journeyEntityMarkers(journeyGrammarText(accessibility.suffixLine ?? ''))
       const inlineSuffix = parseAccessibilityDirective([suffix], 0)
       if (inlineSuffix?.form === 'inline') {
-        const text = normalizeJourneySourceText(inlineSuffix.value)
-        if (inlineSuffix.title) events.accTitle?.(text, i)
-        else events.accDescr?.(text, i)
+        const text = (): string => normalizeJourneySourceText(inlineSuffix.value)
+        if (inlineSuffix.title) events.accTitle?.(text(), i)
+        else events.accDescr?.(text(), i)
         continue
       }
       if (hasJourneyStatementDelimiter(suffix)) events.statementDelimiter?.(i)
@@ -180,11 +176,14 @@ export function walkJourneyLines(lines: string[], startIndex: number, events: Jo
       continue
     }
     if (accessibility?.form === 'inline') {
-      const text = normalizeJourneySourceText(journeyEntityMarkers(journeyGrammarText(accessibility.value)))
-      if (accessibility.title) events.accTitle?.(text, i)
-      else events.accDescr?.(text, i)
+      // Read only where asked for: a walk for diagnostics refuses no text.
+      const text = (): string => normalizeJourneySourceText(journeyEntityMarkers(journeyGrammarText(accessibility.value)))
+      if (accessibility.title) events.accTitle?.(text(), i)
+      else events.accDescr?.(text(), i)
       continue
     }
+    const line = journeyEntityMarkers(journeyGrammarText(authored))
+    if (!line || isJourneyComment(line)) continue
 
     if (hasJourneyStatementDelimiter(line)) events.statementDelimiter?.(i)
     if (events.entitySemicolon) splitJourneyStatements(lines[i]!.trim(), () => events.entitySemicolon!(i))
@@ -201,9 +200,9 @@ function classifyStatement(statement: string, lineIndex: number, events: Journey
 
   const accessibility = parseAccessibilityDirective([statement], 0)
   if (accessibility) {
-    const text = normalizeJourneySourceText(accessibility.value)
-    if (accessibility.title) events.accTitle?.(text, lineIndex)
-    else events.accDescr?.(text, lineIndex)
+    const text = (): string => normalizeJourneySourceText(accessibility.value)
+    if (accessibility.title) events.accTitle?.(text(), lineIndex)
+    else events.accDescr?.(text(), lineIndex)
     return
   }
 

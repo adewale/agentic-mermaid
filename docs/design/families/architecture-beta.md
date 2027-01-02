@@ -26,7 +26,7 @@ Current scope covers:
 
 ### Layout
 
-`src/architecture/layout.ts` starts from deterministic layered placement and then solves Architecture-specific constraints before geometry freezes:
+`src/basalt/families/architecture/layout.ts` starts from deterministic layered placement and then solves Architecture-specific constraints before geometry freezes:
 
 - side declarations constrain the lowest-common-container sibling units; connected components move together and legal contradictory constraints remain renderable with `placement: 'conflicted'`;
 - services and junctions expose the authored `L`/`R`/`T`/`B` anchors, including group-boundary endpoints;
@@ -36,7 +36,7 @@ Current scope covers:
 
 ### Render
 
-`src/architecture/renderer.ts` renders architecture-specific SVG primitives rather than generic flowchart boxes:
+`src/basalt/families/architecture/paint.ts` renders architecture-specific SVG primitives rather than generic flowchart boxes:
 
 - visible diagram-title header furniture with an accessible-name fallback
 - framed groups with header bands
@@ -68,7 +68,7 @@ item 2, option (b)):
   rewrites members; `remove_service` drops the member and dissolves any
   directive left with fewer than two members (the edge-cascade idiom).
 - **Deterministic geometry constraint** — after layered placement establishes
-  stable source order, `src/architecture/layout.ts` gives row members one
+  stable source order, `src/basalt/families/architecture/arrange.ts` gives row members one
   center-y or column members one center-x and packs them on the free axis with
   configured node spacing. This happens before group bounds and edge routes
   freeze, so containment and side anchors reflect the aligned geometry. Verify
@@ -102,11 +102,11 @@ lint list is registry-owned (below):
 | `idealEdgeLengthMultiplier` | wired | layer gap scaled around upstream's `1.5` default: `round(56 × m / 1.5)` — upstream defines it as ideal same-group edge length, and the layer gap is the deterministic edge length between connected ranks |
 | <!-- BEGIN GENERATED: noop-keys:architecture -->`edgeElasticity`, `numIter`, `randomize`, `seed`<!-- END GENERATED: noop-keys:architecture --> | lint | fcose force-simulation knobs with no meaning in a deterministic layout; each present key is named by verify's Tier-3 `INEFFECTIVE_CONFIG` (the architecture descriptor's `config.noopKeys` in `src/agent/families.ts`) |
 
-`resolveArchitectureRenderOptions()` folds the wired keys into RenderOptions
-and is consumed by BOTH the SVG render hook and verify's layout adapter
-(`src/agent/family-layouts.ts`), so `verify.layout` stays truthful under
-config. The typed section shape is `ArchitectureRuntimeConfig` in
-`src/mermaid-source.ts`.
+`resolveArchitectureVisualConfig()` reads the wired keys, and the family's SVG
+hooks (`src/svg-family-hooks/architecture.ts`) fold the spacing keys into
+RenderOptions. Render, layout and verify share those hooks, so
+`verify.layout` stays truthful under config. The typed section shape is
+`ArchitectureRuntimeConfig` in `src/mermaid-source.ts`.
 
 Consumed Architecture theme colors use the shared color-admission boundary:
 `clusterBkg` (group fill and derived header color), `clusterBorder` (group

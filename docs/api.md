@@ -235,8 +235,8 @@ The synchronous `agentic-mermaid/browser` entry remains an all-in-one bundle.
 
 `am render --options` accepts the same `graphLayout` object. Mermaid source configuration is preserved and is
 not an alias for these options. Terminal-cell placement retains its family
-rules; optional graphical companions and Architecture's pixel placement honor
-these preferences. See [graph placement](https://github.com/adewale/agentic-mermaid/blob/main/docs/design/system/layout-backends.md) for
+rules; Architecture's placement and extension families' graphical connector
+companions honor these preferences. See [graph placement](https://github.com/adewale/agentic-mermaid/blob/main/docs/design/system/layout-backends.md) for
 qualification and comparative measurement.
 
 ## Resolved paths and text
@@ -489,6 +489,13 @@ for precedence and custom looks. This table is generated from runtime descriptor
 
 Inapplicable family-scoped fields produce `RENDER_OPTION_NOT_APPLICABLE` in a
 receipt. `onConfigDiagnostic` is a library callback outside serializable options.
+`certify: true` is also outside them: it computes the paint certificate during
+the render, so `receipt.layoutCertification` is ready when read. Without it a
+render computes none, and the first read of that field draws the same request
+again to answer. The certificate is the same either way and never refuses a
+drawing under `layoutSafety: 'report'`. SVG, PNG, layout and terminal renders
+accept it, the async browser entries included; their output, receipts and
+request digests do not change with it.
 For untrusted JSON, use `validateSerializableRenderOptions` or the
 [render-options JSON Schema](https://agentic-mermaid.dev/schemas/render-options.schema.json).
 Terminal-only controls are in the [ASCII reference](./ascii.md).
@@ -596,6 +603,31 @@ when native PNG memory must be bounded too. In browsers, use a
 [terminable Worker](./browser.md#untrusted-input-in-a-worker). The CLI
 (`--timeout`) and both MCP servers already apply deadlines; SECURITY.md
 [lists them](../SECURITY.md#time-bounds).
+
+## Start-up in short-lived processes
+
+In a script that renders once and exits, loading the library costs more than
+rendering, and much of the load is the runtime compiling its code. Node (22.1
+and later) and Bun can keep the compiled code between runs:
+
+```sh
+NODE_COMPILE_CACHE="$HOME/.cache/my-app" node render.mjs
+```
+
+One measurement, from importing the library to a first small flowchart, with
+the cache already written:
+
+| Runtime | Without | With | Cache on disk |
+|---|---|---|---|
+| Node 22.24 | 243 ms | 167 ms | 2.1 MB |
+| Bun 1.4.5 | 265 ms | 205 ms | 20 MB |
+
+The library does not set the variable: it applies to every module the process
+loads and writes to disk, so it is the application's choice. Under Node, `am`
+and `agentic-mermaid-mcp` turn the cache on for themselves, and
+`NODE_DISABLE_COMPILE_CACHE=1` turns it off. A long-lived server gains only when
+it starts. A CLI job over many diagrams avoids the repeated start-up altogether
+by streaming them through one `am batch --jsonl` process.
 
 ## Advanced use
 

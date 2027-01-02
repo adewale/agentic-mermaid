@@ -141,7 +141,6 @@ const descriptorData = Object.freeze({
   "example": "treeView-beta\n  \"src/\"\n    \"index.ts\"\n    \"parser.ts\""
 } as const),
   detect: familyDetection.detectsTreeviewFamily,
-  detectLoose: familyDetection.detectsTreeviewFamily,
 })
 
 export default descriptorData

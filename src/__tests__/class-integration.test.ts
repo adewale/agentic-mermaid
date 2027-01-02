@@ -2,9 +2,10 @@
  * Integration tests for class diagrams — end-to-end parse → layout → render.
  */
 import { describe, it, expect } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { parseClassDiagram } from '../class/parser.ts'
-import { layoutClassDiagram } from '../class/layout.ts'
+import { layoutClass } from './helpers/class-layout.ts'
 
 // Every class SVG defines all marker ids in <defs>, so marker assertions must
 // read the drawn relationship element's own marker reference.
@@ -106,7 +107,7 @@ describe('renderMermaidSVG – class diagrams', () => {
 
   it.each(['</b>', '<b>', '<i></i>'])('retains formatting-only relationship source without inventing painted geometry: %s', label => {
     const source = `classDiagram\nclass A {\n+f(</b>) int\n}\nA <|-- B : ${label}`
-    const positioned = layoutClassDiagram(parseClassDiagram(source.split('\n')))
+    const positioned = layoutClass(parseClassDiagram(source.split('\n')))
     const relationship = positioned.relationships[0]!
     expect(relationship.label).toBe(label)
     expect(relationship.labelBlock?.prepared.source).toBe(label)
@@ -132,7 +133,7 @@ describe('renderMermaidSVG – class diagrams', () => {
 
   it('keeps unknown tag-like relationship text visible and measured', () => {
     const source = 'classDiagram\nA --> B : </c>'
-    const relationship = layoutClassDiagram(parseClassDiagram(source.split('\n'))).relationships[0]!
+    const relationship = layoutClass(parseClassDiagram(source.split('\n'))).relationships[0]!
     expect(relationship.labelBlock?.text).toBe('</c>')
     expect(relationship.labelPosition).toBeDefined()
     expect(renderMermaidSVG(source)).toContain('&lt;/c&gt;')
@@ -196,7 +197,7 @@ describe('Class default paint cascade', () => {
   const literal = 'classDiagram\nclass Animal:::pink\nclass Mineral\nclassDef default fill:#f96,color:red\nclassDef pink color:#f9f'
   it('retains the literal default fill and named text override with ELK', () => {
     const options = { graphLayout: {} }, model = parseClassDiagram(literal.split('\n')), before = structuredClone(model)
-    const positioned = layoutClassDiagram(model, options)
+    const positioned = layoutClass(model, options)
     expect(model).toEqual(before)
     expect(positioned.classes.map(c => c.inlineStyle)).toEqual([{ fill: '#f96', color: '#f9f' }, { fill: '#f96', color: 'red' }])
     const svg = renderMermaidSVG(literal, options)
@@ -220,7 +221,7 @@ class Animal blue
 style Animal fill:#afa,stroke-width:2`
     const options = { graphLayout: {} }, model = parseClassDiagram(source.split('\n')), before = structuredClone(model)
     expect(model.classes[0]!.className).toBe('pink blue')
-    const positioned = layoutClassDiagram(model, options), svg = renderMermaidSVG(source, options)
+    const positioned = layoutClass(model, options), svg = renderMermaidSVG(source, options)
     expect(model).toEqual(before)
     expect(positioned.classes[0]!.inlineStyle).toEqual({ fill: '#afa', color: 'blue', stroke: '#330066', 'stroke-width': '2' })
     expect(paint(svg, 'Animal')).toEqual({ fill: '#afa', stroke: '#330066', width: '2', text: ['blue', 'blue', 'blue'] })
@@ -243,17 +244,18 @@ describe('Class authored border dash paint', () => {
   it('paints the exact Mineral inline dash on every border part with ELK', () => {
     const source = 'classDiagram\nclass Animal\nclass Mineral\nstyle Animal fill:#f9f,stroke:#333,stroke-width:4px\nstyle Mineral fill:#bbf,stroke:#f66,stroke-width:2px,color:#fff,stroke-dasharray: 5 5'
     const model = parseClassDiagram(source.split('\n')), before = structuredClone(model), options = { graphLayout: {} }
-    const placed = layoutClassDiagram(model, options)
+    const placed = layoutClass(model, options)
     expect(model).toEqual(before)
     expect(placed.classes.find(c => c.id === 'Mineral')!.inlineStyle?.['stroke-dasharray']).toBe('5 5')
-    const rendered = renderMermaidSVGWithReceipt(source, options), svg = rendered.svg
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)), svg = rendered.svg
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     expect(shapePaints(svg, 'Mineral')).toEqual([{ kind: 'rect', dash: '5 5' }, { kind: 'path', dash: '5 5' }, { kind: 'line', dash: '5 5' }, { kind: 'line', dash: '5 5' }])
     expect(shapePaints(svg, 'Animal').map(s => s.dash)).toEqual([undefined, undefined, undefined, undefined])
   })
   it('paints inherited dash defaults, named overrides and inline overrides with ELK', () => {
     const source = 'classDiagram\nclass BaseCard\nclass NamedCard:::custom\nclass InlineCard:::custom\nclassDef default stroke-dasharray:2 3\nclassDef custom stroke-dasharray:6 4\nstyle InlineCard stroke-dasharray:1 2'
-    const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {} }), svg = rendered.svg
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {} })), svg = rendered.svg
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     for (const [id, expected] of [['BaseCard', '2 3'], ['NamedCard', '6 4'], ['InlineCard', '1 2']]) expect(shapePaints(svg, id!).map(s => s.dash)).toEqual([expected, expected, expected, expected])
   })

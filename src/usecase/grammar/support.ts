@@ -1,10 +1,14 @@
 export class PeleError extends Error {
+  readonly code: string
+  readonly location: { type: string; line: number; column: number }
   constructor(
     message: string,
-    readonly code: string,
-    readonly location: { type: string; line: number; column: number },
+    code: string,
+    location: { type: string; line: number; column: number },
   ) {
     super(message)
+    this.code = code
+    this.location = location
   }
 }
 export const written = (source: string, offset: number): [string, number] => [source, offset]

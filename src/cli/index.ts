@@ -13,13 +13,18 @@ import type { SourceEditPreservation } from '../agent/source-projection.ts'
 // ============================================================================
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, statSync, watch } from 'node:fs'
 import { tmpdir } from 'node:os'
+import tty from 'node:tty'
 import { basename, dirname, join, resolve } from 'node:path'
+import { detectColorMode } from '../ascii/ansi.ts'
+import type { ColorMode } from '../ascii/types.ts'
+import { CLI_STDOUT_TTY_ENV } from './deadline.ts'
 import { DESCRIBE_FORMATS, describeMermaid, describeMermaidTree, isDescribeFormat } from '../agent/describe.ts'
 import { describeMermaidFacts } from '../agent/facts.ts'
 import type { BuiltinFamilyId, FamilyConformanceReport } from '../agent/families.ts'
 import { BUILTIN_FAMILY_METADATA, builtinFamilyMetadata, getFamily, getFamilyConformanceReport, isBuiltinFamilyId, knownFamilies } from '../agent/families.ts'
+import { drawnLayoutWarnings } from '../agent/uncertified-layout.ts'
 import { layoutMermaidWithReceipt, renderMermaidASCII, renderMermaidASCIIWithReceipt, renderMermaidPNG, renderMermaidPNGWithReceipt, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../agent/index.ts'
 import { verifyMutationResult } from '../agent/apply.ts'
 import { mutateChecked } from '../agent/mutate.ts'
@@ -30,13 +35,15 @@ import { synthesizeFromGraph } from '../agent/synthesize.ts'
 import { logToolInvocation } from '../agent/trace-log.ts'
 import type { AnyMutationOp, LayoutWarning, MutableValidDiagram, MutationError, ParsedDiagram, ParseError, Result, ValidDiagram, WarningCode, WarningOrigin, WarningSeverity } from '../agent/types.ts'
 import { WARNING_SEVERITY, WARNING_TIER } from '../agent/types.ts'
-import { renderConfigWarningsForMermaid, verifyMermaid } from '../agent/verify.ts'
+import { renderConfigWarningsForMermaid, verifyMermaid, verifyParsedSource } from '../agent/verify.ts'
 import { verifyOptionsProblem } from '../agent/verify-options.ts'
 import { WARNING_CATALOG } from '../agent/warning-catalog.ts'
-import { familyDetectionDiagnosticFromPreservedBody, MermaidFamilyDetectionError } from '../family-detection.ts'
+import { MermaidFamilyDetectionError } from '../family-detection.ts'
 import type { CliRenderFormat, RenderRequestReceipt } from '../render-contract.ts'
 import { CLI_RENDER_FORMATS, DEFAULT_CLI_RENDER_FORMAT, isCliRenderFormat, renderOutputForCliFormat, validateSerializableRenderOptions } from '../render-contract.ts'
-import { parseFailedDiagnostic, projectRenderErrorDiagnostic, type ParseFailedDiagnostic, type RenderErrorDiagnostic } from '../render-error-diagnostic.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
+import { classifyDrawableParse, classifyDrawableSource, parseFailedDiagnostic, projectRenderErrorDiagnostic, type ParseFailedDiagnostic, type RenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import type { StyleInput, StyleSpec } from '../scene/style-registry.ts'
 import { inferBackend, knownStyleDescriptors, resolveStyleStack, validateStyleSpec } from '../scene/style-registry.ts'
 import { collectBatched } from '../shared/batched.ts'
@@ -44,6 +51,7 @@ import type { RenderOptions } from '../types.ts'
 import { PACKAGE_VERSION } from '../version.ts'
 import { EXIT_ARG_ERROR, EXIT_INTERNAL, EXIT_OK, EXIT_VERIFY_FAILED } from './exit-codes.ts'
 import { initAgentFiles } from './init-agent.ts'
+import { CliOutputError, writeOutputFile } from './output-file.ts'
 import { extractMermaidFences } from './markdown-fences.ts'
 import { HOSTED_MCP_TOOL_NAMES, inlineToolList, LOCAL_MCP_TOOL_NAMES } from '../mcp/tool-names.ts'
 import { compactVerification, verifySummaryPayload } from '../mcp/source-tools.ts'
@@ -85,14 +93,19 @@ function renderFailureExitCode(failure: CliStructuredFailure): number {
 
 /** CLI render accepts installed extensions but cannot execute a source-only
  * preserved envelope. Keep that distinction structured instead of converting
- * unknown/future families into either a parse failure or an internal error. */
+ * unknown/future families into either a parse failure or an internal error;
+ * verify and batch report the same classification. */
 function preflightCliRenderableSource(source: string): ParsedDiagram {
-  const parsed = parseRegisteredMermaid(source)
-  if (!parsed.ok) throw parseErrorEnvelope(parsed.error)
-  if (parsed.value.body.kind === 'preserved') {
-    throw new MermaidFamilyDetectionError(familyDetectionDiagnosticFromPreservedBody(parsed.value.body))
-  }
-  return parsed.value
+  const drawable = classifyDrawableSource(source)
+  if (!drawable.ok) throw drawable.error.code === 'PARSE_FAILED' ? { ok: false, error: drawable.error } satisfies CliStructuredFailure : new MermaidFamilyDetectionError(drawable.error)
+  return drawable.value
+}
+
+/** Asks fd 0 directly: creating process.stdin makes a piped fd 0 non-blocking
+ * under Node, and readFileSync(0) then fails with EAGAIN when the writer has
+ * not finished. */
+function stdinIsTerminal(): boolean {
+  return tty.isatty(0)
 }
 
 function readSourceArg(arg: string | undefined): string {
@@ -100,15 +113,24 @@ function readSourceArg(arg: string | undefined): string {
     // Loop 9 M5: TTY-stdin guard. When stdin is an interactive TTY (no
     // pipe), the read blocks forever waiting for the user to paste + Ctrl-D
     // — confusing UX. Fail fast with a clear hint.
-    if (process.stdin.isTTY) throw new CliArgumentError('needs a file argument or piped stdin')
+    if (stdinIsTerminal()) throw new CliArgumentError('needs a file argument or piped stdin')
     try {
       return readFileSync(0).toString('utf8')
-    } catch {
-      return ''
+    } catch (error) {
+      throw new CliArgumentError(`could not read stdin: ${(error as NodeJS.ErrnoException).code ?? String(error)}`)
     }
   }
   if (!existsSync(arg)) throw new CliArgumentError(`File not found: ${arg}`)
-  return readFileSync(arg, 'utf8')
+  try {
+    return readFileSync(arg, 'utf8')
+  } catch (error) {
+    // A path that names nothing readable (a descriptor this process was not
+    // given, a directory) is the caller's input, not an internal failure.
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENXIO') throw new CliArgumentError(`File not found: ${arg}`)
+    if (code) throw new CliArgumentError(`could not read ${arg}: ${code}`)
+    throw error
+  }
 }
 
 function replacer(_k: string, v: unknown): unknown {
@@ -171,6 +193,7 @@ function reportCliFailure(args: ParsedArgs, json: boolean, e: unknown): number {
   // Argument and file-shape failures (missing file, TTY stdin, a bad flag)
   // are not renderer failures even when they occur under the render command.
   if (e instanceof CliArgumentError) return reportArgumentError(e.message, json)
+  if (e instanceof CliOutputError) return reportOutputError(e, json)
   const msg = e instanceof Error ? e.message : String(e)
   const structured = args.command === 'render' || args.command === 'preview' || isCliStructuredFailure(e) ? cliStructuredRenderFailure(e) : undefined
   if (structured) {
@@ -182,6 +205,15 @@ function reportCliFailure(args: ParsedArgs, json: boolean, e: unknown): number {
   else process.stderr.write(`Error: ${msg}\n`)
   return EXIT_INTERNAL
 }
+/** An --output file the environment refused (a missing directory,
+ * permissions, a full disk) is the caller's to fix, like a missing input:
+ * OUTPUT_WRITE_FAILED with the path and the system's reason, exit 2. */
+function reportOutputError(e: CliOutputError, json: boolean): number {
+  if (json) process.stdout.write(JSON.stringify({ ok: false, error: { code: 'OUTPUT_WRITE_FAILED', message: e.message, details: { path: e.path, reason: e.reason } } }) + '\n')
+  process.stderr.write(`Error: OUTPUT_WRITE_FAILED: ${e.message}\n`)
+  return EXIT_ARG_ERROR
+}
+
 function cmdRender(args: ParsedArgs, json: boolean): number {
   const numeric = (name: ValueFlagName): number | undefined => {
     const value = flagValue(args, name)
@@ -221,9 +253,6 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
   }
   const certificates = flagEnabled(args, 'certificates')
   const watch = flagEnabled(args, 'watch')
-  if (certificates && output.id !== 'layout') {
-    throw new CliArgumentError('am render: --certificates is valid only with --format layout')
-  }
   if (watch && args.positional.length > 1) {
     throw new CliArgumentError('am render --watch accepts exactly one input file')
   }
@@ -254,6 +283,9 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
     targetWidth,
   }
 
+  if (args.positional.length > 1 && flagValue(args, 'output') !== undefined && output.id !== 'png') {
+    throw new CliArgumentError('am render --output accepts exactly one input; run once per file with a distinct --output path')
+  }
   if (args.positional.length > 1 && output.id === 'png') {
     throw new CliArgumentError('am render --format png accepts exactly one input; run once per file with a distinct --output path')
   }
@@ -269,7 +301,9 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
         const warnings = renderConfigWarningsForMermaid(src, formatOptions)
         emitConfigWarnings(warnings, `am render ${file}`)
         const rendered = renderSourceToFormatWithReceipt(src, format, reportingConfigDiagnosticsOnce(formatOptions, warnings))
-        return { index, file, ok: true, output: rendered.output, receipt: rendered.receipt, warnings }
+        const drawn = drawnLayoutWarnings(rendered.receipt)
+        if (!json) emitConfigWarnings(drawn, `am render ${file}`)
+        return { index, file, ok: true, output: rendered.output, receipt: rendered.receipt, warnings: [...warnings, ...drawn] }
       } catch (e) {
         return {
           index,
@@ -304,7 +338,7 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
 
   const configWarnings = renderConfigWarningsForMermaid(source, formatOptions)
 
-  const outFile = flagValue(args, 'o') ?? flagValue(args, 'output') ?? ''
+  const outFile = flagValue(args, 'output') ?? ''
   if (output.id === 'png') {
     if (!outFile) {
       throw new CliArgumentError('am render --format png requires --output <file.png> (PNG bytes corrupt terminals if piped to stdout)')
@@ -339,35 +373,46 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
     const loadSystemFonts = flagEnabled(args, 'no-system-fonts') ? false : flagEnabled(args, 'system-fonts') ? true : undefined
     // PNG render is native-sync via resvg; keep bytes off stdout and write the
     // raster artifact explicitly to the requested output path.
-    const { certificates: _certificates, targetWidth: _targetWidth, ...sharedOptions } = reportingConfigDiagnosticsOnce(formatOptions, configWarnings)
-    return renderPngSync(source, { ...sharedOptions, scale, background, fitTo, minLabelPx, fontDirs, loadSystemFonts }, outFile, json, configWarnings)
+    const { certificates: asked, targetWidth: _targetWidth, ...sharedOptions } = reportingConfigDiagnosticsOnce(formatOptions, configWarnings)
+    return renderPngSync(source, { ...sharedOptions, scale, background, fitTo, minLabelPx, fontDirs, loadSystemFonts }, outFile, json, configWarnings, asked === true)
   }
   // Loop 9 M3/M4, #7645: layout = layout shape; unicode is the default text
   // renderer; `--security strict` enforces the shared SVG output-security policy.
   emitConfigWarnings(configWarnings, 'am render')
   const rendered = renderPreflightedSourceToFormatWithReceipt(source, format, reportingConfigDiagnosticsOnce(formatOptions, configWarnings))
   const out = rendered.output
-  const layoutWarnings = configWarnings.length > 0 ? { warnings: configWarnings } : {}
+  // The receipt's uncertified layout is reported as the MCP render tools report it.
+  const warnings = [...configWarnings, ...drawnLayoutWarnings(rendered.receipt)]
+  const layoutWarnings = warnings.length > 0 ? { warnings } : {}
+  // Without --json the drawn layout's warnings go to stderr, once, as for
+  // every format, multi-input and PNG included; --json carries them in the
+  // envelope.
+  if (!json) emitConfigWarnings(drawnLayoutWarnings(rendered.receipt), 'am render')
   // The artifact is what plain stdout carries. --output writes it for every
   // single-shot format, matching the documented
   // `am render --format svg --output diagram.svg`; --json never changes the
   // file's bytes, it reports the write on stdout as the PNG path does.
   const artifact = typeof out === 'string' ? (out.endsWith('\n') ? out : out + '\n') : JSON.stringify({ ...out, receipt: rendered.receipt, ...layoutWarnings }) + '\n'
   if (outFile) {
-    writeFileSync(outFile, artifact)
-    if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: Buffer.byteLength(artifact), receipt: rendered.receipt, warnings: configWarnings }) + '\n')
+    writeOutputFile(outFile, artifact)
+    if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: Buffer.byteLength(artifact), receipt: rendered.receipt, warnings }) + '\n')
     return EXIT_OK
   }
   if (!json) {
     process.stdout.write(artifact)
     return EXIT_OK
   }
-  const envelope = typeof out === 'string' ? { ok: true, [format]: out, receipt: rendered.receipt, warnings: configWarnings } : { ok: true, ...out, receipt: rendered.receipt, ...layoutWarnings }
+  const envelope = typeof out === 'string' ? { ok: true, [format]: out, receipt: rendered.receipt, warnings } : { ok: true, ...out, receipt: rendered.receipt, ...layoutWarnings }
   process.stdout.write(JSON.stringify(envelope) + '\n')
   return EXIT_OK
 }
 
 export interface RenderFormatOptions extends RenderOptions {
+  /** Ask for certification (plan decision 45): the render computes its paint
+   * certificate, may refuse a saturated failure as verify does, and its
+   * receipt carries `layoutCertification`; with --format layout it also adds
+   * the route/family certificates. Without it the receipt has no certificate
+   * and none is computed. */
   certificates?: boolean
   targetWidth?: number
 }
@@ -382,17 +427,39 @@ export interface RenderFormatResult {
   receipt: RenderRequestReceipt
 }
 
+/** Terminal colour follows the terminal the output reaches. Under the
+ * deadline supervisor stdout is a socket, so the supervisor says whether its
+ * own stdout is a terminal; TERM, COLORTERM and NO_COLOR keep their rules. */
+function cliColorMode(): ColorMode {
+  return detectColorMode({ isTTY: process.stdout.isTTY || process.env[CLI_STDOUT_TTY_ENV] === '1' })
+}
+
 export function renderSourceToFormatWithReceipt(source: string, format: string, opts: RenderFormatOptions = {}): RenderFormatResult {
   preflightCliRenderableSource(source)
   return renderPreflightedSourceToFormatWithReceipt(source, format, opts)
 }
 
+/** The render runs asking for certification when `asked`. */
+function askedIf<T>(asked: boolean, run: () => T): T { return asked ? withCertificationAsked('refuse', run) : run() }
+
+/** The receipt a CLI caller receives: with its certificate only when asked;
+ * otherwise copied without reading the field, so nothing is certified. */
+function cliReceipt(receipt: RenderRequestReceipt, asked: boolean): RenderRequestReceipt {
+  return asked ? receipt : receiptWithoutCertification(receipt)
+}
+
 function renderPreflightedSourceToFormatWithReceipt(source: string, format: string, opts: RenderFormatOptions = {}): RenderFormatResult {
+  const asked = opts.certificates === true
+  const rendered = askedIf(asked, () => renderPreflightedSourceToFormat(source, format, opts))
+  return { output: rendered.output, receipt: cliReceipt(rendered.receipt, asked) }
+}
+
+function renderPreflightedSourceToFormat(source: string, format: string, opts: RenderFormatOptions): RenderFormatResult {
   const { certificates, targetWidth, ...sharedOptions } = opts
   const descriptor = renderOutputForCliFormat(format)
   if (!descriptor) throw new Error(`unsupported render format: ${format}`)
   if (descriptor.id === 'ascii' || descriptor.id === 'unicode') {
-    const rendered = renderMermaidASCIIWithReceipt(source, { ...sharedOptions, useAscii: descriptor.id === 'ascii', targetWidth })
+    const rendered = renderMermaidASCIIWithReceipt(source, { ...sharedOptions, useAscii: descriptor.id === 'ascii', targetWidth, colorMode: cliColorMode() })
     return { output: rendered.text, receipt: rendered.receipt }
   }
   if (descriptor.id === 'layout') {
@@ -412,10 +479,6 @@ function renderPreflightedSourceToFormatWithReceipt(source: string, format: stri
   throw new Error(`unsupported render format: ${format}`)
 }
 
-function renderSourceToFormat(source: string, format: string, opts: RenderFormatOptions = {}): string | object {
-  return renderSourceToFormatWithReceipt(source, format, opts).output
-}
-
 /**
  * #930: one `--watch` frame for the file's current contents — the rendered
  * output (absent after a failed render) and the stderr lines the watcher
@@ -429,7 +492,11 @@ export function renderWatchFrame(file: string, format: string, opts: RenderForma
     const src = readFileSync(file, 'utf8')
     const warnings = renderConfigWarningsForMermaid(src, opts)
     emitConfigWarnings(warnings, 'am render --watch', write)
-    const out = renderSourceToFormat(src, format, reportingConfigDiagnosticsOnce(opts, warnings, write))
+    const rendered = renderSourceToFormatWithReceipt(src, format, reportingConfigDiagnosticsOnce(opts, warnings, write))
+    // A watch frame's JSON carries no warnings, so they go to stderr with
+    // --json too, as its config warnings do.
+    emitConfigWarnings(drawnLayoutWarnings(rendered.receipt), 'am render --watch', write)
+    const out = rendered.output
     return { output: typeof out === 'string' ? out : JSON.stringify(out), stderr }
   } catch (e) {
     const structured = cliStructuredRenderFailure(e)
@@ -506,7 +573,7 @@ function cmdRenderWatch(file: string, format: string, args: ParsedArgs, json: bo
     const text = frame.output
     try {
       if (outFile) {
-        writeFileSync(outFile, text)
+        writeOutputFile(outFile, text, 'publication')
         process.stderr.write(`rendered → ${outFile}\n`)
       } else process.stdout.write(text + (text.endsWith('\n') ? '' : '\n'))
     } catch (e) {
@@ -516,6 +583,8 @@ function cmdRenderWatch(file: string, format: string, args: ParsedArgs, json: bo
   // Capture the baseline before reading the first frame. Otherwise an edit
   // during rendering or at the readiness message can become the baseline.
   const handle = watchPathForChanges(file, emit)
+  // Watching writes only for its reader: once stdout's reader is gone, stop.
+  if (!outFile) process.stdout.on('error', error => { if ((error as NodeJS.ErrnoException).code === 'EPIPE') handle.close() })
   try {
     emit()
     process.stderr.write(`watching ${file} (Ctrl-C to stop)…\n`)
@@ -546,18 +615,21 @@ function emitConfigWarnings(warnings: LayoutWarning[], prefix: string, write: (l
 
 /** PNG failures surface through the same render envelope and exit codes as
  * every other format (reportCliFailure). */
-function renderPngSync(source: string, opts: PngOptions, outFile: string, json: boolean, configWarnings: LayoutWarning[] = []): number {
+function renderPngSync(source: string, opts: PngOptions, outFile: string, json: boolean, configWarnings: LayoutWarning[] = [], certificates = false): number {
   // Glyph-coverage and legibility warnings (CJK/emoji without a covering
   // font; text rasterized below the minLabelPx floor) go to stderr — the
   // PNG itself can't show what silently became tofu or unreadable — and
   // ride along in the --json envelope for programmatic callers.
   const rasterWarnings: PngRasterWarning[] = []
-  const rendered = renderMermaidPNGWithReceipt(source, { ...opts, onWarning: w => rasterWarnings.push(w) })
+  const rendered = askedIf(certificates, () => renderMermaidPNGWithReceipt(source, { ...opts, onWarning: w => rasterWarnings.push(w) }))
   const png = rendered.png
-  const warnings: Array<PngRasterWarning | LayoutWarning> = [...configWarnings, ...rasterWarnings]
-  writeFileSync(outFile, png)
-  for (const w of warnings) process.stderr.write(`am render --format png: warning ${w.code}: ${'message' in w ? w.message : 'configuration has no effect'}\n`)
-  if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: png.length, receipt: rendered.receipt, runtime: rendered.runtime, warnings }) + '\n')
+  const drawn = drawnLayoutWarnings(rendered.receipt)
+  const warnings: Array<PngRasterWarning | LayoutWarning> = [...configWarnings, ...rasterWarnings, ...drawn]
+  writeOutputFile(outFile, png)
+  // The drawn layout's warnings go to stderr only without --json, as for
+  // every other format; --json carries them in the envelope.
+  for (const w of json ? [...configWarnings, ...rasterWarnings] : warnings) process.stderr.write(`am render --format png: warning ${w.code}: ${'message' in w ? w.message : 'configuration has no effect'}\n`)
+  if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: png.length, receipt: cliReceipt(rendered.receipt, certificates), runtime: rendered.runtime, warnings }) + '\n')
   return EXIT_OK
 }
 
@@ -814,7 +886,7 @@ function cmdPreview(args: ParsedArgs, json: boolean): number {
   if (!outFile && open) outFile = join(mkdtempSync(join(tmpdir(), 'am-preview-')), 'preview.html')
   if (outFile) {
     const path = resolve(outFile)
-    writeFileSync(path, html.value)
+    writeOutputFile(path, html.value)
     let opened = false
     if (open) {
       const openedResult = openPreviewFile(path)
@@ -1181,7 +1253,7 @@ you haven't inspected.
 - format — normalize / canonicalize source
 - describe [--format text|json|facts] — natural-language, AX-tree, or semantic facts summary
 - capabilities --json — machine-readable capability envelope incl. editPolicy + mutationOps
-- batch --jsonl — bulk render/verify/parse/serialize/mutate ops, one JSON envelope per line
+- batch --jsonl — one process for many diagrams (CI, hooks, scripts, agent loops): render/verify/parse/serialize/mutate ops, one JSON envelope per line in input order; check ok on each line
 - render-markdown <file.md> [--ascii] — render fenced mermaid blocks, skip invalid ones
 - llms-txt — this document
 - init-agent [--dir .] [--force] — write AGENTS.md section, root skills/ bundle, and .mcp.json sample
@@ -1270,7 +1342,14 @@ function cmdInitAgent(args: ParsedArgs, json: boolean): number {
   const dirFlag = flagValue(args, 'dir')
   const dir = dirFlag === undefined ? process.cwd() : resolve(dirFlag)
   const force = flagEnabled(args, 'force')
-  const result = initAgentFiles({ dir, force })
+  let result: ReturnType<typeof initAgentFiles>
+  try {
+    result = initAgentFiles({ dir, force })
+  } catch (error) {
+    // A refused write or read names its own path; report it as the output error it is.
+    const code = (error as NodeJS.ErrnoException).code
+    throw code === undefined ? error : new CliOutputError((error as NodeJS.ErrnoException).path ?? dir, error)
+  }
   if (json) {
     process.stdout.write(JSON.stringify({ ok: true, ...result }) + '\n')
     return EXIT_OK
@@ -1405,9 +1484,6 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
         if (certificates !== undefined && typeof certificates !== 'boolean') {
           return { ok: false, op, error: { code: 'INVALID_OPTIONS', message: 'batch render option "certificates" must be a boolean' } }
         }
-        if (certificates === true && output.id !== 'layout') {
-          return { ok: false, op, error: { code: 'INVALID_OPTIONS', message: 'batch render option "certificates" is valid only with format "layout"' } }
-        }
         if (targetWidth !== undefined && (!Number.isInteger(targetWidth) || targetWidth <= 0)) {
           return { ok: false, op, error: { code: 'INVALID_OPTIONS', message: 'batch render option "targetWidth" must be a positive integer' } }
         }
@@ -1423,12 +1499,14 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
         // malformed batch input is a documented PARSE_FAILED response, never
         // an INTERNAL failure that can poison an otherwise healthy JSONL run.
         preflightCliRenderableSource(parsed.source)
-        // #7540: auto-namespace SVG ids per batch line so the rendered
-        // diagrams can coexist on one HTML page without def-id collisions,
-        // while retaining a caller-provided suffix.
+        // #7540: without a caller's idPrefix, namespace SVG ids by batch line
+        // so the rendered diagrams can coexist on one HTML page without
+        // def-id collisions. A caller who names a prefix has said how ids are
+        // namespaced: it is used verbatim, so a diagram's SVG does not change
+        // with its line.
         const rendered = renderSourceToFormatWithReceipt(parsed.source, format, {
           ...sharedOptions,
-          ...(output.id === 'svg' ? { idPrefix: `d${lineIndex}-${sharedOptions.idPrefix ?? ''}` } : {}),
+          ...(output.id === 'svg' && sharedOptions.idPrefix === undefined ? { idPrefix: `d${lineIndex}-` } : {}),
           ...(certificates === undefined ? {} : { certificates }),
           ...(targetWidth === undefined ? {} : { targetWidth }),
         })
@@ -1447,7 +1525,13 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
         if (problem) {
           return { ok: false, op, error: { code: 'INVALID_OPTIONS', message: problem.field === 'labelCharCap' ? 'batch verify option "labelCharCap" must be a positive safe integer' : 'batch verify option "suppress" must be an array of known warning-code strings' } }
         }
-        const r = verifyMermaid(parsed.source, options as { suppress?: WarningCode[]; labelCharCap?: number })
+        // One parse: the classification's, which verify reads too.
+        const sourceParse = parseRegisteredMermaid(parsed.source)
+        const r = verifyParsedSource(parsed.source, sourceParse, options as { suppress?: WarningCode[]; labelCharCap?: number })
+        // Source no diagram can be drawn from fails with the code `am verify`
+        // and batch render report for it; the findings stay in `verify`.
+        const drawable = classifyDrawableParse(sourceParse)
+        if (!drawable.ok) return { ok: false, op, error: drawable.error, verify: JSON.parse(JSON.stringify(r, replacer)) }
         if (!r.ok) {
           const verify = JSON.parse(JSON.stringify(r, replacer))
           return {
@@ -1529,7 +1613,7 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
 }
 
 async function cmdBatch(): Promise<number> {
-  if (process.stdin.isTTY) throw new CliArgumentError('needs a file argument or piped stdin')
+  if (stdinIsTerminal()) throw new CliArgumentError('needs JSONL requests piped on stdin')
   const { streamJsonlBatch } = await import('./jsonl.ts')
   await streamJsonlBatch(process.stdin, process.stdout, runBatchLine)
   // Per-line failures don't abort; input/output transport failures do.

@@ -1,9 +1,18 @@
-import { capturedOptionStyle, RenderConfigError } from './render-options-snapshot.ts'
+import type { StagedGraphicalRenderer } from './render-options-snapshot.ts'
+import {
+  admitRenderOptionsCopy,
+  renderOptionPath,
+  capturedOptionStyle,
+  installRequestFamilyReader,
+  RenderConfigError,
+  REQUEST_DATA_MAX_CHARS,
+  throwRenderOptionsRefusal,
+} from './render-options-snapshot.ts'
 export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
-import { DEFAULTS } from './layout/geometry.ts'
+import { DEFAULTS } from './layout/defaults.ts'
 import { parserObservationActive } from './shared/parser-observation.ts'
-import { isOwnedFamily } from './experimental/owned-family.ts'
+import { isOwnedFamily, requestNormalizationReadsDiagram } from './experimental/owned-family.ts'
 import { familyRoutingRevision } from './shared/family-router.ts'
 // ============================================================================
 // Canonical render-request waist.
@@ -37,14 +46,21 @@ import {
 } from './scene/style-registry.ts'
 import { styleSpecJsonSchema } from './scene/style-spec.ts'
 import { cssColorSpellings, isRecognizableCssColor, safeCssColor, safeCssPaint } from './shared/css-color.ts'
+import { xmlUncarriableCodePoint } from './shared/text-controls.ts'
 import { safeCssFontFamily } from './shared/css-font.ts'
+import { SCENE_MAX_EXTENT } from './shared/scene-extent.ts'
 import {
-  assertJsonConfigAdmission,
-  isForbiddenJsonConfigKey,
+  admittedJsonConfigTotals,
+  captureJsonConfig,
   JSON_CONFIG_ADMISSION_LIMITS,
+  formatJsonConfigPath,
+  JsonConfigAdmissionError,
+  thrownReason,
   limitJsonConfigDiagnostics,
-  validateJsonConfigAdmission,
+  type JsonConfigAdmissionOptions,
+  type JsonConfigAdmitted,
 } from './shared/json-config-admission.ts'
+import type { MermaidRuntimeConfig } from './mermaid-source.ts'
 import { negotiateRenderCapabilityTuple, type CapabilityDecision } from './capability-negotiation.ts'
 import type {
   CapabilityId,
@@ -86,7 +102,10 @@ export * from './render-output-metadata.ts'
 
 export const NON_SERIALIZABLE_RENDER_OPTION_FIELDS = ['onConfigDiagnostic'] as const satisfies readonly (keyof RenderOptions)[]
 type NonSerializableRenderOptionField = typeof NON_SERIALIZABLE_RENDER_OPTION_FIELDS[number]
-type SerializableRenderOptionField = Exclude<keyof RenderOptions, NonSerializableRenderOptionField>
+/** How a caller asks for evidence, not what is drawn: admitted and carried
+ * with the request, but outside its receipts and digests (plan decision 52). */
+export const RENDER_CONTROL_OPTION_FIELDS = ['certify'] as const satisfies readonly (keyof RenderOptions)[]
+type SerializableRenderOptionField = Exclude<keyof RenderOptions, NonSerializableRenderOptionField | typeof RENDER_CONTROL_OPTION_FIELDS[number]>
 
 export type TerminalFieldApplicability = 'consumed' | 'projected' | 'not-applicable'
 type JsonSchemaNode = Readonly<Record<string, unknown>>
@@ -120,6 +139,10 @@ const numberSchema = (
 })
 const nonNegativeNumberSchema = (description: string, defaultValue?: number): JsonSchemaNode =>
   numberSchema(description, defaultValue, { minimum: 0 })
+/** Padding and spacing: no larger than a Scene can hold (SCENE_MAX_EXTENT). */
+const spacingSchema = (description: string, defaultValue?: number): JsonSchemaNode =>
+  numberSchema(description, defaultValue, { minimum: 0, maximum: SCENE_MAX_EXTENT })
+const SPACING_EXPECTATION = `be a non-negative finite number no greater than ${SCENE_MAX_EXTENT}`
 const positiveNumberSchema = (description: string, defaultValue?: number): JsonSchemaNode =>
   numberSchema(description, defaultValue, { exclusiveMinimum: 0 })
 const fontWeightSchema = (description: string): JsonSchemaNode =>
@@ -265,7 +288,7 @@ const GRAPH_LAYOUT_QUALITY_FIELDS = { quality: { type: 'string', enum: ['balance
 export const SHARED_RENDER_OPTION_FIELD_DESCRIPTORS = deepFreeze({
   fontMetrics: { typeScript: "'estimate' | 'bundled-inter'", description: 'Optional pinned Inter ASCII advances and pair corrections. Does not load fonts; unsupported runs retain estimates.', defaultLabel: '`estimate`', validationExpectation: 'be estimate or bundled-inter', schema: { type: 'string', enum: ['estimate', 'bundled-inter'] }, terminal: 'not-applicable', terminalNote: 'terminal cells do not use font advances' },
   layoutHints: { typeScript: '{ ranks?: Record<string, number>; adjacent?: string[][]; shortEdges?: string[] }', description: 'Relative ranks, sibling adjacency and short-edge preferences.', defaultLabel: 'unset', validationExpectation: 'contain integer ranks, node groups and edge IDs', schema: { type: 'object', additionalProperties: false, properties: { ranks: { type: 'object', additionalProperties: { type: 'integer', minimum: 0, maximum: 10000 } }, adjacent: { type: 'array', items: { type: 'array', minItems: 2, items: { type: 'string' } } }, shortEdges: { type: 'array', items: { type: 'string' } } } }, terminal: 'not-applicable', terminalNote: 'not used by terminals', applicableBuiltinFamilies: ['flowchart', 'state', 'usecase', 'swimlane', 'agentflow'] },
-  graphLayout: { typeScript: "{ quality?: 'balanced'; viewport?: { width: number; height: number } }", description: 'ELK graph placement quality preferences. ELK is the only graph engine, so there is no engine to select.', defaultLabel: 'unset', validationExpectation: 'be an ELK graph layout preference object', schema: closedObjectSchema(GRAPH_LAYOUT_QUALITY_FIELDS, 'ELK graph layout preferences.'), terminal: 'projected', terminalNote: 'selects pixel placement and optional graphical companion evidence, not terminal-cell placement', applicableBuiltinFamilies: ['flowchart', 'state', 'architecture', 'class', 'er', 'requirement'] },
+  graphLayout: { typeScript: "{ quality?: 'balanced'; viewport?: { width: number; height: number } }", description: 'ELK graph placement quality preferences. ELK is the only graph engine, so there is no engine to select.', defaultLabel: 'unset', validationExpectation: 'be an ELK graph layout preference object', schema: closedObjectSchema(GRAPH_LAYOUT_QUALITY_FIELDS, 'ELK graph layout preferences.'), terminal: 'projected', terminalNote: 'configures pixel placement, not terminal-cell placement; a terminal receipt lists a pixel placement only for a family that ran one', applicableBuiltinFamilies: ['flowchart', 'state', 'architecture', 'class', 'er', 'requirement'] },
   mergeEdges: { typeScript: 'boolean', description: 'Allow optional post-layout fan-in/fan-out trunks in Flowchart, State, Usecase and Agentflow. False skips bundling; natural solver overlaps and shared endpoint geometry may remain.', defaultLabel: '`true`', validationExpectation: 'be a boolean', schema: booleanSchema('Allow optional post-layout fan-in/fan-out trunks; false does not guarantee disjoint routes.', true), terminal: 'not-applicable', terminalNote: 'terminal cells use their own routing', applicableBuiltinFamilies: ['flowchart', 'state', 'usecase', 'agentflow'] },
   layoutSafety: { typeScript: "'report' | 'strict'", description: 'Report bounded layout evidence, still drawing a layout that fails certification only on drawable checks (verify then fails), or require a passed final certificate. Strict mode rejects missing, unverified or failed evidence.', defaultLabel: '`report`', validationExpectation: 'be report or strict', schema: { type: 'string', enum: ['report', 'strict'], default: 'report', description: 'Require a passed final layout certificate.' }, terminal: 'consumed' },
   bg: { typeScript: 'string', description: 'Background color or CSS variable.', defaultLabel: '`#FFFFFF`', validationExpectation: 'be a safe non-fetching CSS paint', schema: paintSchema('Background color or CSS variable.', '#FFFFFF'), terminal: 'consumed' },
@@ -277,9 +300,9 @@ export const SHARED_RENDER_OPTION_FIELD_DESCRIPTORS = deepFreeze({
   border: { typeScript: 'string', description: 'Node and group border color.', defaultLabel: 'derived', validationExpectation: 'be a safe non-fetching CSS paint', schema: paintSchema('Node and group border color.'), terminal: 'consumed' },
   font: { typeScript: 'string', description: 'CSS font family or stack.', defaultLabel: '`Inter`', validationExpectation: 'be a safe non-fetching CSS font family or stack', schema: fontFamilySchema('CSS font family or stack.', 'Inter'), terminal: 'projected', terminalNote: 'the host terminal owns the font face' },
   style: { typeScript: 'StyleInput | StyleInput[]', description: 'Registered Style/Palette name, inline StyleSpec, or left-to-right stack.', defaultLabel: '`crisp`', validationExpectation: 'be a registered Style name or StyleSpec, or an array of them', schema: STYLE_OPTION_SCHEMA, terminal: 'consumed' },
-  padding: { typeScript: 'number', description: 'Canvas padding in SVG user units. Layout keeps at least the 8-unit paint margin, so smaller values draw as 8.', defaultLabel: '`40`', validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Canvas padding in SVG user units. Layout keeps at least the 8-unit paint margin, so smaller values draw as 8.', 40), terminal: 'not-applicable', terminalNote: 'terminal output uses paddingX, paddingY, and boxBorderPadding', applicableBuiltinFamilies: ['flowchart', 'state', 'architecture', 'c4', 'requirement', 'block', 'packet', 'kanban', 'eventmodeling', 'usecase', 'wardley', 'cynefin', 'swimlane', 'agentflow'] },
-  nodeSpacing: { typeScript: 'number', description: 'Horizontal spacing between sibling nodes.', defaultLabel: `family default (Flowchart and State: \`${DEFAULTS.nodeSpacing}\`)`, validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Horizontal spacing between sibling nodes.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [...GRAPH_LAYOUT_OPTION_FAMILIES, 'eventmodeling', 'swimlane'] },
-  layerSpacing: { typeScript: 'number', description: 'Vertical spacing between graph layers.', defaultLabel: `family default (Flowchart and State: \`${DEFAULTS.layerSpacing}\`)`, validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Vertical spacing between graph layers.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [...GRAPH_LAYOUT_OPTION_FAMILIES, 'requirement', 'usecase', 'agentflow'] },
+  padding: { typeScript: 'number', description: 'Canvas padding in SVG user units. Layout keeps at least the 8-unit paint margin, so smaller values draw as 8.', defaultLabel: '`40`', validationExpectation: SPACING_EXPECTATION, schema: spacingSchema('Canvas padding in SVG user units. Layout keeps at least the 8-unit paint margin, so smaller values draw as 8.', 40), terminal: 'not-applicable', terminalNote: 'terminal output uses paddingX, paddingY, and boxBorderPadding', applicableBuiltinFamilies: ['flowchart', 'state', 'architecture', 'c4', 'requirement', 'block', 'packet', 'kanban', 'eventmodeling', 'usecase', 'wardley', 'cynefin', 'swimlane', 'agentflow'] },
+  nodeSpacing: { typeScript: 'number', description: 'Horizontal spacing between sibling nodes.', defaultLabel: `family default (Flowchart and State: \`${DEFAULTS.nodeSpacing}\`)`, validationExpectation: SPACING_EXPECTATION, schema: spacingSchema('Horizontal spacing between sibling nodes.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [...GRAPH_LAYOUT_OPTION_FAMILIES, 'eventmodeling', 'swimlane'] },
+  layerSpacing: { typeScript: 'number', description: 'Vertical spacing between graph layers.', defaultLabel: `family default (Flowchart and State: \`${DEFAULTS.layerSpacing}\`)`, validationExpectation: SPACING_EXPECTATION, schema: spacingSchema('Vertical spacing between graph layers.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [...GRAPH_LAYOUT_OPTION_FAMILIES, 'requirement', 'usecase', 'agentflow'] },
   wrappingWidth: { typeScript: 'number', description: 'Flowchart measured-label wrapping budget in pixels.', defaultLabel: 'unset', validationExpectation: 'be a positive finite number', schema: positiveNumberSchema('Flowchart measured-label wrapping budget in pixels.'), terminal: 'not-applicable', terminalNote: 'terminal output uses maxWidth or targetWidth', applicableBuiltinFamilies: ['flowchart'] },
   componentSpacing: { typeScript: 'number', description: 'Spacing between disconnected graph components for compatible extension families; no built-in family currently consumes it.', defaultLabel: 'extension-defined', validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Spacing between disconnected graph components for compatible extension families; no built-in family currently consumes it.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [] },
   transparent: { typeScript: 'boolean', description: 'Omit the painted SVG canvas background.', defaultLabel: '`false`', validationExpectation: 'be a boolean', schema: booleanSchema('Omit the painted SVG canvas background.', false), terminal: 'projected', terminalNote: 'terminal output has no painted canvas background' },
@@ -367,7 +390,7 @@ export function applicableFamilyScopedRenderOptions(
   }))
 }
 
-type AllRenderFieldsAccountedFor = Exclude<keyof RenderOptions, SharedRenderOptionField | typeof NON_SERIALIZABLE_RENDER_OPTION_FIELDS[number]> extends never
+type AllRenderFieldsAccountedFor = Exclude<keyof RenderOptions, SharedRenderOptionField | typeof NON_SERIALIZABLE_RENDER_OPTION_FIELDS[number] | typeof RENDER_CONTROL_OPTION_FIELDS[number]> extends never
   ? true
   : never
 
@@ -405,40 +428,27 @@ function cloneSchema(schema: JsonSchemaNode): Record<string, unknown> {
   return cloneValue(schema) as Record<string, unknown>
 }
 
-function optionPath(path: readonly (string | number)[]): string {
-  let result = String(path[0] ?? '')
-  for (const part of path.slice(1)) result += typeof part === 'number' ? `[${part}]` : `.${part}`
-  return `render option "${result}"`
-}
-
-function renderOptionsAdmissionMessages(value: unknown): string[] {
-  return limitJsonConfigDiagnostics(validateJsonConfigAdmission(value).map(problem =>
-    problem.path.length > 0
-      ? `${optionPath(problem.path)} ${problem.message}`
-      : `render options ${problem.message}`), 'render options')
-}
-
 /** Domain rules shared by render fields and tool-schema projections. */
 export function renderSchemaProblems(value: unknown, schema: JsonSchema, path: readonly (string | number)[]): SchemaProblem[] {
   const runtimeValidator = schema['x-agentic-mermaid-runtime-validator']
+  // Name a character XML cannot carry: it is often invisible, so the value looks right to its author.
+  const uncarriable = typeof value === 'string' ? xmlUncarriableCodePoint(value) : undefined
+  const because = uncarriable ? `: it contains ${uncarriable}, which SVG (XML) cannot carry` : ''
   if (runtimeValidator === 'safeCssColor' && safeCssColor(value) === undefined) {
-    return [{ path, message: 'must be a safe, non-fetching CSS color', generic: false }]
+    return [{ path, message: `must be a safe, non-fetching CSS color${because}`, generic: false }]
   }
   if (runtimeValidator === 'safeCssPaint' && safeCssPaint(value) === undefined) {
-    return [{ path, message: 'must be a safe, non-fetching CSS paint', generic: false }]
+    return [{ path, message: `must be a safe, non-fetching CSS paint${because}`, generic: false }]
   }
   if ((runtimeValidator === 'safeCssColor' || runtimeValidator === 'safeCssPaint') && !isRecognizableCssColor(value as string)) {
     return [{ path, message: `must be a CSS color, not ${JSON.stringify(value)} (use ${cssColorSpellings(runtimeValidator === 'safeCssPaint')})`, generic: false }]
   }
   if (runtimeValidator === 'safeCssFontFamily' && safeCssFontFamily(value) === undefined) {
-    return [{ path, message: 'must be a safe, non-fetching CSS font family or stack', generic: false }]
+    return [{ path, message: `must be a safe, non-fetching CSS font family or stack${because}`, generic: false }]
   }
   if (runtimeValidator === 'styleInput') {
-    try {
-      resolveStyleStack(value as RenderOptions['style'])
-    } catch (error) {
-      return [{ path, message: `is invalid: ${error instanceof Error ? error.message : String(error)}`, generic: false }]
-    }
+    const refusal = styleInputProblem(value, path)
+    if (refusal) return [refusal]
   }
   if (runtimeValidator === 'architectureVisual' && isPlainRecord(value)) {
     const outer = value.junctionOuterRadius
@@ -482,11 +492,26 @@ export function misplacedRenderOptionHint(field: string): string | undefined {
   return Object.hasOwn(MISPLACED_RENDER_OPTION_HINTS, field) ? MISPLACED_RENDER_OPTION_HINTS[field] : undefined
 }
 
-/** Validate the shared advanced JSON object used by CLI/MCP/editor adapters. */
+/** Validate the shared advanced JSON object used by CLI/MCP/editor adapters:
+ * the render's own admission of it, then the option schema over its copy. */
 export function validateSerializableRenderOptions(value: unknown): string[] {
-  if (!isPlainRecord(value)) return ['render options must be a plain JSON object']
-  const admissionProblems = renderOptionsAdmissionMessages(value)
-  if (admissionProblems.length > 0) return admissionProblems
+  const admitted = admitRenderOptionsData(value)
+  if (admitted.problems.length > 0) return admitted.problems
+  return admittedRenderOptionsProblems(admitted.data)
+}
+
+/** What the style registry says of a style option, as a schema problem. */
+function styleInputProblem(value: unknown, path: readonly (string | number)[]): { path: readonly (string | number)[]; message: string; generic: false } | undefined {
+  try {
+    resolveStyleStack(value as RenderOptions['style'])
+    return undefined
+  } catch (error) {
+    return { path, message: `is invalid: ${error instanceof Error ? error.message : String(error)}`, generic: false }
+  }
+}
+
+/** The option schema's problems with options admission already read. */
+function admittedRenderOptionsProblems(value: AdmittedRenderOptionsData): string[] {
   const problems: string[] = []
   // The schema is a projection of frozen module constants: build it once.
   const rootSchema = validationRootSchema ??= deepFreeze(sharedRenderOptionsJsonSchema())
@@ -500,6 +525,16 @@ export function validateSerializableRenderOptions(value: unknown): string[] {
       problems.push(`render option "${field}" must be omitted instead of null`)
       continue
     }
+    // The style registry is the one authority on a style: the render asks it
+    // before the option schema, so a style it refuses is refused here in its
+    // words, not the schema's.
+    if (field === 'style') {
+      const refusal = styleInputProblem(fieldValue, [field])
+      if (refusal) {
+        problems.push(`${renderOptionPath(refusal.path)} ${refusal.message}`)
+        continue
+      }
+    }
     const descriptor = SHARED_RENDER_OPTION_FIELD_DESCRIPTORS[field as SharedRenderOptionField]
     const schemaProblems = validateJsonSchema(fieldValue, descriptor.schema, rootSchema, [field], { diagnostics: 'field', validateRuntime: renderSchemaProblems })
     if (schemaProblems.length > 0 && schemaProblems.every(problem => problem.generic && problem.path.length === 1)) {
@@ -507,7 +542,7 @@ export function validateSerializableRenderOptions(value: unknown): string[] {
     } else {
       problems.push(...schemaProblems.map(problem => {
         const hint = removedRenderOptionFieldHint(problem.path)
-        return `${optionPath(problem.path)} ${problem.message}${hint ? `; ${hint}` : ''}`
+        return `${renderOptionPath(problem.path)} ${problem.message}${hint ? `; ${hint}` : ''}`
       }))
     }
   }
@@ -607,6 +642,11 @@ export interface ResolvedRenderRequest {
 export interface RenderRequestReceipt {
   /** Actual graph geometry decisions, retained outside caller-owned metadata. */
   layoutDecisions?: readonly GraphLayoutDecision[]
+  /** Present only when the drawn layout is uncertified: no layout candidate
+   * certified, or the final family check failed drawably. The same value an
+   * asked certificate carries as `geometry`, recorded on every graphical and
+   * layout render, asked or not, so it survives serialization (owner decision 63). */
+  uncertifiedLayout?: import('./layout/uncertified-layout.ts').UncertifiedLayoutReceipt
   /** Bounded evidence from the actual pixel or terminal-cell projection. */
   layoutCertification?: import('./scene/paint-certification.ts').PaintLayoutCertification | import('./ascii/terminal-certification.ts').TerminalLayoutCertification
   version: typeof RENDER_CONTRACT_VERSION
@@ -650,14 +690,18 @@ export interface RenderExecutionResolutionOptions {
 
 /** A ParsedDiagram serializer must reproduce source for that same family. */
 export class ParsedDiagramFamilyMismatchError extends Error {
+  readonly expectedFamilyId: FamilyId
+  readonly detectedFamilyId: FamilyId
   readonly name = 'ParsedDiagramFamilyMismatchError'
   readonly code = 'PARSED_DIAGRAM_FAMILY_MISMATCH'
 
   constructor(
-    readonly expectedFamilyId: FamilyId,
-    readonly detectedFamilyId: FamilyId,
+    expectedFamilyId: FamilyId,
+    detectedFamilyId: FamilyId,
   ) {
     super(`Parsed Mermaid family "${expectedFamilyId}" serialized as family "${detectedFamilyId}"`)
+    this.expectedFamilyId = expectedFamilyId
+    this.detectedFamilyId = detectedFamilyId
   }
 }
 
@@ -672,15 +716,25 @@ export interface InternalRenderExecutionPlan {
   readonly family: FamilyDescriptor
   readonly backend?: BackendDescriptor
   readonly requestedBackendId?: string
+  /** The backend that draws this request's paint: a Scene plan's backend,
+   * and for a layout the one the SVG call of the same request draws with,
+   * by the same decision (owner decision 108(4)). Undefined for terminal and
+   * family-SVG output. */
+  readonly paintBackend?: BackendDescriptor
   /** Immutable diagnostics computed from the exact admitted pre-normalization
    * config while this family execution plan is captured. */
   readonly configDiagnostics?: readonly ConfigDiagnostic[]
   /** Captured separately from the serializable request. The callback is a
    * trusted in-process observer, never receipt or family-normalizer data. */
   readonly onConfigDiagnostic?: NonNullable<RenderOptions['onConfigDiagnostic']>
+  /** The caller's `certify: true`: this render computes its paint
+   * certificate (plan decision 52). Not request data, so not digested. */
+  readonly certify?: true
   readonly capabilityDecision: CapabilityDecision
   readonly executionDecision?: RenderExecutionDecision
   readonly textMeasurement?: TextMeasurementExecution
+  /** Internal async selection; undefined keeps the synchronous scope API. */
+  readonly stagedGraphicalRenderer: StagedGraphicalRenderer | undefined
 }
 
 /** Structured preflight failure for hosts that need more than an error string. */
@@ -726,6 +780,8 @@ export function resolvedRenderExecutionPlanOf(
   if (!plan) throw new Error('Resolved render request has no internal execution plan')
   return plan
 }
+// The staged-writer dispatch asks a writer only for its installed families.
+installRequestFamilyReader(request => resolvedRenderExecutionPlanOf(request).family.id)
 
 export interface RenderArtifactDiagnostic {
   readonly code: string
@@ -816,8 +872,7 @@ export function resolvedFamilyRenderContextOf(
 ): ResolvedFamilyRenderContext {
   const prior = FAMILY_CONTEXT_BY_REQUEST.get(request)
   if (prior) return prior
-  const paintBackendId = EXECUTION_PLAN_BY_REQUEST.get(request)?.backend?.identity.id
-    ?? (request.output === 'layout' ? `backend:${request.appearance.inferredBackend}` : undefined)
+  const paintBackendId = EXECUTION_PLAN_BY_REQUEST.get(request)?.paintBackend?.identity.id
   const context = Object.freeze({
     renderOptions: request.renderOptions,
     ...(request.appearance.face ? { styleFace: request.appearance.face } : {}),
@@ -884,28 +939,48 @@ function capturedRequestFamily(
   ))
 }
 
+/** Admit the options a family's normalizer leaves, as a caller's are
+ * admitted, into the copy the request keeps; refuse a change to a field the
+ * family may not rewrite. */
 function assertFamilyGeometryOptions(
   family: FamilyDescriptor,
   before: RenderOptions,
-  after: RenderOptions,
-): void {
-  if (after.onConfigDiagnostic !== undefined) {
+  after: unknown,
+): AdmittedRenderOptionsData {
+  if (!isPlainRecord(after)) {
+    throw new TypeError(`Family "${family.id}" request normalizer returned renderOptions that are not a plain object`)
+  }
+  // The options are admitted at their own root, as a caller's are: the
+  // result record holding them is not part of their depth.
+  let executable = false
+  // A family composes its options from the admitted ones (the source's
+  // configuration among them, a kept copy admitted at its own root).
+  const admitted = admitRenderOptionsData(after, {
+    take: field => field === 'onConfigDiagnostic' && (executable = true),
+    composed: true,
+  })
+  if (executable) {
     throw new TypeError(`Family "${family.id}" request normalizer may not return executable option "onConfigDiagnostic"`)
   }
-  const problems = validateSerializableRenderOptions(serializableOptionCandidate(after))
+  const problems = admitted.problems.length > 0 ? admitted.problems : admittedRenderOptionsProblems(admitted.data)
   if (problems.length > 0) {
-    // A built-in normalizer passes the author's config through; its values are
-    // what fail here (an unsafe theme font, an out-of-range size).
+    // A built-in normalizer passes the author's config through; a problem
+    // the options already had (an unsafe theme font, an out-of-range size)
+    // is the author's. One the family's result added is the family's.
+    const authored = new Set(validateSerializableRenderOptions(serializableOptionCandidate(before)))
+    const added = problems.filter(problem => !authored.has(problem))
+    if (added.length > 0) throw new TypeError(`Family "${family.id}" request normalizer returned invalid renderOptions: ${added.join('; ')}`)
     throw new RenderConfigError(`Family "${family.id}" returned invalid normalized RenderOptions: ${problems.join('; ')}`)
   }
   const beforeSerializable = serializableOptions(before)
-  const afterSerializable = serializableOptions(after)
+  const afterSerializable = serializableOptions(admitted.data)
   for (const field of SHARED_RENDER_OPTION_FIELDS) {
     if (FAMILY_NORMALIZABLE_OPTION_FIELDS.has(field)) continue
     if (canonicalJson(beforeSerializable[field]) !== canonicalJson(afterSerializable[field])) {
       throw new TypeError(`Family "${family.id}" request normalizer may not rewrite non-geometry option "${field}"`)
     }
   }
+  return admitted.data
 }
 
 function normalizedFamilyColors(
@@ -947,192 +1022,32 @@ function normalizedFamilyColors(
   return out
 }
 
-const FAMILY_DATA_MAX_DEPTH = 64
-const FAMILY_DATA_MAX_NODES = 100_000
-const FAMILY_DATA_MAX_CHARS = 2_000_000
-
-interface FamilyDataNormalizationBudget {
-  nodes: number
-  chars: number
-  opaque: boolean
-  admission?: { nodes: number; valid: boolean }
-  /** Every visited value, position-independent JSON-admission failures and
-   * the deepest object/value, so a captured subtree can record its totals. */
-  values: number
-  invalid: number
-  objectDepth: number
-  valueDepth: number
+/** Admit request data under the one JSON/config admission rule, with the
+ * request-data character bound: its problems, and its frozen copy, which this
+ * module keeps as a snapshot unless `discard` says the copy is only read. */
+function captureRequestData(value: unknown, options: Omit<JsonConfigAdmissionOptions, 'keep' | 'maxAggregateTextCharacters'> = {}, discard = false): ReturnType<typeof captureJsonConfig> {
+  return captureJsonConfig(value, { ...options, keep: !discard, maxAggregateTextCharacters: REQUEST_DATA_MAX_CHARS })
 }
 
-function familyDataBudget(admission?: NonNullable<FamilyDataNormalizationBudget['admission']>): FamilyDataNormalizationBudget {
-  return { nodes: 0, chars: 0, opaque: false, admission, values: 0, invalid: 0, objectDepth: 0, valueDepth: 0 }
+/** Admit request data into its frozen copy, or throw its problems. */
+function admitRequestData<T>(value: T, context: string, options?: Omit<JsonConfigAdmissionOptions, 'keep' | 'maxAggregateTextCharacters'>): T {
+  const { problems, copy } = captureRequestData(value, options)
+  if (problems.length > 0) throw new JsonConfigAdmissionError(context, problems)
+  return copy as T
 }
 
-/** A captured snapshot's budget totals. Snapshots are deeply frozen, so the
- * totals stay true, and a later capture can charge them without walking. Only
- * snapshots with no JSON-admission failure are recorded; any other snapshot
- * always takes the full walk. */
-interface AdmittedFamilyData {
-  readonly chars: number
-  readonly nodes: number
-  readonly values: number
-  readonly objectDepth: number
-  readonly valueDepth: number
-}
-const ADMITTED_FAMILY_DATA = new WeakMap<object, AdmittedFamilyData>()
-
-/** Capture compact immutable data under the bounds before schema validation.
- * Opaque leaves remain unbranded for the owner's subsequent rejection.
- * A snapshot this function already captured is admitted once: later captures
- * (request receipts, cached capability decisions, family config) charge its
- * recorded totals and reuse it. Whenever a bound could be crossed, the full
- * walk runs instead, so every limit error keeps its exact type and path. */
-function omitUndefinedObjectFields(
-  value: unknown,
-  path = '$',
-  depth = 0,
-  ancestors = new Set<object>(),
-  budget: FamilyDataNormalizationBudget = familyDataBudget(),
-): unknown {
-  if (value === null || typeof value !== 'object') return captureFamilyDataNode(value, path, depth, ancestors, budget)
-  const admitted = ADMITTED_FAMILY_DATA.get(value)
-  if (admitted && !ancestors.has(value) && depth + admitted.objectDepth <= FAMILY_DATA_MAX_DEPTH
-    && budget.chars + admitted.chars <= FAMILY_DATA_MAX_CHARS && budget.nodes + admitted.nodes <= FAMILY_DATA_MAX_NODES) {
-    budget.chars += admitted.chars
-    budget.nodes += admitted.nodes
-    budget.values += admitted.values
-    budget.objectDepth = Math.max(budget.objectDepth, depth + admitted.objectDepth)
-    budget.valueDepth = Math.max(budget.valueDepth, depth + admitted.valueDepth)
-    const admission = budget.admission
-    if (admission?.valid) {
-      admission.nodes += admitted.values
-      if (admission.nodes > JSON_CONFIG_ADMISSION_LIMITS.maxNodes || depth + admitted.valueDepth > JSON_CONFIG_ADMISSION_LIMITS.maxDepth) admission.valid = false
-    }
-    return value
-  }
-  const chars = budget.chars, nodes = budget.nodes, values = budget.values, invalid = budget.invalid
-  const objectDepth = budget.objectDepth, valueDepth = budget.valueDepth
-  budget.objectDepth = budget.valueDepth = depth
-  const captured = captureFamilyDataNode(value, path, depth, ancestors, budget)
-  if (captured !== value && typeof captured === 'object' && captured !== null && IMMUTABLE_SNAPSHOTS.has(captured) && budget.invalid === invalid) {
-    ADMITTED_FAMILY_DATA.set(captured, {
-      chars: budget.chars - chars,
-      nodes: budget.nodes - nodes,
-      values: budget.values - values,
-      objectDepth: budget.objectDepth - depth,
-      valueDepth: budget.valueDepth - depth,
-    })
-  }
-  budget.objectDepth = Math.max(budget.objectDepth, objectDepth)
-  budget.valueDepth = Math.max(budget.valueDepth, valueDepth)
-  return captured
-}
-
-function captureFamilyDataNode(
-  value: unknown,
-  path: string,
-  depth: number,
-  ancestors: Set<object>,
-  budget: FamilyDataNormalizationBudget,
-): unknown {
-  const admission = budget.admission
-  budget.values++
-  if (depth > budget.valueDepth) budget.valueDepth = depth
-  const invalidLeaf = typeof value === 'number' ? value - value !== 0
-    : typeof value === 'undefined' || typeof value === 'bigint' || typeof value === 'symbol' || typeof value === 'function'
-  if (invalidLeaf) budget.invalid++
-  if (admission?.valid && (++admission.nodes > JSON_CONFIG_ADMISSION_LIMITS.maxNodes || depth > JSON_CONFIG_ADMISSION_LIMITS.maxDepth || invalidLeaf)) admission.valid = false
-  if (typeof value === 'string') {
-    budget.chars += value.length
-    if (budget.chars > FAMILY_DATA_MAX_CHARS) throw new TypeError(`data exceeds the ${FAMILY_DATA_MAX_CHARS}-character aggregate limit at ${path}`)
-    return value
-  }
-  if (value === null || typeof value !== 'object') return value
-  if (depth > FAMILY_DATA_MAX_DEPTH) throw new TypeError(`data exceeds maximum depth ${FAMILY_DATA_MAX_DEPTH} at ${path}`)
-  if (depth > budget.objectDepth) budget.objectDepth = depth
-  if (++budget.nodes > FAMILY_DATA_MAX_NODES) throw new TypeError(`data exceeds the ${FAMILY_DATA_MAX_NODES}-node aggregate limit at ${path}`)
-  if (ancestors.has(value)) throw new TypeError(`data must be acyclic at ${path}`)
-
-  if (Array.isArray(value)) {
-    if (value.length > FAMILY_DATA_MAX_NODES) throw new TypeError(`data array exceeds the ${FAMILY_DATA_MAX_NODES}-entry limit at ${path}`)
-    ancestors.add(value)
-    try {
-      const result: unknown[] = []
-      const slot: PropertyDescriptor = Object.create(null)
-      slot.enumerable = slot.configurable = slot.writable = true
-      for (let index = 0; index < value.length; index++) {
-        // An accessor or Proxy can grow the source after the length preflight.
-        if (index >= FAMILY_DATA_MAX_NODES) throw new TypeError(`data array exceeds the ${FAMILY_DATA_MAX_NODES}-entry limit at ${path}`)
-        if (!Object.prototype.hasOwnProperty.call(value, index)) throw new TypeError(`data must not contain a sparse array at ${path}[${index}]`)
-        const child = omitUndefinedObjectFields(value[index], `${path}[${index}]`, depth + 1, ancestors, budget)
-        // The fresh destination must own its slots. Ambient array setters or
-        // a replaced push method cannot alter or leak this captured graph.
-        slot.value = child
-        Object.defineProperty(result, index, slot)
-      }
-      if (result.length > JSON_CONFIG_ADMISSION_LIMITS.maxItemsPerContainer) {
-        budget.invalid++
-        if (admission) admission.valid = false
-      }
-      return freezeSnapshot(result, !budget.opaque)
-    } finally {
-      ancestors.delete(value)
-    }
-  }
-  if (!isPlainRecord(value)) {
-    budget.opaque = true
-    if (admission) admission.valid = false
-    return value
-  }
-
-  ancestors.add(value)
-  try {
-    const result: Record<string, unknown> = {}
-    let properties = 0
-    for (const [key, child] of Object.entries(value)) {
-      budget.chars += key.length
-      if (budget.chars > FAMILY_DATA_MAX_CHARS) throw new TypeError(`data exceeds the ${FAMILY_DATA_MAX_CHARS}-character aggregate limit at ${path}.${key}`)
-      if (child !== undefined) {
-        if (++properties > JSON_CONFIG_ADMISSION_LIMITS.maxItemsPerContainer || isForbiddenJsonConfigKey(key)) {
-          budget.invalid++
-          if (admission) admission.valid = false
-        }
-        const captured = omitUndefinedObjectFields(child, `${path}.${key}`, depth + 1, ancestors, budget)
-        if (key in result) Object.defineProperty(result, key, { value: captured, enumerable: true })
-        else result[key] = captured
-      }
-    }
-    return freezeSnapshot(result, !budget.opaque)
-  } finally {
-    ancestors.delete(value)
-  }
-}
-
+/** A part of a normalizer result admission already copied: a plain object,
+ * or absent. */
 function normalizedFamilyData(
   family: FamilyDescriptor,
   value: Readonly<Record<string, unknown>> | undefined,
   label: 'config' | 'appearance',
-  capturedJson = false,
 ): Readonly<Record<string, unknown>> | undefined {
   if (value === undefined) return undefined
   if (!isPlainRecord(value)) {
     throw new TypeError(`Family "${family.id}" returned ${label} data that is not a plain object`)
   }
-  // This operation's bounded capture already froze and admitted every leaf.
-  if (capturedJson) return value
-  let compact: unknown
-  try {
-    compact = omitUndefinedObjectFields(value)
-  } catch (error) {
-    throw new TypeError(`Family "${family.id}" returned invalid ${label} data: ${error instanceof Error ? error.message : String(error)}`)
-  }
-  const root: JsonSchemaNode = { ...JSON_VALUE_SCHEMA, $defs: { jsonValue: JSON_VALUE_SCHEMA } }
-  const problems = validateJsonSchema(compact, root, root, [`family${label === 'config' ? 'Config' : 'Appearance'}`], { diagnostics: 'field', validateRuntime: renderSchemaProblems })
-  if (problems.length > 0) {
-    const detail = problems.map(problem => `${problem.path.join('.')} ${problem.message}`).join('; ')
-    throw new TypeError(`Family "${family.id}" returned invalid ${label} data: ${detail}`)
-  }
-  return immutableSnapshot(compact as Readonly<Record<string, unknown>>)
+  return value
 }
 
 function applyFamilyRequestNormalization(
@@ -1156,16 +1071,36 @@ function applyFamilyRequestNormalization(
     ...(style ? { style: immutableSnapshot(style) } : {}),
     ...(face ? { styleFace: immutableSnapshot(face) } : {}),
   })
-  const raw = family.normalizeRequest(context)
-  if (raw === undefined) return { renderOptions, colors }
-  let admitted: unknown
-  const admission = { nodes: 0, valid: true }
+  let raw: ReturnType<NonNullable<FamilyDescriptor['normalizeRequest']>>
   try {
-    admitted = boundedImmutableJsonSnapshot(raw, `Family "${family.id}" request normalizer result`, admission)
+    raw = family.normalizeRequest(context)
   } catch (error) {
-    throw new TypeError(
-      `Family "${family.id}" request normalizer returned invalid data: ${error instanceof Error ? error.message : String(error)}`,
-    )
+    // A registered family's untyped throw is its own defect, not the
+    // author's source. A typed refusal (a config colour, a work limit) keeps
+    // its owner, and a first-party normalizer that reads the diagram reports
+    // the author's mistakes as its parsers do.
+    if (isOwnedFamily(family) || (error instanceof Error && Object.getPrototypeOf(error) !== Error.prototype)) throw error
+    throw new TypeError(`Family "${family.id}" request normalizer failed: ${thrownReason(error)}`)
+  }
+  if (raw === undefined) return { renderOptions, colors }
+  // Each field of the result is read once; the options are taken out and
+  // admitted at their own root below.
+  let rawOptions: unknown
+  let hasOptions = false
+  const { problems, copy: admitted } = captureRequestData(raw, {
+    composed: true,
+    take: (key, value) => {
+      if (key !== 'renderOptions') return false
+      rawOptions = value
+      hasOptions = true
+      return true
+    },
+  })
+  if (problems.length > 0) {
+    // The family's code returned it, so the failure is the engine's, not the
+    // caller's configuration: a TypeError, as the normalizer's other refusals.
+    throw new TypeError(`Family "${family.id}" request normalizer returned invalid data: ${problems.map(problem =>
+      `${formatJsonConfigPath(problem.path)} ${problem.message}`).join('; ')}`)
   }
   if (!isPlainRecord(admitted)) {
     throw new TypeError(`Family "${family.id}" request normalizer must return a plain object`)
@@ -1188,13 +1123,12 @@ function applyFamilyRequestNormalization(
       throw new TypeError(`Family "${family.id}" request normalizer returned unknown appearance field "${unknownAppearanceKey}"`)
     }
   }
-  const normalizedOptions = result.renderOptions ?? renderOptions
-  assertFamilyGeometryOptions(family, renderOptions, normalizedOptions)
+  const normalizedOptions = assertFamilyGeometryOptions(family, renderOptions, hasOptions ? rawOptions : renderOptions)
   const normalizedColors = appearance?.colors
     ? normalizedFamilyColors(family, appearance.colors, colors)
     : colors
-  const familyConfig = normalizedFamilyData(family, result.familyConfig, 'config', admission.valid)
-  const familyAppearance = normalizedFamilyData(family, appearance?.family, 'appearance', admission.valid)
+  const familyConfig = normalizedFamilyData(family, result.familyConfig, 'config')
+  const familyAppearance = normalizedFamilyData(family, appearance?.family, 'appearance')
   return {
     renderOptions: normalizedOptions,
     colors: normalizedColors,
@@ -1203,32 +1137,117 @@ function applyFamilyRequestNormalization(
   }
 }
 
-function canonicalJson(value: unknown): string {
+// A snapshot this module branded is deeply frozen plain data, so its canonical
+// text is a function of its identity. Receipts embed the same cached parts
+// (capability decisions, option receipts) on every read; their text is kept
+// with them. Only parts directly inside the serialized value keep text: the
+// value itself is usually per request, and keeping every level below a part
+// would hold its text once per level.
+const CANONICAL_TEXT = new WeakMap<object, string>()
+
+function canonicalJson(value: unknown, depth = 0): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
-  const record = value as Record<string, unknown>
-  let text = '{', separator = ''
-  for (const key of Object.keys(record).sort()) {
-    const child = record[key]
-    if (child === undefined) continue
-    text += `${separator}${JSON.stringify(key)}:${canonicalJson(child)}`
-    separator = ','
+  const snapshot = isImmutableSnapshot(value)
+  const kept = snapshot ? CANONICAL_TEXT.get(value) : undefined
+  if (kept !== undefined) return kept
+  let text: string
+  if (Array.isArray(value)) text = `[${value.map(item => canonicalJson(item, depth + 1)).join(',')}]`
+  else {
+    const record = value as Record<string, unknown>
+    let separator = ''
+    text = '{'
+    for (const key of Object.keys(record).sort()) {
+      const child = record[key]
+      if (child === undefined) continue
+      text += `${separator}${JSON.stringify(key)}:${canonicalJson(child, depth + 1)}`
+      separator = ','
+    }
+    text += '}'
   }
-  return `${text}}`
+  if (snapshot && depth === 1) CANONICAL_TEXT.set(value, text)
+  return text
 }
 
 /** Stable, browser-safe FNV-1a-64 receipt (not a security primitive). */
-/** A request receipt that overflows the digest budget is a source too large
- * for this host, even when the source alone fit the sourceCharacters check. */
-function admittedRequestReceipt(receipt: unknown, source: { readonly originalText: string; readonly text: string }): unknown {
-  try {
-    return admitRenderContractDigestInput(receipt)
-  } catch (error) {
-    if (error instanceof TypeError && /aggregate limit/.test(error.message)) {
-      throw new DiagramWorkLimitError('sourceCharacters', source.originalText.length + source.text.length, true)
+/** What admission charges for a receipt's fields: characters (keys and
+ * strings) and values (containers included). The record holding the fields is
+ * not counted, so the shares of one receipt add. An admitted copy charges its
+ * recorded totals; internal parts are otherwise small. */
+interface ReceiptTotals { readonly chars: number; readonly values: number }
+
+function receiptFieldTotals(...records: readonly Readonly<Record<string, unknown>>[]): ReceiptTotals {
+  const totals = { chars: 0, values: 0 }
+  for (const record of records) chargeReceiptFields(record, totals)
+  return totals
+}
+
+function chargeReceiptFields(record: Readonly<Record<string, unknown>>, totals: { chars: number; values: number }): void {
+  for (const key of Object.keys(record)) chargeReceiptField(key, record[key], totals)
+}
+
+/** One field of a receipt record, its key and value, unless the value is
+ * undefined and the field absent. An admitted value (a cached decision)
+ * charges its recorded totals. */
+function chargeReceiptField(key: string, value: unknown, totals: { chars: number; values: number }): void {
+  if (value === undefined) return
+  totals.chars += key.length
+  chargeReceiptValue(value, totals)
+}
+
+function chargeReceiptValue(value: unknown, totals: { chars: number; values: number }): void {
+  if (value !== null && typeof value === 'object') {
+    const admitted = admittedJsonConfigTotals(value)
+    if (admitted) {
+      totals.chars += admitted.textCharacters
+      totals.values += admitted.nodes
+      return
     }
-    throw error
+    totals.values++
+    if (Array.isArray(value)) for (const item of value) chargeReceiptValue(item, totals)
+    else chargeReceiptFields(value as Record<string, unknown>, totals)
+    return
   }
+  totals.values++
+  if (typeof value === 'string') totals.chars += value.length
+}
+
+/** Whether a receipt whose fields charge these totals stays inside every
+ * bound with the record that holds them. When it might not, the caller admits
+ * the receipt itself, so the error keeps the walk's exact type and path. */
+function receiptTotalsFit(chars: number, values: number): boolean {
+  return chars <= REQUEST_DATA_MAX_CHARS && values < JSON_CONFIG_ADMISSION_LIMITS.maxNodes
+}
+
+function admitWholeReceipt(receipt: object, sourceCharacters: number): void {
+  try {
+    admitRenderContractDigestInput(receipt)
+  } catch (error) {
+    throw receiptAdmissionError(error, sourceCharacters)
+  }
+}
+
+/** The output options, admitted as the last field of the full receipt whose
+ * other fields charged `seed`: the `{ outputOptions }` record stands for the
+ * whole receipt. */
+function admitOutputOptionsField(outputOptions: unknown, seed: ReceiptTotals, sourceCharacters: number): unknown {
+  try {
+    return (admitRenderContractDigestInput({ outputOptions }, seed) as { readonly outputOptions?: unknown }).outputOptions
+  } catch (error) {
+    throw receiptAdmissionError(error, sourceCharacters)
+  }
+}
+
+/** A capture that overflows the character budget is a source too large for
+ * this host. Node, depth and value errors name the data that crossed them. */
+function receiptAdmissionError(error: unknown, sourceCharacters: number): unknown {
+  return error instanceof JsonConfigAdmissionError && error.problems.some(problem => problem.code === 'JSON_TEXT_CHARACTER_LIMIT')
+    ? new DiagramWorkLimitError('sourceCharacters', sourceCharacters, true)
+    : error
+}
+
+function lazyDigest(receipt: () => object): () => string {
+  let digest: string | undefined
+  return () => digest ??= canonicalTextDigest(canonicalJson(receipt()))
 }
 
 export function renderContractDigest(value: unknown): string {
@@ -1266,28 +1285,13 @@ function deferredAdmittedDigest(admitted: unknown): () => string {
   }
 }
 
-function admitRenderContractDigestInput(value: unknown): unknown {
-  // Public digest callers may supply accessor-backed values. Materialize that
-  // graph once under the request-data bounds, then validate and canonicalize
-  // only the immutable snapshot. Otherwise a getter can present valid data to
-  // admission and a cycle to canonicalJson's later recursive read.
-  let snapshot: unknown
-  // Capture already proves acyclicity, plain containers and a stricter text
-  // bound. Account for the remaining JSON rules without a second valid walk.
-  // Uncertain captures retain the original validator and diagnostic ordering.
-  const admission = { nodes: 0, valid: FAMILY_DATA_MAX_CHARS <= JSON_CONFIG_ADMISSION_LIMITS.maxAggregateTextCharacters
-    && FAMILY_DATA_MAX_CHARS * 3 <= JSON_CONFIG_ADMISSION_LIMITS.maxAggregateTextBytes }
-  try {
-    snapshot = boundedImmutableJsonSnapshot(value, 'render contract digest input', admission)
-  } catch (error) {
-    const message = (error instanceof Error ? error.message : String(error))
-      .replace('data exceeds maximum depth', 'data exceeds maximum nesting depth')
-    throw new TypeError(message)
-  }
-  if (!admission.valid) assertJsonConfigAdmission(snapshot, 'render contract digest input', {
-    allowUndefinedObjectProperties: true,
-  })
-  return snapshot
+/** Admit a digest's input into its frozen copy, under the request-data
+ * bound, or throw. Only the copy is serialized: a getter is read once, so it
+ * cannot present valid data to admission and a cycle to canonicalJson. `seed`
+ * admits `value` as the last field of a larger receipt whose other fields
+ * were charged already. */
+function admitRenderContractDigestInput(value: unknown, seed?: ReceiptTotals): unknown {
+  return admitRequestData(value, 'render contract digest input', seed ? { seed: { nodes: seed.values, textCharacters: seed.chars } } : undefined)
 }
 
 /** Internal hash primitive for already-admitted canonical JSON text.
@@ -1314,6 +1318,12 @@ export function canonicalTextDigest(text: string): string {
  */
 const IMMUTABLE_SNAPSHOTS = new WeakSet<object>()
 
+/** A snapshot made here, or a copy request-data admission kept: both are
+ * deeply frozen plain data. */
+function isImmutableSnapshot(value: object): boolean {
+  return IMMUTABLE_SNAPSHOTS.has(value) || admittedJsonConfigTotals(value) !== undefined
+}
+
 function freezeSnapshot<T extends object>(value: T, reusable = true): T {
   // Branding is observable if a host replaces WeakSet.prototype.add. Expose
   // only the frozen container, after its captured descendants are frozen too.
@@ -1326,7 +1336,7 @@ function immutableSnapshot<T>(value: T, path = '$', ancestors?: Set<object>, cop
   if (value === null || typeof value !== 'object') return value
   // Object.isFrozen is insufficient: an externally frozen object may retain
   // getters or mutable descendants. Reuse only snapshots created here.
-  if (IMMUTABLE_SNAPSHOTS.has(value)) return value
+  if (isImmutableSnapshot(value)) return value
   ancestors ??= new Set<object>()
   copies ??= new WeakMap<object, object>()
   if (ancestors.has(value)) throw new TypeError(`render request contains a cycle at ${path}`)
@@ -1361,45 +1371,52 @@ function immutableSnapshot<T>(value: T, path = '$', ancestors?: Set<object>, cop
   return freezeSnapshot(clone as object) as T
 }
 
-/** Materialize a caller-owned JSON-like graph once under the same finite
- * recursion/aggregate guard used for family data, then freeze only that fresh
- * value. Validation must consume this snapshot: validating a live accessor
- * graph and cloning it later would permit a different value at execution. */
-function boundedImmutableJsonSnapshot<T>(value: T, context: string, admission?: NonNullable<FamilyDataNormalizationBudget['admission']>): T {
-  try {
-    // A non-JSON leaf stays unbranded until the ordinary snapshot walk names
-    // it, after the complete budget/accessor pass has kept its error order.
-    return immutableSnapshot(admission
-      ? omitUndefinedObjectFields(value, '$', 0, new Set(), familyDataBudget(admission))
-      : omitUndefinedObjectFields(value)) as T
-  } catch (error) {
-    throw new TypeError(`${context} could not be snapshotted: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
+/** Render options as admission leaves them, its `mermaidConfig` included:
+ * own plain data within every JSON/config limit, which nothing walks again. */
+export type AdmittedRenderOptionsView = Readonly<RenderOptions> & { readonly mermaidConfig?: JsonConfigAdmitted<MermaidRuntimeConfig> }
+type AdmittedRenderOptionsData = JsonConfigAdmitted<AdmittedRenderOptionsView>
 
 interface AdmittedRenderOptions {
-  readonly serializable: Readonly<RenderOptions>
+  readonly serializable: AdmittedRenderOptionsData
   readonly onConfigDiagnostic?: NonNullable<RenderOptions['onConfigDiagnostic']>
+  readonly certify?: true
   readonly capturedStyle?: ReturnType<typeof resolveStyleStackWithFace>
 }
 
 const EMPTY_ADMITTED_OPTIONS: AdmittedRenderOptions = Object.freeze({
-  serializable: immutableSnapshot({}),
+  serializable: immutableSnapshot({}) as AdmittedRenderOptionsData,
 })
 const CAPTURED_OPTIONS = new WeakMap<object, AdmittedRenderOptions>()
+const NO_EXPLICIT_OPTION_FIELDS: readonly never[] = Object.freeze([])
 const CAPTURED_STYLE_REFERENCES = new WeakMap<object, readonly ResolvedStyleReference[]>()
+
+/** The render's first step, taken by a surface that reads the options before
+ * it renders (verify): the caller's object is read once, into the copy every
+ * later read and the render itself use. Validation stays with the request. */
+export function admitRenderOptions(options: RenderOptions): AdmittedRenderOptionsView {
+  // Membership says admission made it.
+  if (CAPTURED_OPTIONS.has(options)) return options as AdmittedRenderOptionsView
+  const admitted = admitRenderOptionsInput(options)
+  const copy = admittedOptionsObject(admitted)
+  CAPTURED_OPTIONS.set(copy, admitted)
+  return copy
+}
+
+function admittedOptionsObject(admitted: AdmittedRenderOptions): AdmittedRenderOptionsView {
+  return Object.freeze({ ...admitted.serializable, ...(admitted.onConfigDiagnostic ? { onConfigDiagnostic: admitted.onConfigDiagnostic } : {}), ...(admitted.certify ? { certify: admitted.certify } : {}) })
+}
 
 /** Snapshot once before an async feature load. Only this private membership,
  * never a caller's freeze or object identity, authorizes admission reuse. */
 export function captureRenderOptions(options: RenderOptions): Readonly<RenderOptions> {
-  if (CAPTURED_OPTIONS.has(options)) return options
+  if (CAPTURED_OPTIONS.get(options)?.capturedStyle) return options
   const admitted = admitRenderOptionsInput(options)
   const asyncStyle = capturedOptionStyle(options)
   const capturedStyle = immutableSnapshot(asyncStyle?.resolved ?? resolveStyleStackWithFace(admitted.serializable.style))
-  const problems = validateSerializableRenderOptions(admitted.serializable)
+  const problems = admittedRenderOptionsProblems(admitted.serializable)
   if (problems.length) throw new RenderConfigError(`Invalid RenderOptions: ${problems.join('; ')}`)
   const references = asyncStyle?.references ?? resolveNamedStyleReferences(admitted.serializable.style)
-  const captured = Object.freeze({ ...admitted.serializable, ...(admitted.onConfigDiagnostic ? { onConfigDiagnostic: admitted.onConfigDiagnostic } : {}) })
+  const captured = admittedOptionsObject(admitted)
   CAPTURED_OPTIONS.set(captured, Object.freeze({ ...admitted, capturedStyle }))
   CAPTURED_STYLE_REFERENCES.set(admitted.serializable, references)
   return captured
@@ -1411,42 +1428,49 @@ export function capturedRenderBackend(options: RenderOptions): string {
   return captured.style ? inferBackend(captured.style) : 'default'
 }
 
+/** A caller's render options admitted (admitRenderOptionsCopy). A request
+ * keeps the copy as a snapshot; validation reads its copy once and drops it. */
+function admitRenderOptionsData(
+  value: unknown,
+  request?: { readonly take?: (key: string, value: unknown) => boolean; readonly composed?: boolean },
+): { readonly data: AdmittedRenderOptionsData; readonly problems: string[] } {
+  const { copy, problems } = admitRenderOptionsCopy(value, { ...request, keep: request !== undefined })
+  return { data: copy as AdmittedRenderOptionsData, problems }
+}
+
 /** Capture the complete enumerable RenderOptions surface once. The sole
- * executable field is split from declarative data before the latter is
- * recursively snapshotted, validated, normalized, and receipted. */
+ * executable fields are taken from the declarative data as they are read;
+ * the data is admitted into the copy that is validated, normalized and
+ * receipted. */
 function admitRenderOptionsInput(untrusted: RenderOptions): AdmittedRenderOptions {
-  if ((typeof untrusted !== 'object' && typeof untrusted !== 'function') || untrusted === null) {
-    throw new RenderConfigError('Invalid RenderOptions: render options must be an object')
-  }
   const prior = CAPTURED_OPTIONS.get(untrusted)
   if (prior) return prior
-  const serializableEntries: Array<[string, unknown]> = []
+  throwRenderOptionsRefusal(untrusted)
   let onConfigDiagnostic: unknown
-  for (const [field, value] of Object.entries(untrusted)) {
-    if (field === 'onConfigDiagnostic') {
-      onConfigDiagnostic = value
-    } else if (value !== undefined) {
-      serializableEntries.push([field, value])
-    }
-  }
+  let certify: unknown
+  const admitted = admitRenderOptionsData(untrusted, {
+    take: (field, value) => {
+      if (field === 'onConfigDiagnostic') onConfigDiagnostic = value
+      else if (field === 'certify') certify = value
+      else return false
+      return true
+    },
+  })
+  if (admitted.problems.length) throw new RenderConfigError(`Invalid RenderOptions: ${admitted.problems.join('; ')}`)
   if (onConfigDiagnostic !== undefined && typeof onConfigDiagnostic !== 'function') {
     throw new RenderConfigError('Invalid RenderOptions: onConfigDiagnostic must be a function')
   }
-  if (serializableEntries.length === 0 && onConfigDiagnostic === undefined) return EMPTY_ADMITTED_OPTIONS
-  const candidate = Object.fromEntries(serializableEntries)
-  let serializable: Readonly<RenderOptions>
-  try {
-    serializable = boundedImmutableJsonSnapshot(candidate, 'RenderOptions') as Readonly<RenderOptions>
-  } catch (error) {
-    const message = (error instanceof Error ? error.message : String(error))
-      .replace('data exceeds maximum depth', 'render option tree exceeds maximum nesting depth')
-    throw new RenderConfigError(`Invalid RenderOptions: ${message}`)
+  if (certify !== undefined && typeof certify !== 'boolean') {
+    throw new RenderConfigError('Invalid RenderOptions: certify must be a boolean')
   }
+  const serializable = admitted.data
+  if (onConfigDiagnostic === undefined && certify !== true && Object.keys(serializable).length === 0) return EMPTY_ADMITTED_OPTIONS
   return Object.freeze({
     serializable,
     ...(onConfigDiagnostic === undefined
       ? {}
       : { onConfigDiagnostic: onConfigDiagnostic as NonNullable<RenderOptions['onConfigDiagnostic']> }),
+    ...(certify === true ? { certify } : {}),
   })
 }
 
@@ -1463,19 +1487,15 @@ function prepareOptionStyle(admitted: AdmittedRenderOptions): PreparedOptionStyl
   if (admitted === EMPTY_ADMITTED_OPTIONS) return NO_OPTION_STYLE
   const revision = styleRegistryRevision()
   if (revision !== preparedOptionsRevision) { preparedOptions.clear(); preparedOptionsRevision = revision }
-  const candidate = admitted.serializable as Readonly<Record<string, unknown>>
-  // JSON serialization drops callable/symbol leaves and can invoke toJSON on
-  // them. Reject non-JSON data before deriving a key or dispatching a family.
-  const admissionProblems = renderOptionsAdmissionMessages(candidate)
-  if (admissionProblems.length) throw new RenderConfigError(`Invalid RenderOptions: ${admissionProblems.join('; ')}`)
-  const serialized = JSON.stringify(candidate)
+  // Admission already refused non-JSON data, so the copy serializes as read.
+  const serialized = JSON.stringify(admitted.serializable)
   const key = serialized.length <= 4096 ? serialized : undefined
   const previous = key === undefined ? undefined : preparedOptions.get(key)
   if (previous) return previous
   // Keep the established StyleInput error boundary ahead of option schema
   // failures. Only successful preparations can be reused by later requests.
   const resolved = resolveStyleStackWithFace(admitted.serializable.style)
-  const problems = validateSerializableRenderOptions(candidate)
+  const problems = admittedRenderOptionsProblems(admitted.serializable)
   if (problems.length) throw new RenderConfigError(`Invalid RenderOptions: ${problems.join('; ')}`)
   if (key !== undefined && revision === styleRegistryRevision()) {
     const weight = (key.length + JSON.stringify(resolved).length) * 2 + 256
@@ -1572,6 +1592,11 @@ function executionCapabilityError(
     return new RenderCapabilityError(`Family "${family.id}" does not support styled rendering (no SceneGraph lowering registered). Render without the style option, or register a lowerScene hook for the family.${suffix}`, output, family, decision)
   }
   if (mode === 'scene' && family.layout && family.lowerScene && !backend) {
+    // The first-party sketch backends load with every entry but the focused
+    // `agentic-mermaid/svg`, which leaves them to an opt-in import.
+    if (appearance.styled && (appearance.inferredBackend === 'rough' || appearance.inferredBackend === 'hybrid')) {
+      return new RenderCapabilityError(`Style "${appearance.style?.name ?? '(inline)'}" draws with the built-in "${appearance.inferredBackend}" sketch backend, which is not loaded: import 'agentic-mermaid/svg/styles' beside 'agentic-mermaid/svg' (or use the root or agent entry).`, output, family, decision)
+    }
     return new RenderCapabilityError(appearance.styled
       ? `Style "${appearance.style?.name ?? '(inline)'}" requires an unavailable SceneGraph backend${suffix}`
       : `Default SceneGraph backend is not registered${suffix}`, output, family, decision)
@@ -1612,15 +1637,27 @@ function requestSourceSnapshot(shared: NormalizedMermaidSource): NormalizedMerma
 // resolveAppearance is a pure function of the family, the normalized source,
 // the admitted options and the style and face prepared from them; named style
 // references also read the style registry. Its deeply frozen result is reused
-// for a remembered source under the same registry revision, options and
-// prepared style identities. Entries live as long as the remembered source.
+// under the same registry revision, options and prepared style identities,
+// remembered against what it reads of the source:
+// - a source with no configuration of its own (no frontmatter, no init
+//   directive, no Mermaid config option) gives a first-party family nothing to
+//   read but the admitted options, unless the family's request normalizer
+//   reads the diagram itself, so the result is remembered against the family
+//   descriptor and shared by every such source of that family;
+// - any other remembered source keeps its own entries, which live as long as
+//   the source does.
 interface RememberedAppearance {
   readonly style: Readonly<StyleSpec> | undefined
   readonly face: Readonly<InternalStyleFace> | undefined
   readonly context: ResolvedAppearanceContext
 }
-const REMEMBERED_APPEARANCES = new WeakMap<NormalizedMermaidSource, Map<string, RememberedAppearance>>()
+const REMEMBERED_APPEARANCES = new WeakMap<NormalizedMermaidSource | FamilyDescriptor, Map<string, RememberedAppearance>>()
 const REMEMBERED_APPEARANCES_PER_SOURCE = 8
+
+function appearanceOwner(shared: NormalizedMermaidSource | undefined, { family, source }: ResolveAppearanceInput): NormalizedMermaidSource | FamilyDescriptor | undefined {
+  const configured = Object.keys(source.config).length > 0 || Object.keys(source.frontmatter).length > 0
+  return configured || !isOwnedFamily(family) || requestNormalizationReadsDiagram(family) ? shared : family
+}
 
 function appearanceMemoKey(admitted: AdmittedRenderOptions): string | undefined {
   // Captured options carry the style and references of their capture instant.
@@ -1635,12 +1672,14 @@ function rememberedAppearance(
   input: ResolveAppearanceInput,
 ): ResolvedAppearanceContext {
   // An active parser observer asks to see the family normalizer's actual parse.
-  if (!shared || key === undefined || parserObservationActive(input.family.id)) return resolveAppearance(input)
-  let entries = REMEMBERED_APPEARANCES.get(shared)
+  if (key === undefined || parserObservationActive(input.family.id)) return resolveAppearance(input)
+  const owner = appearanceOwner(shared, input)
+  if (!owner) return resolveAppearance(input)
+  let entries = REMEMBERED_APPEARANCES.get(owner)
   const remembered = entries?.get(key)
   if (remembered && remembered.style === input.style && remembered.face === input.styleFace) return remembered.context
   const context = resolveAppearance(input)
-  if (!entries) REMEMBERED_APPEARANCES.set(shared, entries = new Map())
+  if (!entries) REMEMBERED_APPEARANCES.set(owner, entries = new Map())
   entries.delete(key)
   entries.set(key, { style: input.style, face: input.styleFace, context })
   if (entries.size > REMEMBERED_APPEARANCES_PER_SOURCE) entries.delete(entries.keys().next().value as string)
@@ -1677,7 +1716,7 @@ function executionCapabilityDecision(output: RenderOutput, offers: readonly Capa
   if (retained) return retained
   // Admitted once here, so every request receipt that embeds this cached
   // decision reuses it instead of copying its resolutions again.
-  const decision = omitUndefinedObjectFields(negotiateRenderCapabilityTuple(output, { offers, requirements, outputAvailable })) as CapabilityDecision
+  const decision = admitRequestData(negotiateRenderCapabilityTuple(output, { offers, requirements, outputAvailable }), 'capability decision')
   if (key !== undefined) {
     if (EXECUTION_CAPABILITY_DECISIONS.size < 32) EXECUTION_CAPABILITY_DECISIONS.set(key, decision)
     else observeCache('capability-decision', 'store-skipped', 'capacity')
@@ -1774,6 +1813,10 @@ function descriptorCapabilityDecision(family: FamilyDescriptor, backend: Backend
   return capabilityDecision
 }
 
+// Without a host measurement profile, the execution decision is a function of
+// the frozen family descriptor and the selected backend's identity.
+const EXECUTION_DECISIONS = new WeakMap<FamilyDescriptor, Map<string, RenderExecutionDecision>>()
+
 function resolveExecutionPlan(
   family: FamilyDescriptor,
   appearance: ResolvedAppearance,
@@ -1782,18 +1825,24 @@ function resolveExecutionPlan(
   explicitMermaidConfig?: NonNullable<RenderOptions['mermaidConfig']>,
   onConfigDiagnostic?: NonNullable<RenderOptions['onConfigDiagnostic']>,
   fontMetrics?: RenderOptions['fontMetrics'],
+  stagedRenderer?: StagedGraphicalRenderer,
+  certify?: true,
 ): InternalRenderExecutionPlan {
   let mode: InternalRenderExecutionPlan['mode']
   let backend: BackendDescriptor | undefined
+  let paintBackend: BackendDescriptor | undefined
+  // The one backend decision for a Scene's paint, whichever output asks.
+  const paintBackendId = appearance.styled ? appearance.inferredBackend : 'default'
   let requestedBackendId: string | undefined
   if (output === 'svg' || output === 'png') {
     mode = appearance.styled || family.lowerScene ? 'scene' : 'family-svg'
     if (mode === 'scene') {
-      requestedBackendId = appearance.styled ? appearance.inferredBackend : 'default'
-      backend = getBackendDescriptor(requestedBackendId, resolutionOptions.backendPolicy)
+      requestedBackendId = paintBackendId
+      backend = paintBackend = getBackendDescriptor(paintBackendId, resolutionOptions.backendPolicy)
     }
   } else if (output === 'layout') {
     mode = 'layout'
+    paintBackend = getBackendDescriptor(paintBackendId, resolutionOptions.backendPolicy)
   } else {
     mode = 'terminal'
   }
@@ -1808,7 +1857,12 @@ function resolveExecutionPlan(
     ? undefined
     : createTextMeasurementExecution(resolutionOptions.textMeasurement ?? (fontMetrics === 'bundled-inter' ? bundledInterMetrics() : undefined), appearance.font)
   let executionDecision: RenderExecutionDecision | undefined
-  if (mode === 'scene' || mode === 'family-svg') {
+  const decisionKey = !textMeasurement && (mode === 'scene' || mode === 'family-svg') && Object.isFrozen(family)
+    ? `${mode}:${requestedBackendId ?? ''}:${backend?.identity.id ?? ''}:${backend?.identity.version ?? ''}:${resolutionOptions.backendPolicy !== undefined}`
+    : undefined
+  const decisions = decisionKey === undefined ? undefined : EXECUTION_DECISIONS.get(family)
+  executionDecision = decisionKey === undefined ? undefined : decisions?.get(decisionKey)
+  if (!executionDecision && (mode === 'scene' || mode === 'family-svg')) {
     const backendDecision: RenderExecutionDecision['backend'] = mode === 'scene'
       ? Object.freeze({
           mode: 'scene' as const,
@@ -1827,6 +1881,10 @@ function resolveExecutionPlan(
       ...decisionBody,
       digest: renderContractDigest(decisionBody),
     })
+    if (decisionKey !== undefined) {
+      if (decisions) decisions.set(decisionKey, executionDecision)
+      else EXECUTION_DECISIONS.set(family, new Map([[decisionKey, executionDecision]]))
+    }
   }
 
   const configDiagnostics = explicitMermaidConfig === undefined
@@ -1840,12 +1898,53 @@ function resolveExecutionPlan(
     family,
     ...(backend ? { backend } : {}),
     ...(requestedBackendId ? { requestedBackendId } : {}),
+    ...(paintBackend ? { paintBackend } : {}),
     ...(configDiagnostics === undefined ? {} : { configDiagnostics }),
     ...(onConfigDiagnostic ? { onConfigDiagnostic } : {}),
+    ...(certify ? { certify } : {}),
     capabilityDecision,
     ...(executionDecision ? { executionDecision } : {}),
     ...(textMeasurement ? { textMeasurement } : {}),
+    stagedGraphicalRenderer: stagedRenderer,
   })
+}
+
+// Two parts of the request receipt depend only on values that request
+// resolution already shares between requests: the cached capability decision
+// and the remembered render options. Each is derived and admitted once per
+// such value, so later receipts charge its recorded totals instead of walking
+// it again. A part that cannot be admitted on its own is not kept: the
+// receipt's own admission then walks it and reports the failure as before.
+const SHARED_CAPABILITY_DECISIONS = new WeakMap<CapabilityDecision, CapabilityDecision>()
+const OPTIONS_RECEIPTS = new WeakMap<RenderOptions, Record<string, unknown>>()
+
+function admittedPart<K extends object, V>(cache: WeakMap<K, V>, key: K, derive: () => V): V {
+  const kept = cache.get(key)
+  if (kept !== undefined) return kept
+  const value = derive()
+  if (!Object.isFrozen(key)) return value
+  try {
+    const admitted = admitRequestData(value, 'request receipt part')
+    cache.set(key, admitted)
+    return admitted
+  } catch {
+    return value
+  }
+}
+
+function sharedCapabilityDecisionOf(decision: CapabilityDecision): CapabilityDecision {
+  return admittedPart(SHARED_CAPABILITY_DECISIONS, decision, () => {
+    const resolutions = Object.freeze(decision.resolutions.filter(isSharedCapabilityResolution))
+    return Object.freeze({
+      version: decision.version,
+      accepted: resolutions.every(resolution => resolution.level !== 'required' || resolution.status === 'selected'),
+      resolutions,
+    })
+  })
+}
+
+function optionsReceiptOf(renderOptions: Readonly<RenderOptions>): Record<string, unknown> {
+  return admittedPart(OPTIONS_RECEIPTS, renderOptions, () => serializableOptions(renderOptions))
 }
 
 function isSharedCapabilityResolution(resolution: CapabilityResolution): boolean {
@@ -1871,6 +1970,11 @@ export interface ResolvedAppearanceContext {
   readonly renderOptions: Readonly<RenderOptions>
   readonly appearance: ResolvedAppearance
   readonly familyConfig?: Readonly<Record<string, unknown>>
+  /** Its fields of every request receipt (options receipt, appearance
+   * digest, family config) and what they charge against the request-data
+   * budget, measured once, here. */
+  readonly receiptFields: Readonly<Record<string, unknown>>
+  readonly receiptTotals: ReceiptTotals
 }
 
 /**
@@ -1902,16 +2006,22 @@ export function resolveAppearance(input: ResolveAppearanceInput): ResolvedAppear
   // hook runs so a family can never branch on string-vs-record syntax. Keep the
   // canonical record in the resolved request for receipts and downstream code.
   const { style: _unresolvedStyle, ...canonicalEffective } = effective
+  // The source's configuration is admitted at its own root and kept, so the
+  // options that carry it, a family's request (its options, and config it
+  // copies from its context's source) and the receipts reuse it rather than
+  // count it deeper than its author wrote it.
+  const mermaidConfig = admitRequestData(source.config, 'Mermaid configuration')
+  const admittedSource: NormalizedMermaidSource = mermaidConfig === source.config ? source : { ...source, config: mermaidConfig }
   const baseRenderOptions: RenderOptions = {
     ...canonicalEffective,
     ...(style ? { style } : {}),
     font,
-    mermaidConfig: source.config,
+    mermaidConfig,
   }
-  const baseColors = { ...resolveDiagramColors(baseRenderOptions, source.config, font) }
+  const baseColors = { ...resolveDiagramColors(baseRenderOptions, mermaidConfig, font) }
   const normalized = applyFamilyRequestNormalization(
     family,
-    source,
+    admittedSource,
     baseRenderOptions,
     baseColors,
     style,
@@ -1937,10 +2047,19 @@ export function resolveAppearance(input: ResolveAppearanceInput): ResolvedAppear
     ...appearanceReceipt,
     digest: renderContractDigest(appearanceReceipt),
   })
+  const renderOptions = immutableSnapshot(normalized.renderOptions)
+  const familyConfig = normalized.familyConfig
+  const receiptFields = {
+    options: optionsReceiptOf(renderOptions),
+    appearance: appearance.digest,
+    ...(familyConfig ? { familyConfig } : {}),
+  }
   return immutableSnapshot({
-    renderOptions: immutableSnapshot(normalized.renderOptions),
+    renderOptions,
     appearance,
-    ...(normalized.familyConfig ? { familyConfig: normalized.familyConfig } : {}),
+    ...(familyConfig ? { familyConfig } : {}),
+    receiptFields,
+    receiptTotals: receiptFieldTotals(receiptFields),
   })
 }
 
@@ -1961,9 +2080,10 @@ export function resolveRenderRequestForExecution(
   output: RenderOutput = 'svg',
   outputOptions?: unknown,
   resolutionOptions: RenderExecutionResolutionOptions = {},
+  stagedRenderer?: StagedGraphicalRenderer,
 ): ResolvedRenderRequest {
   const admitted = admitRenderOptionsInput(options)
-  const admittedOptions = admitted.serializable as RenderOptions
+  const admittedOptions = admitted.serializable
   const resolvedStyle = prepareOptionStyle(admitted)
   const style = resolvedStyle.style
   const face = immutableSnapshot(resolvedStyle.face)
@@ -1984,7 +2104,7 @@ export function resolveRenderRequestForExecution(
     sharedSource = remembered.source
     detectedSource = requestSourceSnapshot(remembered.source)
   } else {
-    const normalizedSource = normalizeMermaidRenderSource(text, admittedOptions.mermaidConfig ?? {}, firstLine => {
+    const normalizedSource = normalizeMermaidRenderSource(text, admittedOptions.mermaidConfig, firstLine => {
       if (resolutionOptions.familyDescriptor) return resolutionOptions.familyDescriptor
       classification = classifyMermaidFamilyDescriptorFromFirstLine(firstLine)
       return classification.kind === 'registered' ? classification.family : null
@@ -2012,8 +2132,10 @@ export function resolveRenderRequestForExecution(
   assertDiagramWorkLimit('sourceCharacters', source.originalText.length + source.text.length)
   if (family.id !== 'architecture') checkThemeVariableColors(source.config.themeVariables, family.id, admittedOptions)
   checkFamilyConfigColors(source.frontmatter, family.id)
-  const explicitOptionFields = Object.freeze(SHARED_RENDER_OPTION_FIELDS.filter(field => admittedOptions[field] !== undefined))
-  const resolutionDiagnostics = renderOptionApplicabilityDiagnostics(family, explicitOptionFields)
+  const explicitOptionFields = admitted === EMPTY_ADMITTED_OPTIONS
+    ? NO_EXPLICIT_OPTION_FIELDS
+    : Object.freeze(SHARED_RENDER_OPTION_FIELDS.filter(field => admittedOptions[field] !== undefined))
+  const resolutionDiagnostics = explicitOptionFields.length === 0 ? NO_EXPLICIT_OPTION_FIELDS : renderOptionApplicabilityDiagnostics(family, explicitOptionFields)
   const resolvedContext = rememberedAppearance(sharedSource, appearanceMemoKey(admitted), {
     family,
     source,
@@ -2040,41 +2162,63 @@ export function resolveRenderRequestForExecution(
     admittedOptions.mermaidConfig,
     admitted.onConfigDiagnostic,
     admittedOptions.fontMetrics,
+    stagedRenderer,
+    admitted.certify,
   )
   const capabilityDecision = executionPlan.capabilityDecision
 
-  // The shared receipt deliberately excludes the output-specific resolution:
-  // callers use its digest to prove that SVG, PNG, terminal and layout
-  // transports received the same source and appearance request. The full
-  // request receipt below restores the exact output negotiation decision.
-  const sharedResolutions = Object.freeze(capabilityDecision.resolutions.filter(isSharedCapabilityResolution))
-  const sharedCapabilityDecision: CapabilityDecision = Object.freeze({
-    version: capabilityDecision.version,
-    accepted: sharedResolutions
-      .every(resolution => resolution.level !== 'required' || resolution.status === 'selected'),
-    resolutions: sharedResolutions,
-  })
-  const sharedRequestReceipt = {
+  // Every part of the receipt but the output options is internal and already
+  // admitted. The request-data budget charges the appearance context's fields
+  // as measured when it was resolved, this request's fields by measuring them,
+  // and admits the output options last, from those totals, as the walk of the
+  // whole receipt would.
+  const sourceCharacters = source.originalText.length + source.text.length
+  const textMeasurement = executionPlan.textMeasurement?.identity
+  const sharedCapabilities = sharedCapabilityDecisionOf(capabilityDecision)
+  const requestFields: Record<string, unknown> = {
     version: RENDER_CONTRACT_VERSION,
     authoredSource: source.originalText,
     source: source.text,
-    options: serializableOptions(renderOptions),
-    appearance: appearance.digest,
-    ...(familyConfig ? { familyConfig } : {}),
-    ...(executionPlan.textMeasurement ? { textMeasurement: executionPlan.textMeasurement.identity } : {}),
-    capabilities: sharedCapabilityDecision,
   }
-  const sharedAdmitted = admittedRequestReceipt(sharedRequestReceipt, source) as Readonly<Record<string, unknown>>
-  const sharedRequestDigest = deferredAdmittedDigest(sharedAdmitted)
-  // The full receipt restores the output negotiation over the shared fields
-  // as admitted above, so admission charges them instead of walking them again.
-  const requestReceipt = {
-    ...sharedAdmitted,
+  if (textMeasurement) requestFields.textMeasurement = textMeasurement
+  const sharedRequestReceipt = () => ({
+    ...requestFields,
+    ...resolvedContext.receiptFields,
+    capabilities: sharedCapabilities,
+  })
+  const fullRequestReceipt = (field?: { readonly outputOptions?: unknown }) => ({
+    ...sharedRequestReceipt(),
     output,
-    outputOptions,
     capabilities: capabilityDecision,
+    outputOptions: field?.outputOptions,
+  })
+  // One record charges the receipt's internal fields: the appearance
+  // context's share as measured when it was resolved, this request's own
+  // fields, then the fields each receipt adds. The capability decisions are
+  // admitted snapshots, so they charge their recorded totals. Receipts are
+  // built only where a bound could be crossed.
+  const contextTotals = resolvedContext.receiptTotals
+  const internalTotals = { chars: contextTotals.chars, values: contextTotals.values }
+  chargeReceiptFields(requestFields, internalTotals)
+  const { chars, values } = internalTotals
+  chargeReceiptField('capabilities', sharedCapabilities, internalTotals)
+  if (!receiptTotalsFit(internalTotals.chars, internalTotals.values)) {
+    admitWholeReceipt(sharedRequestReceipt(), sourceCharacters)
   }
-  const requestDigest = deferredAdmittedDigest(admittedRequestReceipt(requestReceipt, source))
+  internalTotals.chars = chars
+  internalTotals.values = values
+  chargeReceiptField('output', output, internalTotals)
+  chargeReceiptField('capabilities', capabilityDecision, internalTotals)
+  if (!receiptTotalsFit(internalTotals.chars, internalTotals.values)) {
+    admitWholeReceipt(fullRequestReceipt(), sourceCharacters)
+  }
+  const admittedOutputOptions = admitOutputOptionsField(outputOptions, internalTotals, sourceCharacters)
+  // The shared receipt deliberately excludes the output-specific resolution:
+  // callers use its digest to prove that SVG, PNG, terminal and layout
+  // transports received the same source and appearance request. The full
+  // request receipt restores the exact output negotiation decision.
+  const sharedRequestDigest = lazyDigest(sharedRequestReceipt)
+  const requestDigest = lazyDigest(() => fullRequestReceipt({ outputOptions: admittedOutputOptions }))
   const request: ResolvedRenderRequest = Object.freeze({
     version: RENDER_CONTRACT_VERSION,
     output,

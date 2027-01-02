@@ -4,7 +4,6 @@ import 'trident/ci-policy-enforce.ts'
 // admission. Depth/parent metadata preserve actual nesting; do not sum them.
 import { writeFileSync } from 'node:fs'
 import { renderMermaidSVGWithReceipt } from '../../src/index.ts'
-import { clearElkLayoutCache } from '../../src/elk-instance.ts'
 import { withRenderStageObserver, type RenderStageSample } from '../../src/render-stages.ts'
 import { officialCorpusInventory } from '../shared/official-fences.ts'
 
@@ -70,7 +69,6 @@ async function runMicroDiagnostic(): Promise<void> {
         preparation.evidence = prepared.evidence
         phase = 'warmup-render'
         beforeCall?.()
-        clearElkLayoutCache()
         const warmStart = performance.now()
         const reference = call()
         preparation.warmupCallMs = performance.now() - warmStart
@@ -98,7 +96,6 @@ async function runMicroDiagnostic(): Promise<void> {
       let phase = 'preparation'
       try {
         prepared.beforeCall?.()
-        clearElkLayoutCache()
         phase = 'render'
         const start = performance.now()
         let artifact: unknown
@@ -141,8 +138,6 @@ else {
   for (let round = 1; round <= rounds; round++) {
     for (const input of inputs) {
       const stages: RenderStageSample[] = []
-      // The corpus repeats sources; time ELK rather than a cached result.
-      clearElkLayoutCache()
       const start = performance.now()
       let error: string | undefined
       try { withRenderStageObserver(sample => stages.push(sample), () => renderMermaidSVGWithReceipt(input.source)) }

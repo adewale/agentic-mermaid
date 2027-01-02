@@ -1,12 +1,13 @@
 // Loop 11 M3 (#7645/#7695): strict security mode — no external fetch in
 // agent-generated diagram output.
 
+import { finishBackendGraphicalDrawing } from '../graphical-render.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { SaxesParser } from 'saxes'
 import { applyOutputSecurityPolicy, renderMermaidSVG, verifyNoExternalRefs, verifySvgDocumentEnvelope } from '../index.ts'
-import { inspectSvgOnce, withSvgInspectionCache } from '../svg-inspection-cache.ts'
 
 const svgDocument = (body: string, attributes = '') =>
   `<svg xmlns="http://www.w3.org/2000/svg"${attributes}>${body}</svg>`
@@ -303,22 +304,6 @@ xychart
   })
 
   test.each([
-    { name: 'XML envelope', owner: 'xml-envelope', svg: svgDocument('<g>'), forged: true,
-      check: (svg: string) => expect(verifySvgDocumentEnvelope(svg)).toBe(false) },
-    { name: 'active content', owner: 'final-security', svg: svgDocument('<script>alert(1)</script>'), forged: { active: [], refs: [] },
-      check: (svg: string) => expect(() => applyOutputSecurityPolicy(svg)).toThrow('rejected active content') },
-    { name: 'strict external references', owner: 'final-security', svg: svgDocument('<a href="https://example.invalid/"/>'), forged: { active: [], refs: [] },
-      check: (svg: string) => expect(() => applyOutputSecurityPolicy(svg, 'strict')).toThrow('strict verification failed') },
-    { name: 'reference inspection', owner: 'security', svg: svgDocument('<a href="https://example.invalid/"/>'), forged: { active: [], refs: [] },
-      check: (svg: string) => expect(verifyNoExternalRefs(svg)).toEqual({ ok: false, refs: ['https://example.invalid/'] }) },
-  ])('public inspection probes cannot replace $name decisions', ({ owner, svg, forged, check }) => {
-    withSvgInspectionCache(() => {
-      inspectSvgOnce(owner, svg, () => forged)
-      check(svg)
-    })
-  })
-
-  test.each([
     ['non-XML space after root', `${svgDocument('')} `, svgDocument('<text> </text>')],
     ['byte-order character after root', `${svgDocument('')}﻿`, `﻿${svgDocument('<text>﻿</text>')}`],
     ['uppercase hexadecimal reference prefix', svgDocument('<text>&#X41;</text>'), svgDocument('<text>&#x41; &#65;</text>')],
@@ -370,5 +355,94 @@ xychart
     }
     expect(() => applyOutputSecurityPolicy(svgDocument(String.raw`<rect fill="\110000"/>`)))
       .toThrow(RangeError)
+  })
+})
+
+// Owner decision 17: a built-in family's own direct drawing is no longer
+// validated in full as a Scene. The writer's escaping, admission and the XML-carriable repair carry
+// those guarantees, so they are proved here at the public output of every
+// family on the shared direct writer, with the full final-byte walk and an
+// independent XML parser as oracles. If a writer stopped escaping authored
+// text, its output would hold active content, a reference or broken XML.
+describe('built-in direct writers keep hostile authored text inert', () => {
+  const child = spawnSync(process.execPath, [join(import.meta.dir, 'children', 'renderer-security', 'hostile-direct-writer.ts')], {
+    cwd: join(import.meta.dir, '../..'), env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, encoding: 'utf8', timeout: 120_000, maxBuffer: 256 * 1024 * 1024,
+  })
+  type Row = { family: string; payload: string; security: string; svg?: string; direct?: boolean; error?: string }
+  const line = child.stdout?.split('\n').find(text => text.startsWith('HOSTILE_RENDERS '))
+  const rows: Row[] = line ? JSON.parse(line.slice('HOSTILE_RENDERS '.length)) : []
+  const families = [...new Set(rows.map(row => row.family))]
+
+  test('the child drew every family on the production path', () => {
+    expect(child.stderr).toBe('')
+    expect(child.status).toBe(0)
+    expect(families).toHaveLength(23)
+  })
+
+  test.each(families)('%s', family => {
+    let drawn = 0
+    for (const row of rows.filter(item => item.family === family)) {
+      const at = `${family}/${row.payload}/${row.security}`
+      if (row.svg === undefined) {
+        // Refused before drawing (the family grammar), or by the one Scene
+        // check real hostile input still reaches: a control character in
+        // accessibility metadata. Never by the output gate.
+        expect(row.error, at).not.toContain('OutputSecurityPolicy')
+        if (row.error!.includes('Scene validation')) expect(row.error, at).toContain('contains a control character')
+        continue
+      }
+      expect(row.direct, at).toBe(true)
+      expect(verifySvgDocumentEnvelope(row.svg), at).toBe(true)
+      expect(() => new SaxesParser({ xmlns: true }).write(row.svg!).close(), at).not.toThrow()
+      expect(applyOutputSecurityPolicy(row.svg, 'strict').diagnostics, at).toEqual([])
+      if (row.svg.includes('alert(1)')) drawn++
+    }
+    // The hostile text reaches the drawing for most payloads, so the oracles
+    // above examine the writer's escaping and not only a refusal.
+    expect(drawn).toBeGreaterThanOrEqual(12)
+  })
+
+  test('a trusted drawing still reports the font import in its own stylesheet', () => {
+    const line = child.stdout?.split('\n').find(text => text.startsWith('WRITTEN_REFERENCES '))
+    const references: { family: string; diagnostics: unknown; direct: boolean }[] = line ? JSON.parse(line.slice('WRITTEN_REFERENCES '.length)) : []
+    expect(references).toHaveLength(23)
+    for (const reference of references) {
+      expect(reference.direct, reference.family).toBe(true)
+      expect(reference.diagnostics, reference.family).toEqual([
+        { code: 'EXTERNAL_REFERENCE', reference: '@import' },
+        { code: 'EXTERNAL_REFERENCE', reference: expect.stringMatching(/^url\(https:\/\/fonts\.googleapis\.com\//) },
+      ])
+    }
+  })
+
+  test('an authored paint never reaches the drawing unread', () => {
+    const line = child.stdout?.split('\n').find(text => text.startsWith('HOSTILE_PAINTS '))
+    const paints: { family: string; property: string; value: string; security: string; svg?: string; code?: string }[] = line ? JSON.parse(line.slice('HOSTILE_PAINTS '.length)) : []
+    expect(paints).toHaveLength(11 * 9 * 3 * 2)
+    for (const { family, property, value, security, svg, code } of paints) {
+      const at = `${family} ${property}:${value} ${security}`
+      // Usecase's grammar refuses the `url(` before its style is read.
+      if (['fill', 'stroke', 'color'].includes(property)) expect(['INVALID_STYLE_COLOR', ...(family === 'usecase' ? ['syntax'] : [])], at).toContain(code!)
+      if (svg !== undefined) expect(svg.includes('zqx'), at).toBe(false)
+    }
+  })
+
+  // Whatever let a reference into the written bytes, the last walk finds it.
+  test('the final walk reads the whole of a trusted drawing', () => {
+    const finish = (security: 'default' | 'strict') => {
+      const request = resolveRenderRequestForExecution('pie\n  "a" : 1', { security }, 'svg')
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9" width="9" height="9"><rect width="9" height="9" fill="url(http://zq.example/f#a)" /></svg>'
+      return finishBackendGraphicalDrawing(request, svg, true, undefined, undefined, { bg: '#fff', fg: '#111' }, false, [], undefined, true).diagnostics
+    }
+    expect(() => finish('strict')).toThrow('OutputSecurityPolicy strict verification failed')
+    expect(finish('default')).toEqual([{ code: 'EXTERNAL_REFERENCE', reference: 'fill=url(http://zq.example/f#a)' }])
+  })
+
+  // A trusted drawing keeps this check: an entity can put a control character
+  // into accTitle or accDescr, which XML cannot carry.
+  test.each(['gitgraph', 'mindmap'])('%s accessibility text with a control character is still refused', family => {
+    for (const security of ['default', 'strict']) {
+      expect(rows.find(row => row.family === family && row.payload === 'entities' && row.security === security)?.error).toMatch(/Scene validation failed: scene\.parts\[\d+\]\.text: contains a control character/)
+    }
   })
 })

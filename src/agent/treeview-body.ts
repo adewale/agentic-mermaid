@@ -5,7 +5,8 @@ export { TREEVIEW_OP_KINDS, TREEVIEW_OP_SCHEMAS } from '../treeview/ops.ts'
 import { writeGrammarText } from '../shared/grammar-text.ts'
 import { hierarchyChildren, hierarchyDescendants, validateHierarchy } from '../shared/hierarchy-model.ts'
 import { treeviewRows } from '../treeview/hierarchy.ts'
-import { parseTreeviewDiagram } from '../treeview/parser.ts'
+import { TREEVIEW_BOX_CHARACTERS } from '../treeview/box-characters.ts'
+import { parseTreeviewDiagram, readTreeviewAccessibility } from '../treeview/parser.ts'
 import type { TreeviewBody, TreeviewMutationOp } from '../treeview/types.ts'
 import { accessibilityDescriptionText, accessibilityTitleText, appendAccessibilityLines } from './accessibility-envelope.ts'
 import { labelOverflowCollector } from './body-utils.ts'
@@ -15,22 +16,15 @@ import type { LayoutWarning, MutationError, Result, VerifyOptions } from './type
 import { err, ok } from './types.ts'
 
 const text = (value: string, reserved = '') =>
-  writeGrammarText(value, reserved + '%')
+  writeGrammarText(value, reserved + '%' + TREEVIEW_BOX_CHARACTERS, undefined, TREEVIEW_BOX_CHARACTERS)
     .replace(/\r/g, '#13;')
     .replace(/\n/g, '#10;')
-export function parseTreeviewBody(lines: string[]): TreeviewBody | null {
-  try {
-    return parseTreeviewDiagram(['treeView-beta', ...lines])
-  } catch {
-    return null
-  }
-}
 export function renderTreeview(body: TreeviewBody): string {
   validateHierarchy(body.nodes)
   const lines = ['treeView-beta']
   appendAccessibilityLines(lines, {
-    ...(body.accessibilityTitle !== undefined ? { accessibilityTitle: writeGrammarText(body.accessibilityTitle, ':;,%{}') } : {}),
-    ...(body.accessibilityDescription !== undefined ? { accessibilityDescription: writeGrammarText(body.accessibilityDescription, ':;,%{}') } : {}),
+    ...(body.accessibilityTitle !== undefined ? { accessibilityTitle: writeGrammarText(body.accessibilityTitle, ':;,%{}' + TREEVIEW_BOX_CHARACTERS, undefined, TREEVIEW_BOX_CHARACTERS) } : {}),
+    ...(body.accessibilityDescription !== undefined ? { accessibilityDescription: writeGrammarText(body.accessibilityDescription, ':;,%{}' + TREEVIEW_BOX_CHARACTERS, undefined, TREEVIEW_BOX_CHARACTERS) } : {}),
   })
   if (body.title !== undefined) lines.push(`title ${text(body.title)}`)
   const children = hierarchyChildren(body.nodes)
@@ -136,22 +130,11 @@ export function verifyTreeview(body: TreeviewBody, opts: VerifyOptions): LayoutW
   }
   return warnings
 }
-export function treeviewUnsupportedSyntaxWarnings(source: string): LayoutWarning[] {
-  try {
-    parseTreeviewDiagram(source)
-    return source
-      .split(/\r\n?|\n/)
-      .flatMap((line, index) => (/^(?:\s*)treeView-beta\s+%%/.test(line) ? [{ code: 'UNSUPPORTED_SYNTAX' as const, syntax: 'treeview_header_comment', line: index + 1, message: 'TreeView header comments are read as comments. Canonical export puts the pinned Mermaid header on its own line.' }] : []))
-  } catch {
-    return []
-  }
-}
 
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
-import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { mapObservedSource } from './source-map-spans.ts'
-import { sourceLineStarts } from '../family-detection.ts'
+import { maskAccessibilityDirectivesForSourceMap, sourceLineStarts } from '../family-detection.ts'
 import type { FamilyOperations } from './families.ts'
 
 export const TREEVIEW_SOURCE_HOOKS: FamilyOperations = {
@@ -161,7 +144,7 @@ export const TREEVIEW_SOURCE_HOOKS: FamilyOperations = {
   parse: ctx => {
     try {
       const body = parseTreeviewDiagram(ctx.source.authoredFamilyBody ?? ctx.source.familyBody)
-      const accessibility = readAuthoredGrammarAccessibility(ctx.meta.accessibility)
+      const accessibility = readTreeviewAccessibility(ctx.meta.accessibility)
       ctx.meta.accessibility = accessibility
       Object.assign(body, accessibilityFields(accessibility))
       if (body.title === undefined && typeof ctx.source.frontmatter.title === 'string') body.title = ctx.source.frontmatter.title
@@ -185,12 +168,13 @@ export const TREEVIEW_SOURCE_HOOKS: FamilyOperations = {
   },
   buildSourceMap: (body, source, context) => mapObservedSource(source, context, (source, range) => {
     if (body.kind !== 'treeview') return
-    const starts = sourceLineStarts(source)
+    // Columns are read with accessibility directives blanked, as the builder's text is.
+    const starts = sourceLineStarts(source), columns = maskAccessibilityDirectivesForSourceMap(source)
     withParserObservation(
       'treeview',
       event => {
         if (event.unit !== 'mutation' || event.kind !== 'add-node' || !event.source?.line) return
-        const offset = starts[event.source.line - 1]!, raw = source.slice(offset, starts[event.source.line] ?? source.length)
+        const offset = starts[event.source.line - 1]!, raw = columns.slice(offset, starts[event.source.line] ?? source.length)
         const node = event.value as unknown as TreeviewBody['nodes'][number]
         const record = range(offset + raw.length - raw.trimStart().length, offset + raw.trimEnd().length)
         record('nodes', node.id)

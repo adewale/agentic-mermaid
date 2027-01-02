@@ -304,7 +304,7 @@ export interface MultilineMetrics {
   /** Total height in pixels (lines × lineHeight) */
   height: number
   /** Individual lines after splitting */
-  lines: string[]
+  lines: readonly string[]
   /** Computed line height in pixels */
   lineHeight: number
 }

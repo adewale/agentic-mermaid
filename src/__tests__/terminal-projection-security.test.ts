@@ -1,5 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
+import {
+  buildExternalScene,
+  createExtensionIdentity,
+  declareFamilyScenePrimitiveEvidence,
+  EXTERNAL_SCENE_API_VERSION,
+  registerFamily,
+  renderResolvedScene,
+  type ExternalFamilyId,
+  type FamilyDescriptor,
+} from '../agent/index.ts'
 import { colorizeText } from '../ascii/ansi.ts'
 import { DeferredDependencyError } from '../layout/certification-error.ts'
 import { resolveRenderRequest } from '../render-contract.ts'
@@ -26,6 +36,75 @@ import { terminalText } from './helpers/terminal-text.ts'
 
 const SOURCE = 'flowchart LR\n  A[Start] --> B[Finish]'
 const HOSTILE = 'red" onmouseover="alert(1);background:url(https://evil.invalid/x)'
+
+const COMPANION_ID = 'family:test/terminal-companion' as ExternalFamilyId
+const COMPANION_SOURCE = 'terminalCompanionDiagram\n  payload'
+const COMPANION_EVIDENCE = 'src/__tests__/terminal-projection-security.test.ts'
+const COMPANION_ROLES = [
+  { role: 'prelude', primitives: ['document'] },
+  { role: 'chrome', primitives: ['document'] },
+  { role: 'node', primitives: ['shape'] },
+  { role: 'edge', primitives: ['connector'] },
+] as const
+
+/** An extension family whose terminal renderer may read the Scene connector
+ * projection: the one case that still evaluates graphical companion evidence. */
+function companionFamily() {
+  const state: { suspend?: Error; failLowering: boolean; readProjection: boolean; observed?: AsciiContext['connectorProjection'] } = { failLowering: false, readProjection: false }
+  const descriptor: FamilyDescriptor = {
+    contractVersion: 2,
+    identity: createExtensionIdentity({ id: COMPANION_ID, kind: 'family', version: '1.0.0', compatibility: { core: '^0.6.0', scene: '^2.0.0' }, provenance: { owner: 'terminal-projection-security-test', source: 'test' } }),
+    id: COMPANION_ID,
+    label: 'Terminal companion test',
+    example: COMPANION_SOURCE,
+    headers: ['terminalCompanionDiagram'],
+    aliases: [],
+    maturity: 'experimental',
+    collisionPriority: 0,
+    detect: line => line === 'terminalcompaniondiagram',
+    semanticRoles: COMPANION_ROLES.map(row => row.role),
+    semanticChannels: [],
+    scenePrimitiveEvidence: declareFamilyScenePrimitiveEvidence(COMPANION_ID, COMPANION_ROLES, [COMPANION_EVIDENCE]),
+    capabilityEvidence: [
+      { capability: 'detection', state: 'native', evidence: [COMPANION_EVIDENCE] },
+      { capability: 'source-preservation', state: 'source-preserved', evidence: [COMPANION_EVIDENCE] },
+      { capability: 'parse', state: 'source-preserved', evidence: [COMPANION_EVIDENCE] },
+      { capability: 'serialize', state: 'source-preserved', evidence: [COMPANION_EVIDENCE] },
+      { capability: 'mutation', state: 'diagnosed', evidence: [COMPANION_EVIDENCE] },
+      { capability: 'verify', state: 'diagnosed', evidence: [COMPANION_EVIDENCE] },
+      { capability: 'layout', state: 'diagnosed', evidence: [COMPANION_EVIDENCE] },
+      { capability: 'scene', state: 'native', evidence: [COMPANION_EVIDENCE] },
+      { capability: 'svg', state: 'native', evidence: [COMPANION_EVIDENCE] },
+      { capability: 'terminal', state: 'native', evidence: [COMPANION_EVIDENCE] },
+    ],
+    verify: () => [],
+    layout: () => {
+      if (state.suspend) throw new Error('Layout wrapper', { cause: state.suspend })
+      return { width: 120, height: 60 }
+    },
+    lowerScene: context => {
+      if (state.failLowering) throw new Error('optional evidence unavailable')
+      return buildExternalScene({
+        version: EXTERNAL_SCENE_API_VERSION, family: COMPANION_ID, width: 120, height: 60, colors: context.colors,
+        metadata: { title: 'Companion', description: 'Two nodes and a dependency' },
+        parts: [
+          { kind: 'shape', id: 'a', role: 'node', geometry: { kind: 'rect', x: 5, y: 20, width: 20, height: 20 }, paint: { fill: '#fff', stroke: '#111' } },
+          { kind: 'shape', id: 'b', role: 'node', geometry: { kind: 'rect', x: 95, y: 20, width: 20, height: 20 }, paint: { fill: '#fff', stroke: '#111' } },
+          {
+            kind: 'connector', id: 'a-b', role: 'edge', geometry: { kind: 'line', x1: 25, y1: 30, x2: 95, y2: 30 }, from: 'a', to: 'b',
+            relationship: { kind: 'dependency', direction: 'forward' },
+            labels: [{ id: 'a-b-label', text: 'feeds\u001b', paint: { fill: '#111' }, fontSize: 12 }],
+          },
+        ],
+      })
+    },
+    renderAscii: context => {
+      if (state.readProjection) state.observed = context.connectorProjection
+      return 'A --> B'
+    },
+  }
+  return { descriptor, state }
+}
 
 function assertInertHtml(html: string): void {
   expect(html).not.toContain('onmouseover')
@@ -95,110 +174,50 @@ describe('terminal projection color security', () => {
 })
 
 describe('canonical terminal field applicability', () => {
-  test.each(['receipt', 'terminalStyle', 'diagnostic callback'] as const)('preserves provider suspension while collecting %s', access => {
-    const descriptor = getFamily('flowchart')!
+  test.each(['receipt', 'terminalStyle', 'diagnostic callback'] as const)('an extension preserves provider suspension while collecting %s', access => {
     const deferred = new DeferredDependencyError('Layout provider', async () => {})
-    const restore = replaceFamilyForTest('flowchart', { ...descriptor, layout() { throw new Error('Layout wrapper', { cause: deferred }) } })
+    const family = companionFamily()
+    const unregister = registerFamily(family.descriptor)
     try {
+      family.state.suspend = deferred
       expect(() => {
-        const rendered = renderMermaidASCIIWithReceipt(SOURCE, {
+        const rendered = renderMermaidASCIIWithReceipt(COMPANION_SOURCE, {
           colorMode: 'none', ...(access === 'diagnostic callback' ? { onProjectionDiagnostic() {} } : {}),
         })
         if (access !== 'diagnostic callback') void rendered[access]
       }).toThrow(deferred)
-    } finally { restore() }
+    } finally { unregister() }
   })
 
-  test('deferred connector evidence preserves eager diagnostics and the complete style digest', () => {
-    const descriptor = getFamily('flowchart')!
+  test('an extension receives the admitted connector projection it receipts, sanitized, deferred or eager', () => {
     for (const projection of ['scene', 'failed'] as const) {
-      const restore = replaceFamilyForTest('flowchart', {
-        ...descriptor,
-        ...(projection === 'failed' ? { lowerScene() { throw new Error('optional evidence unavailable') } } : {}),
-      })
+      const family = companionFamily()
+      const unregister = registerFamily(family.descriptor)
       try {
-        const source = 'flowchart LR\n A["Start\u001b"] --> B[Finish]'
-        const options = { colorMode: 'html' as const, style: 'hand-drawn' as const, theme: { fg: '#123456' } }
-        const deferred = renderMermaidASCIIWithReceipt(source, options)
+        family.state.failLowering = projection === 'failed'
+        const options = { colorMode: 'html' as const, theme: { fg: '#123456' } }
+        const deferred = renderMermaidASCIIWithReceipt(COMPANION_SOURCE, options)
         const callbacks: TerminalProjectionDiagnostic[] = []
-        const eager = renderMermaidASCIIWithReceipt(source, { ...options, onProjectionDiagnostic(diagnostic) { callbacks.push(diagnostic) } })
+        family.state.readProjection = true
+        const eager = renderMermaidASCIIWithReceipt(COMPANION_SOURCE, { ...options, onProjectionDiagnostic(diagnostic) { callbacks.push(diagnostic) } })
         expect(deferred.text).toBe(eager.text)
         expect(deferred.terminalStyle).toEqual(eager.terminalStyle)
         expect(deferred.receipt).toEqual(eager.receipt)
         expect(callbacks).toEqual([...eager.terminalStyle.diagnostics])
-        expect(deferred.terminalStyle.connectorProjection.evidence).toBe(projection === 'scene' ? 'scene' : 'unavailable')
-        expect(deferred.terminalStyle.diagnostics.filter(diagnostic => diagnostic.code === 'TERMINAL_CONTROL_CHARACTERS_REPLACED')).toHaveLength(1)
-        expect(JSON.stringify(deferred.terminalStyle.connectorProjection)).not.toContain('\\u001b')
-        assertInertHtml(deferred.text)
-      } finally { restore() }
-    }
-  })
-
-  test('consumes connector terminalProjection from the family Scene descriptor', () => {
-    const rendered = renderMermaidASCIIWithReceipt(SOURCE, { colorMode: 'none' })
-    expect(rendered.terminalStyle.connectorProjection.evidence).toBe('scene')
-    expect(rendered.terminalStyle.connectorProjection.count).toBe(1)
-    expect(Object.values(rendered.terminalStyle.connectorProjection.topologies).reduce((sum, count) => sum + count, 0)).toBe(1)
-    expect(rendered.terminalStyle.connectorProjection.directions).toEqual(['forward'])
-    expect(rendered.terminalStyle.connectorProjection.markerPositions.end).toBe(1)
-    expect(rendered.terminalStyle.connectorProjection.connectors[0]).toMatchObject({
-      direction: 'forward',
-      relationship: 'flowchart-edge',
-      markers: { mid: [], end: { shape: 'arrow' } },
-      topology: expect.any(String),
-      strokeLosses: expect.arrayContaining(['continuous-geometry', 'stroke-width']),
-    })
-    expect(rendered.terminalStyle.connectorProjection.capabilities).toEqual(terminalConnectorCapabilityClaims())
-    expect(rendered.terminalStyle.diagnostics).toContainEqual(expect.objectContaining({
-      code: 'TERMINAL_CONNECTOR_PROJECTED',
-      feature: expect.stringContaining('connectors:'),
-    }))
-  })
-
-  test('reports continuous local gradient paint and compositing as terminal losses', () => {
-    const rendered = renderMermaidASCIIWithReceipt('sankey-beta\n  A,B,1', { colorMode: 'none' })
-    expect(rendered.terminalStyle.connectorProjection.connectors).toHaveLength(1)
-    expect(rendered.terminalStyle.connectorProjection.connectors[0]!.strokeLosses)
-      .toEqual(expect.arrayContaining(['gradient-paint', 'mix-blend-mode']))
-    expect(rendered.terminalStyle.connectorProjection.connectors[0]!.diagnostics.join(' '))
-      .toContain('gradient-paint')
-  })
-
-  test('terminal connector evidence preserves every typed feature behind its per-feature claims', () => {
-    const rendered = renderMermaidASCIIWithReceipt('flowchart LR\n  A[Start] -->|ships| B[Finish]', { colorMode: 'none' })
-    const projection = rendered.terminalStyle.connectorProjection.connectors[0]!
-    expect(projection.geometry).toMatchObject({ kind: expect.any(String) })
-    expect(projection.endpoints).toMatchObject({
-      from: 'A', to: 'B', start: { point: { x: expect.any(Number), y: expect.any(Number) } },
-      end: { point: { x: expect.any(Number), y: expect.any(Number) } },
-    })
-    expect(projection.route).toMatchObject({
-      ownership: 'layout', closed: false, bendRadius: expect.any(Number),
-      contours: [expect.objectContaining({ start: expect.any(Object), end: expect.any(Object), closed: false })],
-      labelAnchors: [expect.any(Object)],
-    })
-    expect(projection.stroke).toMatchObject({
-      color: expect.any(String), width: expect.anything(), lineCap: expect.any(String),
-      lineJoin: expect.any(String), miterLimit: expect.any(Number), nonScaling: expect.any(Boolean),
-    })
-    expect(projection.hit).toMatchObject({
-      geometry: expect.any(Object), closed: false, strokeWidth: expect.any(Number), pointerEvents: 'stroke',
-    })
-    expect(projection.markerPlacements.end).toEqual([
-      expect.objectContaining({ markerId: expect.any(String), contourIndex: 0, point: expect.any(Object) }),
-    ])
-    expect(projection.labels).toEqual([expect.objectContaining({
-      text: 'ships', anchor: expect.any(Object), paint: expect.any(Object), fontSize: expect.any(Number),
-      textAnchor: 'middle', visual: { kind: 'companion', markId: expect.any(String) },
-    })])
-
-    const claims = rendered.terminalStyle.connectorProjection.capabilities
-    expect(new Set(claims.map(primitiveCapabilityClaimKey)).size).toBe(claims.length)
-    expect(claims.every(claim => claim.operation === 'terminal-project')).toBe(true)
-    expect(claims.every(claim => claim.evidence === 'src/__tests__/terminal-projection-security.test.ts')).toBe(true)
-    expect(claims.filter(claim => claim.realization === 'lossy').every(claim => Boolean(claim.diagnostic))).toBe(true)
-    for (const feature of ['endpoints', 'topology', 'closedness', 'bend-radius', 'hit-geometry', 'labels', 'markers', 'stroke-cap', 'dash-array', 'compositing']) {
-      expect(claims.some(claim => claim.feature === feature), feature).toBe(true)
+        const receipt = eager.terminalStyle.connectorProjection
+        expect(family.state.observed).toBe(receipt.connectors)
+        if (projection === 'failed') {
+          expect(receipt).toMatchObject({ evidence: 'unavailable', count: 0 })
+          expect(eager.terminalStyle.diagnostics).toContainEqual(expect.objectContaining({ code: 'TERMINAL_CONNECTOR_PROJECTION_UNAVAILABLE' }))
+          continue
+        }
+        expect(receipt).toMatchObject({ evidence: 'scene', count: 1, directions: ['forward'], relationships: ['dependency'] })
+        expect(receipt.capabilities).toEqual(terminalConnectorCapabilityClaims())
+        expect(receipt.connectors[0]!.labels.map(label => label.text)).toEqual(['feeds?'])
+        expect(JSON.stringify(receipt)).not.toContain('\\u001b')
+        expect(eager.terminalStyle.diagnostics).toContainEqual(expect.objectContaining({ code: 'TERMINAL_CONNECTOR_PROJECTED', feature: 'connectors:line' }))
+        assertInertHtml(eager.text)
+      } finally { unregister() }
     }
   })
 
@@ -286,7 +305,7 @@ describe('canonical terminal field applicability', () => {
     for (const claim of receipt.capabilities) expect(witnesses[claim.feature], claim.feature).toBe(true)
   })
 
-  test('every registered terminal renderer receives the typed connector adapter it receipts', () => {
+  test('every built-in terminal renderer receives no pixel connector adapter and receipts none', () => {
     for (const id of knownBuiltinFamilies()) {
       const descriptor = getFamily(id)!
       expect(descriptor.example, `${id} example`).toBeDefined()
@@ -303,26 +322,15 @@ describe('canonical terminal field applicability', () => {
       })
       try {
         const rendered = renderMermaidASCIIWithReceipt(descriptor.example, { colorMode: 'none' })
-        const receipt = rendered.terminalStyle.connectorProjection
-        expect(observed, `${id} adapter delivery`).toEqual(receipt.connectors)
-        expect(receipt.evidence, `${id} connector evidence`).toBe('scene')
-        expect(receipt.count, `${id} connector count`).toBe(receipt.connectors.length)
-        expect(receipt.labelCount, `${id} label count`).toBe(
-          receipt.connectors.reduce((sum, connector) => sum + connector.labels.length, 0),
-        )
-        for (const connector of receipt.connectors) {
-          expect(connector.relationship.trim().length, `${id}/${connector.id} relationship`).toBeGreaterThan(0)
-          expect(connector.markers.mid, `${id}/${connector.id} mid markers`).toBeArray()
-          expect(connector.strokeLosses.length, `${id}/${connector.id} stroke losses`).toBeGreaterThan(0)
-          expect(connector.diagnostics.length, `${id}/${connector.id} diagnostics`).toBeGreaterThan(0)
-        }
+        expect(observed, `${id} adapter delivery`).toEqual([])
+        expect(rendered.terminalStyle.connectorProjection, `${id} connector evidence`).toMatchObject({ evidence: 'not-evaluated', count: 0, connectors: [] })
       } finally {
         restore()
       }
     }
   })
 
-  test('terminal hooks receive the exact resolved style face used by Scene lowering', () => {
+  test('terminal hooks receive the resolved style face Scene lowering receives for the same style', () => {
     const descriptor = getFamily('flowchart')!
     const lowerScene = descriptor.lowerScene!
     const renderAscii = descriptor.renderAscii!
@@ -340,9 +348,9 @@ describe('canonical terminal field applicability', () => {
       },
     })
     try {
-      const rendered = renderMermaidASCIIWithReceipt(SOURCE, { colorMode: 'none', style: 'status-dashboard' })
-      expect(rendered.terminalStyle.connectorProjection.evidence).toBe('scene')
-      expect(terminalFace).toBe(sceneFace)
+      renderMermaidASCIIWithReceipt(SOURCE, { colorMode: 'none', style: 'status-dashboard' })
+      renderResolvedScene(SOURCE, { style: 'status-dashboard' })
+      expect(terminalFace).toEqual(sceneFace)
       expect(terminalFace).toBeDefined()
       expect(Object.isFrozen(terminalFace)).toBe(true)
       expect(Object.isFrozen(terminalFace?.node)).toBe(true)
@@ -372,25 +380,6 @@ describe('canonical terminal field applicability', () => {
   })
 })
 
-
-test('connector receipts retain exact references while projecting inert display labels', () => {
-  const source = 'classDiagram\nclass `A\tB`\nclass `A B`\nclass X\nclass Y\n`A\tB` --> X : first\u001b<br><br>last\n`A B` --> Y : second'
-  for (const colorMode of ['none', 'ansi16', 'html'] as const) {
-    const rendered = renderMermaidASCIIWithReceipt(source, { colorMode })
-    const projection = rendered.terminalStyle.connectorProjection
-    expect(projection.evidence).toBe('scene')
-    expect(projection.connectors.map(connector => ({ id: connector.id, from: connector.endpoints.from, to: connector.endpoints.to }))).toEqual([
-      { id: 'rel:A%09B->X#0', from: 'A\tB', to: 'X' },
-      { id: 'rel:A B->Y#0', from: 'A B', to: 'Y' },
-    ])
-    expect(projection.connectors[0]!.labels.map(label => label.text)).toEqual(['first?\n\nlast'])
-    expect(projection.connectors[1]!.labels.map(label => label.text)).toEqual(['second'])
-    for (const connector of projection.connectors) for (const label of connector.labels) {
-      expect(label.text).not.toContain('\u001b')
-      if (label.visual?.kind === 'companion') expect(label.visual.markId).toContain(connector.endpoints.from!)
-    }
-  }
-})
 
 // Terminal text is displayed, not parsed: controls other than LF, the bidi
 // embedding/override/isolate controls that reorder cells ("Trojan source"),

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { asPacket, layoutMermaidWithReceipt, mutate, parseRegisteredMermaid, serializeMermaid } from '../agent/index.ts'
+import { asPacket, layoutMermaidWithReceipt, mutate, parseRegisteredMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { mutatePacket, parsePacketBody, renderPacket } from '../agent/packet-body.ts'
 import { renderMermaidASCII } from '../ascii/index.ts'
 import { renderMermaidSVG } from '../index.ts'
@@ -8,6 +8,7 @@ import { resolvePacketConfig } from '../packet/config.ts'
 import { layoutPacketDiagram } from '../packet/layout.ts'
 import { parsePacketDiagram } from '../packet/parser.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
+import { TerminalWorkLimitError } from '../ascii/terminal-limits.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 
 test('Packet directive-like labels retain their exact value and interval through export and edits', async () => {
@@ -160,4 +161,13 @@ test('Packet conserves every authored bit across independently generated row cut
     }),
     fcParameters({ numRuns: 50, seed: 1202001 }),
   )
+})
+
+test('Packet terminal canvases past the output ceiling are refused before they are drawn', () => {
+  // Each bit is within its bound, but the row's terminal canvas would hold far
+  // more cells than the certified output, so it is refused as source work.
+  const source = '---\nconfig:\n  packet:\n    bitWidth: 1000000\n---\npacket-beta\n0-15: "Source"'
+  expect(() => renderMermaidASCII(source)).toThrow(TerminalWorkLimitError)
+  expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR'))
+    .toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source' })])
 })

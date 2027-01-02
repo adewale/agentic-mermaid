@@ -270,13 +270,15 @@ String-only extension hooks remain supported; metadata reports
 hook as a string-only function similarly makes no geometry claim. No config
 mutation or string-equality test connects a drawing to its output.
 
-Plain built-in output resolves terminal appearance without running optional
-graphical layout. Accessing `terminalStyle` or `receipt` evaluates and memoizes
-the same Scene connector evidence previously computed eagerly. A projection
-callback requests that evidence before drawing. Gantt's clock is an explicit
-resolved input, so delayed evidence retains the same date and marker. Metadata
-consumes this full evidence. Performance comparisons
-must distinguish text-only output from fully consumed receipts.
+A built-in family's terminal render and its receipt run no pixel layout and
+no Scene lowering or admission (decision 18 of the Basalt plan): its
+`terminalStyle.connectorProjection` reports `not-evaluated`, and its receipt
+carries no `TERMINAL_CONNECTOR_*` diagnostics, because that evidence described
+a pixel drawing the terminal never makes. An extension family's renderer may
+read the Scene connector projection, so for an extension, accessing
+`terminalStyle` or `receipt` evaluates and memoizes that admitted evidence, and
+a projection callback requests it before drawing. Performance comparisons must
+distinguish text-only output from fully consumed receipts.
 
 Authored parsing is memoized within one render. Flowchart drawing and metadata
 reuse its model only when authored and admitted grammar inputs match exactly;

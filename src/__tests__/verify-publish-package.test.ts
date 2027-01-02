@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { expectedFilesWithLazyBuild, normalizePackagePath, publishPackageProblems } from '../../scripts/ci/verify-publish-package.ts'
+import { spawnSync } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { normalizePackagePath, packageFilesWithBuildGraphs, publishPackageProblems } from '../../scripts/ci/verify-publish-package.ts'
 
 const packageJson = {
   exports: {
@@ -75,9 +79,65 @@ describe('publish package manifest', () => {
   })
 })
 
-test('checks lazy package files against the emitted graph when chunk topology changes', () => {
-  const expected = expectedFilesWithLazyBuild(['dist/browser-lazy/chunks/chunk-[hash].js', ...base], ['dist/browser-lazy/chunks/chunk-ABCDEFG1.js', 'dist/browser-lazy/chunks/chunk-ABCDEFG2.js'])
-  expect(publishPackageProblems({}, [...base, 'dist/browser-lazy/chunks/chunk-ABCDEFG1.js'], expected)).toContain('npm package is missing expected file: dist/browser-lazy/chunks/chunk-[hash].js (expected 2, found 1)')
-  expect(publishPackageProblems({}, [...base, 'dist/browser-lazy/chunks/chunk-ABCDEFG1.js', 'dist/browser-lazy/chunks/chunk-ABCDEFG2.js'], expected)).toEqual([])
-  expect(publishPackageProblems({}, [...base, 'dist/browser-lazy/chunks/chunk-ABCDEFG1.js', 'dist/browser-lazy/chunks/chunk-ABCDEFGX.js'], expected, ['dist/browser-lazy/chunks/chunk-ABCDEFG2.js'])).toContain('npm package is missing required file: dist/browser-lazy/chunks/chunk-ABCDEFG2.js')
+test('expects the hashed chunks a listed file reaches in its build graph, and only those', () => {
+  const graph = { outputs: {
+    'dist/index.js': { imports: [{ path: 'dist/chunk-SHAREDA1.js' }, { path: '#elk-solver', external: true }] },
+    'dist/chunk-SHAREDA1.js': { imports: [{ path: 'dist/kit-DYNAMIC1.js' }] },
+    'dist/kit-DYNAMIC1.js': { imports: [{ path: 'dist/chunk-SHAREDA1.js' }] },
+    // esbuild emits a chunk for a dynamic import that tree shaking removed.
+    'dist/kit-UNUSED01.js': { imports: [{ path: 'dist/chunk-SHAREDA1.js' }] },
+  } }
+  const { expected, reached } = packageFilesWithBuildGraphs(base, [graph])
+  expect(reached).toEqual(['dist/chunk-SHAREDA1.js', 'dist/kit-DYNAMIC1.js'])
+  const shipped = [...base, ...reached]
+  expect(publishPackageProblems(packageJson, shipped, expected, reached)).toEqual([])
+  expect(publishPackageProblems(packageJson, [...shipped, 'dist/kit-UNUSED01.js'], expected, reached))
+    .toEqual(['npm package has unexpected file: dist/kit-[hash].js (expected 1, found 2)'])
+  expect(publishPackageProblems(packageJson, shipped.filter(path => path !== 'dist/kit-DYNAMIC1.js'), expected, reached)).toEqual([
+    'npm package is missing expected file: dist/kit-[hash].js',
+    'npm package is missing required file: dist/kit-DYNAMIC1.js',
+  ])
+  // A same-shaped stray cannot stand in for the chunk the graph names.
+  expect(publishPackageProblems(packageJson, [...shipped.filter(path => path !== 'dist/kit-DYNAMIC1.js'), 'dist/kit-STRAY001.js'], expected, reached))
+    .toEqual(['npm package is missing required file: dist/kit-DYNAMIC1.js'])
+})
+
+// npm publish builds before it packs; a bare `npm pack` does not, so its
+// `prepack` refuses a checkout whose dist is missing or older than its source.
+describe('packing a checkout', () => {
+  const REPO = join(import.meta.dir, '..', '..')
+  const NPM = Bun.which('npm')
+
+  test.skipIf(!NPM)('npm pack refuses a missing or stale dist and packs a built one', () => {
+    const root = mkdtempSync(join(tmpdir(), 'am-prepack-'))
+    try {
+      // The package's own manifest and scripts, with a dist built or not.
+      const packageJson = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { exports: Record<string, string | Record<string, string>>; main: string; bin: Record<string, string> }
+      writeFileSync(join(root, 'package.json'), JSON.stringify(packageJson))
+      cpSync(join(REPO, 'scripts', 'ci'), join(root, 'scripts', 'ci'), { recursive: true })
+      const pack = () => spawnSync(NPM!, ['pack', '--dry-run', '--json'], { cwd: root, encoding: 'utf8', timeout: 60_000 })
+
+      const unbuilt = pack()
+      expect({ status: unbuilt.status, refused: unbuilt.stderr.includes('Refusing to pack'), names: unbuilt.stderr.includes(`missing ${packageJson.main}`) }).toEqual({ status: 1, refused: true, names: true })
+
+      const source = join(root, 'src', 'index.ts')
+      mkdirSync(dirname(source), { recursive: true })
+      writeFileSync(source, 'export const built = 1\n')
+      const targets = [packageJson.main, ...Object.values(packageJson.bin), ...Object.values(packageJson.exports).flatMap(entry => typeof entry === 'string' ? [entry] : Object.values(entry))]
+      for (const target of targets.filter(target => target.replace(/^\.\//, '').startsWith('dist/'))) {
+        mkdirSync(dirname(join(root, target)), { recursive: true })
+        writeFileSync(join(root, target), '')
+      }
+      for (const graph of ['dist/metafile-esm.json', 'dist/metafile-zenuml.json', 'dist/metafile-node.json']) {
+        writeFileSync(join(root, graph), JSON.stringify({ inputs: { 'src/index.ts': { bytes: statSync(source).size } }, outputs: {} }))
+      }
+      expect(pack().status).toBe(0)
+
+      writeFileSync(source, 'export const built = 2 // edited after the build\n')
+      const stale = pack()
+      expect({ status: stale.status, names: stale.stderr.includes('src/index.ts changed since the build') }).toEqual({ status: 1, names: true })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 180_000)
 })

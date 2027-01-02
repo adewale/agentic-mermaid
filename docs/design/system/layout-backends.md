@@ -44,13 +44,14 @@ separate. Historical receipts remain readable as historical data.
 1. Public render admission captures source, styles, options and ownership once.
 2. Family adapters measure their actual text, frames, markers and labels.
 3. `layout/graph-measurement.ts` owns shared graph text and box measurement.
-4. `layout-engine.ts` converts a Mermaid graph to the existing ELK JSON boundary.
-5. `elk-instance.ts` applies the existing work admission and weighted LRU, then
-   invokes ELK.ts. elkjs is a development-only differential oracle.
-6. The result is converted into positioned geometry. The shared finishing
-   context requires its ELK result; no Native-owned-edge alternative remains.
-7. Existing ordered geometry passes and independent final certification run.
-8. Scene lowering, painted ownership, SVG/PNG and terminal projection retain
+4. Flowchart and State: Basalt builds the placement input
+   (`basalt/graph/place/setup.ts`) on flat handles and places it with the
+   ELK.ts layered kernel (`basalt/graph/place/direct.ts`). ER and Requirement
+   still build ELK JSON and call `elk-instance.ts`, which applies the work
+   admission and weighted LRU. elkjs is a development-only differential oracle.
+5. Basalt's ordered route stages (`basalt/graph/route/pipeline.ts`) and
+   independent final certification run on its route storage.
+6. Scene lowering, painted ownership, SVG/PNG and terminal projection retain
    their own contracts. The built-in Scene paint producer is distinct from the
    Native graph-placement algorithm removed on 2026-11-17.
 

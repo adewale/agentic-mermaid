@@ -23,6 +23,7 @@ import { formatGanttInstant, resolveGanttSchedule } from '../gantt/schedule.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { journeyActorKey } from '../journey/parse-core.ts'
 import { displayText } from '../multiline-utils.ts'
+import { readOr } from '../shared/statement-reader.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { arrowheadDirection, directionArrow, type ArrowheadDirection } from '../shared/relation-direction.ts'
 import { classRelationMarkers } from './class-body.ts'
@@ -259,7 +260,7 @@ export function describeMermaidTree(d: ParsedDiagram): DescribeTree {
     for (const r of d.body.relations) tree.edges.push({ from: r.from, to: r.to, label: r.label || r.kind, ...(r.label ? {} : { generated: true as const }), ...treeDirection(classRelationDirection(r)) })
   } else if (d.body.kind === 'er') {
     for (const e of d.body.entities) {
-      const drawn = e.label ? { label: e.label, labelContent: e.labelContent } : erEntityDisplayText(e.id, undefined)
+      const drawn = e.label ? { label: e.label, labelContent: e.labelContent } : readOr(() => erEntityDisplayText(e.id, undefined), { label: e.id })
       tree.nodes.push({ id: e.id, label: displayText(resolveLabelContent(drawn.label, drawn.labelContent)) })
     }
     for (const r of d.body.relations) tree.edges.push({ from: r.from, to: r.to, label: r.label ? displayText(resolveLabelContent(r.label, r.labelContent)) : undefined })

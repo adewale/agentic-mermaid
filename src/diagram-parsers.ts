@@ -6,10 +6,9 @@ import { parseAgentflow } from './agentflow/parser.ts'
 import { PeleError } from './usecase/grammar/support.ts'
 import { sourceLineStarts, sourcePointAt } from './shared/source-spans.ts'
 // Public, layout-free access to the same typed models used by the renderers.
-import { expandInlineNamespaceStatement, parseClassDiagram as parseClassLines } from './class/parser.ts'
+import { expandInlineNamespaceStatement, parseClassDrawing, shownClassMembers } from './class/parser.ts'
 import { parseErDiagram as parseErLines } from './er/parser.ts'
-import { authoredSequenceColumn, authoredSequenceLine, parseSequenceDiagram as parseSequenceLines } from './sequence/parser.ts'
-import { sequenceFamilySource } from './sequence/family-source.ts'
+import { parseSequenceDrawing } from './sequence/drawing-source.ts'
 import { resolveSequenceConfig } from './sequence/config.ts'
 import { detectDiagramTypeFromFirstLine, getFrontmatterScalar, normalizeMermaidSource, preservedMermaidFamilySource, withFrontmatterTitle, type NormalizedMermaidSource } from './mermaid-source.ts'
 import { withAccessibilityFields } from './shared/accessibility-directives.ts'
@@ -74,15 +73,13 @@ export function parseAgentflowModel(source: string) {
 }
 
 function parseAtSource<T>(source: NormalizedMermaidSource, diagramType: 'class' | 'er', parse: () => T): T {
-  return withParserSource(source, () => diagramType === 'class' ? source.familyLines.flatMap(expandInlineNamespaceStatement) : source.familyLines, parse)
+  return withParserSource(source, () => diagramType === 'class' ? (source.authoredFamilyLines ?? source.familyLines).flatMap(expandInlineNamespaceStatement) : source.familyLines, parse)
 }
 
 /** Parse complete Mermaid source, including front matter, without running layout. */
 export function parseClassDiagram(source: string) {
   const normalized = sourceFor(source, 'class', 'classDiagram')
-  return withFrontmatterTitle(withAccessibilityFields(parseAtSource(normalized, 'class', () => parseClassLines(
-    normalized.familyLines, normalized.authoredFamilyLines ?? normalized.familyLines,
-  )), normalized.accessibility), normalized.frontmatter)
+  return withFrontmatterTitle(withAccessibilityFields(parseAtSource(normalized, 'class', () => shownClassMembers(parseClassDrawing(normalized))), normalized.accessibility), normalized.frontmatter)
 }
 
 /** Parse ER attributes into separate type, name, key and comment fields. */
@@ -99,9 +96,5 @@ export function parseErDiagram(source: string) {
 /** Parse sequence notes, activations, boxes, lifecycle bindings and messages. */
 export function parseSequenceDiagram(source: string) {
   const normalized = sourceFor(source, 'sequence', 'sequenceDiagram')
-  const family = sequenceFamilySource(normalized, 'decoded')
-  const coordinates = family === normalized ? family : { ...normalized, familyLines: family.familyLines }
-  return withFrontmatterTitle(withAccessibilityFields(parseSequenceLines(family.familyLines, {
-    ...resolveSequenceConfig(normalized.frontmatter), authoredLine: authoredSequenceLine(coordinates), authoredColumn: authoredSequenceColumn(coordinates),
-  }), normalized.accessibility), normalized.frontmatter)
+  return withFrontmatterTitle(withAccessibilityFields(parseSequenceDrawing(normalized, resolveSequenceConfig(normalized.frontmatter)), normalized.accessibility), normalized.frontmatter)
 }

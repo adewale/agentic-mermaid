@@ -12,13 +12,16 @@ import type {
   XYChartSeries,
   XYChartTheme,
 } from './types.ts'
-import { parseAccessibilityDirective, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
+import { ACCESSIBILITY_LINE, parseAccessibilityDirective, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { splitCssColorList } from '../shared/css-color.ts'
-import { encodeMermaidEntities } from '../shared/mermaid-entities.ts'
-import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
+import { encodeMermaidEntities, ENTITY_MARKER_RE, toEntityMarkers } from '../shared/mermaid-entities.ts'
+import { projectTextMarkers } from '../shared/mermaid-entity-display.ts'
+import { characterReferenceMarkerSpelling, toCharacterReferenceMarkers, writeControlReferences } from '../shared/character-references.ts'
 import { quotedTextEnds, statementText, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 import { MermaidSyntaxError, syntaxError } from '../shared/syntax-error.ts'
+import { configValue } from '../shared/config-value-rules.ts'
+import { XYCHART_VALUE_RULES, XY_AXIS_IGNORED_KEYS, XY_AXIS_VALUE_RULES, xyChartFallbackValue } from './config.ts'
 
 // ============================================================================
 // XY Chart parser
@@ -46,7 +49,10 @@ export function parseXYChart(lines: string[], options: { strict?: boolean } = {}
   // directive has the same meaning whether it is line- or semicolon-delimited.
   // Strict agent projection rejects an unclosed block to preserve the source
   // opaquely; direct rendering retains XYChart's established tolerant policy.
-  const expandedStatements = expandXYChartStatements(lines, options.strict === true)
+  // A character reference is content (owner decision 110): the grammar reads
+  // it as a marker, so it never separates a statement or a list, and the
+  // text it stands in shows its character once (shown).
+  const expandedStatements = expandXYChartStatements(lines.map(line => toCharacterReferenceMarkers(line)), options.strict === true)
   const accessibilityScan = scanAccessibilityDirectives(expandedStatements)
   const accessibility = accessibilityScan.accessibility
   let familyLines = accessibilityScan.familyLines
@@ -92,7 +98,7 @@ export function parseXYChart(lines: string[], options: { strict?: boolean } = {}
       if (parsed === null) {
         if (options.strict) throw new Error(`Invalid XYChart title directive: "${line}"`)
       } else {
-        title = parsed
+        title = shown(parsed)
         if (parserObservationActive('xychart')) observeParserMutation('xychart', 'setTitle', title, { line: index + 1, unit: 'normalized' })
       }
       continue
@@ -124,7 +130,7 @@ export function parseXYChart(lines: string[], options: { strict?: boolean } = {}
       const points = parseNumericPoints(seriesDirective.points, options.strict === true, index + 1)
       series.push({
         type: 'bar',
-        label: seriesDirective.label,
+        label: seriesDirective.label === undefined ? undefined : shown(seriesDirective.label),
         data: points.values,
         ...(points.labels.some(pointLabel => pointLabel !== undefined) ? { pointLabels: points.labels } : {}),
       })
@@ -137,7 +143,7 @@ export function parseXYChart(lines: string[], options: { strict?: boolean } = {}
       const points = parseNumericPoints(seriesDirective.points, options.strict === true, index + 1)
       series.push({
         type: 'line',
-        label: seriesDirective.label,
+        label: seriesDirective.label === undefined ? undefined : shown(seriesDirective.label),
         data: points.values,
         ...(points.labels.some(label => label !== undefined) ? { pointLabels: points.labels } : {}),
       })
@@ -181,8 +187,9 @@ export function parseXYChart(lines: string[], options: { strict?: boolean } = {}
   return {
     title,
     accessibility: accessibility.title || accessibility.descr ? {
-      ...(accessibility.title !== undefined ? { title: accessibility.title } : {}),
-      ...(accessibility.descr !== undefined ? { description: accessibility.descr } : {}),
+      // Accessibility text is the universal directive's, read as written.
+      ...(accessibility.title !== undefined ? { title: referenceSpelling(accessibility.title) } : {}),
+      ...(accessibility.descr !== undefined ? { description: referenceSpelling(accessibility.descr) } : {}),
     } : undefined,
     horizontal,
     headerOrientation,
@@ -240,7 +247,7 @@ function parseNumericPoints(str: string, strict = false, statementLine?: number)
     if (label === null) throw new Error(`Invalid XYChart point label: "${token.trim()}"`)
     values.push(value)
     if (parserObservationActive('xychart')) observeParserMutation('xychart', 'appendSeriesValue', { index: values.length - 1, value }, { line: statementLine, unit: 'normalized' })
-    labels.push(label)
+    labels.push(label === undefined ? undefined : shown(label))
     if (parserObservationActive('xychart')) observeParserMutation('xychart', 'appendSeriesPointLabel', { index: labels.length - 1, label }, { line: statementLine, unit: 'normalized' })
   }
   if (values.length === 0) throw new Error('XYChart series must contain at least one point')
@@ -267,8 +274,9 @@ const NOT_AXIS_TEXT_RE = /[^A-Za-z&+=*.#_\s-]/
 const TEXT_KEYWORD_RE = /(?<![A-Za-z])(?:xychart-beta|xychart|vertical|horizontal|[xy]-axis|title|line|bar)(?![A-Za-z0-9_])/i
 
 /** Report `text`, read from `raw`, unless `raw` is a double-quoted string. */
-function reportUnquotedText(raw: string, text: string, subject: string, syntax: XYChartTextSyntax, report: XYChartTextReport | undefined): void {
+function reportUnquotedText(raw: string, marked: string, subject: string, syntax: XYChartTextSyntax, report: XYChartTextReport | undefined): void {
   if (!report || raw.startsWith('"')) return
+  const text = referenceSpelling(marked)
   const error = raw.startsWith("'") ? "'" : (syntax === 'xychart_unquoted_axis_title' ? NOT_AXIS_TEXT_RE : NOT_TEXT_RE).exec(text)?.[0]
   if (error !== undefined) return report(syntax, `${subject} ${JSON.stringify(text)} has ${JSON.stringify(error)} outside a double-quoted string, which pinned Mermaid rejects`)
   const keyword = TEXT_KEYWORD_RE.exec(text)?.[0]
@@ -289,7 +297,7 @@ function applyAxisDirective(axis: XYAxis, rawValue: string, axisName: 'x' | 'y',
     if (report) for (const raw of splitCommaTokens(categoriesMatch.contents)) reportUnquotedText(raw, raw, 'XY chart category', 'xychart_unquoted_text', report)
     if (title !== undefined) {
       reportUnquotedText(prefix, title, `XY chart ${axisName}-axis title`, 'xychart_unquoted_axis_title', report)
-      axis.title = title
+      axis.title = shown(title)
       if (parserObservationActive('xychart')) observeParserMutation('xychart', 'setAxisTitle', { axis: axisName, title }, { line: statementLine, unit: 'normalized' })
     }
     axis.categories = categories
@@ -307,7 +315,7 @@ function applyAxisDirective(axis: XYAxis, rawValue: string, axisName: 'x' | 'y',
   if (!parsed) return false
   if (parsed.title !== undefined) {
     reportUnquotedText(value, parsed.title, `XY chart ${axisName}-axis title`, 'xychart_unquoted_axis_title', report)
-    axis.title = parsed.title
+    axis.title = shown(parsed.title)
     if (parserObservationActive('xychart')) observeParserMutation('xychart', 'setAxisTitle', { axis: axisName, title: axis.title }, { line: statementLine, unit: 'normalized' })
   }
   if (parsed.range) {
@@ -360,6 +368,13 @@ function readAxisTitleRange(value: string): { title?: string; range?: { min: num
 // `\\`, and the writer below spells `"` and `\` as entity codes instead.
 const ENTITY_REFUSAL = { subject: 'XYChart text entity', example: 'title "Say #quot;hi#quot;"' }
 
+/** The text a field shows: its markers (an entity code in a string, a
+ * character reference anywhere) projected once, after the grammar. */
+const shown = (value: string): string => projectTextMarkers(value, ENTITY_REFUSAL)
+
+/** Markers spelled back as references, for a report on authored text. */
+const referenceSpelling = (value: string): string => characterReferenceMarkerSpelling(value).replace(ENTITY_MARKER_RE, (_token, numeric: string | undefined, named: string | undefined) => named === '' ? 'ﬂ°' : `&${numeric === undefined ? named : `#${numeric}`};`)
+
 function parseLeadingTextToken(text: string): { value: string; rest: string } | undefined {
   const trimmed = text.trim()
   if (trimmed.length === 0) return undefined
@@ -368,15 +383,17 @@ function parseLeadingTextToken(text: string): { value: string; rest: string } | 
     const quoted = readQuotedText(trimmed)
     if (!quoted) return undefined
     return {
-      value: decodeMermaidEntities(quoted.value, ENTITY_REFUSAL),
+      value: toEntityMarkers(quoted.value),
       rest: trimmed.slice(quoted.endIndex + 1).trim(),
     }
   }
 
   const match = trimmed.match(/^([^\s]+)(?:\s+(.*))?$/)
   if (!match) return undefined
+  // Unquoted text is marked as quoted text is, once: its codes read as
+  // codes and authored marker-shaped text as text.
   return {
-    value: match[1]!,
+    value: toEntityMarkers(match[1]!),
     rest: (match[2] ?? '').trim(),
   }
 }
@@ -384,7 +401,7 @@ function parseLeadingTextToken(text: string): { value: string; rest: string } | 
 function parseDirectiveText(text: string): string | null {
   const trimmed = text.trim()
   if (!trimmed) return null
-  if (!trimmed.startsWith('"') && !trimmed.startsWith("'")) return trimmed
+  if (!trimmed.startsWith('"') && !trimmed.startsWith("'")) return toEntityMarkers(trimmed)
   const token = parseLeadingTextToken(trimmed)
   return token && token.rest.length === 0 ? token.value : null
 }
@@ -443,7 +460,7 @@ function splitCommaList(text: string): string[] {
   for (const raw of rawValues) {
     const value = parseDirectiveText(raw)
     if (value === null || value.length === 0) throw syntaxError({ what: `Invalid XYChart category ${JSON.stringify(raw)}`, expectedForm: 'nonempty categories separated by commas', example: 'x-axis ["A", "B"]' })
-    values.push(value)
+    values.push(shown(value))
   }
   return values
 }
@@ -510,7 +527,7 @@ function readQuotedText(text: string): { value: string; endIndex: number } | nul
  * the character; a backslash escape is ours alone. */
 export function renderXYChartText(value: string, mode: 'free' | 'token' | 'list' | 'quoted'): string {
   if (!value.length) throw new Error('Empty XYChart text has no portable quoted spelling')
-  const quoted = `"${encodeMermaidEntities(value, value.includes('%%') ? '"\\%' : '"\\')}"`
+  const quoted = `"${writeControlReferences(encodeMermaidEntities(value, value.includes('%%') ? '"\\%' : '"\\', true))}"`
   if (mode === 'quoted') return quoted
   // Mermaid discards whitespace between bare tokens and reserves chart
   // keywords. Quoting preserves labels rather than merely accepting them in
@@ -529,24 +546,22 @@ function pushValue(values: string[], rawValue: string): void {
 export function resolveXYChartConfig(frontmatter: MermaidFrontmatterMap): XYChartConfig {
   const configRoot = getFrontmatterMap(frontmatter, ['config']) ?? frontmatter
   const root = getFrontmatterMap(frontmatter, ['config', 'xyChart']) ?? getFrontmatterMap(frontmatter, ['xyChart']) ?? {}
-  const chartOrientation = getString(root, ['chartOrientation'])
+  const value = <T>(section: MermaidFrontmatterMap, key: string): T | undefined => configValue<T>(XYCHART_VALUE_RULES, section, key)
   const config: XYChartConfig = {
-    width: getPositiveNumber(root, ['width']),
-    height: getPositiveNumber(root, ['height']),
-    useMaxWidth: getBoolean(root, ['useMaxWidth']) ?? getBoolean(configRoot, ['useMaxWidth']),
-    useWidth: getPositiveNumber(root, ['useWidth']) ?? getPositiveNumber(configRoot, ['useWidth']),
-    titleFontSize: getPositiveNumber(root, ['titleFontSize']),
-    titlePadding: getNonNegativeNumber(root, ['titlePadding']),
-    chartOrientation: chartOrientation === 'horizontal' || chartOrientation === 'vertical'
-      ? chartOrientation
-      : undefined,
-    plotReservedSpacePercent: getPositiveNumber(root, ['plotReservedSpacePercent']),
-    showDataLabel: getBoolean(root, ['showDataLabel']),
-    showDataLabelOutsideBar: getBoolean(root, ['showDataLabelOutsideBar']),
-    showTitle: getBoolean(root, ['showTitle']),
-    showLegend: getBoolean(root, ['showLegend']),
-    legendFontSize: getPositiveNumber(root, ['legendFontSize']),
-    legendPadding: getNonNegativeNumber(root, ['legendPadding']),
+    width: value(root, 'width'),
+    height: value(root, 'height'),
+    useMaxWidth: xyChartFallbackValue(root, configRoot, 'useMaxWidth'),
+    useWidth: xyChartFallbackValue(root, configRoot, 'useWidth'),
+    titleFontSize: value(root, 'titleFontSize'),
+    titlePadding: value(root, 'titlePadding'),
+    chartOrientation: value(root, 'chartOrientation'),
+    plotReservedSpacePercent: value(root, 'plotReservedSpacePercent'),
+    showDataLabel: value(root, 'showDataLabel'),
+    showDataLabelOutsideBar: value(root, 'showDataLabelOutsideBar'),
+    showTitle: value(root, 'showTitle'),
+    showLegend: value(root, 'showLegend'),
+    legendFontSize: value(root, 'legendFontSize'),
+    legendPadding: value(root, 'legendPadding'),
     xAxis: resolveAxisConfig(root, 'xAxis'),
     yAxis: resolveAxisConfig(root, 'yAxis'),
   }
@@ -577,50 +592,14 @@ export function resolveXYChartTheme(frontmatter: MermaidFrontmatterMap): XYChart
   return theme
 }
 
+// The table's keys, less those the drawing does not read, are the axis fields.
+const XY_AXIS_KEYS = Object.keys(XY_AXIS_VALUE_RULES).filter(key => !XY_AXIS_IGNORED_KEYS.has(key)) as Array<keyof XYAxisRenderConfig>
+
 function resolveAxisConfig(root: MermaidFrontmatterMap, key: 'xAxis' | 'yAxis'): XYAxisRenderConfig | undefined {
   const axisRoot = getFrontmatterMap(root, [key])
   if (!axisRoot) return undefined
-  const showLabel = getBoolean(axisRoot, ['showLabel'])
-  const labelFontSize = getPositiveNumber(axisRoot, ['labelFontSize'])
-  const labelPadding = getNonNegativeNumber(axisRoot, ['labelPadding'])
-  const showTitle = getBoolean(axisRoot, ['showTitle'])
-  const titleFontSize = getPositiveNumber(axisRoot, ['titleFontSize'])
-  const titlePadding = getNonNegativeNumber(axisRoot, ['titlePadding'])
-  const showTick = getBoolean(axisRoot, ['showTick'])
-  const tickLength = getNonNegativeNumber(axisRoot, ['tickLength'])
-  const tickWidth = getPositiveNumber(axisRoot, ['tickWidth'])
-  const showAxisLine = getBoolean(axisRoot, ['showAxisLine'])
-  const axisLineWidth = getPositiveNumber(axisRoot, ['axisLineWidth'])
-
-  if (
-    showLabel === undefined &&
-    labelFontSize === undefined &&
-    labelPadding === undefined &&
-    showTitle === undefined &&
-    titleFontSize === undefined &&
-    titlePadding === undefined &&
-    showTick === undefined &&
-    tickLength === undefined &&
-    tickWidth === undefined &&
-    showAxisLine === undefined &&
-    axisLineWidth === undefined
-  ) {
-    return undefined
-  }
-
-  return {
-    showLabel,
-    labelFontSize,
-    labelPadding,
-    showTitle,
-    titleFontSize,
-    titlePadding,
-    showTick,
-    tickLength,
-    tickWidth,
-    showAxisLine,
-    axisLineWidth,
-  }
+  const axis = Object.fromEntries(XY_AXIS_KEYS.map(field => [field, configValue(XY_AXIS_VALUE_RULES, axisRoot, field)])) as XYAxisRenderConfig
+  return XY_AXIS_KEYS.some(field => axis[field] !== undefined) ? axis : undefined
 }
 
 function parsePalette(value: string | undefined): string[] | undefined {
@@ -640,21 +619,6 @@ function getPalette(root: MermaidFrontmatterMap, path: readonly string[]): strin
   }
 
   return parsePalette(getString(root, path))
-}
-
-function getBoolean(root: MermaidFrontmatterMap, path: readonly string[]): boolean | undefined {
-  const value = getFrontmatterScalar<boolean>(root, path)
-  return typeof value === 'boolean' ? value : undefined
-}
-
-function getPositiveNumber(root: MermaidFrontmatterMap, path: readonly string[]): number | undefined {
-  const value = getFrontmatterScalar<number>(root, path)
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
-}
-
-function getNonNegativeNumber(root: MermaidFrontmatterMap, path: readonly string[]): number | undefined {
-  const value = getFrontmatterScalar<number>(root, path)
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
 }
 
 function getString(root: MermaidFrontmatterMap, path: readonly string[]): string | undefined {
@@ -691,7 +655,7 @@ export function xychartTextRejections(lines: readonly string[]): Array<{ index: 
     }
   }
   const starts: number[] = []
-  const statements = expandXYChartStatements([...lines], false, starts)
+  const statements = expandXYChartStatements(lines.map(line => toCharacterReferenceMarkers(line)), false, starts)
   for (let at = 1; at < statements.length; at++) {
     const directive = parseAccessibilityDirective(statements, at)
     if (directive === undefined) break
@@ -737,7 +701,7 @@ function expandXYChartStatements(lines: string[], strict: boolean, starts?: numb
 
     // Mermaid's XYChart grammar ends a statement at a `%%` comment; only
     // accessibility text reads it as text.
-    const accessibility = /^acc(?:Title|Descr)\b/i.test(line)
+    const accessibility = ACCESSIBILITY_LINE.test(line)
     if (!accessibility) {
       // A double-quoted string runs to its closing quote across line breaks,
       // which it keeps.

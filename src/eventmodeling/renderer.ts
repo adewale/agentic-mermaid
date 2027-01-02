@@ -1,16 +1,19 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
-import { drawingDocument } from '../shared/scene-document.ts'
+import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields } from '../styles.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
 import { createFillInkResolver } from '../color-resolver.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedEventModeling } from './layout.ts'
+import { lineArrowheadPaint } from '../shared/edge-ink.ts'
 import { eventModelingArrow as arrow } from './markers.ts'
 function lowerEventModelingDrawing<T>(marks: DrawingFactory<T>, { positioned: diagram, colors, resolved }: RenderContext<PositionedEventModeling>): DrawingDocument<T> {
   const style = diagram.style
   const ink = createFillInkResolver(colors)
-  const marker = style.edgeStrokeColor ? { ...arrow, paint: { ...arrow.paint, fill: style.edgeStrokeColor } } : arrow
-  const parts: T[] = [marks.definitions({ id: 'defs', markerResources: [marker] }, `<defs>${serializeMarkerResources([marker])}</defs>`)]
+  // Heads in the theme's arrow colour once one is set, else the line's.
+  const head = style.edgeStrokeColor ?? lineArrowheadPaint(colors)
+  const marker = head === arrow.paint?.fill ? arrow : { ...arrow, paint: { ...arrow.paint, fill: head } }
+  const parts: T[] = [drawingDocumentOpen(marks, diagram, colors, resolved.renderOptions.transparent ?? false), marks.definitions({ id: 'defs', markerResources: [marker] }, `<defs>${serializeMarkerResources([marker])}</defs>`)]
   if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style)))
   for (const lane of diagram.lanes) {
     const owner = { id: lane.id, role: 'group' as const }

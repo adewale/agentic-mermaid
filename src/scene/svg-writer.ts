@@ -4,12 +4,15 @@
 // reads those fields, describes the bytes a render emits. Families supply
 // inert hooks (classes, data-*) through `attributes`; geometry, paint,
 // typography, transforms, markers, identity and ARIA come from the mark.
+// A mark drawn by a built-in producer's direct writer holds its colours
+// resolved (marks.ts, writtenPaint), so finishing need not re-read the
+// document for colours.
 // ============================================================================
 
 import type { ConnectorLabelDescriptor, ConnectorMark, Geometry, MarkAttributes, MarkPaint, SceneTransform, ShapeMark, TextMark } from './ir.ts'
 import type { SvgSemanticIdentity } from './identity.ts'
 import type { SvgSemanticAccessibility } from './accessibility.ts'
-import { hasDomSvgIdentityRole } from './identity.ts'
+import { hasDomSvgIdentityRole, inlineLabelDataId } from './identity.ts'
 import { serializeTransform } from './transforms.ts'
 import { connectorInlineLabelText } from './bounds.ts'
 import { escapeAttr, escapeXml, renderMultilineText } from '../multiline-utils.ts'
@@ -29,7 +32,15 @@ class SvgWriter {
     const escaped = typeof value === 'number' ? formatSvgNumber(value) : escapeAttr(formatSvgNumericAttribute(name, value))
     this.value += ` ${name}="${escaped}"`
   }
+
+  /** A fill or stroke, as the mark holds it. */
+  paint(name: 'fill' | 'stroke', value: string): void {
+    this.value += ` ${name}="${escapeAttr(value)}"`
+  }
 }
+
+/** The halo an inline connector label is painted with when it names none. */
+export const CONNECTOR_LABEL_HALO = 'var(--bg)'
 
 /** `data-*` keys the writer derives from typed fields, or that the shared
  * text writer emits itself. */
@@ -50,9 +61,9 @@ function hooks(out: SvgWriter, attributes: MarkAttributes | undefined): void {
 }
 
 function paintAttributes(out: SvgWriter, paint: MarkPaint): void {
-  if (paint.fill !== undefined) out.attribute('fill', paint.fill)
+  if (paint.fill !== undefined) out.paint('fill', paint.fill)
   if (paint.fillOpacity !== undefined) out.attribute('fill-opacity', paint.fillOpacity)
-  if (paint.stroke !== undefined) out.attribute('stroke', paint.stroke)
+  if (paint.stroke !== undefined) out.paint('stroke', paint.stroke)
   if (paint.strokeOpacity !== undefined) out.attribute('stroke-opacity', paint.strokeOpacity)
   if (paint.strokeWidth !== undefined) out.attribute('stroke-width', paint.strokeWidth)
   if (paint.strokeDasharray !== undefined) out.attribute('stroke-dasharray', paint.strokeDasharray)
@@ -178,7 +189,9 @@ export function writeTextSvg(node: TextMark): string {
   const content = `>${escapeXml(shown)}</text>`
   if (!svg.endsWith(content)) throw new TypeError(`Text "${node.id}" spans require a one-line label`)
   let spans = ''
-  for (const span of node.spans) spans += `<tspan fill="${escapeAttr(span.fill)}">${escapeXml(span.text)}</tspan>`
+  for (const span of node.spans) {
+    spans += `<tspan fill="${escapeAttr(span.fill)}">${escapeXml(span.text)}</tspan>`
+  }
   return `${svg.slice(0, -content.length)}>${spans}</text>`
 }
 
@@ -191,13 +204,13 @@ function connectorInlineLabelSvg(node: ConnectorMark, label: ConnectorLabelDescr
   const paint: MarkPaint = {
     ...label.paint,
     ...(label.halo ? {
-      stroke: label.halo.color ?? 'var(--bg)',
+      stroke: label.halo.color ?? CONNECTOR_LABEL_HALO,
       strokeWidth: String(label.halo.width),
       paintOrder: 'stroke fill',
     } : {}),
   }
   const out = new SvgWriter()
-  out.attribute('data-id', label.id ?? `${node.id}-label-${index + 1}`)
+  out.attribute('data-id', label.id ?? inlineLabelDataId(node.id, index))
   out.attribute('data-role', 'label')
   out.attribute('data-connector-label-for', node.id)
   out.attribute('font-size', block.fontSize)
@@ -223,7 +236,7 @@ export function writeConnectorSvg(node: ConnectorMark): string {
     hooks(out, node.attributes)
     geometryAttributes(out, geometry)
     if (geometry.kind !== 'line') out.attribute('fill', 'none')
-    out.attribute('stroke', stroke.color)
+    out.paint('stroke', stroke.color)
     if (stroke.opacity !== undefined) out.attribute('stroke-opacity', stroke.opacity)
     out.attribute('stroke-width', stroke.width)
     if (dash) out.attribute('stroke-dasharray', typeof dash.array === 'string' ? dash.array : dash.array.join(' '))
@@ -255,34 +268,21 @@ export function writeConnectorSvg(node: ConnectorMark): string {
   return out.value
 }
 
-/** Path for a header band with rounded top corners and a square bottom. */
-export function topRoundedRectPath(x: number, y: number, width: number, height: number, radius: number): string {
+/** A shape, text or connector mark's element(s). */
+export function writeMarkSvg(node: ShapeMark | TextMark | ConnectorMark): string {
+  switch (node.kind) {
+    case 'shape': return writeShapeSvg(node)
+    case 'text': return writeTextSvg(node)
+    case 'connector': return writeConnectorSvg(node)
+  }
+}
+
+/** Actual numeric operands of the existing top-header path template. */
+export function topRoundedRectOperands(x: number, y: number, width: number, height: number, radius: number) {
   const r = clampRadius(radius, width / 2, height)
-  if (r === 0) return `M${x},${y} H${x + width} V${y + height} H${x} Z`
-
-  return [
-    `M${x + r},${y}`,
-    `H${x + width - r}`,
-    `A${r},${r} 0 0 1 ${x + width},${y + r}`,
-    `V${y + height}`,
-    `H${x}`,
-    `V${y + r}`,
-    `A${r},${r} 0 0 1 ${x + r},${y}`,
-    'Z',
-  ].join(' ')
+  return { x, y, right: x + width, bottom: y + height, r, topStart: x + r, topEnd: x + width - r, shoulderY: y + r }
 }
 
-/** A band down the left or right side of a rounded frame: its outer corners
- * follow the frame's, its inner ones are square. */
-export function sideRoundedRectPath(x: number, y: number, width: number, height: number, radius: number, side: 'left' | 'right'): string {
-  const r = clampRadius(radius, width, height / 2)
-  if (r === 0) return `M${x},${y} H${x + width} V${y + height} H${x} Z`
-  return side === 'left'
-    ? [`M${x + r},${y}`, `H${x + width}`, `V${y + height}`, `H${x + r}`, `A${r},${r} 0 0 1 ${x},${y + height - r}`, `V${y + r}`, `A${r},${r} 0 0 1 ${x + r},${y}`, 'Z'].join(' ')
-    : [`M${x},${y}`, `H${x + width - r}`, `A${r},${r} 0 0 1 ${x + width},${y + r}`, `V${y + height - r}`, `A${r},${r} 0 0 1 ${x + width - r},${y + height}`, `H${x}`, 'Z'].join(' ')
-}
-
-
-function clampRadius(radius: number, maxX: number, maxY: number): number {
+export function clampRadius(radius: number, maxX: number, maxY: number): number {
   return Math.max(0, Math.min(radius, maxX, maxY))
 }

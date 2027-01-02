@@ -18,9 +18,9 @@
  */
 
 import { runtimeRenderContractPlugin } from '../build/runtime-render-contract.ts'
-import { consolidateEditorWorker } from '../build/consolidate-browser-runtime.ts'
+import { consolidateEditorWorker, EDITOR_CHUNK_PATH, flattenEditorChunks } from '../build/consolidate-browser-runtime.ts'
 import { minifyBrowserRuntime } from '../build/runtime-minify.ts'
-import { browserOptimizerRecipe, compactBunBrowserModules } from '../build/compact-browser-modules.ts'
+import { browserOptimizerRecipe } from '../build/compact-browser-modules.ts'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
@@ -192,7 +192,7 @@ async function generateEditorHtml(): Promise<string> {
       metafile: true,
       banner: `/* browser optimizer recipe ${browserOptimizerRecipe()} */`,
       outdir: runtimeDirectory,
-      naming: { entry: '[name]-[hash].js', chunk: 'chunk-[hash].js' },
+      naming: { entry: '[name]-[hash].js', chunk: EDITOR_CHUNK_PATH },
       plugins: [
         // This worker accepts render/verify/terminal requests only. The
         // main-thread adapter owns option inspection and validation.
@@ -237,12 +237,10 @@ async function generateEditorHtml(): Promise<string> {
       banner: `/* browser optimizer recipe ${browserOptimizerRecipe()} */`,
       define: { AM_PREVIEW_WORKER_URL: JSON.stringify(workerUrl) },
       splitting: true, outdir: runtimeDirectory,
-      naming: { entry: '[name]-[hash].js', chunk: 'chunk-[hash].js' },
+      naming: { entry: '[name]-[hash].js', chunk: EDITOR_CHUNK_PATH },
     })
     if (!buildResult.success) throw new AggregateError(buildResult.logs, 'Hosted editor runtime build failed')
-    await compactBunBrowserModules(buildResult.outputs)
-    // Bun materializes outputs when outdir is set. Writing a file-backed
-    // BuildArtifact onto its own path would truncate the emitted module.
+    await flattenEditorChunks(buildResult.outputs, runtimeDirectory)
     const entry = buildResult.outputs.find(output => output.kind === 'entry-point')
     if (!entry) throw new Error('Hosted editor runtime entry not found')
     bundleJs = `import ${JSON.stringify(`/editor/runtime/${basename(entry.path)}`)};`

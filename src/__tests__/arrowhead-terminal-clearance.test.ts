@@ -4,7 +4,7 @@ import { renderMermaidSVG } from '../index.ts'
 import type { RenderOptions } from '../types.ts'
 import { readFileSync } from 'node:fs'
 import { tipAnchoredArrow } from '../scene/marker-resources.ts'
-import { projectRoundedConnectorPath } from '../scene/connector-geometry.ts'
+import { projectRoundedConnectorPath } from '../scene/rounded-connector-path.ts'
 import { conformanceSourceFor, FAMILY_CONFORMANCE_PROFILES } from './helpers/family-conformance-profiles.ts'
 
 type Tag = { name: string; attrs: Record<string, string> }

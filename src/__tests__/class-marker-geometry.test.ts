@@ -2,27 +2,13 @@
 
 import { describe, expect, test } from 'bun:test'
 
-import { lowerClassScene } from '../class/renderer.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf, type TerminalMarker } from '../ascii/terminal-document.ts'
 import type { MarkerDescriptor } from '../scene/ir.ts'
-import { DefaultBackend, getFamily } from '../agent/core.ts'
-import type { PositionedClassDiagram, PositionedClassRelationship } from '../class/types.ts'
-
-function publicClassScene(relationships: PositionedClassRelationship[]) {
-  const lower = getFamily('class')?.lowerScene
-  if (!lower) throw new Error('public Class family lowering is unavailable')
-  const positioned: PositionedClassDiagram = {
-    width: 600, height: 240, notes: [], namespaces: [], relationships,
-    classes: ['A', 'B'].map((id, index) => ({
-      id, label: id, attributes: [], methods: [], x: index ? 440 : 20, y: 60,
-      width: 140, height: 120, headerHeight: 40, attrHeight: 40, methodHeight: 40,
-    })),
-  }
-  return lower({ positioned, colors: { bg: '#ffffff', fg: '#111111' },
-    resolved: { renderOptions: {} } })
-}
+import { DefaultBackend } from '../agent/core.ts'
+import type { PositionedClassRelationship } from '../class/types.ts'
+import { routedClassScene } from './helpers/routed-class-scene.ts'
 
 function publicRelationship(): PositionedClassRelationship {
   return { from: 'A', to: 'B', type: 'association', markerAt: 'none', lineStyle: 'solid',
@@ -30,18 +16,7 @@ function publicRelationship(): PositionedClassRelationship {
 }
 
 function markerResources(): readonly MarkerDescriptor[] {
-  const scene = lowerClassScene({
-    positioned: {
-      width: 100,
-      height: 100,
-      classes: [],
-      notes: [],
-      namespaces: [],
-      relationships: [],
-    },
-    colors: { bg: '#ffffff', fg: '#111111' },
-    resolved: { renderOptions: {} },
-  })
+  const scene = routedClassScene([])
   const definitions = scene.parts.find(part => part.id === 'defs')
   if (definitions?.kind !== 'document' || !definitions.markerResources) {
     throw new Error('class Scene is missing typed marker resources')
@@ -61,24 +36,9 @@ function markerTag(svg: string, id: string): string {
   return tag
 }
 
-function lowerPositionedRelationships(relationships: PositionedClassRelationship[]) {
-  return lowerClassScene({
-    positioned: {
-      width: 600, height: 240, notes: [], namespaces: [], relationships,
-      classes: ['A', 'B'].map((id, index) => ({
-        id, label: id, attributes: [], methods: [], x: index ? 440 : 20, y: 60,
-        width: 140, height: 120, headerHeight: 40, attrHeight: 40, methodHeight: 40,
-      })),
-    },
-    colors: { bg: '#ffffff', fg: '#111111' },
-    resolved: { renderOptions: {} },
-  })
-}
-
 describe('class endpoint marker geometry (#178)', () => {
-  test('the public Class lowerer preserves current shaft metadata without freezing caller input', () => {
-    const caller = publicRelationship()
-    const scene = publicClassScene([caller])
+  test('a relationship without markers keeps its shaft metadata', () => {
+    const scene = routedClassScene([publicRelationship()])
     const svg = DefaultBackend.render(scene, { seed: 0 })
     const shafts = svg.match(/<polyline\b[^>]*class="class-relationship"[^>]*>/g) ?? []
     expect(shafts).toHaveLength(1)
@@ -88,7 +48,6 @@ describe('class endpoint marker geometry (#178)', () => {
     expect(shafts[0]).not.toContain('data-label=')
     expect(shafts[0]).not.toContain('marker-start=')
     expect(shafts[0]).not.toContain('marker-end=')
-    expect(Object.isFrozen(caller)).toBe(false)
   })
 
   test.each([
@@ -176,27 +135,19 @@ E -- F`)
     expect(overlays[1]).toContain('marker-start="url(#cls-composition)" marker-end="url(#cls-aggregation)"')
   })
 
-  test('positioned relationships retain authored profiles through misses, saturation and later repeats', () => {
-    const cardinal256 = '😀'.repeat(128)
-    const cardinal257 = cardinal256 + '界'
+  test('repeated and distinct relationship profiles each keep their own markers, cardinality and label', () => {
     const relationship = (fromCardinality: string, label?: string): PositionedClassRelationship => ({
       from: 'A', to: 'B', type: 'aggregation', fromType: 'aggregation', toType: 'composition',
       markerAt: 'both', lineStyle: 'dashed', fromCardinality, toCardinality: '1', label,
       points: [{ x: 160, y: 120 }, { x: 440, y: 120 }],
     })
-    // More than128 distinct short cardinalities, plus an early hit and a late
-    // repeated miss. Long Unicode values retain their full authored spelling.
-    const profiles = Array.from({ length: 129 }, (_, index) => relationship(`count-${index + 1}`, `label-${index + 1}`))
     const relationships = [
-      relationship(cardinal256, 'unicode-256'), relationship(cardinal257, 'unicode-257'),
-      relationship('count-0'), relationship('count-0'), relationship('count-0', 'early-repeat'), ...profiles,
-      relationship('count-129', 'late-miss-repeat'), relationship(cardinal257, 'long-repeat'),
-      { ...relationship(cardinal256, '界-late-hit'), type: 'composition' as const,
+      relationship('0', 'first'), relationship('0'), relationship('0', 'repeat'), relationship('😀界', 'unicode'),
+      { ...relationship('😀界', '界-swapped'), type: 'composition' as const,
         fromType: 'composition' as const, toType: 'aggregation' as const,
         points: [{ x: 160, y: 130 }, { x: 440, y: 130 }] },
-      relationship('count-0'),
     ]
-    const scene = lowerPositionedRelationships(relationships)
+    const scene = routedClassScene(relationships)
     const svg = DefaultBackend.render(scene, { seed: 0 })
     const shafts = svg.match(/<polyline\b[^>]*class="class-relationship"[^>]*>/g) ?? []
     const overlays = svg.match(/<polyline\b[^>]*class="class-marker-overlay"[^>]*>/g) ?? []
@@ -204,7 +155,7 @@ E -- F`)
     expect(shafts).toHaveLength(relationships.length)
     expect(overlays).toHaveLength(relationships.length)
     for (const [index, authored] of relationships.entries()) {
-      const swapped = authored.label === '界-late-hit'
+      const swapped = authored.label === '界-swapped'
       const start = swapped ? 'cls-composition' : 'cls-aggregation'
       const end = swapped ? 'cls-aggregation' : 'cls-composition'
       const shaft = shafts[index]!
@@ -231,27 +182,6 @@ E -- F`)
       if (!cardinal) throw new Error(`missing drawn cardinality for relationship ${index}`)
       expect(cardinal.replace(/<[^>]*>/g, '')).toBe(authored.fromCardinality!)
     }
-  })
-
-  test('invalid cardinality data cannot execute toJSON or contaminate a later lowering', () => {
-    let toJSONCalls = 0
-    const invalid = { toJSON() { toJSONCalls++; return '0' } }
-    const ordinary: PositionedClassRelationship = {
-      from: 'A', to: 'B', type: 'aggregation', markerAt: 'both', toType: 'composition',
-      fromCardinality: '0', toCardinality: '1', label: 'ordinary',
-      points: [{ x: 160, y: 120 }, { x: 440, y: 120 }],
-    }
-    expect(() => DefaultBackend.render(lowerPositionedRelationships([
-      ordinary, { ...ordinary, fromCardinality: invalid as unknown as string },
-    ]), { seed: 0 })).toThrow('data-from-cardinality must be a string')
-    expect(toJSONCalls).toBe(0)
-    expect(Object.isFrozen(invalid)).toBe(false)
-    const svg = DefaultBackend.render(lowerPositionedRelationships([ordinary]), { seed: 0 })
-    const shaft = svg.match(/<polyline\b[^>]*class="class-relationship"[^>]*>/)?.[0]
-    expect(shaft).toContain('data-id="rel:A-&gt;B#0"')
-    expect(shaft).toContain('data-from-cardinality="0" data-to-cardinality="1"')
-    expect(shaft).toContain('data-label="ordinary"')
-    expect(shaft).toContain('marker-start="url(#cls-aggregation)" marker-end="url(#cls-composition)"')
   })
 
   test('typed diamond and lollipop resources anchor their node-facing tip or tangent', () => {

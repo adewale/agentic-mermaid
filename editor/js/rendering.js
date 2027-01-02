@@ -12,7 +12,7 @@ import { cancelPreviewMotion } from './pan.js';
 import { applyZoom, fitToView, previewPaneSize } from './zoom.js';
 import { updateHash } from './sharing.js';
 export var renderTimer, renderSpinnerTimer, renderRequestVersion, lastSuccessfulUiMs, autoFitPending, lastRenderedTextArtifacts, textOutputCacheKey, VERIFY_TIER_BY_CODE, VERIFY_SEVERITY_BY_CODE, lastVerifyTierCounts, TEXT_RENDER_MAX_LINES;
-var paneSizeObserver, lastPaneSize, lastPaneFitKey, paneFitPresentationPending;
+var paneSizeObserver, lastPaneSize, lastPaneFitKey, paneFitPresentationPending, pendingTextOutput;
 
 
 export function currentEditorSource() {
@@ -421,6 +421,9 @@ export async function renderTextOutputs(source) {
     if (activeCanvasFormat() === "unicode") fitUnicodeOutput();
     return;
   }
+  // One Unicode+ASCII pair per verified render and key: activating a text view
+  // again while that pair is pending waits for it instead of queueing another.
+  if (pendingTextOutput && pendingTextOutput.key === key && pendingTextOutput.verified === verifiedAtStart) return;
   var lines = countSourceLines(source);
   if (lines > TEXT_RENDER_MAX_LINES) {
     textOutputCacheKey = key;
@@ -430,6 +433,8 @@ export async function renderTextOutputs(source) {
     setTextOutputs(tooLarge("unicode"), tooLarge("ascii"));
     return;
   }
+  var pending = { key: key, verified: verifiedAtStart };
+  pendingTextOutput = pending;
   try {
     var opts = Object.assign({}, verifiedAtStart.options, { colorMode: "none" });
     var artifacts = await Promise.all([
@@ -452,6 +457,8 @@ export async function renderTextOutputs(source) {
     textOutputCacheKey = "";
     clearTextOutputReceipts();
     setTextOutputs("Text output failed: " + String(err || "unknown error"), "Text output failed: " + String(err || "unknown error"));
+  } finally {
+    if (pendingTextOutput === pending) pendingTextOutput = null;
   }
 }
 
@@ -626,6 +633,7 @@ lastRenderedTextArtifacts = { unicode: null, ascii: null };
 
 
 textOutputCacheKey = "";
+pendingTextOutput = null;
 
 
 VERIFY_TIER_BY_CODE = (window.__mermaid && window.__mermaid.WARNING_TIER) || {};

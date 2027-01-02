@@ -1,10 +1,12 @@
-import { encodeMermaidEntities, fromEntityMarkers } from './mermaid-entities.ts'
+import { encodeMermaidEntities } from './mermaid-entities.ts'
 import { decodeXML } from 'entities'
 
 /** Read XML transport references inside a classified field, before its
- * formatting reader. Protected Mermaid escapes expand later, exactly once. */
+ * formatting reader. Protected Mermaid escapes expand later, exactly once.
+ * The field is authored text: one shaped like upstream's entity marker
+ * (`ﬂ°°65¶ß`) is text, as in every family (toEntityMarkers). */
 export function readGrammarAuthoredText(value: string): string {
-  return decodeXML(fromEntityMarkers(value))
+  return decodeXML(value)
 }
 
 // These characters cannot introduce our formatting tags, emphasis or line
@@ -12,8 +14,7 @@ export function readGrammarAuthoredText(value: string): string {
 const NEUTRAL = new Set([...`#&:;,%{}"'\\\``, 'ﬂ', '¶'])
 const NAMES: Readonly<Record<string, string>> = { amp: '&', quot: '"', apos: "'" }
 
-export function readGrammarText(source: string, additionalEscapes = ''): string {
-  const authored = fromEntityMarkers(source)
+export function readGrammarText(authored: string, additionalEscapes = ''): string {
   return authored.replace(/#(\w+);/g, (token, code: string, offset: number) => {
     if (offset > 0 && authored[offset - 1] === '&') return token
     const value = NAMES[code] ?? (/^\d+$/.test(code) && Number(code) <= 0x10ffff ? String.fromCodePoint(Number(code)) : undefined)
@@ -30,18 +31,18 @@ export function writeGrammarText(value: string, reserved = '', keyword?: RegExp,
   return written
 }
 
-export function readGrammarAccessibility(value: { title?: string; descr?: string }): { title?: string; descr?: string } {
+export function readGrammarAccessibility(value: { title?: string; descr?: string }, additionalEscapes = ''): { title?: string; descr?: string } {
   return {
-    ...(value.title !== undefined ? { title: readGrammarText(value.title) } : {}),
-    ...(value.descr !== undefined ? { descr: readGrammarText(value.descr) } : {}),
+    ...(value.title !== undefined ? { title: readGrammarText(value.title, additionalEscapes) } : {}),
+    ...(value.descr !== undefined ? { descr: readGrammarText(value.descr, additionalEscapes) } : {}),
   }
 }
 
-export function readAuthoredGrammarAccessibility(value: { title?: string; descr?: string }): { title?: string; descr?: string } {
+export function readAuthoredGrammarAccessibility(value: { title?: string; descr?: string }, additionalEscapes = ''): { title?: string; descr?: string } {
   return readGrammarAccessibility({
     ...(value.title !== undefined ? { title: readGrammarAuthoredText(value.title) } : {}),
     ...(value.descr !== undefined ? { descr: readGrammarAuthoredText(value.descr) } : {}),
-  })
+  }, additionalEscapes)
 }
 
 export function grammarAccessibilityFields(value: { accessibilityTitle?: string; accessibilityDescription?: string }) {

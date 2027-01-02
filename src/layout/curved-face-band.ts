@@ -8,7 +8,7 @@
 
 import { MAX_ARRIVAL_ANGLE } from '../shape-clipping.ts'
 import { shapeRoutingProfile } from '../shape-outline.ts'
-import type { PositionedNode } from '../types.ts'
+import type { ShapeRoutingInput } from '../shape-outline.ts'
 
 /** Seats keep this many degrees inside the arrival angle, so rounding a seat
  * to the outline cannot carry it past the rule. */
@@ -31,7 +31,7 @@ function ellipseFraction(along: number, across: number): number {
  * angle. Undefined where the outline makes no angle claim on that face:
  * straight faces (rectangles, rounded rectangles, polygons) and envelopes,
  * where every seat on the face is admissible. */
-export function curvedFaceBand(node: PositionedNode, side: 'N' | 'E' | 'S' | 'W'): readonly [number, number] | undefined {
+export function curvedFaceBand(node: ShapeRoutingInput, side: 'N' | 'E' | 'S' | 'W'): readonly [number, number] | undefined {
   const boundary = shapeRoutingProfile(node).boundary
   const flank = side === 'E' || side === 'W'
   if (boundary.kind === 'ellipse') {

@@ -128,7 +128,7 @@ sibling clusters overlap.
   layout, and container edges attaching to the subgraph border without
   phantom node boxes (BUILD-14), in both Unicode and 7-bit ASCII, nested,
   labeled/styled, and multi-edge variants. Group titles reserve layout space
-  via the header-aware `elk.padding` in `src/layout-engine.ts`; breaches are
+  via the header-aware `elk.padding` in `src/basalt/graph/place/setup.ts`; breaches are
   a Tier 1 `GROUP_BREACH` warning.
 - Status here: **landed** (PRs #17, #21, #22). Residual: cross-hierarchy and
   container-edge *route classes* — making the SVG router treat boundary
@@ -204,7 +204,7 @@ edge they describe.
   not collision-check label boxes afterwards).
 - Fixture/test: this engine passes edge labels into layout as first-class
   inline ELK labels (`elk.edgeLabels.inline: 'true'`,
-  `src/layout-engine.ts`), so they reserve space instead of being overlaid;
+  `src/basalt/graph/place/setup.ts`), so they reserve space instead of being overlaid;
   `labelEdgeProximity` (≥4px to any non-attached node, other edge-label
   box, or other edge path) gates regressions in the graph families, and the
   2026-07 overlap audit added a cross-family occlusion gate
@@ -237,7 +237,7 @@ also makes diagrams churn across edits.
   `elk.layered.considerModelOrder.strategy: NODES_AND_EDGES`,
   `cycleBreaking.strategy: MODEL_ORDER`, and
   `crossingMinimization.forceNodeModelOrder: true`
-  (`src/layout-engine.ts`) make author order the layout's primary input.
+  (`src/basalt/graph/place/setup.ts`) make author order the layout's primary input.
   `src/__tests__/agent-auth-flow.test.ts` asserts the primary LR chain stays
   in source order (`A < B < … < H` by x-center) and feedback edges route
   backwards — the mermaid#5227 "backwards arrows" class. Edit stability is
@@ -326,7 +326,7 @@ unavailable in GitHub's built-in rendering, and not itself a cure-all.
 - Root cause: R4.
 - Status here: **landed structurally.** ELK layered is this engine's only
   graph layout (synchronous bundled `elkjs`, `src/elk-instance.ts`), with
-  pinned options (`src/layout-engine.ts`) and #25 §10 as the documented
+  pinned options (`src/basalt/graph/place/setup.ts`) and #25 §10 as the documented
   option policy — node placement is Brandes–Köpf, the same default
   Mermaid's own ELK package exposes via `nodePlacementStrategy`, so
   opting into `flowchart-elk` in Mermaid lands on the placement family this
@@ -656,7 +656,7 @@ obstacle-avoiding router. It is not sufficient by itself: upstream #83
 showed ELK's default cycle breaking flipping TD diagrams horizontal until
 model order was enforced; ELK's own docs restrict what composes with
 `INCLUDE_CHILDREN` hierarchy handling (which is why
-`src/layout-engine.ts` falls back to `SEPARATE` when a subgraph overrides
+`src/basalt/graph/place/setup.ts` falls back to `SEPARATE` when a subgraph overrides
 direction); and ELK still knows nothing about *semantic* edge roles, which
 is exactly the intent layer #25 adds.
 
@@ -729,7 +729,7 @@ issue workstreams an active schedule; root `TODO.md` must own any promoted work.
 | C6 | Order control / edit stability | mermaid#3723 (86R), #815 (45R) | **partial** | model-order ELK opts; `agent-auth-flow.test.ts`; edit-stability tests |
 | C7 | Default aesthetics | HN 30339032 | **landed** (upstream + fork) | theming; Style + Palette; contrast tests |
 | C8 | Text clipping | mermaid#2688 (24R) | **landed** | zero-DOM text; `LABEL_OVERFLOW`; CJK tests; WS8 candidate evidence |
-| C9 | dagre stagnation | Mermaid docs' own ELK advice | **landed** structurally | `layout-engine.ts`; `elk-instance.ts`; #25 §10 |
+| C9 | dagre stagnation | Mermaid docs' own ELK advice | **landed** structurally | `basalt/graph/place/setup.ts`; `elk-instance.ts`; #25 §10 |
 | C10 | Self-loops | mermaid#6336 (31R) | **partial** | clearance heuristics; #25 §8.1 candidate evidence |
 | C11 | Version/renderer instability | mermaid#5813 (28R) | **landed** | determinism suite; `eval/layout-compare/`; goldens |
 | C12 | Sequence alignment | mermaid#1765 (28R) | **partial**; first properties landed | #25 §14.2; #26 WS11; `sequence-layout.test.ts` |

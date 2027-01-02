@@ -1,19 +1,18 @@
 import { formatSvgNumber } from '../shared/svg-number.ts'
-import type { routeNeighborhood } from './route-neighborhood.ts'
 import type { TerminalAssignment } from './terminal-assignment.ts'
-import { translateRoute } from './route-values.ts'
 import { type NodeLaneIndex } from '../shared/node-lane-index.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { type RouteChannelGeometry } from '../shared/route-channel-geometry.ts'
 import type { AnyPort, DiamondFacet, Direction, MermaidGraph, MermaidSubgraph, Point, PortSemanticRole, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteClass, RoutePortAssignment } from '../types.ts'
 import { isOutwardShapeApproach } from '../shape-clipping.ts'
-import { pointOnRoutingBoundary, pointOnShapeSide, shapeCardinalPorts, shapeRoutingProfile } from '../shape-outline.ts'
+import { pointOnRoutingBoundary, pointOnShapeSide, shapeCardinalPorts, shapeRoutingProfile, type ShapeRoutingInput } from '../shape-outline.ts'
 import { curvedFaceBand } from './curved-face-band.ts'
 import { renderedEndpointContact } from '../rendered-endpoint-diagnostics.ts'
-import { labelRectangle } from '../shared/edge-label-geometry.ts'
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
+import type { Rectangle } from '../shared/rectangle.ts'
 import { PAINT_MARGIN } from '../scene/paint-margin.ts'
-import { forwardLinkFlags } from './forward-links.ts'
+import { classifyRoutes } from './route-classification.ts'
+export { classifyRoutes } from './route-classification.ts'
 
 // Quality exploration is deterministic and bounded independently of machine
 // speed. Larger graphs keep the existing first-certified fallback behavior.
@@ -98,7 +97,7 @@ export const HOOK_STUB_MIN = 8
 /** The four canonical connection points. Their cross coordinate stays on the
  * node centerline, while their main coordinate comes from the same production
  * outline authority used by paint and clipping. */
-export function shapePorts(node: PositionedNode): Record<PortSide, Point> {
+export function shapePorts(node: ShapeRoutingInput): Record<PortSide, Point> {
   return shapeCardinalPorts(node)
 }
 
@@ -110,7 +109,7 @@ export function shapePorts(node: PositionedNode): Record<PortSide, Point> {
  * (|dx|/hw + |dy|/hh = 1). Diamond-only: every other shape keeps its four
  * cardinal ports via shapePorts(); this is a strictly additive attachment set.
  */
-export function diamondFacetPorts(node: PositionedNode): Record<DiamondFacet, Point> {
+export function diamondFacetPorts(node: ShapeRoutingInput): Record<DiamondFacet, Point> {
   const cx = node.x + node.width / 2
   const cy = node.y + node.height / 2
   const qw = node.width / 4
@@ -130,7 +129,7 @@ export function diamondFacetPorts(node: PositionedNode): Record<DiamondFacet, Po
  * attachments are unchanged. A diamond endpoint that misses all four cardinals
  * is additionally tested against the facet-midpoints, returning NE/SE/SW/NW.
  */
-export function portAt(node: PositionedNode, pt: Point): AnyPort | undefined {
+export function portAt(node: ShapeRoutingInput, pt: Point): AnyPort | undefined {
   const profile = shapeRoutingProfile(node)
   if (profile.boundary.kind === 'envelope' || profile.boundary.kind === 'none') return undefined
   for (const side of ['N', 'E', 'S', 'W'] as const) {
@@ -150,7 +149,7 @@ export function portAt(node: PositionedNode, pt: Point): AnyPort | undefined {
  * its boundary. Position alone cannot prove a usable attachment: a horizontal
  * shaft ending at a rectangle's north port is tangent to its painted border.
  * Conservative envelopes have no exact approach proof and are excluded. */
-export function invalidEndpointApproaches(edge: PositionedEdge, source?: PositionedNode, target?: PositionedNode): number {
+export function invalidEndpointApproaches(edge: { points: readonly Point[] }, source?: ShapeRoutingInput, target?: ShapeRoutingInput): number {
   let invalid = 0
   for (const [node, start] of [
     [source, true],
@@ -182,7 +181,7 @@ export function invalidEndpointApproaches(edge: PositionedEdge, source?: Positio
  * end stays, which certification and the audits accept. A self-loop's two
  * ends stand a loop apart on one face, which a small symbol's curve cannot
  * hold within the angle; its owner (route-self-loops) keeps the outward rule. */
-export function steepArrivals(edge: PositionedEdge, source?: PositionedNode, target?: PositionedNode): number {
+export function steepArrivals(edge: Pick<PositionedEdge, 'source' | 'target' | 'points' | 'hasArrowStart' | 'hasArrowEnd'>, source?: ShapeRoutingInput, target?: ShapeRoutingInput): number {
   if (edge.source === edge.target) return 0
   let steep = 0
   for (const [node, start] of [
@@ -202,7 +201,7 @@ export function steepArrivals(edge: PositionedEdge, source?: PositionedNode, tar
 /** Remove a shaft that runs along its own node border before leaving it.
  * Keeping the last boundary point preserves the outward segment, while a
  * second clip of the tangent run can reverse it through the node instead. */
-export function trimBoundaryEndpointRuns(edge: PositionedEdge, source?: PositionedNode, target?: PositionedNode): void {
+export function trimBoundaryEndpointRuns(edge: { points: readonly Point[] }, source?: ShapeRoutingInput, target?: ShapeRoutingInput): void {
   for (const [node, start] of [
     [source, true],
     [target, false],
@@ -224,12 +223,12 @@ export function trimBoundaryEndpointRuns(edge: PositionedEdge, source?: Position
 
 /** Straightenable: rect-likes and diamonds anywhere on a side/facet; other
  *  PORT_EXACT shapes only through their exact ports. */
-export function isStraightenable(node: PositionedNode): boolean {
+export function isStraightenable(node: ShapeRoutingInput): boolean {
   const boundary = shapeRoutingProfile(node).boundary
   return boundary.kind !== 'envelope' && boundary.kind !== 'none'
 }
 
-export function hasFacetAttachments(node: PositionedNode): boolean {
+export function hasFacetAttachments(node: ShapeRoutingInput): boolean {
   const profile = shapeRoutingProfile(node)
   return profile.boundary.kind === 'polygon' && (['N', 'E', 'S', 'W'] as const).every(side => profile.sides[side].kind === 'dynamic')
 }
@@ -248,33 +247,6 @@ export interface LabelMetricsStyle {
 // ============================================================================
 // Classification
 // ============================================================================
-
-/**
- * Classify every edge of the graph by author-order semantics. Reads the
- * forward links (forwardLinkFlags) sourceAwareNodeOrder() reads, so the route
- * class always agrees with the model order ELK laid out.
- */
-export function classifyRoutes(graph: MermaidGraph): RouteClass[] {
-  const subgraphIds = new Set<string>()
-  const scopeOf = new Map<string, string>()
-  const visitScope = (sgs: MermaidGraph['subgraphs'], parent: string) => {
-    for (const sg of sgs) {
-      subgraphIds.add(sg.id)
-      for (const nodeId of sg.nodeIds) scopeOf.set(nodeId, sg.id)
-      visitScope(sg.children, sg.id)
-    }
-  }
-  visitScope(graph.subgraphs, '')
-
-  const classes: RouteClass[] = graph.edges.map(edge =>
-    edge.source === edge.target ? 'self-loop'
-      : subgraphIds.has(edge.source) || subgraphIds.has(edge.target) ? 'container'
-        : (scopeOf.get(edge.source) ?? '') !== (scopeOf.get(edge.target) ?? '') ? 'cross-hierarchy' : 'primary-forward')
-  const linked = graph.edges.flatMap((edge, index) => classes[index] === 'self-loop' || classes[index] === 'container' ? [] : [{ edge, index }])
-  const forward = forwardLinkFlags(linked.map(({ edge }) => edge))
-  linked.forEach(({ index }, at) => { if (!forward[at]) classes[index] = 'feedback' })
-  return classes
-}
 
 // ============================================================================
 // Geometry helpers
@@ -304,7 +276,9 @@ function orthogonalTurn(a: Point, b: Point, c: Point): boolean {
  * collinear after their neighbors are removed — a single pass would leave a
  * phantom collinear point behind.
  */
-export function simplifyPolyline(points: Point[]): Point[] {
+export function simplifyPolyline(points: Point[]): Point[]
+export function simplifyPolyline(points: readonly Point[]): readonly Point[]
+export function simplifyPolyline(points: readonly Point[]): readonly Point[] {
   let current = points
   for (let iterations = 0; iterations < 8; iterations++) {
     if (current.length < 3) return current
@@ -342,7 +316,9 @@ export function simplifyPolyline(points: Point[]): Point[] {
  * (and the renderer's orthogonality guarantee) assume axis-aligned segments.
  * The elbow continues the PREVIOUS segment's axis for visual continuity.
  */
-export function orthogonalizeResidualDiagonals(points: Point[]): Point[] {
+export function orthogonalizeResidualDiagonals(points: Point[]): Point[]
+export function orthogonalizeResidualDiagonals(points: readonly Point[]): readonly Point[]
+export function orthogonalizeResidualDiagonals(points: readonly Point[]): readonly Point[] {
   let needsWork = false
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!,
@@ -370,12 +346,12 @@ export function orthogonalizeResidualDiagonals(points: Point[]): Point[] {
 /** Bends of emitted line geometry; writer-equivalent coordinates cannot make
  * an extra elbow merely because a retained contact differs by one ULP. The
  * retained points and terminal approach vectors remain untouched. */
-export function bendCount(points: Point[]): number {
+export function bendCount(points: readonly Point[]): number {
   return points.length < 3 ? 0 : Math.max(0, simplifyPolyline(points.map(p => ({ x: Number(formatSvgNumber(p.x)), y: Number(formatSvgNumber(p.y)) }))).length - 2)
 }
 
 /** Max perpendicular deviation of a route from its flow axis. */
-export function crossDeviation(points: Point[], axis: Axis): number {
+export function crossDeviation(points: readonly Point[], axis: Axis): number {
   let lo = Infinity,
     hi = -Infinity
   for (const p of points) {
@@ -389,7 +365,7 @@ export function crossDeviation(points: Point[], axis: Axis): number {
  * A route is a monotone staircase when every segment is axis-aligned and all
  * flow-axis displacement runs forward. Only these are straightening candidates.
  */
-export function isMonotoneStaircase(points: Point[], axis: Axis): boolean {
+export function isMonotoneStaircase(points: readonly Point[], axis: Axis): boolean {
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!,
       b = points[i]!
@@ -417,7 +393,7 @@ export interface CrossSpan {
  * has no angle claim and keeps the 4px a rectangle's face keeps from its
  * ends. Circles keep their single centred port: a small round glyph is
  * entered at its middle. */
-function ellipseFaceSpan(node: PositionedNode, side: PortSide, marked = true): CrossSpan | null {
+function ellipseFaceSpan(node: ShapeRoutingInput, side: PortSide, marked = true): CrossSpan | null {
   const boundary = shapeRoutingProfile(node).boundary
   if (node.shape !== 'ellipse' || boundary.kind !== 'ellipse') return null
   if (!marked) {
@@ -430,7 +406,7 @@ function ellipseFaceSpan(node: PositionedNode, side: PortSide, marked = true): C
 
 /** Cross-axis range where a straightened lane may attach to this node.
  * `marked` says whether the end there carries a marker. */
-export function attachSpan(node: PositionedNode, axis: Axis, facing: 1 | -1, marked = true): CrossSpan | null {
+export function attachSpan(node: ShapeRoutingInput, axis: Axis, facing: 1 | -1, marked = true): CrossSpan | null {
   const side = facingSide(axis, facing)
   const ellipse = ellipseFaceSpan(node, side, marked)
   if (ellipse) return ellipse
@@ -448,7 +424,7 @@ export function attachSpan(node: PositionedNode, axis: Axis, facing: 1 | -1, mar
  * node's rendered boundary. `facing` is +1 for the side facing forward flow
  * (source side), -1 for the side facing backward (target side).
  */
-export function anchorMain(node: PositionedNode, c: number, axis: Axis, facing: 1 | -1): number | null {
+export function anchorMain(node: ShapeRoutingInput, c: number, axis: Axis, facing: 1 | -1): number | null {
   const side = facingSide(axis, facing), profile = shapeRoutingProfile(node)
   const point = ellipseFaceSpan(node, side, false) ? pointOnRoutingBoundary(profile.boundary, side, c) : pointOnShapeSide(profile, side, c)
   return point?.[axis.main] ?? null
@@ -477,9 +453,6 @@ export interface LaneContext {
   nodeLaneIndexes?: { x?: NodeLaneIndex | null; y?: NodeLaneIndex | null }
   /** Owner invalidation follows every route write; labels remain live. */
   routeChannelGeometry?: RouteChannelGeometry
-  /** Only during private route production. Every route write and rollback
-   * in this interval goes through setRoutePoints. */
-  routeIndex?: ReturnType<typeof routeNeighborhood>
   /** The caller's terminal assignment; otherwise the one recorded for `edges`. */
   terminals?: TerminalAssignment
 }
@@ -504,8 +477,8 @@ export function opposite(side: PortSide): PortSide {
   }
 }
 
-export interface RoutePortEndpointDraft {
-  edge: PositionedEdge
+export interface RoutePortEndpointDraft<Edge = PositionedEdge> {
+  edge: Edge
   endpoint: 'source' | 'target'
   nodeId: string
   side: PortSide
@@ -515,13 +488,11 @@ export interface RoutePortEndpointDraft {
   port?: AnyPort
 }
 
-export interface RoutePortAllocation {
-  byEdge: Map<PositionedEdge, { source?: RoutePortAssignment; target?: RoutePortAssignment }>
+export interface RoutePortAllocation<Edge = PositionedEdge> {
+  byEdge: Map<Edge, { source?: RoutePortAssignment; target?: RoutePortAssignment }>
   /** Counts only endpoints that compete for the flow-side ranking rules. */
   sideUse: Map<string, number>
 }
-
-
 
 export function sideForPort(port: AnyPort | undefined, semanticSide: PortSide): PortSide {
   if (!port) return semanticSide
@@ -535,7 +506,7 @@ export function roleAndSide(routeClass: RouteClass, endpoint: 'source' | 'target
   return { role: `${category}-${endpoint}` as PortSemanticRole, side: facingSide(axis, facing) }
 }
 
-export function sideOrderCoordinate(side: PortSide, node: PositionedNode, point: Point | undefined): number {
+export function sideOrderCoordinate(side: PortSide, node: Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>, point: Point | undefined): number {
   if (point) return side === 'N' || side === 'S' ? point.x : point.y
   return side === 'N' || side === 'S' ? node.x + node.width / 2 : node.y + node.height / 2
 }
@@ -568,15 +539,40 @@ export function buildRouteLaneContext(
   finalLabelClearance = false,
 ): { ctx: LaneContext; axis: Axis } {
   const axis = axisFor(graph.direction)
-  const sideUse = allocateRoutePortsImpl(positioned, graph, classes, false).sideUse
+  const sideUse = routeGeometrySideUse(portGeometryRead(positioned), graph.direction, classes, isBundleOwned, axis)
 
-  for (const edge of positioned.edges) {
-    if (!isBundleOwned(edge) || edge.edgeIndex === undefined) continue
-    const routeClass = classes[edge.edgeIndex]
-    if (routeClass !== 'primary-forward' && !(routeClass === 'feedback' && !edge.label)) continue
+  return {
+    axis,
+    ctx: { nodes: positioned.nodes, edges: positioned.edges, groups: positioned.groups, axis, style, classes, sideUse, finalLabelClearance,
+      nodeLaneIndexes: customTextMeasurementActive() ? undefined : {},
+      routeChannelGeometry: customTextMeasurementActive() ? undefined : new WeakMap() },
+  }
+}
+
+export interface RoutePortGeometryRead<Node, Edge> {
+  readonly nodes: readonly Node[]
+  readonly edges: readonly Edge[]
+  id(node: Node): string
+  shape(node: Node): ShapeRoutingInput
+  edge(edge: Edge): Pick<PositionedEdge, 'source' | 'target' | 'edgeIndex' | 'label'>
+  points(edge: Edge): readonly Point[]
+}
+
+function portGeometryRead(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[] }): RoutePortGeometryRead<PositionedNode, PositionedEdge> {
+  return { get nodes() { return positioned.nodes }, get edges() { return positioned.edges }, id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points }
+}
+
+/** Same semantic-side occupancy, including exact constructed-bundle exclusions. */
+export function routeGeometrySideUse<Node, Edge>(access: RoutePortGeometryRead<Node, Edge>, direction: Direction, classes: readonly RouteClass[], isBundleOwned: (edge: Edge) => boolean, axis: Axis = axisFor(direction)): Map<string, number> {
+  const sideUse = allocateGeometryRoutePorts(access, direction, classes, false).sideUse
+
+  for (const edge of access.edges) {
+    if (!isBundleOwned(edge) || access.edge(edge).edgeIndex === undefined) continue
+    const routeClass = classes[access.edge(edge).edgeIndex!]
+    if (routeClass !== 'primary-forward' && !(routeClass === 'feedback' && !access.edge(edge).label)) continue
 
     for (const endpoint of ['source', 'target'] as const) {
-      const nodeId = endpoint === 'source' ? edge.source : edge.target
+      const nodeId = endpoint === 'source' ? access.edge(edge).source : access.edge(edge).target
       const { side } = roleAndSide(routeClass, endpoint, axis)
       const key = `${nodeId}:${side}`
       const remaining = (sideUse.get(key) ?? 0) - 1
@@ -585,12 +581,7 @@ export function buildRouteLaneContext(
     }
   }
 
-  return {
-    axis,
-    ctx: { nodes: positioned.nodes, edges: positioned.edges, groups: positioned.groups, axis, style, classes, sideUse, finalLabelClearance,
-      nodeLaneIndexes: customTextMeasurementActive() ? undefined : {},
-      routeChannelGeometry: customTextMeasurementActive() ? undefined : new WeakMap() },
-  }
+  return sideUse
 }
 
 export function axisPoint(axis: Pick<Axis, 'main'>, main: number, cross: number): Point {
@@ -605,10 +596,9 @@ export function invalidateRouteGeometry(ctx: Pick<LaneContext, 'routeChannelGeom
   ctx.routeChannelGeometry?.delete(edge)
 }
 
-export function setRoutePoints(ctx: Pick<LaneContext, 'routeChannelGeometry' | 'routeIndex'>, edge: PositionedEdge, points: Point[]): void {
+export function setRoutePoints(ctx: Pick<LaneContext, 'routeChannelGeometry'>, edge: PositionedEdge, points: Point[]): void {
   invalidateRouteGeometry(ctx, edge)
   edge.points = points
-  ctx.routeIndex?.replace(edge, points)
 }
 
 export function indexRouteNodes(nodes: readonly PositionedNode[]): Map<string, PositionedNode> {
@@ -617,36 +607,37 @@ export function indexRouteNodes(nodes: readonly PositionedNode[]): Map<string, P
   return index
 }
 
-function allocateRoutePortsImpl(
-  positioned: { nodes: PositionedNode[]; edges: PositionedEdge[] },
-  graph: MermaidGraph,
-  classes: RouteClass[],
-  fullPlan: boolean,
-): RoutePortAllocation {
-  const axis = axisFor(graph.direction)
-  const nodeMap = indexRouteNodes(positioned.nodes)
-  const drafts: RoutePortEndpointDraft[] = []
+function allocateRoutePortsImpl(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[] }, graph: MermaidGraph, classes: RouteClass[], fullPlan: boolean): RoutePortAllocation {
+  return allocateGeometryRoutePorts(portGeometryRead(positioned), graph.direction, classes, fullPlan)
+}
+
+/** Existing source-ordered endpoint allocation over actual geometry handles. */
+export function allocateGeometryRoutePorts<Node, Edge>(access: RoutePortGeometryRead<Node, Edge>, direction: Direction, classes: readonly RouteClass[], fullPlan = true): RoutePortAllocation<Edge> {
+  const axis = axisFor(direction)
+  const nodeMap = new Map<string, Node>()
+  access.nodes.forEach(node => nodeMap.set(access.id(node), node))
+  const drafts: RoutePortEndpointDraft<Edge>[] = []
   const sideUse = new Map<string, number>()
   const bumpSideUse = (nodeId: string, side: PortSide) => {
     const key = `${nodeId}:${side}`
     sideUse.set(key, (sideUse.get(key) ?? 0) + 1)
   }
 
-  for (const edge of positioned.edges) {
-    if (edge.edgeIndex === undefined) continue
-    const routeClass = classes[edge.edgeIndex] ?? 'primary-forward'
+  for (const edge of access.edges) {
+    if (access.edge(edge).edgeIndex === undefined) continue
+    const routeClass = classes[access.edge(edge).edgeIndex!] ?? 'primary-forward'
     for (const endpoint of ['source', 'target'] as const) {
-      const nodeId = endpoint === 'source' ? edge.source : edge.target
+      const nodeId = endpoint === 'source' ? access.edge(edge).source : access.edge(edge).target
       const node = nodeMap.get(nodeId)
-      if (!node) continue
+      if (node === undefined) continue
       const { role, side: semanticSide } = roleAndSide(routeClass, endpoint, axis)
-      const point = endpoint === 'source' ? edge.points[0] : edge.points[edge.points.length - 1]
-      const port = point ? portAt(node, point) : undefined
+      const point = endpoint === 'source' ? access.points(edge)[0] : access.points(edge)[access.points(edge).length - 1]
+      const port = point ? portAt(access.shape(node), point) : undefined
       const side = sideForPort(port, semanticSide)
-      const competes = routeClass === 'primary-forward' || (routeClass === 'feedback' && !edge.label)
+      const competes = routeClass === 'primary-forward' || (routeClass === 'feedback' && !access.edge(edge).label)
       if (competes) bumpSideUse(nodeId, semanticSide)
       if (!fullPlan) {
-        sideOrderCoordinate(side, node, point)
+        sideOrderCoordinate(side, access.shape(node), point)
         continue
       }
       drafts.push({
@@ -655,8 +646,8 @@ function allocateRoutePortsImpl(
         nodeId,
         side,
         role,
-        coord: sideOrderCoordinate(side, node, point),
-        edgeIndex: edge.edgeIndex,
+        coord: sideOrderCoordinate(side, access.shape(node), point),
+        edgeIndex: access.edge(edge).edgeIndex!,
         port,
       })
     }
@@ -664,14 +655,14 @@ function allocateRoutePortsImpl(
 
   if (!fullPlan) return { byEdge: new Map(), sideUse }
 
-  const groups = new Map<string, RoutePortEndpointDraft[]>()
+  const groups = new Map<string, RoutePortEndpointDraft<Edge>[]>()
   for (const draft of drafts) {
     const key = `${draft.nodeId}:${draft.side}`
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(draft)
   }
 
-  const byEdge = new Map<PositionedEdge, { source?: RoutePortAssignment; target?: RoutePortAssignment }>()
+  const byEdge = new Map<Edge, { source?: RoutePortAssignment; target?: RoutePortAssignment }>()
   const endpointRank = (endpoint: 'source' | 'target') => endpoint === 'source' ? 0 : 1
   for (const group of groups.values()) {
     group.sort((a, b) =>
@@ -694,52 +685,68 @@ function allocateRoutePortsImpl(
   return { byEdge, sideUse }
 }
 
-/** Translate all positioned geometry together so the public canvas origin is non-negative.
- * Optional label paint padding retains opaque halos beyond the measured pill. */
-export function translateGeometryToNonNegativeOrigin(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], padding: number, style?: LabelMetricsStyle, labelPaintPadding = 0): void {
+/** The origin pass's existing paint-margin arithmetic, shared by scalar and
+ * slab consumers. Undefined retains the original no-write early returns. */
+export function nonNegativeOriginOffset(minX: number, minY: number, padding: number): Readonly<{ dx: number; dy: number }> | undefined {
+  if (minX >= PAINT_MARGIN && minY >= PAINT_MARGIN) return undefined
+  const dx = minX < 0 ? -minX + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minX)
+  const dy = minY < 0 ? -minY + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minY)
+  return dx === 0 && dy === 0 ? undefined : { dx, dy }
+}
+
+/** The same source origin loop over actual geometry reads and publications. */
+export function translateGraphOriginGeometry<Node, Edge, Group>(nodes: readonly Node[], edges: readonly Edge[], groups: readonly Group[], padding: number, style: LabelMetricsStyle | undefined, labelPaintPadding: number, read: {
+  coordinate(subject: Node | Group, field: 'x' | 'y'): number
+  children(group: Group): readonly Group[]
+  points(edge: Edge): readonly Point[]
+  block(edge: Edge): unknown
+  label(edge: Edge): Point | undefined
+  pill(edge: Edge, style: LabelMetricsStyle): Rectangle | null
+  move(subject: Node | Group, field: 'x' | 'y', delta: number): void
+  translate(edge: Edge, dx: number, dy: number): void
+}): void {
   let minX = Infinity
   let minY = Infinity
-  const visitGroup = (group: PositionedGroup): void => {
-    minX = Math.min(minX, group.x)
-    minY = Math.min(minY, group.y)
-    for (const child of group.children) visitGroup(child)
+  const visitGroup = (group: Group): void => {
+    minX = Math.min(minX, read.coordinate(group, 'x'))
+    minY = Math.min(minY, read.coordinate(group, 'y'))
+    for (const child of read.children(group)) visitGroup(child)
   }
   for (const node of nodes) {
-    minX = Math.min(minX, node.x)
-    minY = Math.min(minY, node.y)
+    minX = Math.min(minX, read.coordinate(node, 'x'))
+    minY = Math.min(minY, read.coordinate(node, 'y'))
   }
   for (const group of groups) visitGroup(group)
   for (const edge of edges) {
-    for (const point of edge.points) {
+    for (const point of read.points(edge)) {
       minX = Math.min(minX, point.x)
       minY = Math.min(minY, point.y)
     }
-    const pill = style && edge.labelBlock ? labelRectangle(edge, style) : null
+    const pill = style && read.block(edge) ? read.pill(edge, style) : null
     if (pill) {
       minX = Math.min(minX, pill.x - labelPaintPadding)
       minY = Math.min(minY, pill.y - labelPaintPadding)
-    } else if (edge.labelPosition) {
-      minX = Math.min(minX, edge.labelPosition.x)
-      minY = Math.min(minY, edge.labelPosition.y)
+    } else if (read.label(edge)) {
+      minX = Math.min(minX, read.label(edge)!.x)
+      minY = Math.min(minY, read.label(edge)!.y)
     }
   }
   // A pass may move geometry toward the origin after the padding was laid
   // out; it still keeps the paint backends' margin from the canvas edge.
-  if (minX >= PAINT_MARGIN && minY >= PAINT_MARGIN) return
-  const dx = minX < 0 ? -minX + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minX)
-  const dy = minY < 0 ? -minY + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minY)
-  if (dx === 0 && dy === 0) return
-  const moveGroup = (group: PositionedGroup): void => {
-    group.x += dx
-    group.y += dy
-    for (const child of group.children) moveGroup(child)
+  const offset = nonNegativeOriginOffset(minX, minY, padding)
+  if (!offset) return
+  const { dx, dy } = offset
+  const moveGroup = (group: Group): void => {
+    read.move(group, 'x', dx)
+    read.move(group, 'y', dy)
+    for (const child of read.children(group)) moveGroup(child)
   }
   for (const node of nodes) {
-    node.x += dx
-    node.y += dy
+    read.move(node, 'x', dx)
+    read.move(node, 'y', dy)
   }
   for (const group of groups) moveGroup(group)
-  for (const edge of edges) translateRoute(edge, dx, dy)
+  for (const edge of edges) read.translate(edge, dx, dy)
 }
 
 /** Proper crossings and positive-length collinear overlap; endpoint touching stays legal. */

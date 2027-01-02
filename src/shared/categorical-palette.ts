@@ -36,6 +36,7 @@
 // after this derived palette, so explicit author intent remains authoritative.
 // ============================================================================
 
+import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { CHART_ACCENT_FALLBACK, getSeriesColor } from './series-colors.ts'
 import { mixHex, toHex, tryParseCssColor, WCAG_AA_TEXT_CONTRAST, wcagContrastRatio } from './color-math.ts'
 import { apcaContrast, deltaEOK, hexToOklab, hexToOklch, minPairwiseDeltaEOK, type Oklab, type Oklch, oklchToHex } from './perceptual-color.ts'
@@ -96,7 +97,31 @@ const SLICE_CHROMA_MAX = 0.16
 /** Shared derived palette for peer categorical series. Author-supplied family
  * overrides are deliberately applied by each renderer after this function. */
 export function categoricalPalette(count: number, inputs: CategoricalPaletteInputs = {}): string[] {
-  return categoricalPaletteInternal(count, inputs)
+  const key = paletteKey(count, inputs)
+  const known = key === undefined ? undefined : palettes.get(key)
+  if (known) return known.slice()
+  const colors = categoricalPaletteInternal(count, inputs)
+  if (key !== undefined) palettes.set(key, colors.slice(), key.length + colors.reduce((units, color) => units + color.length + 8, 0))
+  return colors
+}
+
+/** Derived palettes are pure in their count and three colour inputs, and are
+ * derived again for every chart drawn in the same theme. Like the candidate
+ * corpus below, they are not cached by an unbounded colour key: only counts
+ * up to PALETTE_COUNT_MAX with short colour spellings are kept, in a cache
+ * bounded in entries and weight. Callers get their own copy. */
+const PALETTE_COUNT_MAX = GUARANTEED_DELTA_E_MAX
+const PALETTE_KEY_UNITS = 192
+const palettes = new WeightedLru<string, string[]>(64, 64 * 2 * (PALETTE_KEY_UNITS + PALETTE_COUNT_MAX * 16))
+
+function paletteKey(count: number, inputs: CategoricalPaletteInputs): string | undefined {
+  if (!Number.isInteger(count) || count < 0 || count > PALETTE_COUNT_MAX) return undefined
+  const { accent, bg, labelInk } = inputs
+  const parts = [accent, bg, labelInk]
+  if (parts.some(part => part !== undefined && typeof part !== 'string')) return undefined
+  // JSON keeps each spelling whole: no two input lists share a key.
+  const key = JSON.stringify([count, ...parts.map(part => part ?? null)])
+  return key.length <= PALETTE_KEY_UNITS ? key : undefined
 }
 
 /** Instrumented internal contract used by deterministic complexity tests and

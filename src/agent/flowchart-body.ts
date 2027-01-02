@@ -16,11 +16,13 @@
 // ============================================================================
 
 import { parseMermaid as parseFlowchartLegacy } from '../parser.ts'
+import { FLOWCHART_WORD, flowchartIdsMermaidRejects } from './flowchart-unsupported.ts'
 import { MermaidSyntaxError } from '../shared/syntax-error.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
+import { cleanupMermaidSource } from '../shared/mermaid-cleanup.ts'
 import { parseMutableStyleProps, unsafeStylePaintError } from '../shared/style-props.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
-import { normalizeV11Shape } from '../flowchart-shapes.ts'
+import { FLOWCHART_V11_SHAPES, normalizeV11Shape } from '../flowchart-shapes.ts'
 import {
   coalesceFlowchartLines,
   FLOWCHART_LINK_SOURCE,
@@ -33,6 +35,7 @@ import {
   scanFlowchart,
   checkedFlowchartStyleProps,
   flowchartStyleValueCanSerialize,
+  flowchartIdCharMermaidRejects,
 } from '../flowchart-lexer.ts'
 import { parseFlowchartLabel, writeFlowchartLabelText } from '../flowchart-labels.ts'
 import type { LabelContent } from '../shared/display-text.ts'
@@ -46,6 +49,8 @@ import { graphClassNames } from '../shared/graph-classes.ts'
 import { edgeSelectorIndices } from '../shared/edge-selectors.ts'
 import { normalizeMermaidSource, normalizeMermaidRenderSource, preservedMermaidFamilySource } from '../mermaid-source.ts'
 import { sourceLineStarts } from '../shared/source-spans.ts'
+import { midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
+import { mermaidLinkTargetSpelling, writeMermaidLinkTarget } from '../shared/mermaid-link-target.ts'
 import { appendSourceStatement, applySourceEdits, sameSourceMeaning, type SourceEdit } from './source-mutation.ts'
 
 export type FlowchartBody = Extract<DiagramBody, { kind: 'flowchart' }>
@@ -120,10 +125,9 @@ function subgraphIdError(id: string): MutationError | undefined {
 }
 
 function readsBackAs(id: string, source: string, same: (graph: MermaidGraph) => boolean): boolean {
-  // Our reader is generous; Mermaid 12.2.0's flowchart lexer reads a
-  // non-ASCII identifier character only when it is a letter (not `¹`, `٣`,
-  // a combining mark, an emoji or a joiner).
-  if (/[\r\n\u2028\u2029]|[^\x00-\x7F\p{L}]/u.test(id)) return false
+  // Our reader is generous; an id it reads that pinned Mermaid does not
+  // (flowchartIdCharMermaidRejects) is never written.
+  if (flowchartIdCharMermaidRejects(id) !== undefined) return false
   try {
     return same(parseFlowchartLegacy(source))
   } catch {
@@ -134,18 +138,31 @@ function readsBackAs(id: string, source: string, same: (graph: MermaidGraph) => 
 export function parseFlowchartBody(canonicalSource: string, opaqueSource = canonicalSource): Result<FlowchartBody | Extract<DiagramBody, { kind: 'opaque' }>, ParseError[]> {
   try {
     const graph = parseFlowchartLegacy(canonicalSource)
-    if (nonportableNodeId(graph) !== undefined || !portableGraphStyles(graph)) return ok({ kind: 'opaque', family: 'flowchart', source: opaqueSource })
+    // An id pinned Mermaid cannot read is drawn and kept as written
+    // (flowchartIdsMermaidRejects, the walk verify warns from).
+    if (nonportableNodeId(graph) !== undefined || !portableGraphStyles(graph) || flowchartIdsMermaidRejects(canonicalSource).length > 0) return ok({ kind: 'opaque', family: 'flowchart', source: opaqueSource })
     return ok({ kind: 'flowchart', graph })
   } catch (e) {
     if (e instanceof DiagramWorkLimitError && e.resource === 'sourceCharacters') throw e
+    // Source that reads only with its XML references decoded (`A --&gt; B`)
+    // the renderers read decoded, as a page hands it to Mermaid
+    // (parseFlowchartRenderSource). Keep it as written, as the renderers draw it.
+    if (readsOnlyDecoded(canonicalSource)) return ok({ kind: 'opaque', family: 'flowchart', source: opaqueSource })
     return err([{ code: 'PARSE_FAILED', message: e instanceof Error ? e.message : String(e), ...(e instanceof MermaidSyntaxError ? { line: e.line, column: e.column, diagramType: e.diagramType } : {}) }])
   }
 }
 
+function readsOnlyDecoded(source: string): boolean {
+  const decoded = cleanupMermaidSource(source).text
+  if (decoded === source) return false
+  try { parseFlowchartLegacy(decoded); return true } catch { return false }
+}
+
 // ---- SourceMap --------------------------------------------------------------
 
-function flowchartSourceSegments(lines: readonly string[]): SourceStatementSegment[] {
-  return coalesceFlowchartLines(lines).flatMap(group =>
+function flowchartSourceSegments(lines: readonly string[], coalesce: (lines: readonly string[]) => FlowchartLineGroup[]): SourceStatementSegment[] {
+  // A comment group is no statement: an id in it locates nothing.
+  return coalesce(lines).filter(group => group.directive || !group.text.trimStart().startsWith('%%')).flatMap(group =>
     flowchartStatementSpans(group.text).map(segment => {
       const scan = scanFlowchart(segment.text)
       const regionsByStart = new Map<number, FlowchartRegion>()
@@ -168,12 +185,12 @@ function flowchartSourceSegments(lines: readonly string[]): SourceStatementSegme
     }))
 }
 
-export function buildFlowchartSourceMap(body: FlowchartBody, canonicalSource: string, groupKeyword: 'subgraph' | 'flow' = 'subgraph'): SourceMap {
+export function buildFlowchartSourceMap(body: FlowchartBody, canonicalSource: string, groupKeyword: 'subgraph' | 'flow', statementGroups: (lines: readonly string[]) => FlowchartLineGroup[]): SourceMap {
   const map: SourceMap = { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }
   const lines = canonicalSource.split(/\r?\n/)
   // Statements as the parser reads them: a label, string or link may run on
   // across lines. Each location is placed on the line its text came from.
-  const sourceSegments = flowchartSourceSegments(lines).slice(1).filter(segment => groupKeyword !== 'flow' || !/^\s*(?:flow(?=\s|@|$)|global\s*$)/.test(segment.text))
+  const sourceSegments = flowchartSourceSegments(lines, statementGroups).slice(1).filter(segment => groupKeyword !== 'flow' || !/^\s*(?:flow(?=\s|@|$)|global\s*$)/.test(segment.text))
   if (groupKeyword === 'flow') for (const segment of sourceSegments) {
     const prefix = /^\s*connector\s+/.exec(segment.text)
     if (prefix) Object.assign(segment, { nodePrefixEnd: prefix[0].length })
@@ -533,7 +550,7 @@ function escapeRegex(s: string): string { return s.replace(/[.*+?^${}()|[\]\\]/g
 
 // ---- Serializer -------------------------------------------------------------
 
-export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | 'state'): string {
+export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | 'state', names: AccessibilityNameSpelling = 'metadata'): string {
   const invalidId = nonportableNodeId(graph)
   if (invalidId !== undefined) throw new Error(nodeIdError(invalidId)!.message)
   if (!portableGraphStyles(graph)) throw new Error('Flowchart style contains tokens that cannot be written as Mermaid style properties')
@@ -557,7 +574,7 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
     for (const nid of sg.nodeIds) {
       const node = graph.nodes.get(nid)
       if (node && needsExplicitDeclaration(node)) {
-        lines.push(`${indent}  ${node.id}${renderShape(node)}`)
+        lines.push(`${indent}  ${nodeDeclaration(node, names, true)}`)
         declaredInline.add(nid)
       } else {
         lines.push(`${indent}  ${nid}`)
@@ -574,11 +591,18 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
     if (edge.id) for (const id of [edge.source, edge.target]) {
       const node = graph.nodes.get(id)
       if (node && !declaredInline.has(id) && (node.authoredShape !== undefined || node.icon !== undefined || node.image !== undefined)) {
-        lines.push(`  ${id}${renderShape(node)}`)
+        lines.push(`  ${nodeDeclaration(node, names, true)}`)
         declaredInline.add(id)
       }
     }
-    lines.push('  ' + renderEdge(edge, graph.nodes, declaredInline))
+    // Where `&` is the spelling, a link's source that would start an
+    // accessibility line is declared on a line of its own first.
+    const source = graph.nodes.get(edge.source)
+    if (names === 'ampersand' && source && needsExplicitDeclaration(source) && !declaredInline.has(edge.source) && nodeDeclaration(source, names, true) !== nodeDeclaration(source, names, false)) {
+      lines.push(`  ${nodeDeclaration(source, names, true)}`)
+      declaredInline.add(edge.source)
+    }
+    lines.push('  ' + renderEdge(edge, graph.nodes, declaredInline, names))
     const metadata = renderEdgeMetadata(edge)
     if (metadata) lines.push('  ' + metadata)
   }
@@ -590,7 +614,7 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
     // text the `"` would be `#quot;`, which upstream keeps in its raw label.
     // No keyword holds a `"`, so the bare id is a node statement.
     if (orphan && !needsExplicitDeclaration(node) && node.id.includes('"')) lines.push(`  ${node.id}`)
-    else if (orphan || needsExplicitDeclaration(node)) lines.push('  ' + `${node.id}${renderShape(node)}`)
+    else if (orphan || needsExplicitDeclaration(node)) lines.push(`  ${nodeDeclaration(node, names, true)}`)
   }
 
   for (const [name, props] of graph.classDefs) lines.push(`  classDef ${name} ${styleProps(props, true)}`)
@@ -605,7 +629,7 @@ export function renderFlowchart(graph: MermaidGraph, headerKind: 'flowchart' | '
     if (idx === 'default' || idx < graph.edges.length) lines.push(`  linkStyle ${idx} interpolate ${curve}`)
   }
   for (const node of graph.nodes.values()) {
-    if (node.href) lines.push(`  click ${node.id} href ${quoteValue(node.href)}`)
+    if (node.href !== undefined) lines.push(`  click ${node.id} href ${quoteValue(node.href)}`)
   }
 
   return lines.join('\n') + '\n'
@@ -627,6 +651,30 @@ function nodesDeclaredFirst(graph: MermaidGraph): string[] {
   let first = 0
   for (let index = 0; index + 1 < table.length; index++) if (mentioned.get(table[index]!)! > mentioned.get(table[index + 1]!)!) first = index + 1
   return table.slice(0, first)
+}
+
+// The `@{ shape: … }` name of each geometry its bracket spelling draws.
+const METADATA_SHAPE = new Map<string, string>()
+for (const [name, shape] of Object.entries(FLOWCHART_V11_SHAPES)) if (shape.exact && !METADATA_SHAPE.has(shape.geometry)) METADATA_SHAPE.set(shape.geometry, name)
+
+/** How a node named so that its bracket spelling reads as an accessibility
+ * line is declared: in the `@{ shape: … }` form (Flowchart and Swimlane,
+ * whose reader is Mermaid's), or, in Agentflow, whose `@{ … }` is metadata,
+ * after an `&` where it starts a line, which only our reader reads. */
+export type AccessibilityNameSpelling = 'metadata' | 'ampersand'
+
+/** A node's declaration, wherever it is written. Pinned Mermaid's lexer reads
+ * `accDescr{` and `accTitle:` anywhere in a line as an accessibility line,
+ * so a node named so whose bracket spelling would read that way is declared
+ * in the `@{ shape: …, label: … }` form; a shape with no such name keeps the
+ * bracket spelling, which the edit's read-back refuses. */
+function nodeDeclaration(node: MermaidNode, names: AccessibilityNameSpelling, lineStart: boolean): string {
+  const declaration = `${node.id}${renderShape(node)}`
+  if (midlineAccessibilityWords(`- ${declaration}`, FLOWCHART_WORD).length === 0) return declaration
+  if (names === 'ampersand') return lineStart ? `${node.id} & ${declaration}` : declaration
+  const shape = METADATA_SHAPE.get(node.shape)
+  if (shape === undefined || node.borders !== undefined) return declaration
+  return `${node.id}@{ shape: ${shape}${node.label !== node.id ? `, label: ${quoteMetadataLabel(node.label, node.labelContent)}` : ''} }`
 }
 
 function needsExplicitDeclaration(node: MermaidNode): boolean {
@@ -709,11 +757,10 @@ function quoteMetadataLabel(label: string, content?: LabelContent): string {
   return quoteMetadataString(writeFlowchartLabelText(label, content).replace(/%%(?=\{)/g, '%#37;'))
 }
 
-/** A `click` href: `"` and `\` backslash-escaped, the form its parser reads
- *  back. */
+/** A `click` href, as written: Mermaid and its parser read it back, line
+ * breaks included. */
 function quoteValue(value: string): string {
-  const normalized = value.replace(/\r?\n/g, '<br>')
-  return `"${normalized.replace(/["\\]/g, '\\$&')}"`
+  return writeMermaidLinkTarget(value)
 }
 
 function escapeLabel(label: string, content?: LabelContent): string {
@@ -737,9 +784,9 @@ function escapeNodeLabel(label: string, content?: LabelContent): string {
   return /;|^[-/\\]/.test(label) ? quoteLabel(label, content) : escapeLabel(label, content)
 }
 
-function renderEdge(edge: MermaidEdge, nodes: Map<string, MermaidNode>, declaredInline: Set<string>): string {
-  const src = inlineNodeRef(edge.source, nodes, declaredInline)
-  const dst = inlineNodeRef(edge.target, nodes, declaredInline)
+function renderEdge(edge: MermaidEdge, nodes: Map<string, MermaidNode>, declaredInline: Set<string>, names: AccessibilityNameSpelling): string {
+  const src = inlineNodeRef(edge.source, nodes, declaredInline, names)
+  const dst = inlineNodeRef(edge.target, nodes, declaredInline, names)
   const labelPart = edge.label ? `|${escapeLabel(edge.label, edge.labelContent)}|` : ''
   // v11.6 edge identity: the authored `id@` prefix round-trips verbatim.
   const idPrefix = edge.id ? `${edge.id}@` : ''
@@ -756,12 +803,12 @@ function renderEdgeMetadata(edge: MermaidEdge): string | null {
   return entries.length > 0 ? `${edge.id}@{ ${entries.join(', ')} }` : null
 }
 
-function inlineNodeRef(id: string, nodes: Map<string, MermaidNode>, declaredInline: Set<string>): string {
+function inlineNodeRef(id: string, nodes: Map<string, MermaidNode>, declaredInline: Set<string>, names: AccessibilityNameSpelling): string {
   const n = nodes.get(id)
   if (!n) return id
   if (needsExplicitDeclaration(n) && !declaredInline.has(id)) {
     declaredInline.add(id)
-    return `${id}${renderShape(n)}`
+    return nodeDeclaration(n, names, false)
   }
   return id
 }
@@ -828,7 +875,7 @@ function renameFlowchartSource(source: string, op: Extract<FlowchartMutationOp, 
   if (before.some(graph => graph.classAssignments.has(op.from) || graph.nodeStyles.has(op.from) || graph.nodes.get(op.from)?.href !== undefined || findSubgraph(graph, op.from) || findSubgraph(graph, op.to))) return refuse()
   const payload = preservedMermaidFamilySource(normalizeMermaidSource(source), 'authored')
   if (payload.text.includes('\r')) return refuse()
-  const segments = flowchartSourceSegments(payload.text.split('\n')), starts = sourceLineStarts(payload.text)
+  const segments = flowchartSourceSegments(payload.text.split('\n'), coalesceFlowchartLines), starts = sourceLineStarts(payload.text)
   if (segments.some(segment => /^(?:class|style|click|href)\b/i.test(segment.text))) return refuse()
   const edits = new Map<number, SourceEdit>()
   for (const segment of segments) {
@@ -928,6 +975,8 @@ function mutateFlowchartGraph(graph: MermaidGraph, op: FlowchartMutationOp): Res
       if (!graph.nodes.has(op.from)) return err({ code: 'NODE_NOT_FOUND', message: `Node "${op.from}" not found` })
       if (graph.nodes.has(op.to)) return err({ code: 'DUPLICATE_NODE', message: `Cannot rename to "${op.to}" — already exists` })
       if (findSubgraph(graph, op.to)) return err({ code: 'INVALID_OP', message: `Identifier "${op.to}" is already a subgraph — subgraph ids and node ids share one namespace` })
+      const href = graph.nodes.get(op.from)!.href
+      if (href !== undefined && mermaidLinkTargetSpelling(href) === undefined) return err({ code: 'INVALID_OP', message: `Node "${op.from}" links to ${JSON.stringify(href)}, which Mermaid cannot spell as a link target (empty, or holding a double quote); renaming it would write a \`click\` line Mermaid rejects. Give the link a target first.` })
       // The renamed node keeps its place: the layout reads nodes in order.
       const nodes = [...graph.nodes].map(([id, node]): [string, typeof node] => id === op.from ? [op.to, { ...node, id: op.to, label: node.label === op.from ? op.to : node.label }] : [id, node])
       graph.nodes.clear()

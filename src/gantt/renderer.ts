@@ -38,9 +38,9 @@ import { buildShadowDefs, buildStyleBlock, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
 import { ganttDependencyRoutes, ganttAxisLabelOffset, ganttTitleFontSize, ganttTitleFontWeight, ganttTitleY, resolveGanttRenderStyle } from './layout.ts'
 import { ganttTaskState } from './task-state.ts'
-import { parseTodayMarkerStyle } from './today-marker.ts'
 import type { GanttDrawingLayout, GanttDependencyLayout } from './types.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
+import { linkInMode } from '../output-security.ts'
 
 const GS = {
   barRadius: 3,
@@ -416,7 +416,7 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   const hrefByTask = new Map(layout.links.map(link => [link.taskIndex, link.href]))
   for (const bar of layout.bars) {
     const section = layout.sections[bar.sectionIndex]?.label
-    const safeHref = options.security === 'strict' ? undefined : hrefByTask.get(bar.taskIndex)
+    const safeHref = linkInMode(hrefByTask.get(bar.taskIndex), options.security)
     const taskKey = bar.id ?? bar.label
     const state = ganttTaskState(bar.tags)
     const { critical, active, done } = state
@@ -538,11 +538,10 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   }
 
   // Today marker — only with a supplied clock. The todayMarker directive's
-  // sanitized style payload (item 3) overrides the canonical marker paint,
+  // admitted style payload (item 3) overrides the canonical marker paint,
   // property by property. No payload uses the canonical marker styling.
   if (layout.todayX !== undefined) {
-    const todayStyle = layout.todayMarkerStyle !== undefined ? parseTodayMarkerStyle(layout.todayMarkerStyle) : undefined
-    const overrides: Record<string, string> = Object.fromEntries(todayStyle?.applied ?? [])
+    const overrides: Record<string, string> = Object.fromEntries(layout.todayMarkerStyle?.applied ?? [])
     parts.push(
       marks.shape({
         id: 'today-marker',

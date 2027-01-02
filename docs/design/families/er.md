@@ -3,8 +3,9 @@
 ## Overview
 
 The ER family follows the standard parse → layout → render pipeline:
-`src/er/parser.ts` → `src/er/layout.ts` (ELK layered) →
-`src/er/renderer.ts` (SceneGraph lowering + DefaultBackend). The agent
+`src/er/parser.ts` → Basalt's ER stages (`src/basalt/families/er`: ELK
+layered placement on the slab, routing, caption seats) → Basalt's ER paint
+(direct marks, or SceneGraph lowering + a backend). The agent
 surface owns a separate structured body (`src/agent/er-body.ts`) under the
 structured-or-opaque contract.
 
@@ -22,7 +23,7 @@ Supported today:
   lines, and labels
 - **`direction TB|BT|LR|RL`** (upstream v11.4+) — wired to layout
   (plan §ER 6)
-- **flowchart-style `subgraph … end` tolerance** (repo #103) — see below
+- **flowchart-style `subgraph … end` groups** (repo #103) — see below
 - accessibility directives, SVG/PNG/ASCII output
 
 ## Alias and composite-key evidence (2026-07)
@@ -44,7 +45,7 @@ the stable `CUSTOMER` endpoint.
 
 `direction TB|BT|LR|RL` (shared grammar in
 `src/shared/direction-statement.ts`) is parsed into `ErDiagram.direction`
-and mapped through `directionToElk` from `src/layout-engine.ts` — the same
+and mapped through `directionToElk` from `src/layout/backend.ts` — the same
 mapping the flowchart engine uses, not a copy.
 
 **Deliberate divergence**: the fork's default ER flow stays **LR** (upstream
@@ -57,8 +58,10 @@ unchanged).
 ## Config (wire-or-warn, P4)
 
 The typed `er` frontmatter section (`ErRuntimeConfig` in
-`src/mermaid-source.ts`), applied by `applyErFrontmatterConfig` in
-`src/er/layout.ts` on both the render path and the verify layout path:
+`src/mermaid-source.ts`), applied by the family's SVG hooks
+(`src/svg-family-hooks/er.ts`) through `applyErFrontmatterDirection` and
+`resolveErRenderOptions` in `src/er/config.ts`. Render, layout and verify
+share those hooks:
 
 - **Wired**: `layoutDirection` (precedence: in-body `direction` statement >
   `er.layoutDirection` > LR default), `nodeSpacing`, `rankSpacing`
@@ -87,7 +90,7 @@ float arithmetic so unaffected diagrams stay byte-identical. The ASCII
 renderer's textual markers (`|`, `o|`, `>`, `>o`) already distinguished all
 four and are unchanged.
 
-## Subgraph tolerance (repo #103, option 2)
+## Subgraphs (repo #103)
 
 One upstream parser test exercises flowchart-style
 `subgraph … direction RL … end` inside an erDiagram (the opener may even
@@ -95,22 +98,24 @@ ride the header line: `erDiagram subgraph WithRL`). The contract:
 
 - the strict family detector accepts the header-riding form
   (`detectDiagramTypeFromFirstLine` in `src/mermaid-source.ts`);
-- the render parser tracks subgraph depth and IGNORES the block delimiters;
-  entity/relationship lines inside still render (without grouping);
-  a `direction` inside a subgraph belongs to the dropped construct and does
-  not leak to the diagram level;
-- verify announces the dropped grouping with the existing
-  `UNSUPPORTED_SYNTAX` Tier-3 lint (`syntax: 'er_subgraph'`, built in
-  `src/agent/er-body.ts` from the parser's own
-  `erContainsSubgraphConstruct`), which also suppresses the generic
-  `er_opaque` double-flag;
-- the agent body uses ordered `ErStatement` segments: relationships/entities
-  remain typed and editable while `subgraph`, scoped `direction`, `end`, and
-  tolerated unknown lines retain their exact source order as opaque segments.
-  Identity edits that would stale a preserved opaque reference are refused.
-  An opaque-only empty block remains whole-body opaque instead of becoming a
-  misleading structured empty diagram; a header-only `erDiagram` remains a
-  structured blank canvas for typed authoring.
+- the render parser models each block as a group with its id, optional
+  `[title]`, parent and members, and the renderer draws it as an
+  `er-subgraph` frame around its entities, an empty block included; a
+  `direction` inside a subgraph lays out that group and does not leak to the
+  diagram level;
+- a subgraph's id names the subgraph wherever it is written, never an entity;
+  verify reports attributes, an alias or a parent given to it by name;
+- `class` and `style`, once the subgraph has closed (as in Mermaid), paint the
+  frame: fill, border and title colour. `classDef default` styles entities
+  alone. The terminal draws the frame plain and reports the style;
+- verify reports no lint for a subgraph itself, since nothing is dropped;
+- the agent body holds the same groups, and its ordered `ErStatement` list
+  keeps each `subgraph`, scoped `direction` and `end` in source order around
+  the typed entities and relationships. A line the grammar does not know stays
+  in place as an opaque segment: verify reports it (`er_statement`) and
+  rendering refuses it. Identity edits that would stale a preserved opaque
+  reference are refused. A header-only `erDiagram` remains a structured blank
+  canvas for typed authoring.
 
 The former bench exclusion
 `er-upstream-should-correctly-parse-direction-rl-inside-a-subgraph`

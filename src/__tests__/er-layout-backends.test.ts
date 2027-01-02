@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import fc from 'fast-check'
 import { readFileSync } from 'node:fs'
 import { renderMermaidASCII, renderMermaidSVGWithReceipt } from '../index.ts'
@@ -6,7 +7,7 @@ import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
-import { layoutErDiagram } from '../er/layout.ts'
+import { layoutEr } from './helpers/er-layout.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
@@ -14,8 +15,8 @@ import { missingSvgLabels } from './helpers/svg-labels.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 
-import * as elkProducer from '../elk-instance.ts'
-import * as erLabels from '../er/label-layout.ts'
+import * as basaltErPlace from '../basalt/families/er/place.ts'
+import * as basaltErRoute from '../basalt/families/er/route.ts'
 import { withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../layout/backend.ts'
 
 const elkOptions = { graphLayout: {} }
@@ -55,7 +56,8 @@ describe('ER layout backends', () => {
     expect(quality.routeOverlaps).toEqual({ parallel: 0, opposing: 0 })
     expect(quality.labelConflicts?.total).toBe(0)
     expect(receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: backend, fallback: 'none' })])
-    const rendered = renderMermaidSVGWithReceipt(source, options)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     const tags = scanSvgStartTags(rendered.svg).map(tag => ({ name: tag.name, attrs: Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])) }))
     expect(tags.filter(tag => tag.attrs.class === 'entity').map(tag => tag.attrs['data-id'])).toEqual(Array.from({ length: size }, (_, i) => `N${i}`))
@@ -64,9 +66,21 @@ describe('ER layout backends', () => {
     expect(rendered.svg.match(/>owns<\/text>/g)).toHaveLength(size - 1)
   })
 
-  test.each(['BT', 'RL'])('still refuses an unproved 256-entity ELK chain in %s at the original limit', direction => {
-    const source = `erDiagram\ndirection ${direction}\n` + Array.from({ length: 255 }, (_, i) => `N${i} ||--o{ N${i + 1} : owns`).join('\n')
-    expect(() => renderMermaidSVGWithReceipt(source, { graphLayout: {} })).toThrow('ER_ROUTE_WORK_LIMIT')
+  // Ordering ink charges its comparisons, not its moves: at 256 entities and at
+  // 39 links on one hub, the moves used to spend the route work limit.
+  const chain = (direction: string, size: number) => `erDiagram\ndirection ${direction}\n` + Array.from({ length: size - 1 }, (_, i) => `N${i} ||--o{ N${i + 1} : owns`).join('\n')
+  test.each([
+    ['a 256-entity chain in BT', chain('BT', 256), 256],
+    ['a 256-entity chain in RL', chain('RL', 256), 256],
+    ['a hub of 39 links', 'erDiagram\ndirection TB\n' + Array.from({ length: 39 }, (_, i) => `H ||--o{ N${i} : has`).join('\n'), 40],
+  ])('draws %s within the route work limit', (_name, source, entities) => {
+    const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {} }))
+    expect(scanSvgStartTags(svg).filter(tag => tag.attributes.some(attr => attr.name === 'class' && attr.value === 'entity'))).toHaveLength(entities)
+    expect(receipt.layoutCertification?.status).toBe('passed')
+  })
+
+  test.each(['BT', 'RL'])('refuses a 340-entity chain in %s at the route work limit', direction => {
+    expect(() => renderMermaidSVGWithReceipt(chain(direction, 340), { graphLayout: {} })).toThrow('ER_ROUTE_WORK_LIMIT')
   })
 
   test.each(['TB', 'BT', 'LR', 'RL'])('reserves cardinality leads without crossing a neighbouring tree route in %s', direction => {
@@ -79,22 +93,22 @@ describe('ER layout backends', () => {
     expect(quality.edgeCrossings).toBe(0)
     expect(quality.routeOverlaps).toEqual({ parallel: 0, opposing: 0 })
     expect(quality.labelConflicts?.total).toBe(0)
-    expect(renderMermaidSVGWithReceipt(source, elkOptions).receipt.layoutCertification?.status).toBe('passed')
+    expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, elkOptions)).receipt.layoutCertification?.status).toBe('passed')
   })
 
   test.each(['TB', 'BT', 'LR', 'RL'])('preserves cards, cardinalities, identifying shafts and labels in %s', direction => {
     const source = fixture.replace('direction LR', `direction ${direction}`)
     const model = parseErDiagram(toMermaidLines(source)), original = structuredClone(model)
-    const placed = layoutErDiagram(model, elkOptions)
+    const placed = layoutEr(model, elkOptions)
     expect(model).toEqual(original)
-    expect(layoutErDiagram(model, elkOptions)).toEqual(placed)
+    expect(layoutEr(model, elkOptions)).toEqual(placed)
     expect(placed.entities.map(entity => [entity.id, entity.attributes])).toEqual(model.entities.map(entity => [entity.id, entity.attributes]))
     expect(placed.relationships.map(({ entity1, entity2, cardinality1, cardinality2, identifying, label }) => ({ entity1, entity2, cardinality1, cardinality2, identifying, label }))).toEqual(model.relationships.map(({ entity1, entity2, cardinality1, cardinality2, identifying, label }) => ({ entity1, entity2, cardinality1, cardinality2, identifying, label })))
     for (const rel of placed.relationships) {
       expect(rel.points.length).toBeGreaterThanOrEqual(2)
       for (let i = 1; i < rel.points.length; i++) expect(rel.points[i - 1]!.x === rel.points[i]!.x || rel.points[i - 1]!.y === rel.points[i]!.y).toBe(true)
     }
-    const rendered = renderMermaidSVGWithReceipt(source, elkOptions)
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, elkOptions))
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'primary' })])
     for (const label of ['CUSTOMER', 'ORDER', 'AUDIT', 'Stable customer id', 'customer_id', 'places', 'reviews', 'belongs', 'records', 'delegates']) expect(rendered.svg).toContain(label)
@@ -119,9 +133,9 @@ describe('ER layout backends', () => {
   test.each(['TB', 'BT', 'LR', 'RL'])('retains nested ER frames, local directions and frame/leaf endpoints in %s', direction => {
     const source = compoundFixture.replace('direction LR', `direction ${direction}`)
     const model = parseErDiagram(toMermaidLines(source)), original = structuredClone(model)
-    const placed = layoutErDiagram(model, elkOptions)
+    const placed = layoutEr(model, elkOptions)
     expect(model).toEqual(original)
-    expect(layoutErDiagram(model, elkOptions)).toEqual(placed)
+    expect(layoutEr(model, elkOptions)).toEqual(placed)
     expect(placed.entities).toHaveLength(4)
     expect(placed.groups.map(({ id, parentId, label }) => ({ id, parentId, label }))).toEqual(model.groups.map(({ id, parentId, label }) => ({ id, parentId, label })))
     expect(placed.relationships.map(({ entity1, entity2, cardinality1, cardinality2, identifying, label }) => ({ entity1, entity2, cardinality1, cardinality2, identifying, label }))).toEqual(model.relationships.map(({ entity1, entity2, cardinality1, cardinality2, identifying, label }) => ({ entity1, entity2, cardinality1, cardinality2, identifying, label })))
@@ -162,9 +176,9 @@ describe('ER layout backends', () => {
       expect(child.y + child.height).toBeLessThanOrEqual(parent.y + parent.height)
     }
     const stages: string[] = [], options = { ...elkOptions, nodeSpacing: 53 }
-    const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, options))
+    const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)))
     expect(stages).toContain('elk')
-    const reference = renderMermaidSVGWithReceipt(source, { ...options, graphLayout: {} })
+    const reference = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { ...options, graphLayout: {} }))
     const renderedProof = rendered.receipt.layoutCertification!, referenceProof = reference.receipt.layoutCertification!
     if (renderedProof.scope !== 'builtin-scene' || referenceProof.scope !== 'builtin-scene') throw new Error('SVG must retain built-in Scene evidence')
     const expectedLabels = ['Accounts and orders with retained measured headers', 'Customer records', 'Audit trail and records', 'CUSTOMER', 'ORDER', 'AUDIT', 'RECORD', 'Stable customer id', 'places', 'records', 'exchanges', 'logs']
@@ -185,9 +199,9 @@ describe('ER layout backends', () => {
   test.each([0, 8])('keeps nested frame connectors clear of unrelated cards with bend radius %s', bendRadius => {
     const source = 'erDiagram\ndirection LR\nsubgraph TOP\n direction TB\n subgraph B1\n  direction RL\n  I1 ||--|| F1 : links\n end\n subgraph B2\n  direction BT\n  I2 ||--|| F2 : links\n end\nend\nA ||--|| TOP : links\nTOP ||--|| B : links\nB1 ||--|| B2 : links'
     const style = { roles: { relationship: { bendRadius } } }
-    const reference = renderMermaidSVGWithReceipt(source, { graphLayout: {}, style })
+    const reference = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {}, style }))
     if (bendRadius === 0) expect(reference.receipt.layoutCertification?.status).toBe('passed')
-    const result = renderMermaidSVGWithReceipt(source, { ...elkOptions, style })
+    const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { ...elkOptions, style }))
     expect(result.receipt.layoutCertification?.status).toBe('passed')
     expect(result.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
     if (bendRadius > 0) {
@@ -265,8 +279,8 @@ function expectRetainedErRouteInk({ direction, backend, framesOnly, vocabulary, 
   const mixed = vocabulary ? mixedFrameNormals.replace('I1 ||--|| F1', 'I1 }|--o| F1').replace('I2 ||--|| F2 : links', 'I2 }o--|| F2').replace('A ||--|| TOP', 'A u--o{ TOP').replace('TOP ||--|| B', 'TOP |o--|{ B').replace('B1 ||--|| B2 : links', 'B1 }o--o{ B2') : mixedFrameNormals
   const source = generated ?? (selfLoops ? (selfLoops === 'framed' ? framedSelfRelationships : selfRelationships).replace('direction LR', `direction ${direction}`) : siblings ? direction === 'LR' ? siblingFrameNormals : siblingFrameNormals.replace('erDiagram', `erDiagram\ndirection ${direction}`) : (framesOnly ? frameOnlyNormals : mixed).replace('direction LR', `direction ${direction}`)), options = { graphLayout: {}, ...(style ? { style } : {}) }
   const model = parseErDiagram(toMermaidLines(source)), original = structuredClone(model)
-  let placed!: ReturnType<typeof layoutErDiagram>, rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
-  expect(() => { placed = layoutErDiagram(model, options); rendered = renderMermaidSVGWithReceipt(source, options) }).not.toThrow()
+  let placed!: ReturnType<typeof layoutEr>, rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
+  expect(() => { placed = layoutEr(model, options); rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)) }).not.toThrow()
   if (!generated && !framesOnly && !siblings && !selfLoops) {
     // TOP explicitly says TB and B1 -> B2 is an authored dependency between
     // its direct child frames, even when the diagram's outer flow differs.
@@ -438,18 +452,20 @@ test('ER self-relationship arches stay distinct, attached and clear for generate
 describe('ER final candidate backend ownership', () => {
   test('rechecks moved cardinality ink before allocating the next automatic port', () => {
     const source = 'erDiagram\nA ||--|| B : ""\nA ||--|| B : ""\nA ||--|| B : ""'
-    const original = elkProducer.elkLayoutSync
-    const producer = spyOn(elkProducer, 'elkLayoutSync').mockImplementation(input => {
-      const placed = original(input), a = placed.children![0]!, b = placed.children![1]!, y = a.y! + a.height! / 2
+    const original = basaltErPlace.placeEr
+    const producer = spyOn(basaltErPlace, 'placeEr').mockImplementation((model, sizes, captions, work) => {
+      const placed = original(model, sizes, captions, work), [a, b] = placed.entities.map(entity => entity.box), boxes = placed.slab.boxes
+      const y = boxes.y[a!]! + boxes.height[a!]! / 2
       // A legal but crowded producer candidate makes successive final seats
       // depend on ink moved by the previous allocation, on both owned faces.
-      return { ...placed, edges: placed.edges!.map(edge => ({ ...edge, sections: [{ id: 'section', startPoint: { x: a.x! + a.width!, y }, endPoint: { x: b.x!, y } }] })) }
+      for (const [index, path] of placed.routes) placed.slab.replacePathPoints(path, model.relationOwners[index]!, [{ x: boxes.x[a!]! + boxes.width[a!]!, y }, { x: boxes.x[b!]!, y }])
+      return placed
     })
     try {
       let rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
-      expect(() => { rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {} }) }).not.toThrow()
+      expect(() => { rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {} })) }).not.toThrow()
       expect(rendered.receipt.layoutCertification?.status).toBe('passed')
-      const placed = layoutErDiagram(parseErDiagram(toMermaidLines(source)), elkOptions)
+      const placed = layoutEr(parseErDiagram(toMermaidLines(source)), elkOptions)
       expect(placed.relationships).toHaveLength(3)
       for (const end of [false, true]) {
         const ports = placed.relationships.map(rel => (end ? rel.points.at(-1)! : rel.points[0]!).y).sort((a, b) => a - b)
@@ -461,14 +477,15 @@ describe('ER final candidate backend ownership', () => {
 
   test('completes missing raw routes before selecting the final ELK artifact', () => {
     const model = parseErDiagram(toMermaidLines('erDiagram\nOWNER_A ||--o{ OWNER_B : late final geometry'))
-    const original = elkProducer.elkLayoutSync
-    const producer = spyOn(elkProducer, 'elkLayoutSync').mockImplementation(input => {
-      const placed = original(input)
-      return { ...placed, edges: placed.edges!.map(edge => ({ ...edge, sections: [] })) }
+    const original = basaltErPlace.placeEr
+    const producer = spyOn(basaltErPlace, 'placeEr').mockImplementation((model, sizes, captions, work) => {
+      const placed = original(model, sizes, captions, work)
+      for (const [index, path] of placed.routes) placed.slab.replacePathPoints(path, model.relationOwners[index]!, [])
+      return placed
     })
     const decisions: GraphLayoutDecision[] = []
     try {
-      const placed = withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutErDiagram(model, { graphLayout: {} }))
+      const placed = withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutEr(model, { graphLayout: {} }))
       expect(placed.relationships).toHaveLength(1)
       expect(placed.relationships[0]!.points.length).toBeGreaterThanOrEqual(2)
       expect([placed.relationships[0]!.entity1, placed.relationships[0]!.entity2, placed.relationships[0]!.label]).toEqual(['OWNER_A', 'OWNER_B', 'late final geometry'])
@@ -480,13 +497,44 @@ describe('ER final candidate backend ownership', () => {
   test('propagates an unexpected late finalizer error without selecting a completed artifact', () => {
     const model = parseErDiagram(toMermaidLines('erDiagram\nUNEXPECTED_OWNER_A ||--|| UNEXPECTED_OWNER_B : unexpected final error'))
     const unexpected = new Error('ER_ROUTE_BLOCKED: unexpected host failure is not a typed candidate refusal')
-    const elk = spyOn(elkProducer, 'elkLayoutSync')
-    const finish = spyOn(erLabels, 'finalizeErRelationshipLabels').mockImplementation(() => { throw unexpected })
+    const elk = spyOn(basaltErPlace, 'placeEr')
+    const finish = spyOn(basaltErRoute, 'finishErGeometry').mockImplementation(() => { throw unexpected })
     try {
       let caught: unknown
-      try { layoutErDiagram(model, { graphLayout: {} }) } catch (error) { caught = error }
+      try { layoutEr(model, { graphLayout: {} }) } catch (error) { caught = error }
       expect(caught).toBe(unexpected)
       expect(elk).toHaveBeenCalledTimes(1)
     } finally { finish.mockRestore(); elk.mockRestore() }
+  })
+
+  test('repeated renders in one process keep the first layout when a route ends on a shared port', () => {
+    // The caption repair rebuilds two routes onto a port that the outline
+    // cache owns; moving the finished drawing must not move the cached port.
+    const source = `erDiagram
+subgraph G1 ["Group xxxxxxxxxxxxx"]
+  E0
+  E1
+  subgraph H1
+    E2
+  end
+end
+subgraph G2 ["Group xxx"]
+  E3
+end
+subgraph G0 ["Group xx"]
+end
+E3 {
+  int field0 PK
+  string field1 FK
+  string field2 PK
+}
+E0 |o--|{ E3 : "a longer caption"
+E3 |o--o| E0 : "a longer caption"
+G1 }|--|| E1 : "a longer caption"
+E3 ||--|{ H1 : "a longer caption"
+E1 |o..o| E3 : "a longer caption"`
+    const layout = () => layoutMermaidWithReceipt(source).layout
+    const first = layout()
+    expect([layout(), layout()]).toEqual([first, first])
   })
 })

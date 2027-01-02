@@ -38,15 +38,7 @@ describe('Timeline header-direction admission', () => {
     }
   })
 
-  test('entity-encoded family whitespace gets the same specific diagnosis without a misleading wrapper-relative line', () => {
-    const encoded = source('timeline&#32;TB')
-    const parsed = parseRegisteredMermaid(encoded)
-    expect(parsed.ok).toBe(true)
-    if (parsed.ok) expect(serializeMermaid(parsed.value)).toBe(`${encoded}\n`)
-    const warning = verifyMermaid(encoded).warnings.find(item => item.code === 'UNSUPPORTED_SYNTAX' && item.syntax === 'timeline_header_direction')
-    expect(warning).toBeDefined()
-    expect(warning).not.toHaveProperty('line')
-
+  test('a wrapped header direction gets the specific diagnosis without a misleading wrapper-relative line', () => {
     const wrapped = `---\ntitle: Roadmap\n---\n${source('timeline TB')}`
     const wrappedWarning = verifyMermaid(wrapped).warnings.find(item => item.code === 'UNSUPPORTED_SYNTAX' && item.syntax === 'timeline_header_direction')
     expect(wrappedWarning).toBeDefined()

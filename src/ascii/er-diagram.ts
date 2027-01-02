@@ -10,6 +10,7 @@ import { TerminalDocument, type TerminalMarker, type TerminalOwner } from './ter
 import { visualWidth } from './width.ts'
 import { wrapText } from './wrap.ts'
 import { displayText, normalizeBrTags } from '../multiline-utils.ts'
+import { graphClassNames } from '../shared/graph-classes.ts'
 import { checkAllClassLikeAuthoredStyles } from '../shared/style-props.ts'
 import { terminalIds } from './identity.ts'
 import { paintTerminalFrame } from './terminal-geometry.ts'
@@ -55,7 +56,7 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
     if (doc.height) titled.overlay(doc, 0, lines.length + 1)
     return terminalArtifact(titled, { colorMode, theme })
   }
-  checkAllClassLikeAuthoredStyles(diagram.classDefs, diagram.entities)
+  checkAllClassLikeAuthoredStyles(diagram.classDefs, diagram.entities, diagram.groups)
   if (!diagram.entities.length && !diagram.groups.length) return finish(new TerminalDocument())
   const generated = terminalIds([...diagram.entities.map(entity => entity.id), ...diagram.groups.map(group => group.id)])
   const direction = diagram.direction ?? 'LR', horizontal = direction === 'LR' || direction === 'RL'
@@ -252,6 +253,10 @@ function renderErCells(text: string, config: AsciiConfig, colorMode: ColorMode |
   }
   return { boxes: [...placed.values(), ...groupFrames] }
   }, relations, direction, { buses, clearOfCards: true }), doc = new TerminalDocument()
+  for (const group of diagram.groups) {
+    const properties = new Set([...graphClassNames(group.className).flatMap(name => Object.keys(diagram.classDefs.get(name) ?? {})), ...Object.keys(group.inlineStyle ?? {})])
+    for (const property of properties) doc.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `subgraph:${group.id}:style:${property}`, message: `Subgraph ${group.id} style ${property} is preserved in source. The terminal draws its title and cell border.` })
+  }
   for (const group of [...groupFrames].reverse()) {
     const owner = doc.element({ id: group.id, kind: 'cluster', parent: group.parentId === undefined ? undefined : { id: group.parentId, kind: 'cluster' }, members: group.members })
     paintTerminalFrame(doc, group, owner, config.useAscii)

@@ -34,8 +34,12 @@ import { deferredDependency } from '../layout/certification-error.ts'
 import { projectTerminalStyle, withTerminalConnectorScene, type ResolvedTerminalStyle, type TerminalProjectionDiagnostic } from '../terminal-style.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import { visualWidth } from './width.ts'
+import { resolveRenderStyle } from '../styles.ts'
+import { resolveInlineColorAttribute } from '../theme.ts'
+import { lineArrowheadPaint } from '../shared/edge-ink.ts'
 import { graphemes } from '../shared/graphemes.ts'
 import { wrapText } from './wrap.ts'
+import { withTerminalCellBudget } from './terminal-limits.ts'
 import { displayText } from '../multiline-utils.ts'
 import { positionResolvedFamily, retainRequestGraphLayoutDecision } from '../positioning.ts'
 import type { SceneDoc } from '../scene/ir.ts'
@@ -60,8 +64,12 @@ import { pieFamilyLines } from '../pie/source-title.ts'
 import { safePieTerminalText } from './pie.ts'
 import { retainTerminalDocument, TerminalDocument } from './terminal-document.ts'
 import { certifyTerminalLayout } from './terminal-certification.ts'
+import { certificationAsked } from '../shared/certification-ask.ts'
+import { withLazyReceiptCertification } from '../shared/receipt-certification.ts'
 import { directTerminalArtifact } from './terminal-artifact.ts'
 import { terminalInputModel, type TerminalInputModel } from './terminal-model.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
+import { admitEntryRenderOptions } from '../render-options-snapshot.ts'
 
 // Re-export types for external use
 export type { AsciiTheme, ColorMode }
@@ -162,6 +170,18 @@ export function renderMermaidASCII(
   return renderMermaidASCIIWithReceipt(text, options).text
 }
 
+/** A terminal render and its receipt. Each part has one producer:
+ * - `text`: the cell document the family adapter drew, encoded and secured here.
+ * - `outputPolicy`: the resolved terminal output policy.
+ * - `receipt`: request facts (`receiptOf`); `diagnostics` adds config, terminal
+ *   appearance and drawing diagnostics; `layoutCertification` checks the
+ *   retained cell document against the exact encoded text, in cells only.
+ * - `terminalStyle`: the terminal appearance projection.
+ * A built-in family's result computes no pixel layout or Scene: its
+ * `terminalStyle.connectorProjection` is `not-evaluated`. Only an extension
+ * family receives the Scene connector projection, computed on first access to
+ * `receipt` or `terminalStyle`. Cell certification stays distinct from pixel
+ * certification, and text-only output from a consumed receipt. */
 export interface RenderedAscii {
   text: string
   receipt: RenderRequestReceipt
@@ -184,15 +204,22 @@ export function renderMermaidASCIIWithReceipt(
  * here before it reaches the caller (`verifiedWidthError`). */
 export function executeTerminalRender(
   preparedInput: PreparedRenderInput,
-  options: AsciiRenderOptions,
+  callerOptions: AsciiRenderOptions,
 ): { rendered: RenderedAscii; model: TerminalInputModel } {
-  try {
-    return renderWithinWidth(preparedInput, options, true)
-  } catch (error) {
-    if (!(error instanceof AsciiWidthError)) throw error
-    throw verifiedWidthError(preparedInput, options, error)
-  }
+  // The terminal reads its own options before the render contract does, so
+  // the caller's are admitted here, once, by the render's rule.
+  const options = admitEntryRenderOptions(callerOptions, TERMINAL_EXECUTABLE_OPTIONS)
+  return withRequestLocalCaches(() => withTerminalCellBudget(() => {
+    try {
+      return renderWithinWidth(preparedInput, options, true)
+    } catch (error) {
+      if (!(error instanceof AsciiWidthError)) throw error
+      throw verifiedWidthError(preparedInput, options, error)
+    }
+  }))
 }
+
+const TERMINAL_EXECUTABLE_OPTIONS: readonly string[] = ['onProjectionDiagnostic']
 
 /** Re-renders a width error may spend finding a width that fits. On the real
  * diagrams at 40, 60 and 80 cells the most any needs is 34 (mermaid#6519). */
@@ -205,8 +232,8 @@ const MAX_WIDTH_VERIFICATIONS = 64
  * is rendered again at the measured width and, while that fails, at what
  * that render measures (at least one cell wider), until a render fits; that
  * width is reported. It is a width the request renders at, not necessarily
- * the narrowest. If MAX_WIDTH_VERIFICATIONS renders do not find one, the
- * last measurement is reported unverified. Verification renders are quiet:
+ * the narrowest. If MAX_WIDTH_VERIFICATIONS renders do not find one, or a
+ * render fails for another reason, the last measurement is reported unverified. Verification renders are quiet:
  * neither config nor projection diagnostics are reported again. */
 function verifiedWidthError(preparedInput: PreparedRenderInput, options: AsciiRenderOptions, error: AsciiWidthError): AsciiWidthError {
   const bound = options.targetWidth !== undefined ? 'targetWidth' : options.maxWidth !== undefined ? 'maxWidth' : undefined
@@ -217,7 +244,10 @@ function verifiedWidthError(preparedInput: PreparedRenderInput, options: AsciiRe
     try {
       renderWithinWidth(preparedInput, { ...quiet, [bound]: width }, false)
     } catch (retry) {
-      width = Math.max(width + 1, retry instanceof AsciiWidthError ? retry.requiredWidth : 0)
+      // Only a width error says the width does not fit. Anything else (the
+      // request's cell budget spent) ends the search at the width measured.
+      if (!(retry instanceof AsciiWidthError)) break
+      width = Math.max(width + 1, retry.requiredWidth)
       continue
     }
     return width === error.requiredWidth ? error : new AsciiWidthError(error.requestedWidth, width, error.family, error.reason)
@@ -281,6 +311,10 @@ function renderWithinWidth(
       })
   })()
   const familyContext = resolvedFamilyRenderContextOf(request)
+  const renderStyle = resolveRenderStyle(familyContext.renderOptions, undefined, familyContext.styleFace)
+  config.edgeStroke = { edgeStrokeColor: renderStyle.edgeStrokeColor, lineWidth: renderStyle.lineWidth,
+    resolvePaint: paint => resolveInlineColorAttribute(paint, request.appearance.colors) }
+  config.lineArrowheadPaint = lineArrowheadPaint(request.appearance.colors)
   const diagramType = family.id
   const appearance = projectTerminalStyle(request, colorMode, outputPolicy.theme, undefined, {
     controlsReplaced: terminalControlsReplaced(normalizedSource) || pieControlsReplaced,
@@ -288,13 +322,16 @@ function renderWithinWidth(
   let projectedStyle: ResolvedTerminalStyle | undefined
   const connectorStyle = (): ResolvedTerminalStyle => {
     if (projectedStyle) return projectedStyle
+    // A built-in terminal adapter draws from its own cell layout, and its
+    // receipt reports that drawing: it computes no pixel layout or Scene.
+    // An extension's renderer may draw from the Scene connector projection,
+    // so an extension still receives it, admitted and cross-checked.
+    if (isBuiltinFamilyId(family.id)) return projectedStyle = appearance
     let connectorScene: SceneDoc | null = null
     let failed = false
     if (family.lowerScene && family.layout) {
       try {
         const layout = positionResolvedFamily(diagramType, request, normalizedSource)
-        // ASCII draws from the connectors' terminal projections, so their
-        // derivation is always cross-checked here.
         connectorScene = admitFamilyScene(family, family.lowerScene({
           positioned: layout.positioned,
           colors: connectorSceneColors(request.appearance.colors),
@@ -309,9 +346,9 @@ function renderWithinWidth(
     }
     return projectedStyle = withTerminalConnectorScene(appearance, connectorScene, failed)
   }
-  // Preserve callback ordering. Direct terminal output otherwise needs only appearance;
-  // full receipts evaluate the same
-  // graphical evidence on first access and retain it for subsequent accesses.
+  // Preserve callback ordering. An extension's direct output otherwise needs
+  // only appearance; its full receipt evaluates the graphical evidence on first
+  // access and retains it for subsequent accesses.
   if (options.onProjectionDiagnostic) connectorStyle()
   for (const diagnostic of projectedStyle?.diagnostics ?? []) options.onProjectionDiagnostic?.(diagnostic)
   const theme: AsciiTheme = appearance.theme
@@ -372,9 +409,13 @@ function renderWithinWidth(
     let certification: ReturnType<typeof certifyTerminalLayout> | undefined
     const certificate = () => certification ??= certifyTerminalLayout(drawing, text, colorMode)
     if (request.renderOptions.layoutSafety === 'strict' && certificate().status !== 'passed') throw new Error(`Strict terminal layout safety failed: ${certificate().issues.map(issue => issue.message).join('; ')}`)
+    // Certification is opt-in (plan decision 45): a render that asks certifies
+    // now; otherwise the receipt's field certifies the retained cell document
+    // when it is first read.
+    if (certificationAsked(request)) certificate()
     const result = {
       text,
-      get receipt() { return receipt ??= Object.freeze({ ...receiptOf(request, terminalStyle().diagnostics), layoutCertification: certificate() }) },
+      get receipt() { return receipt ??= withLazyReceiptCertification(receiptOf(request, terminalStyle().diagnostics), certificate) },
       get terminalStyle() { return terminalStyle() },
       outputPolicy,
     }

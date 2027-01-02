@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 
 import {
   createExtensionIdentity,
@@ -14,6 +14,7 @@ import {
   type FamilyDescriptor,
   type ParsedDiagram,
 } from '../agent/index.ts'
+import * as typedParse from '../agent/parse.ts'
 import { executeInSandbox } from '../mcp/sandbox.ts'
 import {
   renderMermaidASCIIWithReceipt as renderRootASCIIWithReceipt,
@@ -107,6 +108,17 @@ describe('open parsed-diagram render composition', () => {
     } finally { unregister() }
   })
 
+  // A built-in family's plain layout skips the typed parse (owner decision
+  // 104); an extension family's source is still admitted by it first.
+  test('a layout of its source parses it first', () => {
+    const unregister = registerFamily(descriptor())
+    const parses = spyOn(typedParse, 'parseRegisteredMermaid')
+    try {
+      expect(layoutMermaidWithReceipt(SOURCE).layout.nodes.map(node => node.id)).toEqual(['future-node'])
+      expect(parses).toHaveBeenCalledTimes(1)
+    } finally { parses.mockRestore(); unregister() }
+  })
+
   test('strict action projection rejects an external family before any render hook', () => {
     const original = descriptor()
     let renders = 0
@@ -189,42 +201,6 @@ describe('open parsed-diagram render composition', () => {
       renderMermaidSVGWithReceipt(parsed, { security: 'strict', embedFontImport: false })
       expect(calls).toBe(0)
     } finally { removeUpgraded() }
-  })
-
-  test('entity-encoded headers compose through parse and every renderer', async () => {
-    const authored = 'flowchart&#32;TD\n  A --> B'
-    const decoded = 'flowchart TD\n  A --> B'
-    const parsed = parseRegisteredMermaid(authored)
-    expect(parsed.ok).toBe(true)
-    if (!parsed.ok) return
-    expect(parsed.value.kind).toBe('flowchart')
-    expect(renderMermaidSVGWithReceipt(parsed.value).svg).toBe(renderMermaidSVGWithReceipt(decoded).svg)
-    expect(renderRootSVGWithReceipt(parsed.value).svg).toBe(renderRootSVGWithReceipt(decoded).svg)
-    expect(renderMermaidASCIIWithReceipt(parsed.value, { colorMode: 'none' }).text)
-      .toBe(renderMermaidASCIIWithReceipt(decoded, { colorMode: 'none' }).text)
-    expect(renderRootASCIIWithReceipt(parsed.value, { colorMode: 'none' }).text)
-      .toBe(renderRootASCIIWithReceipt(decoded, { colorMode: 'none' }).text)
-    expect(layoutMermaidWithReceipt(parsed.value).layout).toEqual(layoutMermaidWithReceipt(decoded).layout)
-    const native = renderMermaidPNGWithReceipt(parsed.value, { onWarning: () => {} })
-    expect(native.png).toEqual(renderMermaidPNGWithReceipt(decoded, { onWarning: () => {} }).png)
-
-    let projectedSvg = ''
-    await renderMermaidPNGInBrowserWithReceipt(parsed.value, {}, { scale: 1 }, async (svg, context) => {
-      projectedSvg = svg
-      return {
-        png: pngFixture(context.rasterDimensions.width, context.rasterDimensions.height),
-        fontSources: ['embedded-data-uri'],
-      }
-    })
-    let decodedProjectedSvg = ''
-    await renderMermaidPNGInBrowserWithReceipt(decoded, {}, { scale: 1 }, async (svg, context) => {
-      decodedProjectedSvg = svg
-      return {
-        png: pngFixture(context.rasterDimensions.width, context.rasterDimensions.height),
-        fontSources: ['embedded-data-uri'],
-      }
-    })
-    expect(projectedSvg).toBe(decodedProjectedSvg)
   })
 
   test('rejects an extension serializer that changes the canonical example family identity', () => {

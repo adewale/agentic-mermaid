@@ -10,7 +10,6 @@
 
 import { describe, test, expect } from 'bun:test'
 import { parseMermaid as parseLegacy } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
@@ -22,6 +21,7 @@ import type { StateValidDiagram, StateMutationOp, MutationError } from '../agent
 import { describeMermaid, describeMermaidFacts, renderMermaidASCII } from '../agent/core.ts'
 import { stateStatementEnds } from '../state/parse-core.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const SRC = `stateDiagram-v2
   [*] --> Active
@@ -112,7 +112,7 @@ describe('floating State notes', () => {
     const written = serializeMermaid(d)
     expect(state(written).body).toEqual(d.body)
     const graph = parseLegacy(written)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(written).layout.positioned
     for (const [index, note] of graph.floatingStateNotes!.entries()) {
       expect(graph.subgraphs[0]!.children[index]!.nodeIds).toContain(note.nodeId)
       const node = positioned.nodes.find(node => node.id === note.nodeId)!
@@ -213,7 +213,7 @@ describe('state notes — render parser (no phantom states)', () => {
 
 // ---------------------------------------------------------------------------
 describe('state notes — layout anchoring invariants', () => {
-  const positioned = () => layoutGraphSync(parseLegacy(SRC))
+  const positioned = () => graphLayout(SRC).layout.positioned
 
   test('notes are positioned on the declared side of their state', () => {
     const p = positioned()
@@ -248,12 +248,12 @@ describe('state notes — layout anchoring invariants', () => {
   })
 
   test('a note anchored to a composite state sits beside the composite box', () => {
-    const p = layoutGraphSync(parseLegacy(`stateDiagram-v2
+    const p = graphLayout(`stateDiagram-v2
   state Active {
     [*] --> A
   }
   note right of Active : whole group
-`))
+`).layout.positioned
     const group = p.groups.find(g => g.id === 'Active')!
     const note = p.notes!.find(n => n.target === 'Active')!
     expect(note.x).toBeGreaterThanOrEqual(group.x + group.width)
@@ -438,7 +438,7 @@ describe('state notes — beside their own state with a connector, in every dire
   ]
   test.each(cases)('$direction $name', ({ direction, body, hemmed }) => {
     const src = `stateDiagram-v2\n  direction ${direction}\n${body}\n`
-    const p = layoutGraphSync(parseLegacy(src))
+    const p = graphLayout(src).layout.positioned
     const svg = renderMermaidSVG(src)
     // Across a left-to-right (or right-to-left) flow a note sits below
     // (right of) or above (left of) its state: the beside rule turned x for
@@ -528,7 +528,7 @@ describe('state notes — verify names a note left unseated, without blocking', 
     expect(verification.warnings.filter(warning => warning.code === 'NOTE_NEAR_OTHER_STATE')).toEqual((named ?? []).map(finding => expect.objectContaining(finding)))
     expect(verification.ok).toBe(true)
     expect(verification.warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED')).toEqual([])
-    expect(layoutGraphSync(parseLegacy(source)).certification).toMatchObject({ status: 'passed' })
+    expect(graphLayout(source).layout.positioned.certification).toMatchObject({ status: 'passed' })
     expect(renderMermaidSVG(source, { layoutSafety: 'strict' })).toContain('class="state-note"')
     const parsed = parseMermaid(source)
     if (!parsed.ok) throw new Error('state source did not parse')
@@ -543,7 +543,7 @@ describe('state notes — verify names a note left unseated, without blocking', 
 test.each(['LR', 'RL'])('a note on a composite across a %s flow leaves the flow spacing alone', direction => {
   const body = `stateDiagram-v2\n  direction ${direction}\n  Idle --> Running\n  state Running {\n    [*] --> Loading\n    Loading --> Ready\n  }\n  Running --> Done`
   const gaps = (source: string) => {
-    const p = layoutGraphSync(parseLegacy(source))
+    const p = graphLayout(source).layout.positioned
     const running = p.groups.find(g => g.id === 'Running')!, idle = p.nodes.find(n => n.id === 'Idle')!, done = p.nodes.find(n => n.id === 'Done')!
     const [left, right] = direction === 'LR' ? [idle, done] : [done, idle]
     return { p, running, gaps: [running.x - (left.x + left.width), right.x - (running.x + running.width)] }

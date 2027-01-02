@@ -17,12 +17,14 @@
 // ============================================================================
 
 import { unknownOpMessage } from './mutation-ops.ts'
+import { mermaidNumber } from '../shared/mermaid-number.ts'
 import type {
   JourneyBody, JourneySection, JourneyTask, JourneyMutationOp,
   MutationError, Result, LayoutWarning, VerifyOptions,
 } from './types.ts'
 import { ok, err, DEFAULT_LABEL_CHAR_CAP } from './types.ts'
 import { indexedIdAllocator, labelOverflowCollector, resolveInsertIndex, setOptionalField } from './body-utils.ts'
+import { readOr } from '../shared/statement-reader.ts'
 import { encodeMermaidEntities, toEntityMarkers } from '../shared/mermaid-entities.ts'
 import { readAuthoredGrammarAccessibility, writeGrammarText } from '../shared/grammar-text.ts'
 import { prepareDisplayText, resolveLabelContent, writeDisplayText, type LabelContent } from '../shared/display-text.ts'
@@ -123,7 +125,7 @@ export function renderJourney(body: JourneyBody): string {
     if (section.label !== undefined) lines.push(`  section ${serializeJourneyLabel(section.label, section.labelContent)}`)
     for (const task of section.tasks) {
       const actors = task.actors.length > 0 ? `: ${task.actors.map((actor, index) => serializeJourneyLabel(actor, task.actorContents?.[index])).join(', ')}` : ''
-      lines.push(`    ${serializeJourneyLabel(task.text, task.textContent)}: ${task.score}${actors}`)
+      lines.push(`    ${serializeJourneyLabel(task.text, task.textContent)}: ${mermaidNumber(task.score)}${actors}`)
     }
   }
   return lines.join('\n') + '\n'
@@ -398,7 +400,13 @@ function journeySemantics(body: JourneyBody): unknown {
 
 // ---- Verifier (FamilyDescriptor.verify hook) --------------------------------
 
+/** Nothing to add for a source with a line Journey cannot read: the render
+ * refuses it, and verify reports that. */
 export function journeyUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarning[] {
+  return readOr(() => readableJourneyWarnings(canonicalSource), [])
+}
+
+function readableJourneyWarnings(canonicalSource: string): LayoutWarning[] {
   const lines = canonicalSource.split(/\r?\n/)
   const header = lines.findIndex(line => /^\s*journey\b/i.test(line))
   if (header < 0) return []

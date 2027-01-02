@@ -7,9 +7,9 @@ import { nodeWorldBounds, nodePaintBounds } from '../scene/bounds.ts'
 import { resolveSceneRoleTraits, sceneRoleTraits } from '../scene/roles.ts'
 import { validatePrimitiveCapabilities } from '../scene/capabilities.ts'
 import { hitTestConnector, hitTestSceneConnectors } from '../scene/hit-test.ts'
-import { serializeMarkerResource } from '../scene/marker-resources.ts'
+import { serializeMarkerResource, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import { validateSceneDoc } from '../scene/scene-validation.ts'
-import { lowerGraphScene } from '../renderer.ts'
+import { graphScene } from './helpers/placed-routes.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { admitFamilyScene } from '../scene/admission.ts'
 import { getFamily } from '../agent/families.ts'
@@ -182,25 +182,21 @@ describe('typed Scene connector contract', () => {
       expect(() => marks.connector({ ...fields, ...{ [name]: { id: 'arrow', shape: 'arrow' } } })).toThrow(/unknown connector field/)
     }
     expect(() => marks.connector({ ...fields, markers: { mid: [], ...{ stat: { id: 'arrow', shape: 'arrow' } } } })).toThrow(/unknown marker field/)
+    let geometryReads = 0
+    const invalid = { ...fields, unexpected: true, get geometry(): never { geometryReads++; throw new Error('geometry must not be read') } }
+    expect(() => marks.connector(invalid)).toThrow(/unknown connector field "unexpected"/)
+    expect(geometryReads).toBe(0)
+  })
+
+  test('resource scalar emission retains the original non-text paint failure', () => {
+    const paint = {}
+    Object.defineProperty(paint, 'fill', { value: 1, enumerable: true })
+    const marker = tipAnchoredArrow('arrow', { width: 8, height: 5 }, 'end', paint)
+    expect(() => serializeMarkerResource(marker)).toThrow(TypeError)
   })
 
   test('a built-in flowchart connector associates its separately emitted visual label', () => {
-    const scene = lowerGraphScene({
-      positioned: {
-        width: 120,
-        height: 60,
-        nodes: [],
-        groups: [],
-        edges: [{
-          source: 'A', target: 'B', label: 'ships', style: 'solid',
-          hasArrowStart: false, hasArrowEnd: true,
-          points: [{ x: 10, y: 30 }, { x: 110, y: 30 }],
-          labelPosition: { x: 60, y: 24 },
-        }],
-      },
-      colors: { bg: '#fff', fg: '#111' },
-      resolved: { renderOptions: {} },
-    })
+    const scene = graphScene('flowchart LR\n  A -- ships --> B', { embedFontImport: false })
     const edge = scene.parts.find(node => node.kind === 'connector')
     const labelGroup = scene.parts.find(node => node.kind === 'group' && node.role === 'edge-label')
     expect(edge?.kind).toBe('connector')
@@ -211,7 +207,7 @@ describe('typed Scene connector contract', () => {
     if (text?.kind !== 'text') return
     expect(edge.labels).toEqual([expect.objectContaining({
       text: 'ships',
-      anchor: { x: 60, y: 24 },
+      anchor: { x: expect.any(Number), y: expect.any(Number) },
       paint: { fill: 'var(--_text-sec)' },
       fontSize: expect.any(Number),
       textAnchor: 'middle',

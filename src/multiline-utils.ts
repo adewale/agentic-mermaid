@@ -9,7 +9,7 @@
 import { LINE_HEIGHT_RATIO } from './text-metrics.ts'
 import { formatSvgNumber } from './shared/svg-number.ts'
 import { HAS_FORMAT_TAGS } from './shared/inline-format.ts'
-import { prepareDisplayText, type DisplayRun, type DisplayTextInput } from './shared/display-text.ts'
+import { prepareDisplayText, type DisplayRun, type DisplayTextInput } from './shared/display-text-reading.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import { sanitizeDisplayLines } from './shared/text-controls.ts'
 
@@ -98,18 +98,23 @@ export function displayText(label: DisplayTextInput, display: LabelDisplay = 'fo
 }
 
 const XML_SPECIAL = /[&<>"']/
+const XML_TEXT_SPECIAL = /[&<>]/
 const ATTRIBUTE_SPECIAL = /[&<>"'\t\n\r]/
 
 /**
  * Escape special XML characters in text content.
  */
-export function escapeXml(text: string): string {
+export type XmlScalarObserver = (value: string) => void
+export function escapeXml(text: string, observe: XmlScalarObserver | undefined = undefined, context: 'text' | 'attribute' = 'attribute'): string {
+  observe?.(text)
   // Most values hold none of these; skip the five passes when nothing changes.
-  if (typeof text === 'string' && !XML_SPECIAL.test(text)) return text
-  return text
+  if (typeof text === 'string' && !(context === 'text' ? XML_TEXT_SPECIAL : XML_SPECIAL).test(text)) return text
+  const escaped = text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
+  if (context === 'text') return escaped
+  return escaped
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
 }
@@ -119,15 +124,21 @@ export function escapeXml(text: string): string {
  * changing its semantic value. Character references preserve authored TAB, LF
  * and CR; element text retains its separate display interpretation.
  */
-export function escapeAttr(text: string): string {
+export function escapeAttr(text: string, observe: XmlScalarObserver | undefined = undefined): string {
+  observe?.(text)
   if (typeof text === 'string' && !ATTRIBUTE_SPECIAL.test(text)) return text
   return escapeXml(text).replace(/[\t\n\r]/g, character => character === '\t' ? '&#9;' : character === '\n' ? '&#10;' : '&#13;')
 }
 
 /** Display metadata follows the same inert-control interpretation as labels.
  * Semantic IDs and references must use escapeAttr directly. */
-export function escapeDisplayAttr(text: string): string {
-  return escapeAttr(sanitizeDisplayLines(text))
+export function escapeDisplayAttr(text: string, observe: XmlScalarObserver | undefined = undefined): string {
+  return escapeAttr(sanitizeDisplayLines(text), observe)
+}
+
+/** Display element text keeps quotes and line breaks; only XML &<> escape. */
+export function escapeDisplayText(text: string, observe: XmlScalarObserver | undefined = undefined): string {
+  return escapeXml(sanitizeDisplayLines(text), observe, 'text')
 }
 
 // ============================================================================
@@ -140,11 +151,11 @@ export function escapeDisplayAttr(text: string): string {
  * tspan attributes, `literal` escapes every character as text. Returns raw SVG
  * content (no wrapping tspan — caller provides positioning).
  */
-export function renderDisplayLine(line: string, display: LabelDisplay = 'formatted'): string {
+export function renderDisplayLine(line: string, display: LabelDisplay = 'formatted', observe?: XmlScalarObserver): string {
   // Fast path: literal text, or no formatting tags
-  if (display === 'literal' || !HAS_FORMAT_TAGS.test(line)) return escapeXml(line)
+  if (display === 'literal' || !HAS_FORMAT_TAGS.test(line)) return escapeXml(line, observe)
 
-  return renderDisplayRuns(prepareDisplayText(line, display).lines[0]!)
+  return renderDisplayRuns(prepareDisplayText(line, display).lines[0]!, undefined, observe)
 }
 
 /** Paint interpreted runs directly. Prepared labels never pass through a tag
@@ -162,15 +173,15 @@ function displayRunAttributes(seg: DisplayRun, fontWeight = 400): string[] {
   return attrs
 }
 
-function renderDisplayRuns(segments: readonly DisplayRun[], fontWeight = 400): string {
+function renderDisplayRuns(segments: readonly DisplayRun[], fontWeight = 400, observe?: XmlScalarObserver): string {
   if (segments.length === 0) return ''
 
   // If all segments are unstyled, just escape
   const allPlain = segments.every(s => !s.bold && !s.italic && !s.underline && !s.strikethrough)
-  if (allPlain) return segments.map(s => escapeXml(s.text)).join('')
+  if (allPlain) return segments.map(s => escapeXml(s.text, observe)).join('')
 
   return segments.map(seg => {
-    const escaped = escapeXml(seg.text)
+    const escaped = escapeXml(seg.text, observe)
     if (!seg.bold && !seg.italic && !seg.underline && !seg.strikethrough) return escaped
 
     return `<tspan ${displayRunAttributes(seg, fontWeight).join(' ')}>${escaped}</tspan>`
@@ -180,22 +191,24 @@ function renderDisplayRuns(segments: readonly DisplayRun[], fontWeight = 400): s
 /** Tracking and fallback shaping are not uniformly included in textLength by
  * SVG rasterizers. Position these graphemes in the measured band explicitly;
  * ordinary untracked single-font runs keep their continuous shaping. */
-function renderPreparedLine(block: PixelTextBlock, index: number, cx: number, anchor: string, baseline?: number): string {
+function renderPreparedLine(block: PixelTextBlock, index: number, cx: number, anchor: string, baseline?: number, xml?: XmlScalarObserver): string {
   const line = block.lineBlocks[index]!
   // Keep the complete logical line in one shaping context. In particular,
   // spaces do not separate RTL words into left-to-right positioned fragments,
   // and a combining cluster may span formatting descendants.
   if (/[^\x20-\x7e]/u.test(line.runs.map(run => run.text).join(''))) {
     const center = anchor === 'start' ? cx + line.width / 2 : anchor === 'end' ? cx - line.width / 2 : cx
-    return `<tspan x="${formatSvgNumber(center)}"${baseline === undefined ? '' : ` y="${formatSvgNumber(baseline)}"`} text-anchor="middle" data-text-fragment="true">${renderDisplayRuns(line.runs, block.fontWeight)}</tspan>`
+    const x = formatSvgNumber(center), y = baseline === undefined ? undefined : formatSvgNumber(baseline)
+    return `<tspan x="${x}"${y === undefined ? '' : ` y="${y}"`} text-anchor="middle" data-text-fragment="true">${renderDisplayRuns(line.runs, block.fontWeight, xml)}</tspan>`
   }
-  if (block.letterSpacing === 0 && !line.fragments) return renderDisplayRuns(line.runs, block.fontWeight)
+  if (block.letterSpacing === 0 && !line.fragments) return renderDisplayRuns(line.runs, block.fontWeight, xml)
   if (!line.fragments) throw new TypeError('Tracked text requires retained fragment allocations')
   const origin = (anchor === 'middle' ? cx - line.width / 2 : anchor === 'end' ? cx - line.width : cx) + line.originX
   return line.fragments.map(fragment => {
     const style = displayRunAttributes(line.runs[fragment.runIndex]!, block.fontWeight)
     const whitespace = /^ | $/.test(fragment.text) ? ' xml:space="preserve"' : ''
-    return `<tspan x="${formatSvgNumber(origin + fragment.x)}" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="${formatSvgNumber(Math.max(0, fragment.glyphWidth ?? fragment.width))}" lengthAdjust="spacingAndGlyphs"${whitespace}${style.length ? ` ${style.join(' ')}` : ''}>${escapeXml(fragment.text)}</tspan>`
+    const x = formatSvgNumber(origin + fragment.x), textLength = formatSvgNumber(Math.max(0, fragment.glyphWidth ?? fragment.width))
+    return `<tspan x="${x}" text-anchor="start" letter-spacing="0" data-text-fragment="true" textLength="${textLength}" lengthAdjust="spacingAndGlyphs"${whitespace}${style.length ? ` ${style.join(' ')}` : ''}>${escapeXml(fragment.text, xml)}</tspan>`
   }).join('')
 }
 
@@ -226,6 +239,7 @@ export function renderMultilineText(
   attrs: string,
   baselineShift: number = 0.35,
   literalText = false,
+  xml?: XmlScalarObserver,
 ): string {
   const block = typeof text === 'string' ? undefined : text
   const value = block ? block.text : text as string
@@ -241,21 +255,31 @@ export function renderMultilineText(
   // line stays open on the next until its closing tag.
   const formattedLines = !block && display !== 'literal' && HAS_FORMAT_TAGS.test(value) ? prepareDisplayText(value, display).lines : undefined
   const renderLine = (line: string, index: number) => block
-    ? renderPreparedLine(block, index, cx, anchor)
-    : formattedLines ? renderDisplayRuns(formattedLines[index]!) : renderDisplayLine(line, display)
+    ? renderPreparedLine(block, index, cx, anchor, undefined, xml)
+    : formattedLines ? renderDisplayRuns(formattedLines[index]!, undefined, xml) : renderDisplayLine(line, display, xml)
   const literal = display === 'literal' && HAS_FORMAT_TAGS.test(value) && !hasAttribute('data-literal-text')
   if (literal) attrs += ' data-literal-text="true"'
   const visible = block ? block.lineBlocks.map(line => line.runs.map(run => run.text).join('')).join('\n') : displayText(value, display)
   const preserve = /(?:^ | $| {2}|\t)/m.test(visible) && !hasAttribute('xml:space')
   if (preserve) attrs += ' xml:space="preserve"'
   if (block) attrs += ' data-prepared-text="true"'
-  const advanceAttrs = (i: number) => block && !fragmented && !block.lineBlocks[i]!.fragments ? ` textLength="${formatSvgNumber(block.lineBlocks[i]!.glyphWidth ?? block.lineBlocks[i]!.width)}" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"` : ''
+  const advanceLength = (i: number) => block && !fragmented && !block.lineBlocks[i]!.fragments ? formatSvgNumber(block.lineBlocks[i]!.glyphWidth ?? block.lineBlocks[i]!.width) : undefined
+  const advanceAttrs = (length: string | undefined) => length === undefined ? '' : ` textLength="${length}" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"`
+  const x = formatSvgNumber(cx), y = formatSvgNumber(cy)
+  // Both byte streams share this actual payload/fragment walk. Only the
+  // caller's root attributes differ; automatic text attributes stay identical.
+  const beforeAttributes = `<text x="${x}" y="${y}" `
 
   // Single line — simple text element
   if (lines.length === 1) {
     const dy = fontSize * baselineShift
-    if (viewerShaping) return `<text x="${formatSvgNumber(cx)}" y="${formatSvgNumber(cy)}" ${attrs}>${renderPreparedLine(block, 0, cx, anchor, cy + dy)}</text>`
-    return `<text x="${formatSvgNumber(cx)}" y="${formatSvgNumber(cy)}" ${attrs} dy="${formatSvgNumber(dy)}"${advanceAttrs(0)}>${renderLine(value, 0)}</text>`
+    const writtenDy = viewerShaping ? undefined : formatSvgNumber(dy), textLength = advanceLength(0)
+    if (viewerShaping) {
+      const afterAttributes = `>${renderPreparedLine(block, 0, cx, anchor, cy + dy, xml)}</text>`
+      return beforeAttributes + attrs + afterAttributes
+    }
+    const afterAttributes = ` dy="${writtenDy}"${advanceAttrs(textLength)}>${renderLine(value, 0)}</text>`
+    return beforeAttributes + attrs + afterAttributes
   }
 
   // Multi-line — use tspan elements with vertical centering
@@ -267,47 +291,13 @@ export function renderMultilineText(
     const dy = i === 0 ? firstDy : lineHeight
     // Viewer-shaped RTL fragments can consume relative advances in visual order.
     // Pin every baseline independently of the fragments' visual order.
-    const position = viewerShaping ? `y="${formatSvgNumber(cy + firstDy + i * lineHeight)}"` : `dy="${formatSvgNumber(dy)}"`
-    return `<tspan x="${formatSvgNumber(cx)}" ${position}${advanceAttrs(i)}>${renderLine(line, i)}</tspan>`
+    const writtenY = viewerShaping ? formatSvgNumber(cy + firstDy + i * lineHeight) : undefined
+    const writtenDy = viewerShaping ? undefined : formatSvgNumber(dy), textLength = advanceLength(i)
+    const position = writtenY === undefined ? `dy="${writtenDy}"` : `y="${writtenY}"`
+    return `<tspan x="${x}" ${position}${advanceAttrs(textLength)}>${renderLine(line, i)}</tspan>`
   }).join('')
 
-  return `<text x="${formatSvgNumber(cx)}" y="${formatSvgNumber(cy)}" ${attrs}>${tspans}</text>`
+  const afterAttributes = `>${tspans}</text>`
+  return beforeAttributes + attrs + afterAttributes
 }
 
-/**
- * Render a multi-line text element with a background rectangle (pill).
- *
- * Used for edge labels that need a background for readability.
- *
- * @param text - The text to render (may contain \n)
- * @param cx - Center x coordinate
- * @param cy - Center y coordinate
- * @param textWidth - Pre-calculated text width (max line width)
- * @param textHeight - Pre-calculated text height (lines × lineHeight)
- * @param fontSize - Font size in pixels
- * @param padding - Padding around text
- * @param textAttrs - SVG attributes for the text element
- * @param bgAttrs - SVG attributes for the background rect
- * @returns SVG elements string (rect + text)
- */
-export function renderMultilineTextWithBackground(
-  text: string | PixelTextBlock,
-  cx: number,
-  cy: number,
-  textWidth: number,
-  textHeight: number,
-  fontSize: number,
-  padding: number,
-  textAttrs: string,
-  bgAttrs: string
-): string {
-  const bgWidth = textWidth + padding * 2
-  const bgHeight = textHeight + padding * 2
-
-  const rect = `<rect x="${cx - bgWidth / 2}" y="${cy - bgHeight / 2}" ` +
-    `width="${bgWidth}" height="${bgHeight}" ${bgAttrs} />`
-
-  const textEl = renderMultilineText(text, cx, cy, fontSize, textAttrs)
-
-  return `${rect}\n${textEl}`
-}

@@ -19,3 +19,14 @@ export async function minifyBrowserRuntime(source: string, preserveDeclarations?
   if (typeof result.code !== 'string') throw new Error('Browser runtime compression produced no module')
   return result.code
 }
+
+/** Classic site scripts keep global declarations and non-module `this`.
+ * Remove only authoring whitespace/comments, without compression or mangling. */
+export async function minifyBrowserScript(source: string): Promise<string> {
+  const result = await minify(source, {
+    ecma: 2022, module: false, compress: false, mangle: false,
+    format: { comments: 'some', inlineScript: true },
+  })
+  if (typeof result.code !== 'string') throw new Error('Browser script minification produced no script')
+  return result.code
+}

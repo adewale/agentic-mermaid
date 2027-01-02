@@ -1,19 +1,242 @@
-import { freezeOwnedDrawingData } from './owned-data.ts'
-import type { SceneNode, SceneDoc, ConnectorMark } from './ir.ts'
+import type { SceneNode, SceneDoc, ConnectorMark, MarkerDescriptor } from './ir.ts'
 import type { ScenePaintGeometryInspection, ScenePaintGeometry } from './inspection.ts'
 import { scanSvgStartTags, decodedSvgAttributeValue } from '../svg-structure.ts'
 import { serializeMarkerResource } from './marker-resources.ts'
 import { isImmutablePixelTextPart, transferRetainedPixelText } from '../shared/prepared-text.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { safeCssFontFamily } from '../shared/css-font.ts'
-import { deferredTerminalProjectionInput, copyDeferredTerminalProjection } from './deferred-terminal-projection.ts'
+import { deferredTerminalProjectionInput, copyDeferredTerminalProjection, payDeferredTerminalProjection } from './deferred-terminal-projection.ts'
 import { transferSceneNodeSerialization } from './serialization.ts'
 import { retainedGroupEmission } from './marks.ts'
 
+// Immutable operands make this a finite field walk, without allocating a
+// second descriptor array or JSON representation before its work is paid.
+function sameDirectPaintData(a: unknown, b: unknown, pay: (count?: number) => boolean, owned: boolean): boolean {
+  if (!pay()) return false
+  if (typeof a === 'string' && typeof b === 'string') return pay(a.length + b.length) && a === b
+  // Preserve the same conservative logical work ledger when owned records
+  // share identities that the defensive path would have copied separately.
+  if (a === b && (!owned || a === null || typeof a !== 'object' || isImmutablePixelTextPart(a))) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  let na = 0, nb = 0
+  if (!pay(2)) return false
+  const ak = Object.getOwnPropertyNames(a), bk = Object.getOwnPropertyNames(b)
+  if (!pay(ak.length + bk.length)) return false
+  for (const key of ak) {
+    if (!pay(3)) return false
+    const da = Object.getOwnPropertyDescriptor(a, key), db = Object.getOwnPropertyDescriptor(b, key)
+    if (!da) continue
+    na++
+    if (!db || !('value' in da) || !('value' in db) || da.enumerable !== db.enumerable || !sameDirectPaintData(da.value, db.value, pay, owned)) return false
+  }
+  for (const key of bk) { if (!pay()) return false; if (Object.hasOwn(b, key)) nb++ }
+  return na === nb
+}
+// Upper bound for one resource serialization. Fields are already inert and
+// immutable; pay the walk and resulting markup BEFORE calling the writer.
+function directPaintMarkupScalarCost(value: unknown): number | undefined {
+  if (typeof value === 'string') return value.length * 6 + 2
+  if (typeof value === 'number') return 32
+  if (!value || typeof value !== 'object') return 8
+}
+function directPaintMarkupObjectCost(): number { return 64 }
+function directPaintMarkupChildCost(cost: number, key: string, child: number, maxOperations: number): number | undefined {
+  cost += key.length + 16 + child
+  return Number.isSafeInteger(cost) && cost <= maxOperations ? cost : undefined
+}
+function directPaintMarkupCost(value: unknown, pay: (count?: number) => boolean, maxOperations: number): number | undefined {
+  if (!pay()) return undefined
+  if (typeof value === 'string' || typeof value === 'number' || !value || typeof value !== 'object') return directPaintMarkupScalarCost(value)
+  let cost = directPaintMarkupObjectCost()
+  if (!pay()) return undefined
+  const keys = Object.getOwnPropertyNames(value)
+  if (!pay(keys.length)) return undefined
+  for (const key of keys) {
+    if (!pay(3)) return undefined
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (!descriptor || !('value' in descriptor)) return undefined
+    const child = directPaintMarkupCost(descriptor.value, pay, maxOperations)
+    if (child === undefined) return undefined
+    const next = directPaintMarkupChildCost(cost, key, child, maxOperations)
+    if (next === undefined) return undefined
+    cost = next
+  }
+  return cost
+}
+
+/** Original occurrence and marker-reference reservation, independent of a
+ * Scene representation. Source adapters keep their actual lazy property reads. */
+function reserveDirectPaintOccurrence(labelCount: number, pay: (count?: number) => boolean): boolean { return pay(2 * (1 + labelCount)) }
+function retainDirectPaintMarkerReferences(
+  read: { start(): MarkerDescriptor | undefined; mid(): readonly MarkerDescriptor[]; end(): MarkerDescriptor | undefined },
+  references: MarkerDescriptor[], pay: (count?: number) => boolean,
+): void {
+  const reference = (marker: MarkerDescriptor | undefined): void => { if (marker && pay(2)) references.push(marker) }
+  reference(read.start())
+  for (const marker of read.mid()) { if (!pay()) break; reference(marker) }
+  reference(read.end())
+}
+interface DirectPaintDefinitionTag<R> {
+  readonly name: string
+  readonly attributeCount: number
+  marker(): { readonly id: string | undefined; readonly ended: boolean; bytes(): R }
+}
+interface DirectPaintDefinitionsRead<R> {
+  readonly characters: number
+  tags(): Iterable<DirectPaintDefinitionTag<R>>
+}
+/** Character and tag work stays in the original order. A typed emitter can
+ * supply its actual closed events; the existing lexical adapter remains below. */
+function captureDirectPaintDefinitions<R>(
+  read: DirectPaintDefinitionsRead<R>, resources: Map<string, R | undefined>,
+  pay: (count?: number) => boolean, uncertain: () => void,
+): boolean {
+  if (!pay(read.characters * 8)) return false
+  for (const tag of read.tags()) {
+    if (!pay(tag.attributeCount + 1)) break
+    if (tag.name !== 'marker') continue
+    const marker = tag.marker()
+    if (!marker.id || !marker.ended || resources.has(marker.id)) { uncertain(); continue }
+    const bytes = marker.bytes()
+    if (!pay(2)) break
+    resources.set(marker.id, bytes)
+  }
+  return true
+}
+/** Existing resource verification controller. Expected literal programs are
+ * produced by the same original resource writer, never caller-supplied costs. */
+function verifyDirectPaintMarkerResources<R, E>(
+  references: readonly MarkerDescriptor[], resources: ReadonlyMap<string, R | undefined>,
+  pay: (count?: number) => boolean, maxOperations: number, owned: boolean, uncertain: () => void,
+  read: { expected(marker: MarkerDescriptor): E; characters(expected: E): number; same(actual: R | undefined, expected: E): boolean },
+): void {
+  const checked = new Map<string, MarkerDescriptor>()
+  for (const marker of references) {
+    if (!pay()) break
+    try {
+      if (!pay(2)) break
+      const prior = checked.get(marker.id)
+      if (prior && sameDirectPaintData(prior, marker, pay, owned)) continue
+      const cost = directPaintMarkupCost(marker, pay, maxOperations)
+      if (cost === undefined || !pay(cost * 2)) { uncertain(); break }
+      const expected = read.expected(marker)
+      if (!pay(read.characters(expected) * 3) || !read.same(resources.get(marker.id), expected)) uncertain()
+      else if (pay(2)) checked.set(marker.id, marker)
+    } catch { uncertain() }
+  }
+}
+
 export const MAX_OCCLUSION_OPERATIONS = 400_000
 
+/** One logical allowance spans source capture and the final predicates. The
+ * capture path stops paying after a failed reservation. Predicate steps keep
+ * the existing behaviour: they can consume the remaining allowance after an
+ * earlier reservation/pair limit failed, without clearing that failure. */
+export interface PaintWork {
+  readonly operations: number
+  readonly exhausted: boolean
+  pay(count?: number): boolean
+  step(): boolean
+  stop(): void
+}
+export function createPaintWork(maxOperations: number, prefix?: Pick<DirectEmissionWork, 'operations' | 'exhausted'>): PaintWork {
+  let operations = prefix?.operations ?? 0, exhausted = prefix?.exhausted ?? false
+  return Object.freeze({
+    get operations() { return operations },
+    get exhausted() { return exhausted },
+    pay(count = 1): boolean {
+      if (exhausted) return false
+      if (!Number.isSafeInteger(count) || count < 0 || count > maxOperations - operations) { exhausted = true; return false }
+      operations += count
+      return true
+    },
+    step(): boolean {
+      if (operations >= maxOperations) { exhausted = true; return false }
+      operations++
+      return true
+    },
+    stop(): void { exhausted = true },
+  })
+}
+
+/** Scalar root read used by the existing lexer and constructor-owned root
+ * program. It does not authorize an output or computed CSS. Attribute order
+ * and decoded values belong to the actual source emitter/lexical adapter. */
+interface PaintRootRead {
+  attribute(name: 'viewBox' | 'width' | 'height' | 'style'): string | undefined
+  attributes(visit: (name: string) => boolean): boolean
+}
+
+/** Preserve the original root/style checks and their exact shared allowance.
+ * The root is read only AFTER its character reservation succeeds. */
+function readDirectPaintHeader(
+  header: Omit<SceneDoc, 'parts'>, characters: number, readRoot: () => PaintRootRead | undefined,
+  maxWidth: unknown, work: Pick<PaintWork, 'pay'>, uncertain: () => void,
+): Omit<SceneDoc, 'parts'> {
+  const pay = work.pay
+  if (!pay(characters * 8 + 128)) return header
+  const root = readRoot()
+  if (!root) { uncertain(); return header }
+  const width = formatSvgNumber(header.width), height = formatSvgNumber(header.height)
+  const viewBox = root.attribute('viewBox')
+  if (viewBox !== undefined ? viewBox !== `0 0 ${width} ${height}`
+    : root.attribute('width') !== width || root.attribute('height') !== height) uncertain()
+  if (!root.attributes(name => {
+    if (!pay()) return false
+    if (!['xmlns', 'width', 'height', 'viewBox', 'style', 'role', 'class', 'id'].includes(name)
+      && !name.startsWith('data-') && !name.startsWith('aria-')) uncertain()
+    return true
+  })) return header
+  const captured = Object.freeze({ ...header, width: Number(width), height: Number(height) })
+  const colors = header.colors as unknown as Readonly<Record<string, unknown>>
+  const style = root.attribute('style')
+  const cap = typeof maxWidth === 'number' && Number.isFinite(maxWidth) && maxWidth > 0 && viewBox !== undefined ? `${formatSvgNumber(maxWidth)}px` : undefined
+  if (maxWidth !== undefined && (cap === undefined || style === undefined)) uncertain()
+  if (style === undefined) return captured
+  const seen = new Set<string>()
+  for (const declaration of style.split(';')) {
+    if (!pay(declaration.length + 4)) return captured
+    if (!declaration.trim()) continue
+    const colon = declaration.indexOf(':')
+    const name = declaration.slice(0, colon).trim(), value = declaration.slice(colon + 1).trim()
+    if (colon < 0 || seen.has(name)) { uncertain(); continue }
+    seen.add(name)
+    if (name === 'background' && value === 'var(--bg)') continue
+    if (name === 'max-width' && cap !== undefined && value === cap) continue
+    if (name === '--font') {
+      if (!pay(typeof colors.font === 'string' ? colors.font.length * 4 : 1) || safeCssFontFamily(colors.font) !== value) uncertain()
+      continue
+    }
+    if (!['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border', 'font'].some(key => `--${key}` === name) || colors[name.slice(2)] !== value) uncertain()
+  }
+  if (cap !== undefined && !seen.has('max-width')) uncertain()
+  return captured
+}
+
+/** Original part-roster reservation and slot read. The source counter can
+ * visit genuine owned handles without retaining another child roster; the
+ * lexical drawing adapter retains the very same returned slot values. */
+function reserveDirectPaintParts(items: readonly unknown[], max: number, pay: PaintWork['pay'], uncertain: () => void): number | undefined {
+  if (!pay()) { uncertain(); return undefined }
+  if (!Array.isArray(items)) { uncertain(); return undefined }
+  const length = Object.getOwnPropertyDescriptor(items, 'length')?.value
+  if (!Number.isSafeInteger(length) || length < 0 || length > max) throw new RangeError('Direct drawing contains too many emitted nodes')
+  if (!pay(length * 4)) { uncertain(); return undefined }
+  return length
+}
+function readDirectPaintPart<T>(items: readonly T[], index: number, uncertain: () => void): T {
+  const descriptor = Object.getOwnPropertyDescriptor(items, String(index))
+  if (!descriptor || !('value' in descriptor)) { uncertain(); return items[index]! }
+  return descriptor.value as T
+}
+
+/** The original normalized shell's fixed custody comparison reservation. */
+function reserveDirectPaintGroup(pay: PaintWork['pay']): boolean { return pay(3) }
+
 type Leaf = Exclude<SceneNode, { kind: 'group' }>
-export interface DirectEmissionWork { readonly operations: number; readonly exhausted: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'> }
+/** `operations` and `exhausted` are the capture's own work, which the checker
+ * goes on from; a writer that counts none leaves them out. */
+export interface DirectEmissionWork { readonly operations?: number; readonly exhausted?: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'> }
 const emittedOccurrences = new WeakSet<ScenePaintGeometry>()
 export function hasDirectEmissionOccurrence(primitive: ScenePaintGeometry): boolean { return emittedOccurrences.has(primitive) }
 const emissionWork = new WeakMap<ScenePaintGeometryInspection, DirectEmissionWork>()
@@ -23,23 +246,37 @@ export function directEmissionWorkOf(inspection: ScenePaintGeometryInspection): 
  * new contact exemption. Every occurrence retains its own immutable fields and
  * are captured BEFORE the single existing writer call, which emits that copy.
  * Accessors/unsupported data or an exhausted capture keep paint conditional. */
+/** Bind the original paid emission prefix and observed logical occurrences to
+ * an inspection produced from authentic written operations. This reuses the
+ * existing context/occurrence authority; it does not run or reset a budget. */
+export function retainDirectPaintReadEmission(inspection: ScenePaintGeometryInspection, work: DirectEmissionWork): void {
+  for (const primitive of inspection.primitives) if (primitive.visibility !== 'conditional') emittedOccurrences.add(primitive)
+  emissionWork.set(inspection, Object.freeze({ operations: work.operations, exhausted: work.exhausted, uncertain: work.uncertain, header: work.header }))
+}
+
+/** What a drawing charges against the render's work allowance before paint
+ * certification spends the rest (owner decision 17). Every drawing pays for
+ * the records capture keeps, from counts the emission already has: four per
+ * submitted part slot, one per fragment, three per group, two per leaf
+ * occurrence plus two per connector label, and eight per character of the
+ * root tag it reads back. A drawing this code did not write (`owned` false)
+ * also pays for the defensive copy of each node, field by field, and for
+ * reading its marker definitions back and comparing each with the descriptor
+ * its connectors name. A built-in producer's node is kept as built, and its
+ * definitions are written from those descriptors. */
 export function createDirectPaintEmission(maxOperations: number, owned = false) {
-  let operations = 0, exhausted = false, uncertain = false
+  const budget = createPaintWork(maxOperations), pay = budget.pay
+  let uncertain = false
+  const markUncertain = () => { uncertain = true }
   const resources = new Map<string, string | undefined>()
   const references: NonNullable<Extract<Leaf, { kind: 'connector' }>['markers']['start']>[] = []
-  const pay = (count = 1): boolean => {
-    if (exhausted) return false
-    if (!Number.isSafeInteger(count) || count < 0 || count > maxOperations - operations) { exhausted = true; return false }
-    operations += count
-    return true
-  }
   const failed = Symbol('unsupported-emission')
   const copy = (value: unknown, depth = 0, parents: object[] = []): unknown => {
     if (depth > 64) throw failed
     if (value === null || value === undefined || typeof value === 'boolean') return value
     if (typeof value === 'number' || typeof value === 'string') return value
     if (typeof value !== 'object' || !pay() || parents.includes(value)) throw failed
-    if (isImmutablePixelTextPart(value)) return value
+    if (Object.isFrozen(value) && isImmutablePixelTextPart(value)) return value
     const prototype = Object.getPrototypeOf(value)
     if (prototype !== Object.prototype && prototype !== null && prototype !== Array.prototype) throw failed
     // The object-entry visit covers constant prototype/reflection work. Key
@@ -102,7 +339,7 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       Object.defineProperty(result, 'length', { value: arrayLength.value, writable: false })
     }
     if (deferredProjection) {
-      if (!pay(3) || !copyDeferredTerminalProjection(value, result as unknown as ConnectorMark)) throw failed
+      if (!payDeferredTerminalProjection(pay) || !copyDeferredTerminalProjection(value, result as unknown as ConnectorMark)) throw failed
       const descriptor = Object.getOwnPropertyDescriptor(result, 'terminalProjection')!
       Object.defineProperty(result, 'terminalProjection', { ...descriptor, configurable: false })
     }
@@ -111,115 +348,37 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
     return Object.freeze(result)
   }
   const snapshot = <T>(value: T): T | undefined => {
-    try { return owned ? freezeOwnedDrawingData(value, pay) : copy(value) as T } catch { return undefined }
+    // A built-in producer's own node is trusted as built and kept as it is.
+    if (owned) return value
+    try { return copy(value) as T } catch { return undefined }
   }
-  // Immutable operands make this a finite field walk, without allocating a
-  // second descriptor array or JSON representation before its work is paid.
-  const same = (a: unknown, b: unknown): boolean => {
-    if (!pay()) return false
-    if (typeof a === 'string' && typeof b === 'string') return pay(a.length + b.length) && a === b
-    // Preserve the same conservative logical work ledger when owned records
-    // share identities that the defensive path would have copied separately.
-    if (a === b && (!owned || a === null || typeof a !== 'object' || isImmutablePixelTextPart(a))) return true
-    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
-    let na = 0, nb = 0
-    if (!pay(2)) return false
-    const ak = Object.getOwnPropertyNames(a), bk = Object.getOwnPropertyNames(b)
-    if (!pay(ak.length + bk.length)) return false
-    for (const key of ak) {
-      if (!pay(3)) return false
-      const da = Object.getOwnPropertyDescriptor(a, key), db = Object.getOwnPropertyDescriptor(b, key)
-      if (!da) continue
-      na++
-      if (!db || !('value' in da) || !('value' in db) || da.enumerable !== db.enumerable || !same(da.value, db.value)) return false
-    }
-    for (const key of bk) { if (!pay()) return false; if (Object.hasOwn(b, key)) nb++ }
-    return na === nb
-  }
-  // Upper bound for one resource serialization. Fields are already inert and
-  // immutable; pay the walk and resulting markup BEFORE calling the writer.
-  const markupCost = (value: unknown): number | undefined => {
-    if (!pay()) return undefined
-    if (typeof value === 'string') return value.length * 6 + 2
-    if (typeof value === 'number') return 32
-    if (!value || typeof value !== 'object') return 8
-    let cost = 64
-    if (!pay()) return undefined
-    const keys = Object.getOwnPropertyNames(value)
-    if (!pay(keys.length)) return undefined
-    for (const key of keys) {
-      if (!pay(3)) return undefined
-      const descriptor = Object.getOwnPropertyDescriptor(value, key)
-      if (!descriptor || !('value' in descriptor)) return undefined
-      const child = markupCost(descriptor.value)
-      if (child === undefined) return undefined
-      cost += key.length + 16 + child
-      if (!Number.isSafeInteger(cost) || cost > maxOperations) return undefined
-    }
-    return cost
-  }
+  const same = (a: unknown, b: unknown): boolean => sameDirectPaintData(a, b, pay, owned)
   return {
     snapshot,
     same,
     retainFragment(): boolean { return pay() },
     parts<T>(items: readonly T[], max: number): readonly T[] {
-      if (!pay()) { uncertain = true; return items }
-      if (!Array.isArray(items)) { uncertain = true; return items }
-      const length = Object.getOwnPropertyDescriptor(items, 'length')?.value
-      if (!Number.isSafeInteger(length) || length < 0 || length > max) throw new RangeError('Direct drawing contains too many emitted nodes')
-      if (!pay(length * 4)) { uncertain = true; return items }
+      const length = reserveDirectPaintParts(items, max, pay, markUncertain)
+      if (length === undefined) return items
       const retained: T[] = []
-      for (let index = 0; index < length; index++) {
-        const descriptor = Object.getOwnPropertyDescriptor(items, String(index))
-        if (!descriptor || !('value' in descriptor)) { uncertain = true; retained.push(items[index]!) }
-        else retained.push(descriptor.value as T)
-      }
-      return Object.freeze(retained)
+      for (let index = 0; index < length; index++) retained.push(readDirectPaintPart(items, index, markUncertain))
+      return owned ? retained : Object.freeze(retained)
     },
     uncertain(): void { uncertain = true },
     /** `maxWidth` is the producer's declared root cap. Only with a viewBox
      * does it scale the whole drawing uniformly instead of cropping it. */
     header(header: Omit<SceneDoc, 'parts'>, svg: string, maxWidth?: unknown): Omit<SceneDoc, 'parts'> {
-      if (!pay(svg.length * 8 + 128)) return header
-      const root = scanSvgStartTags(svg).find(tag => tag.name === 'svg')
-      if (!root) { uncertain = true; return header }
-      const width = formatSvgNumber(header.width), height = formatSvgNumber(header.height)
-      const viewBox = decodedSvgAttributeValue(root, 'viewBox')
-      if (viewBox !== undefined ? viewBox !== `0 0 ${width} ${height}`
-        : decodedSvgAttributeValue(root, 'width') !== width || decodedSvgAttributeValue(root, 'height') !== height) uncertain = true
-      for (const attribute of root.attributes) {
-        if (!pay()) return header
-        if (!['xmlns', 'width', 'height', 'viewBox', 'style', 'role', 'class', 'id'].includes(attribute.name)
-          && !attribute.name.startsWith('data-') && !attribute.name.startsWith('aria-')) uncertain = true
-      }
-      const captured = Object.freeze({ ...header, width: Number(width), height: Number(height) })
-      const colors = header.colors as unknown as Readonly<Record<string, unknown>>
-      const style = decodedSvgAttributeValue(root, 'style')
-      const cap = typeof maxWidth === 'number' && Number.isFinite(maxWidth) && maxWidth > 0 && viewBox !== undefined ? `${formatSvgNumber(maxWidth)}px` : undefined
-      if (maxWidth !== undefined && (cap === undefined || style === undefined)) uncertain = true
-      if (style === undefined) return captured
-      const seen = new Set<string>()
-      for (const declaration of style.split(';')) {
-        if (!pay(declaration.length + 4)) return captured
-        if (!declaration.trim()) continue
-        const colon = declaration.indexOf(':')
-        const name = declaration.slice(0, colon).trim(), value = declaration.slice(colon + 1).trim()
-        if (colon < 0 || seen.has(name)) { uncertain = true; continue }
-        seen.add(name)
-        if (name === 'background' && value === 'var(--bg)') continue
-        if (name === 'max-width' && cap !== undefined && value === cap) continue
-        if (name === '--font') {
-          if (!pay(typeof colors.font === 'string' ? colors.font.length * 4 : 1) || safeCssFontFamily(colors.font) !== value) uncertain = true
-          continue
+      return readDirectPaintHeader(header, svg.length, () => {
+        const root = scanSvgStartTags(svg).find(tag => tag.name === 'svg')
+        return root && {
+          attribute: name => decodedSvgAttributeValue(root, name),
+          attributes: visit => { for (const attribute of root.attributes) if (!visit(attribute.name)) return false; return true },
         }
-        if (!['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border', 'font'].some(key => `--${key}` === name) || colors[name.slice(2)] !== value) uncertain = true
-      }
-      if (cap !== undefined && !seen.has('max-width')) uncertain = true
-      return captured
+      }, maxWidth, budget, () => { uncertain = true })
     },
     group(shell: Extract<SceneNode, { kind: 'group' }>, original?: object) {
       const retained = original && retainedGroupEmission(original)
-      if (!pay(3)) return undefined
+      if (!reserveDirectPaintGroup(pay)) return undefined
       if (!retained || retained.open !== shell.open || retained.opacity !== shell.paint?.opacity) { uncertain = true; return undefined }
       if (retained.style || shell.paint?.fill !== undefined) uncertain = true
       return retained.matrix
@@ -228,26 +387,21 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       // Reserve the actual occurrence's custody records before inspection.
       // Every inline label can add one primitive; noninline labels only make
       // this a conservative upper bound. Failed reservations are conditional.
-      if (!pay(2 * (1 + (node.kind === 'connector' ? node.labels.length : 0)))) return false
+      if (!reserveDirectPaintOccurrence(node.kind === 'connector' ? node.labels.length : 0, pay)) return false
+      // A built-in producer writes its definitions from the descriptors its
+      // connectors name, so only another drawing's are read back and compared.
+      if (owned) return !budget.exhausted
       if (node.kind === 'connector') {
-        const reference = (marker: typeof node.markers.start): void => { if (marker && pay(2)) references.push(marker) }
-        reference(node.markers.start)
-        for (const marker of node.markers.mid) { if (!pay()) break; reference(marker) }
-        reference(node.markers.end)
+        retainDirectPaintMarkerReferences({ start: () => node.markers.start, mid: () => node.markers.mid, end: () => node.markers.end }, references, pay)
       } else if (node.kind === 'document' && node.element === 'definitions') {
-        if (!pay(svg.length * 8)) return false
-        for (const tag of scanSvgStartTags(svg)) {
-          if (!pay(tag.attributes.length + 1)) break
-          if (tag.name !== 'marker') continue
-          const id = decodedSvgAttributeValue(tag, 'id')
-          const end = svg.indexOf('</marker>', tag.end)
-          if (!id || end < 0 || resources.has(id)) { uncertain = true; continue }
-          const bytes = svg.slice(tag.start, end + 9).replace(/(^|\n)[ \t]+(?=<)/g, '$1')
-          if (!pay(2)) break
-          resources.set(id, bytes)
-        }
+        if (!captureDirectPaintDefinitions({ characters: svg.length, *tags() {
+          for (const tag of scanSvgStartTags(svg)) yield { name: tag.name, attributeCount: tag.attributes.length, marker() {
+            const id = decodedSvgAttributeValue(tag, 'id'), end = svg.indexOf('</marker>', tag.end)
+            return { id, ended: end >= 0, bytes: () => svg.slice(tag.start, end + 9).replace(/(^|\n)[ \t]+(?=<)/g, '$1') }
+          } }
+        } }, resources, pay, markUncertain)) return false
       }
-      return !exhausted
+      return !budget.exhausted
     },
     leaf(node: Leaf): { node: Leaf; conditional: boolean } {
       const captured = snapshot(node)
@@ -256,24 +410,14 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       return { node: captured, conditional: false }
     },
     finish(inspection: ScenePaintGeometryInspection, header: Omit<SceneDoc, 'parts'>): void {
-      const checked = new Map<string, (typeof references)[number]>()
-      for (const marker of references) {
-        if (!pay()) break
-        try {
-          if (!pay(2)) break
-          const prior = checked.get(marker.id)
-          if (prior && same(prior, marker)) continue
-          const cost = markupCost(marker)
-          if (cost === undefined || !pay(cost * 2)) { uncertain = true; break }
-          const expected = serializeMarkerResource(marker, { indent: 0 }).replace(/(^|\n)[ \t]+(?=<)/g, '$1')
-          if (!pay(expected.length * 3) || resources.get(marker.id) !== expected) uncertain = true
-          else if (pay(2)) checked.set(marker.id, marker)
-        } catch { uncertain = true }
-      }
+      if (!owned) verifyDirectPaintMarkerResources(references, resources, pay, maxOperations, false, markUncertain, {
+        expected: marker => serializeMarkerResource(marker, { indent: 0 }).replace(/(^|\n)[ \t]+(?=<)/g, '$1'),
+        characters: expected => expected.length,
+        same: (actual, expected) => actual === expected,
+      })
       // Paid in observe before these immutable occurrences were created.
       // Conditional fallback occurrences already prohibit P, even if rewrapped.
-      for (const primitive of inspection.primitives) if (primitive.visibility !== 'conditional') emittedOccurrences.add(primitive)
-      emissionWork.set(inspection, Object.freeze({ operations, exhausted, uncertain, header }))
+      retainDirectPaintReadEmission(inspection, { operations: budget.operations, exhausted: budget.exhausted, uncertain, header })
     },
   }
 }

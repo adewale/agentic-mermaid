@@ -1,7 +1,5 @@
-import { withBodyTitleMeta } from '../agent/body-title-meta.ts'
 import { unknownOpMessage } from '../agent/mutation-ops.ts'
 import { appendGrammarAccessibilityLines } from '../shared/accessibility-directives.ts'
-import type { ValidDiagramMeta } from '../agent/types.ts'
 import type { EventData, EventModelingBody, EventModelingMutationOp } from './types.ts'
 import { parseEventModeling, validateEventModeling } from './parser.ts'
 import { err, ok, type MutationError, type Result } from '../agent/types.ts'
@@ -112,6 +110,3 @@ function eventModelMeaning(body: EventModelingBody): string {
   ])
 }
 
-export function eventModelingMeta(body: EventModelingBody, meta: ValidDiagramMeta): ValidDiagramMeta {
-  return withBodyTitleMeta(body.title, meta)
-}

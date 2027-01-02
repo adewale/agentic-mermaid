@@ -181,12 +181,13 @@ class VerticalSegment {
 }
 
 class LGraphToCGraphTransformer {
+  private layers: Node[][]
   readonly graph: CGraph = { nodes: [], groups: [], predefinedHorizontalConstraints: [] }
   readonly lockMap = new Map<CNode, Locks>()
   private nodesMap = new Map<Node, CNode>()
   private verticalSegmentsMap = new Map<VerticalSegment, CNode>()
   private commentOffsets = new Map<Node, { anchor: Node; offset: Point }>()
-  constructor(private layers: Node[][]) {}
+  constructor(layers: Node[][]) { this.layers = layers }
   transform(): CGraph {
     for (const layer of this.layers) for (const node of layer) {
       if (booleanOption(node.options, 'commentBox', false)) {
@@ -321,7 +322,8 @@ class LGraphToCGraphTransformer {
 }
 
 class CompactionSpacings {
-  constructor(private options: Options) {}
+  private options: Options
+  constructor(options: Options) { this.options = options }
   individual(node: Node, key: string, fallback: number): number {
     return numberOption(node.individualSpacings, key, numberOption(this.options, key, fallback))
   }
@@ -357,10 +359,20 @@ class CompactionSpacings {
 }
 
 class OneDimensionalCompactor {
+  readonly graph: CGraph
+  readonly spacings: CompactionSpacings
+  private constraintStrategy: 'QUADRATIC' | 'SCANLINE'
+  private options: Options
+  private heldOff: ReadonlySet<string>
   direction: Direction | 'UNDEFINED' = 'UNDEFINED'
   private finished = false
   lockFunction?: (node: CNode, direction: Direction) => boolean
-  constructor(readonly graph: CGraph, readonly spacings: CompactionSpacings, private constraintStrategy: 'QUADRATIC' | 'SCANLINE', private options: Options, private heldOff: ReadonlySet<string> = new Set()) {
+  constructor(graph: CGraph, spacings: CompactionSpacings, constraintStrategy: 'QUADRATIC' | 'SCANLINE', options: Options, heldOff: ReadonlySet<string> = new Set()) {
+    this.graph = graph
+    this.spacings = spacings
+    this.constraintStrategy = constraintStrategy
+    this.options = options
+    this.heldOff = heldOff
     this.calculateGroupOffsets()
     for (const node of graph.nodes) {
       if (node.group === undefined) createGroup(graph, node)

@@ -1,3 +1,7 @@
+import { segmentThroughShape } from '../shape-footprint-crossing.ts'
+import type { PortLaneRead } from './passes/port-access.ts'
+import type { TerminalAssignment } from './terminal-assignment.ts'
+import type { RouteClass } from '../types.ts'
 import { runBreaksHeader } from '../graph-group-header.ts'
 import { routeChannelMayBlock } from '../shared/route-channel-geometry.ts'
 import { nodeLaneIndexForQuery, nodeLaneCell } from '../shared/node-lane-index.ts'
@@ -5,47 +9,86 @@ import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import type { DiamondFacet, Direction, Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteBlocker } from '../types.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
-import { shapeRoutingProfile } from '../shape-outline.ts'
+import { shapeRoutingProfile, type ShapeRoutingInput } from '../shape-outline.ts'
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
 import { measurePairContact, ROUTE_CONTACT_RADIUS } from '../shared/edge-crossings.ts'
 import { countOpposingRouteOverlaps } from '../shared/edge-overlaps.ts'
-import { laneMarkerBlocker, ownsLayoutRouteInputs } from './route-marker-clearance.ts'
+import { laneMarkerBlocker } from './route-marker-clearance.ts'
 import { terminalAssignment } from './terminal-assignment.ts'
 import { CAPTION_BESIDE_GAP, LABEL_PILL_PADDING, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelRectangle, pillRectangle } from '../shared/edge-label-geometry.ts'
-import { pillMeetsGroupFrame } from './label-conflicts.ts'
+import { pillMeetsGeometryGroupFrame } from './label-conflicts.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
-import {
-  EPS,
-  CLEARANCE,
-  LABEL_CLEARANCE,
-  PORT_TOLERANCE,
-  PAIR_SEPARATION,
-  shapePorts,
-  diamondFacetPorts,
-  portAt,
-  isStraightenable,
-  hasFacetAttachments,
-  type LabelMetricsStyle,
-  type Axis,
-  axisFor,
-  axisPoint,
-  simplifyPolyline,
-  isMonotoneStaircase,
-  type CrossSpan,
-  attachSpan,
-  anchorMain,
-  type LaneContext,
-  setRoutePoints,
-  indexRouteNodes,
-  facingSide,
-} from './route-geometry.ts'
+import { EPS, CLEARANCE, LABEL_CLEARANCE, PORT_TOLERANCE, PAIR_SEPARATION, shapePorts, diamondFacetPorts, portAt, isStraightenable, hasFacetAttachments, type LabelMetricsStyle, type Axis, axisFor, axisPoint, simplifyPolyline, isMonotoneStaircase, type CrossSpan, attachSpan, anchorMain, type LaneContext, setRoutePoints, facingSide } from './route-geometry.ts'
+
+export interface LaneProofRead<Node, Edge, Group> extends Pick<PortLaneRead<Node, Edge, Group>,
+  'nodes' | 'edges' | 'groups' | 'id' | 'shape' | 'edge' | 'points' | 'label' | 'group' | 'children'> {
+  readonly style: LabelMetricsStyle
+  readonly classes?: readonly RouteClass[]
+  readonly sideUse?: ReadonlyMap<string, number>
+  readonly fixedLabels?: boolean
+  readonly finalLabelClearance?: boolean
+  terminals(): TerminalAssignment<Edge>
+  nodeCandidates?(axis: Axis, cross: number): Iterable<Node>
+  lanePeers?(axis: Axis, cross: number, lo: number, hi: number): readonly Edge[]
+  routePeers?(points: readonly Point[]): readonly Edge[]
+  channelPredicate?(): ((edge: Edge, axis: Axis, cross: number, lo: number, hi: number) => boolean) | undefined
+  spreadLane?(edge: Edge, source: Node, axis: Axis): number | undefined
+  cacheCrossings?(): boolean
+}
+
+// Share stateless call targets; context-dependent callbacks stay local.
+const positionedNodeId = (node: PositionedNode) => node.id
+const positionedNodeShape = (node: PositionedNode) => node
+const positionedEdge = (edge: PositionedEdge) => edge
+const positionedPoints = (edge: PositionedEdge) => edge.points
+const positionedLabel = (edge: PositionedEdge) => edge.labelPosition
+const positionedGroup = (group: PositionedGroup) => group
+const positionedChildren = (group: PositionedGroup) => group.children
+
+function positionedLaneProofRead(ctx: LaneContext): LaneProofRead<PositionedNode, PositionedEdge, PositionedGroup> {
+  return {
+    get nodes() { return ctx.nodes }, get edges() { return ctx.edges }, get groups() { return ctx.groups ?? [] },
+    id: positionedNodeId, shape: positionedNodeShape, edge: positionedEdge, points: positionedPoints, label: positionedLabel,
+    group: positionedGroup, children: positionedChildren,
+    get style() { return ctx.style }, get classes() { return ctx.classes }, get sideUse() { return ctx.sideUse },
+    get fixedLabels() { return ctx.fixedLabels }, get finalLabelClearance() { return ctx.finalLabelClearance },
+    terminals: () => ctx.terminals ?? terminalAssignment(ctx.edges),
+    *nodeCandidates(axis, cross) {
+      const index = nodeLaneIndexForQuery(ctx.nodeLaneIndexes, ctx.nodes, axis.cross, CLEARANCE), cell = index ? nodeLaneCell(index, cross) : null
+      const indexed = index && cell !== null, from = indexed ? index.offsets[cell] ?? 0 : 0, to = indexed ? index.offsets[cell + 1] ?? 0 : ctx.nodes.length
+      for (let at = from; at < to; at++) yield ctx.nodes[indexed ? index.ordinals[at]! : at]!
+    },
+    channelPredicate() { const channels = ctx.routeChannelGeometry; return channels ? (edge, axis, cross, lo, hi) => routeChannelMayBlock(channels, edge, axis.cross, cross, lo, hi, CLEARANCE, EPS) : undefined },
+    spreadLane: (edge, source, axis) => diamondSpreadLane(edge, source, ctx, axis),
+    cacheCrossings: () => Boolean(ctx.nodeLaneIndexes && !customTextMeasurementActive()),
+  }
+}
+
+const positionedBlockerReads = new WeakMap<LaneContext, LaneProofRead<PositionedNode, PositionedEdge, PositionedGroup>>()
+
+/** Reuse only the readonly translation callbacks. Every getter, index query
+ * and policy lookup still reads the live context at its original callsite.
+ * Write-extended straightening keeps its fresh adapter. */
+function positionedBlockerRead(ctx: LaneContext): LaneProofRead<PositionedNode, PositionedEdge, PositionedGroup> {
+  if (ctx === null || (typeof ctx !== 'object' && typeof ctx !== 'function')) return positionedLaneProofRead(ctx)
+  let read = positionedBlockerReads.get(ctx)
+  if (!read) positionedBlockerReads.set(ctx, read = positionedLaneProofRead(ctx))
+  return read
+}
+
+function movableGeometryReciprocalLabel<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, at: Edge, otherAt: Edge): boolean {
+  if (read.fixedLabels || read.finalLabelClearance) return false
+  const edge = read.edge(at), other = read.edge(otherAt)
+  if (!read.classes || edge.edgeIndex === undefined || other.edgeIndex === undefined) return false
+  return read.classes[edge.edgeIndex] === 'primary-forward' && read.classes[other.edgeIndex] === 'feedback' && other.source === edge.target && other.target === edge.source
+}
 
 /** Port-ranking sharpness: a diamond's vertex is the strongest anchor. */
-export function portSharpness(node: PositionedNode): number {
+export function portSharpness(node: ShapeRoutingInput): number {
   return hasFacetAttachments(node) ? 2 : 1
 }
 
-export function portPoint(node: PositionedNode, side: PortSide | DiamondFacet): Point {
+export function portPoint(node: ShapeRoutingInput, side: PortSide | DiamondFacet): Point {
   if (hasFacetAttachments(node) && (side === 'NE' || side === 'SE' || side === 'SW' || side === 'NW')) {
     return diamondFacetPorts(node)[side]
   }
@@ -74,21 +117,28 @@ export function diamondSpreadAssignment(
   ctx: LaneContext,
   axis: Axis,
 ): DiamondSpreadAssignment | null {
-  if (!hasFacetAttachments(source) || edge.edgeIndex === undefined || ctx.classes?.[edge.edgeIndex] !== 'primary-forward') {
+  return diamondSpreadGeometryAssignment(positionedLaneProofRead(ctx), edge, source, axis)
+}
+
+type DiamondSpreadRead<Node, Edge> = Pick<LaneProofRead<Node, Edge, never>, 'nodes' | 'edges' | 'id' | 'shape' | 'edge' | 'classes'>
+/** Existing diamond branch ordering/identity over genuine geometry handles. */
+export function diamondSpreadGeometryAssignment<Node, Edge>(read: DiamondSpreadRead<Node, Edge>, edge: Edge, source: Node, axis: Axis): DiamondSpreadAssignment | null {
+  if (!hasFacetAttachments(read.shape(source)) || read.edge(edge).edgeIndex === undefined || read.classes?.[read.edge(edge).edgeIndex!] !== 'primary-forward') {
     return null
   }
-  const nodeMap = indexRouteNodes(ctx.nodes)
-  const siblings = ctx.edges
-    .filter(candidate => candidate.source === edge.source &&
-      candidate.edgeIndex !== undefined &&
-      ctx.classes?.[candidate.edgeIndex] === 'primary-forward' &&
-      nodeMap.has(candidate.target))
+  const nodeMap = new Map<string, Node>()
+  read.nodes.forEach(node => nodeMap.set(read.id(node), node))
+  const siblings = read.edges
+    .filter(candidate => read.edge(candidate).source === read.edge(edge).source &&
+      read.edge(candidate).edgeIndex !== undefined &&
+      read.classes?.[read.edge(candidate).edgeIndex!] === 'primary-forward' &&
+      nodeMap.has(read.edge(candidate).target))
     .sort((a, b) => {
-      const aTarget = nodeMap.get(a.target)!
-      const bTarget = nodeMap.get(b.target)!
-      const aCross = aTarget[axis.cross] + (axis.cross === 'y' ? aTarget.height : aTarget.width) / 2
-      const bCross = bTarget[axis.cross] + (axis.cross === 'y' ? bTarget.height : bTarget.width) / 2
-      return aCross - bCross || (a.edgeIndex ?? 0) - (b.edgeIndex ?? 0)
+      const aTarget = nodeMap.get(read.edge(a).target)!
+      const bTarget = nodeMap.get(read.edge(b).target)!
+      const aCross = read.shape(aTarget)[axis.cross] + (axis.cross === 'y' ? read.shape(aTarget).height : read.shape(aTarget).width) / 2
+      const bCross = read.shape(bTarget)[axis.cross] + (axis.cross === 'y' ? read.shape(bTarget).height : read.shape(bTarget).width) / 2
+      return aCross - bCross || (read.edge(a).edgeIndex ?? 0) - (read.edge(b).edgeIndex ?? 0)
     })
   const ports = diamondSpreadPortSet(axis, siblings.length)
   if (!ports) return null
@@ -96,22 +146,20 @@ export function diamondSpreadAssignment(
   if (index < 0) return null
   const sourcePort = ports[index]!
   const targetMains = siblings.map(candidate => {
-    const target = nodeMap.get(candidate.target)!
-    return target[axis.main] + (axis.main === 'x' ? target.width : target.height) / 2
+    const target = nodeMap.get(read.edge(candidate).target)!
+    return read.shape(target)[axis.main] + (axis.main === 'x' ? read.shape(target).width : read.shape(target).height) / 2
   })
-  const sourceSpan = siblings.length === 2 ? attachSpan(source, axis, 1) : null
+  const sourceSpan = siblings.length === 2 ? attachSpan(read.shape(source), axis, 1) : null
   const straightPair = !!sourceSpan && siblings.every(candidate => {
-    const span = attachSpan(nodeMap.get(candidate.target)!, axis, -1)
+    const span = attachSpan(read.shape(nodeMap.get(read.edge(candidate).target)!), axis, -1)
     return !!span && Math.min(span.hi, sourceSpan.hi) - Math.max(span.lo, sourceSpan.lo) > EPS
   })
-  return { sourcePort, sourceLane: portPoint(source, sourcePort)[axis.cross], straightPair, targetsShareRank: Math.max(...targetMains) - Math.min(...targetMains) <= 1 }
+  return { sourcePort, sourceLane: portPoint(read.shape(source), sourcePort)[axis.cross], straightPair, targetsShareRank: Math.max(...targetMains) - Math.min(...targetMains) <= 1 }
 }
 
 export function diamondSpreadLane(edge: PositionedEdge, source: PositionedNode, ctx: LaneContext, axis: Axis): number | undefined {
   return diamondSpreadAssignment(edge, source, ctx, axis)?.sourceLane
 }
-
-
 
 export interface DiamondSpreadTargetPortConstraint {
   sourcePort: PortSide | DiamondFacet
@@ -127,57 +175,41 @@ export function diamondSpreadTargetPortConstraint(
   ctx: LaneContext,
   axis: Axis,
 ): DiamondSpreadTargetPortConstraint | null {
-  const spread = diamondSpreadAssignment(edge, source, ctx, axis)
+  return diamondSpreadGeometryTargetPortConstraint(positionedLaneProofRead(ctx), edge, source, target, axis)
+}
+
+export function diamondSpreadGeometryTargetPortConstraint<Node, Edge>(read: DiamondSpreadRead<Node, Edge>, edge: Edge, source: Node, target: Node, axis: Axis): DiamondSpreadTargetPortConstraint | null {
+  const spread = diamondSpreadGeometryAssignment(read, edge, source, axis)
   // A two-way fork whose source side shares a lane span with both targets
   // leaves its lines to the straight-lane proof: pinning each to its
   // target's facing port would add a Z to both. A three-way fork, or a pair
   // with no common span, still converges on the targets' ports symmetrically.
   if (!spread || !spread.targetsShareRank || spread.straightPair) return null
   const targetPort = facingSide(axis, -1)
-  const targetLane = shapePorts(target)[targetPort][axis.cross]
+  const targetLane = shapePorts(read.shape(target))[targetPort][axis.cross]
   if (Math.abs(spread.sourceLane - targetLane) <= PORT_TOLERANCE) return null
   return { sourcePort: spread.sourcePort, sourceLane: spread.sourceLane, targetPort, targetLane }
 }
 
 export function satisfiesDiamondSpreadTargetPortConstraint(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, constraint: DiamondSpreadTargetPortConstraint): boolean {
-  if (edge.points.length <= 2) return false
-  const start = edge.points[0]!
-  const end = edge.points[edge.points.length - 1]!
+  return satisfiesGeometryDiamondSpreadTargetPortConstraint(() => edge.points, source, target, constraint)
+}
+
+export function satisfiesGeometryDiamondSpreadTargetPortConstraint(points: () => readonly Point[], source: ShapeRoutingInput, target: ShapeRoutingInput, constraint: DiamondSpreadTargetPortConstraint): boolean {
+  if (points().length <= 2) return false
+  const start = points()[0]!
+  const end = points()[points().length - 1]!
   const sourcePort = portPoint(source, constraint.sourcePort)
   const targetPort = shapePorts(target)[constraint.targetPort]
   return Math.abs(start.x - sourcePort.x) <= PORT_TOLERANCE && Math.abs(start.y - sourcePort.y) <= PORT_TOLERANCE && Math.abs(end.x - targetPort.x) <= PORT_TOLERANCE && Math.abs(end.y - targetPort.y) <= PORT_TOLERANCE
-}
-
-/**
- * Primary edges own the straight lane (spec §5): when proving a primary
- * lane, the reciprocal feedback partner's label is movable decoration —
- * the partner re-places it when it straightens, or keeps it on its detour —
- * so it must not veto the primary's lane.
- */
-export function isMovableReciprocalLabel(edge: PositionedEdge, other: PositionedEdge, ctx: LaneContext): boolean {
-  // Final closure cannot depend on a later label repair.
-  if (ctx.fixedLabels || ctx.finalLabelClearance) return false
-  if (!ctx.classes || edge.edgeIndex === undefined || other.edgeIndex === undefined) return false
-  return ctx.classes[edge.edgeIndex] === 'primary-forward' && ctx.classes[other.edgeIndex] === 'feedback' && other.source === edge.target && other.target === edge.source
 }
 
 export function edgeId(e: { source: string; target: string }): string {
   return `${e.source}->${e.target}`
 }
 
-/**
- * Prove a straight lane at cross-coordinate `c`, spanning [mainLo, mainHi] on
- * the flow axis, clear for `edge`. Returns the blockers ([] = proof succeeded).
- */
-export function directLaneBlockers(
-  edge: PositionedEdge,
-  c: number,
-  mainLo: number,
-  mainHi: number,
-  ctx: LaneContext,
-  axis: Axis = ctx.axis,
-): RouteBlocker[] {
-  return collectLaneBlockers(edge, c, mainLo, mainHi, ctx, axis, false, true)
+export function directLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, c: number, mainLo: number, mainHi: number, axis: Axis): RouteBlocker[] {
+  return collectLaneGeometryBlockers(read, edge, c, mainLo, mainHi, axis, false, true)
 }
 
 /** Repair candidates only need an existence proof. Stop at the first blocker;
@@ -185,25 +217,23 @@ export function directLaneBlockers(
 export function hasDirectLaneBlocker(
   edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, carriesLabel = true,
 ): boolean {
-  return collectLaneBlockers(edge, c, mainLo, mainHi, ctx, axis, true, carriesLabel)
+  return hasDirectLaneGeometryBlocker(positionedBlockerRead(ctx), edge, c, mainLo, mainHi, axis, carriesLabel)
 }
 
-function collectLaneBlockers(edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, firstOnly: true, carriesLabel: boolean): boolean
-function collectLaneBlockers(edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, firstOnly: false, carriesLabel: boolean): RouteBlocker[]
-function collectLaneBlockers(
-  edge: PositionedEdge, c: number, mainLo: number, mainHi: number, ctx: LaneContext, axis: Axis, firstOnly: boolean, carriesLabel: boolean,
-): RouteBlocker[] | boolean {
+export function hasDirectLaneGeometryBlocker<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, carriesLabel = true): boolean {
+  return collectLaneGeometryBlockers(read, edge, c, mainLo, mainHi, axis, true, carriesLabel)
+}
+
+function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, firstOnly: false, carriesLabel: boolean): RouteBlocker[]
+function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, firstOnly: true, carriesLabel: boolean): boolean
+function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, firstOnly: boolean, carriesLabel: boolean): RouteBlocker[] | boolean
+function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, firstOnly: boolean, carriesLabel: boolean): RouteBlocker[] | boolean {
+  const edge = read.edge(member)
   const blockers: RouteBlocker[] | undefined = firstOnly ? undefined : []
 
-  const indexes = ctx.nodeLaneIndexes
-  const index = nodeLaneIndexForQuery(indexes, ctx.nodes, axis.cross, CLEARANCE)
-  const cell = index ? nodeLaneCell(index, c) : null
-  const indexed = index && cell !== null
-  const from = indexed ? index.offsets[cell] ?? 0 : 0
-  const to = indexed ? index.offsets[cell + 1] ?? 0 : ctx.nodes.length
-  for (let candidate = from; candidate < to; candidate++) {
-    const node = ctx.nodes[indexed ? index.ordinals[candidate]! : candidate]!
-    if (node.id === edge.source || node.id === edge.target) continue
+  for (const at of read.nodeCandidates?.(axis, c) ?? read.nodes) {
+    const node = read.shape(at)
+    if (read.id(at) === edge.source || read.id(at) === edge.target) continue
     const nCrossLo = (axis.cross === 'x' ? node.x : node.y) - CLEARANCE
     const nCrossHi = (axis.cross === 'x' ? node.x : node.y) + (axis.cross === 'y' ? node.height : node.width) + CLEARANCE
     if (c > nCrossLo && c < nCrossHi) {
@@ -211,13 +241,14 @@ function collectLaneBlockers(
       const nMainHi = (axis.main === 'x' ? node.x : node.y) + (axis.main === 'x' ? node.width : node.height) + CLEARANCE
       if (Math.min(mainHi, nMainHi) - Math.max(mainLo, nMainLo) > EPS) {
         if (firstOnly) return true
-        blockers!.push({ kind: 'node', id: node.id })
+        blockers!.push({ kind: 'node', id: read.id(at) })
       }
     }
   }
 
-  if (ctx.groups?.length && edge.style !== 'invisible') {
-    const headerBlocks = (group: PositionedGroup): boolean => {
+  if (read.groups.length && edge.style !== 'invisible') {
+    const headerBlocks = (at: Group): boolean => {
+      const group = read.group(at)
       // No text measurement or cached group geometry in a lane proof. If the
       // retained band is absent, the whole frame remains a conservative block.
       const height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
@@ -227,17 +258,17 @@ function collectLaneBlockers(
       // lane proved for an edge without a route, or against the whole-frame
       // stand-in for an absent band, admits none (with no retained title
       // block, crossesHeaderBesideTitle refuses it).
-      const routed = edge.points.length > 1
-      const start = routed ? edge.points[0]! : a, end = routed ? edge.points.at(-1)! : b
+      const routed = read.points(member).length > 1
+      const start = routed ? read.points(member)[0]! : a, end = routed ? read.points(member).at(-1)! : b
       const banded = routed && group.headerHeight !== undefined ? group : { ...group, labelBlock: undefined }
-      if (invalid || mainHi > mainLo && runBreaksHeader(banded, height, start, end, a, b, ctx.style)) {
+      if (invalid || mainHi > mainLo && runBreaksHeader(banded, height, start, end, a, b, read.style)) {
         if (firstOnly) return true
         blockers!.push({ kind: 'group-header', id: group.id })
       }
-      for (const child of group.children) if (headerBlocks(child)) return true
+      for (const child of read.children(at)) if (headerBlocks(child)) return true
       return false
     }
-    for (const group of ctx.groups) if (headerBlocks(group)) return true
+    for (const group of read.groups) if (headerBlocks(group)) return true
     // Nor may it run through a group that holds neither end, or along its
     // frame within the lane clearance: it would read as entering that group
     // (foreignGroupPass) or as its outline. In chalkboard mermaid#4790's
@@ -245,21 +276,23 @@ function collectLaneBlockers(
     // ending at the frame crosses it, which is not this check's to refuse.
     // The frame stands as a node; State concurrency regions draw no frame
     // and bound no route.
-    const box = (id: string, groups: readonly PositionedGroup[]): { x: number; y: number; width: number; height: number } | undefined => {
-      for (const group of groups) {
+    const box = (id: string, groups: readonly Group[]): { x: number; y: number; width: number; height: number } | undefined => {
+      for (const at of groups) {
+        const group = read.group(at)
         if (group.id === id) return group
-        const found = box(id, group.children)
+        const found = box(id, read.children(at))
         if (found) return found
       }
       return undefined
     }
-    const ends = [edge.source, edge.target].map(id => ctx.nodes.find(node => node.id === id) ?? box(id, ctx.groups!)).filter(end => end !== undefined)
-    const holds = (group: PositionedGroup, end: { x: number; y: number; width: number; height: number }): boolean => {
+    const ends = [edge.source, edge.target].map(id => { const at = read.nodes.find(node => read.id(node) === id); return at === undefined ? box(id, read.groups) : read.shape(at) }).filter(end => end !== undefined)
+    const holds = (group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>, end: { x: number; y: number; width: number; height: number }): boolean => {
       const x = end.x + end.width / 2, y = end.y + end.height / 2
       return x > group.x && x < group.x + group.width && y > group.y && y < group.y + group.height
     }
-    const foreignPass = (group: PositionedGroup): boolean => {
-      if (ends.some(end => holds(group, end))) return group.children.some(foreignPass)
+    const foreignPass = (at: Group): boolean => {
+      const group = read.group(at)
+      if (ends.some(end => holds(group, end))) return read.children(at).some(foreignPass)
       const crossLo = axis.cross === 'x' ? group.x : group.y, crossHi = crossLo + (axis.cross === 'x' ? group.width : group.height)
       const frameLo = (axis.main === 'x' ? group.x : group.y) + 1, frameHi = frameLo - 2 + (axis.main === 'x' ? group.width : group.height)
       if (group.concurrencyRegion || c <= crossLo - CLEARANCE || c >= crossHi + CLEARANCE || Math.min(mainHi, frameHi) - Math.max(mainLo, frameLo) <= EPS) return false
@@ -267,20 +300,21 @@ function collectLaneBlockers(
       return true
     }
     // Membership is judged only when both ends are placed boxes.
-    if (ends.length === 2) for (const group of ctx.groups) if (foreignPass(group) && firstOnly) return true
+    if (ends.length === 2) for (const group of read.groups) if (foreignPass(group) && firstOnly) return true
   }
 
-  const channels = ctx.routeChannelGeometry
-  const peers = ctx.routeIndex?.nearLane(axis.cross, c, mainLo, mainHi) ?? ctx.edges
-  for (const other of peers) {
+  const channelMayBlock = read.channelPredicate?.()
+  const peers = read.lanePeers?.(axis, c, mainLo, mainHi) ?? read.edges
+  for (const otherAt of peers) {
+    const other = read.edge(otherAt)
     // Compare by edgeIndex as well as identity: validation proves lanes on a
     // copy of the edge, and the original must not block its own lane.
-    if (other === edge || (edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex)) continue
-    const block = !isMovableReciprocalLabel(edge, other, ctx) && other.label && other.labelPosition
-      ? other.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(other.label, other.labelContent), ctx.style) : undefined
+    if (otherAt === member || (edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex)) continue
+    const block = !movableGeometryReciprocalLabel(read, member, otherAt) && other.label && read.label(otherAt)
+      ? other.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(other.label, other.labelContent), read.style) : undefined
     if (block) {
       const width = block.width + 2 * LABEL_PILL_PADDING, height = block.height + 2 * LABEL_PILL_PADDING
-      const x = other.labelPosition!.x - width / 2, y = other.labelPosition!.y - height / 2
+      const x = read.label(otherAt)!.x - width / 2, y = read.label(otherAt)!.y - height / 2
       const rMainLo = (axis.main === 'x' ? x : y) - CLEARANCE
       const rMainHi = rMainLo + (axis.main === 'x' ? width : height) + 2 * CLEARANCE
       const rCrossLo = (axis.cross === 'y' ? y : x) - CLEARANCE
@@ -296,16 +330,16 @@ function collectLaneBlockers(
     // collinearly at the shared target port — the classic flowchart fan-in
     // merge, where the final approaches draw as one line into one arrowhead —
     // when that shared ink can stand for both relationships.
-    if (channels && !routeChannelMayBlock(channels, other, axis.cross, c, mainLo, mainHi, CLEARANCE, EPS)) continue
-    for (let i = 1; i < other.points.length; i++) {
-      const a = other.points[i - 1]!, b = other.points[i]!
+    if (channelMayBlock && !channelMayBlock(otherAt, axis, c, mainLo, mainHi)) continue
+    for (let i = 1; i < read.points(otherAt).length; i++) {
+      const a = read.points(otherAt)[i - 1]!, b = read.points(otherAt)[i]!
       if (Math.abs((axis.cross === 'x' ? a.x : a.y) - (axis.cross === 'x' ? b.x : b.y)) > EPS) continue
       if (Math.abs((axis.cross === 'x' ? a.x : a.y) - c) >= CLEARANCE) continue
       const sLo = Math.min((axis.main === 'x' ? a.x : a.y), (axis.main === 'x' ? b.x : b.y))
       const sHi = Math.max((axis.main === 'x' ? a.x : a.y), (axis.main === 'x' ? b.x : b.y))
       if (Math.min(mainHi, sHi) - Math.max(mainLo, sLo) > EPS) {
-        if ((ctx.terminals ?? terminalAssignment(ctx.edges)).shares(edge, other, 'end') &&
-          Math.abs((axis.cross === 'x' ? a.x : a.y) - c) < EPS && i === other.points.length - 1) {
+        if (read.terminals().shares(member, otherAt, 'end') &&
+          Math.abs((axis.cross === 'x' ? a.x : a.y) - c) < EPS && i === read.points(otherAt).length - 1) {
           continue
         }
         if (firstOnly) return true
@@ -316,7 +350,7 @@ function collectLaneBlockers(
   }
 
   if (edge.label && carriesLabel) {
-    const m = (edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), ctx.style))
+    const m = (edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), read.style))
     const span = (axis.main === 'x' ? m.width : m.height) + 2 * LABEL_PILL_PADDING
     if (mainHi - mainLo < span + LABEL_CLEARANCE) {
       if (firstOnly) return true
@@ -345,32 +379,29 @@ export function findLabelSlot(edge: PositionedEdge, start: Point, end: Point, ct
 
 type Obstacle = { x: number; y: number; w: number; h: number; x1: number; y1: number; gap: number }
 
-/** Z candidates for one edge see the same nodes, captions and shafts until
- * the first write ends the search. Each leg still clips that ordered list to
- * its own band. A caller or host measurement may change obstacles mid-search. */
-export function zLabelSlots(edge: PositionedEdge, ctx: LaneContext) {
-  const fixed = ownsLayoutRouteInputs(ctx.edges, ctx.style) ? { obstacles: undefined } : undefined
-  return (start: Point, end: Point) => searchLabelSlot(edge, start, end, ctx, fixed)
+function searchLabelSlot(edge: PositionedEdge, start: Point, end: Point, ctx: LaneContext, fixed?: { obstacles: Obstacle[] | undefined }): Point | null {
+  return searchLabelGeometrySlot(positionedLaneProofRead(ctx), edge, start, end, fixed)
 }
 
-function searchLabelSlot(edge: PositionedEdge, start: Point, end: Point, ctx: LaneContext, fixed?: { obstacles: Obstacle[] | undefined }): Point | null {
+export function searchLabelGeometrySlot<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, start: Point, end: Point, fixed?: { obstacles: Obstacle[] | undefined }): Point | null {
+  const edge = read.edge(member)
   if (!edge.label) return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
-  const m = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), ctx.style)
+  const m = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), read.style)
   const PAD = 2
 
-  const lineWidth = ctx.style.lineWidth ?? 1
+  const lineWidth = read.style.lineWidth ?? 1
   const sourceClearance = labelEndpointClearance(edge, lineWidth, 'start'), targetClearance = labelEndpointClearance(edge, lineWidth, 'end')
   // The final closure runs after the last label pass, so its candidate must
   // already satisfy the renderer's 8px label halo against every node. Own
   // endpoints keep the halo, their marker and a visible run of line.
-  const nodeClearance = (node: PositionedNode): number => Math.max(ctx.finalLabelClearance ? 8 : PAD,
-    node.id === edge.source ? sourceClearance : 0, node.id === edge.target ? targetClearance : 0)
+  const nodeClearance = (node: Node): number => Math.max(read.finalLabelClearance ? 8 : PAD,
+    read.id(node) === edge.source ? sourceClearance : 0, read.id(node) === edge.target ? targetClearance : 0)
   // Production may ignore a reciprocal feedback label because a later label
   // pass can move it. Final closure has no such future pass: both rendered
   // 8px halos must clear now (16px between the inner pills).
-  const labelGap = ctx.finalLabelClearance ? 16 : PAD, routeGap = ctx.finalLabelClearance ? 8 : PAD
-  const others = fixed?.obstacles ? [] : ctx.edges.filter(other => other !== edge && !(edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex))
-  const otherLabel = (other: PositionedEdge) => !ctx.finalLabelClearance && isMovableReciprocalLabel(edge, other, ctx) ? null : labelRectangle(other, ctx.style)
+  const labelGap = read.finalLabelClearance ? 16 : PAD, routeGap = read.finalLabelClearance ? 8 : PAD
+  const others = fixed?.obstacles ? [] : read.edges.filter(other => other !== member && !(edge.edgeIndex !== undefined && read.edge(other).edgeIndex === edge.edgeIndex))
+  const otherLabel = (other: Edge) => !read.finalLabelClearance && movableGeometryReciprocalLabel(read, member, other) ? null : labelRectangle({ ...read.edge(other), labelPosition: read.label(other) }, read.style)
   const vertical = Math.abs(start.x - end.x) < EPS, axisAligned = vertical !== (Math.abs(start.y - end.y) < EPS)
   const main = vertical ? 'y' : 'x', cross = vertical ? 'x' : 'y', crossEnd = vertical ? 'x1' : 'y1', mainEnd = vertical ? 'y1' : 'x1'
   const half = (vertical ? m.height : m.width) / 2 + LABEL_PILL_PADDING, crossHalf = (vertical ? m.width : m.height) / 2 + LABEL_PILL_PADDING
@@ -396,13 +427,13 @@ function searchLabelSlot(edge: PositionedEdge, start: Point, end: Point, ctx: La
       all?.push(obstacle)
       if (near) list.push(obstacle)
     }
-    for (const node of ctx.nodes) add(node.x, node.y, node.width, node.height, node.x + node.width, node.y + node.height, nodeClearance(node))
+    for (const node of read.nodes) { const box = read.shape(node); add(box.x, box.y, box.width, box.height, box.x + box.width, box.y + box.height, nodeClearance(node)) }
     for (const other of others) {
       const rect = otherLabel(other)
       if (rect) add(rect.x, rect.y, rect.width, rect.height, rect.right, rect.bottom, labelGap)
-      for (let i = 1; i < other.points.length; i++) {
-        const a = other.points[i - 1]!,
-          b = other.points[i]!
+      for (let i = 1; i < read.points(other).length; i++) {
+        const a = read.points(other)[i - 1]!,
+          b = read.points(other)[i]!
         const sxLo = Math.min(a.x, b.x),
           sxHi = Math.max(a.x, b.x)
         const syLo = Math.min(a.y, b.y),
@@ -423,19 +454,20 @@ function searchLabelSlot(edge: PositionedEdge, start: Point, end: Point, ctx: La
   // A caption keeps off group title bands and frame lines where a seat on
   // its lane allows it; only a lane with no such seat takes the first clear
   // one. Frames never refuse a lane: they rank its seats.
-  const frames = ctx.groups ?? []
-  const frameClear = (cx: number, cy: number): boolean => !pillMeetsGroupFrame(pillRectangle(cx, cy, m), frames)
+  const frames = read.groups
+  const frameClear = (cx: number, cy: number): boolean => !pillMeetsGeometryGroupFrame(pillRectangle(cx, cy, m), frames, read.group, read.children)
   // Seats just beside each frame line and title band, for the lane search.
   const frameObstacles: Obstacle[] = []
-  const walk = (groups: readonly PositionedGroup[]): void => {
-    for (const group of groups) {
+  const walk = (groups: readonly Group[]): void => {
+    for (const at of groups) {
+      const group = read.group(at)
       const x1 = group.x + group.width, y1 = group.y + group.height, header = group.concurrencyRegion ? 0 : group.headerHeight ?? 0
       if (!group.concurrencyRegion) for (const line of [
         { x: group.x, y: group.y, w: 0, h: group.height }, { x: x1, y: group.y, w: 0, h: group.height },
         { x: group.x, y: group.y, w: group.width, h: 0 }, { x: group.x, y: y1, w: group.width, h: 0 },
       ]) frameObstacles.push({ ...line, x1: line.x + line.w, y1: line.y + line.h, gap: 0 })
       if (header > 0) frameObstacles.push({ x: group.x, y: group.y, w: group.width, h: header, x1, y1: group.y + header, gap: 0 })
-      walk(group.children)
+      walk(read.children(at))
     }
   }
   if (axisAligned) walk(frames)
@@ -489,21 +521,27 @@ function routesNear(a: readonly Point[], b: readonly Point[]): boolean {
 
 /** 1 when `points`, drawn for `edge`, touches or shares a run with `other`
  * although the two share no endpoint (`measureRouteContacts`), else 0. */
-export function routePairContact(points: readonly Point[], edge: Pick<PositionedEdge, 'source' | 'target'>, other: Pick<PositionedEdge, 'source' | 'target' | 'points'>): number {
+export function routePairContact(points: readonly Point[], edge: Pick<PositionedEdge, 'source' | 'target'>, other: Pick<PositionedEdge, 'source' | 'target'> & { readonly points: readonly Point[] }): number {
   if (other.source === edge.source || other.source === edge.target || other.target === edge.source || other.target === edge.target
     || !routesNear(points, other.points)) return 0
   return Number(measurePairContact(points, other.points) > 0)
 }
 
 /** Use the same visible proper crossings for proposals and final scoring. */
-export function countRouteCrossings(points: Point[], edge: PositionedEdge, ctx: LaneContext, stopAfter = Infinity): number {
+export function countRouteCrossings(points: readonly Point[], edge: PositionedEdge, ctx: LaneContext, stopAfter = Infinity): number {
+  return countGeometryRouteCrossings(positionedLaneProofRead(ctx), points, edge, stopAfter)
+}
+
+export function countGeometryRouteCrossings<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, points: readonly Point[], member: Edge, stopAfter = Infinity): number {
+  const edge = read.edge(member)
   if (edge.style === 'invisible') return 0
   let count = 0
-  for (const other of ctx.routeIndex?.nearRoute(points) ?? ctx.edges) {
-    if (other === edge || other.style === 'invisible' || (edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex)) continue
+  for (const otherAt of read.routePeers?.(points) ?? read.edges) {
+    const other = read.edge(otherAt)
+    if (otherAt === member || other.style === 'invisible' || (edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex)) continue
     // The exact pair query includes the allocation-free broad phase; do not
     // traverse both routes once to reject, then again to count crossings.
-    count += countPointPairCrossings(points, other.points)
+    count += countPointPairCrossings(points, read.points(otherAt))
     // Pair counts are already deduplicated and nonnegative. Once the total
     // exceeds the allowed count, later peers cannot change the rejection.
     if (count > stopAfter) return count
@@ -511,16 +549,10 @@ export function countRouteCrossings(points: Point[], edge: PositionedEdge, ctx: 
   return count
 }
 
-/**
- * Conservative check that a route passes through some non-incident node's
- * bbox interior — the signature of a stale path after a later pass moved a
- * node into an already-routed corridor (issue #25 rule 9). Used only to
- * TRIGGER a proof-gated repair; the repair's own checks are shape-exact.
- */
-export function routeThroughNodeBBox(edge: PositionedEdge, ctx: LaneContext): boolean {
-  for (const node of ctx.nodes) {
-    if (node.id === edge.source || node.id === edge.target) continue
-    if (routeEntersNodeBox(edge.points, node)) return true
+export function routeThroughNodeGeometry<Node, Edge>(read: Pick<LaneProofRead<Node, Edge, never>, 'nodes' | 'id' | 'shape' | 'edge' | 'points'>, edge: Edge): boolean {
+  for (const node of read.nodes) {
+    if (read.id(node) === read.edge(edge).source || read.id(node) === read.edge(edge).target) continue
+    if (routeThroughShape(read.points(edge), read.shape(node))) return true
   }
   return false
 }
@@ -563,7 +595,7 @@ export interface StraightenAttempt {
  *  attachment spans' overlap, the diamond-relaxed overlap that port lanes may
  *  use, the ordered candidate lanes, and the port-lane predicate. Shared by the
  *  mutating straightener (tryStraighten) and the read-only predictor
- *  (straightLaneFor) so both rank lanes identically. `null` when no lane can
+ *  (straightGeometryLaneFor) so both rank lanes identically. `null` when no lane can
  *  attach (a span is missing or the relaxed overlap is empty). */
 export interface LaneSearch {
   overlapLo: number
@@ -577,9 +609,10 @@ export interface LaneSearch {
   priorCrossings?: number
 }
 
-export function laneSearch(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, ctx: LaneContext, axis: Axis, restrictToLane?: number): LaneSearch | null {
-  const srcSpan = attachSpan(source, axis, 1, Boolean(edge.hasArrowStart))
-  const tgtSpan = attachSpan(target, axis, -1, Boolean(edge.hasArrowEnd))
+export function laneSearchGeometry<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, at: Edge, source: Node, target: Node, axis: Axis, restrictToLane?: number): LaneSearch | null {
+  const edge = read.edge(at)
+  const srcSpan = attachSpan(read.shape(source), axis, 1, Boolean(edge.hasArrowStart))
+  const tgtSpan = attachSpan(read.shape(target), axis, -1, Boolean(edge.hasArrowEnd))
   if (!srcSpan || !tgtSpan) return null
 
   const overlapLo = Math.max(srcSpan.lo, tgtSpan.lo)
@@ -587,13 +620,13 @@ export function laneSearch(edge: PositionedEdge, source: PositionedNode, target:
   // Port lanes (through a side-midpoint port) may attach the OTHER endpoint
   // closer to a diamond vertex than the aesthetic margin normally allows:
   // exact connection points outrank the margin (yFiles port-candidate costs).
-  const relax = (node: PositionedNode, span: CrossSpan): CrossSpan => {
-    if (!hasFacetAttachments(node)) return span
-    return { lo: node[axis.cross] + 2, hi: node[axis.cross] + (axis.cross === 'y' ? node.height : node.width) - 2 }
+  const relax = (node: Node, span: CrossSpan): CrossSpan => {
+    if (!hasFacetAttachments(read.shape(node))) return span
+    return { lo: read.shape(node)[axis.cross] + 2, hi: read.shape(node)[axis.cross] + (axis.cross === 'y' ? read.shape(node).height : read.shape(node).width) - 2 }
   }
   const relaxedLo = Math.max(relax(source, srcSpan).lo, relax(target, tgtSpan).lo)
   const relaxedHi = Math.min(relax(source, srcSpan).hi, relax(target, tgtSpan).hi)
-  const portCross = (node: PositionedNode) => node[axis.cross] + (axis.cross === 'y' ? node.height : node.width) / 2
+  const portCross = (node: Node) => read.shape(node)[axis.cross] + (axis.cross === 'y' ? read.shape(node).height : read.shape(node).width) / 2
   const isPortLane = (c: number) => Math.abs(c - portCross(target)) <= PORT_TOLERANCE || Math.abs(c - portCross(source)) <= PORT_TOLERANCE
   if (relaxedLo > relaxedHi) {
     return { overlapLo, overlapHi, relaxedLo, relaxedHi, candidates: [], isPortLane, emptyRelaxed: true }
@@ -610,17 +643,17 @@ export function laneSearch(edge: PositionedEdge, source: PositionedNode, target:
   // spreads instead — no line hogs the point — and fan-ins still prefer the
   // target port, where same-target edges merge. Remaining candidates are
   // dynamic glue: straight, but floating on the side/facet.
-  const tgtPortLane = target[axis.cross] + (axis.cross === 'y' ? target.height : target.width) / 2
-  const srcPortLane = source[axis.cross] + (axis.cross === 'y' ? source.height : source.width) / 2
-  const srcSideUse = ctx.sideUse?.get(`${source.id}:${facingSide(axis, 1)}`) ?? 1
-  const emitFromVertex = hasFacetAttachments(source) && srcSideUse === 1 && portSharpness(source) >= portSharpness(target)
+  const tgtPortLane = read.shape(target)[axis.cross] + (axis.cross === 'y' ? read.shape(target).height : read.shape(target).width) / 2
+  const srcPortLane = read.shape(source)[axis.cross] + (axis.cross === 'y' ? read.shape(source).height : read.shape(source).width) / 2
+  const srcSideUse = read.sideUse?.get(`${read.id(source)}:${facingSide(axis, 1)}`) ?? 1
+  const emitFromVertex = hasFacetAttachments(read.shape(source)) && srcSideUse === 1 && portSharpness(read.shape(source)) >= portSharpness(read.shape(target))
   // A reciprocal pair (A->B with an unlabeled B->A partner) renders as TWO
   // EQUAL parallel lines straddling the centerline at center ± SEP/2 —
   // equal deviation gives equal lengths (a diamond's facet width depends on
   // the lane's distance from the vertex), the way dot offsets reciprocal
   // splines symmetrically about the spine. The primary takes the low side,
   // the feedback the high side: deterministic and never colliding.
-  const reciprocal = ctx.classes && ctx.edges.some(other => other !== edge && other.source === edge.target && other.target === edge.source && !other.label && !edge.label && other.edgeIndex !== undefined && edge.edgeIndex !== undefined)
+  const reciprocal = read.classes && read.edges.some(otherAt => { const other = read.edge(otherAt); return otherAt !== at && other.source === edge.target && other.target === edge.source && !other.label && !edge.label && other.edgeIndex !== undefined && edge.edgeIndex !== undefined })
   // A reciprocal pair BETWEEN TWO DIAMONDS (G) parts at the NEAREST facet-mids
   // rather than the generic center ± SEP/2: the two parallel lines run between
   // the diamonds' facets (never through a vertex). The primary takes the
@@ -628,20 +661,20 @@ export function laneSearch(edge: PositionedEdge, source: PositionedNode, target:
   // the cross offset is the source diamond's own facet-mid offset (size/4), so
   // its endpoint lands exactly on a facet-mid. The target end anchors on its
   // facing facet at the same lane (on-outline, the partner's nearest mid).
-  const recipDiamond = reciprocal && hasFacetAttachments(source) && hasFacetAttachments(target)
+  const recipDiamond = reciprocal && hasFacetAttachments(read.shape(source)) && hasFacetAttachments(read.shape(target))
   if (restrictToLane !== undefined) {
     candidates.push(restrictToLane)
   } else if (recipDiamond) {
-    const own = ctx.classes![edge.edgeIndex!] === 'feedback' ? 1 : -1
-    const srcCenter = source[axis.cross] + (axis.cross === 'y' ? source.height : source.width) / 2
-    const srcFacetOffset = (axis.cross === 'y' ? source.height : source.width) / 4
+    const own = read.classes![edge.edgeIndex!] === 'feedback' ? 1 : -1
+    const srcCenter = read.shape(source)[axis.cross] + (axis.cross === 'y' ? read.shape(source).height : read.shape(source).width) / 2
+    const srcFacetOffset = (axis.cross === 'y' ? read.shape(source).height : read.shape(source).width) / 4
     push(srcCenter + own * srcFacetOffset)
     push((overlapLo + overlapHi) / 2 + (own * PAIR_SEPARATION) / 2)
     push(tgtPortLane)
     push(srcPortLane)
   } else if (reciprocal) {
     const pairCenter = (overlapLo + overlapHi) / 2
-    const own = ctx.classes![edge.edgeIndex!] === 'feedback' ? 1 : -1
+    const own = read.classes![edge.edgeIndex!] === 'feedback' ? 1 : -1
     push(pairCenter + (own * PAIR_SEPARATION) / 2)
     push(tgtPortLane)
     push(srcPortLane)
@@ -649,16 +682,16 @@ export function laneSearch(edge: PositionedEdge, source: PositionedNode, target:
     push(srcPortLane)
     push(tgtPortLane)
   } else {
-    const spreadLane = diamondSpreadLane(edge, source, ctx, axis)
+    const spreadLane = read.spreadLane?.(at, source, axis)
     if (spreadLane !== undefined) push(spreadLane)
     push(tgtPortLane)
     push(srcPortLane)
   }
   if (restrictToLane === undefined) {
-    if (edge.points.length > 0) {
-      push(edge.points[edge.points.length - 1]![axis.cross])
-      push(edge.points[0]![axis.cross])
-      const crossValues = edge.points.map(p => p[axis.cross])
+    if (read.points(at).length > 0) {
+      push(read.points(at)[read.points(at).length - 1]![axis.cross])
+      push(read.points(at)[0]![axis.cross])
+      const crossValues = read.points(at).map(p => p[axis.cross])
       push(Math.min(...crossValues))
       push(Math.max(...crossValues))
     }
@@ -675,7 +708,7 @@ export function laneSearch(edge: PositionedEdge, source: PositionedNode, target:
     // its source's centre beside the diamond's vertex; at Inter's widths
     // that centre lies 0.4px past the span, the lanes between are under the
     // "no" caption, and the loop went round to the vertex with two bends.
-    if (edge.edgeIndex !== undefined && ctx.classes?.[edge.edgeIndex] === 'feedback') {
+    if (edge.edgeIndex !== undefined && read.classes?.[edge.edgeIndex] === 'feedback') {
       const clamp = (lane: number) => Math.min(overlapHi, Math.max(overlapLo, lane))
       for (const lane of [tgtPortLane, srcPortLane].toSorted((a, b) => Math.abs(clamp(a) - a) - Math.abs(clamp(b) - b))) push(clamp(lane))
     }
@@ -684,30 +717,17 @@ export function laneSearch(edge: PositionedEdge, source: PositionedNode, target:
   return { overlapLo, overlapHi, relaxedLo, relaxedHi, candidates, isPortLane, emptyRelaxed: false }
 }
 
-/** Test ONE candidate lane `c` for a straight `source`->`target` route. Returns
- *  the proven straight endpoints when the lane is in span, monotone, obstacle-
- *  clear, crossing-free, and label-hostable; otherwise the blocker(s) that
- *  rejected it. Pure — never mutates the edge — so both the mutating
- *  straightener and the read-only predictor share one lane proof. */
-export function proveLane(
-  edge: PositionedEdge,
-  source: PositionedNode,
-  target: PositionedNode,
-  c: number,
-  ctx: LaneContext,
-  axis: Axis,
-  search: LaneSearch,
-): { start: Point; end: Point; slot: Point | null } | { blockers: RouteBlocker[] } {
+export function proveLaneGeometry<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, source: Node, target: Node, c: number, axis: Axis, search: LaneSearch): { start: Point; end: Point; slot: Point | null } | { blockers: RouteBlocker[] } {
   const lo = search.isPortLane(c) ? search.relaxedLo : search.overlapLo
   const hi = search.isPortLane(c) ? search.relaxedHi : search.overlapHi
-  if (c < lo - EPS || c > hi + EPS) return { blockers: [{ kind: 'span', id: edgeId(edge) }] }
-  const srcMain = anchorMain(source, c, axis, 1)
-  const tgtMain = anchorMain(target, c, axis, -1)
-  if (srcMain === null || tgtMain === null) return { blockers: [{ kind: 'span', id: edgeId(edge) }] }
-  if ((tgtMain - srcMain) * axis.sign <= EPS) return { blockers: [{ kind: 'span', id: edgeId(edge) }] }
+  if (c < lo - EPS || c > hi + EPS) return { blockers: [{ kind: 'span', id: edgeId(read.edge(member)) }] }
+  const srcMain = anchorMain(read.shape(source), c, axis, 1)
+  const tgtMain = anchorMain(read.shape(target), c, axis, -1)
+  if (srcMain === null || tgtMain === null) return { blockers: [{ kind: 'span', id: edgeId(read.edge(member)) }] }
+  if ((tgtMain - srcMain) * axis.sign <= EPS) return { blockers: [{ kind: 'span', id: edgeId(read.edge(member)) }] }
   const mainLo = Math.min(srcMain, tgtMain)
   const mainHi = Math.max(srcMain, tgtMain)
-  const found = directLaneBlockers(edge, c, mainLo, mainHi, ctx, axis)
+  const found = collectLaneGeometryBlockers(read, member, c, mainLo, mainHi, axis, false, true)
   if (found.length > 0) return { blockers: found }
   const start: Point = axisPoint(axis, srcMain, c)
   const end: Point = axisPoint(axis, tgtMain, c)
@@ -715,15 +735,15 @@ export function proveLane(
   // legal when the router chose it, but the straightener must not create
   // one that the original route avoided.
   // The index owner exists only in private frozen-geometry contexts.
-  const priorCrossings = ctx.nodeLaneIndexes && !customTextMeasurementActive()
-    ? search.priorCrossings ??= countRouteCrossings(edge.points, edge, ctx)
-    : countRouteCrossings(edge.points, edge, ctx)
-  const nextCrossings = countRouteCrossings([start, end], edge, ctx, priorCrossings)
+  const priorCrossings = read.cacheCrossings?.()
+    ? search.priorCrossings ??= countGeometryRouteCrossings(read, read.points(member), member)
+    : countGeometryRouteCrossings(read, read.points(member), member)
+  const nextCrossings = countGeometryRouteCrossings(read, [start, end], member, priorCrossings)
   if (nextCrossings > priorCrossings) {
-    return { blockers: [{ kind: 'crossing', id: edgeId(edge) }] }
+    return { blockers: [{ kind: 'crossing', id: edgeId(read.edge(member)) }] }
   }
-  const slot = findLabelSlot(edge, start, end, ctx)
-  if (slot === null) return { blockers: [{ kind: 'label', id: edgeId(edge) }] }
+  const slot = searchLabelGeometrySlot(read, member, start, end)
+  if (slot === null) return { blockers: [{ kind: 'label', id: edgeId(read.edge(member)) }] }
   return { start, end, slot }
 }
 
@@ -736,36 +756,55 @@ export function tryStraighten(
   restrictToLane?: number,
   peerOwner: PositionedEdge = edge,
 ): StraightenAttempt {
-  const search = laneSearch(edge, source, target, ctx, axis, restrictToLane)
+  const writes: Pick<StraightenGeometryAccess<PositionedNode, PositionedEdge, PositionedGroup>, 'markerBlocker' | 'reducesOpposingInk' | 'setPoints' | 'setLabel'> = {
+    markerBlocker: (member, points, owner) => laneMarkerBlocker(ctx, member, points, owner),
+    reducesOpposingInk(member, points, current) {
+      const others = ctx.edges.filter(other => other !== member)
+      return countOpposingRouteOverlaps([{ ...member, points }, ...others]) <
+        countOpposingRouteOverlaps([{ ...member, points: current }, ...others])
+    },
+    setPoints: (member, points: Point[]) => setRoutePoints(ctx, member, points),
+    setLabel(member, point) { member.labelPosition = point },
+  }
+  return tryStraightenGeometry(Object.assign(positionedLaneProofRead(ctx), writes), edge, source, target, axis, restrictToLane, peerOwner)
+}
+
+export interface StraightenGeometryAccess<Node, Edge, Group> extends LaneProofRead<Node, Edge, Group> {
+  markerBlocker(edge: Edge, points: readonly Point[], peerOwner: Edge): RouteBlocker | undefined
+  reducesOpposingInk(edge: Edge, points: Point[], current: readonly Point[]): boolean
+  setPoints(edge: Edge, points: Point[]): void
+  setLabel(edge: Edge, point: Point | undefined): void
+}
+
+/** Original ranked lane search and contact-preserving publication, using
+ * genuine geometry reads and the caller's actual marker/overlap authority. */
+export function tryStraightenGeometry<Node, Edge, Group>(access: StraightenGeometryAccess<Node, Edge, Group>, edge: Edge, source: Node, target: Node, axis: Axis, restrictToLane?: number, peerOwner: Edge = edge): StraightenAttempt {
+  const search = laneSearchGeometry(access, edge, source, target, axis, restrictToLane)
   if (!search) return { applied: false, blockers: [] }
-  if (search.emptyRelaxed) return { applied: false, blockers: [{ kind: 'span', id: edgeId(edge) }] }
+  if (search.emptyRelaxed) return { applied: false, blockers: [{ kind: 'span', id: edgeId(access.edge(edge)) }] }
 
   const blockers: RouteBlocker[] = []
   for (let candidateIndex = 0; candidateIndex < search.candidates.length; candidateIndex++) {
     const c = search.candidates[candidateIndex]!
-    const proven = proveLane(edge, source, target, c, ctx, axis, search)
+    const proven = proveLaneGeometry(access, edge, source, target, c, axis, search)
     if ('blockers' in proven) {
       blockers.push(...proven.blockers)
       continue
     }
-    const markerBlocker = laneMarkerBlocker(ctx, edge, [proven.start, proven.end], peerOwner)
+    const markerBlocker = access.markerBlocker(edge, [proven.start, proven.end], peerOwner)
     if (markerBlocker) { blockers.push(markerBlocker); continue }
-    const current = simplifyPolyline(edge.points)
+    const current = simplifyPolyline(access.points(edge))
     if (current.length === 2 && Math.abs(current[0]![axis.cross] - current[1]![axis.cross]) <= EPS) {
-      const priorContacts = Number(Boolean(portAt(source, current[0]!))) + Number(Boolean(portAt(target, current[1]!)))
-      const nextContacts = Number(Boolean(portAt(source, proven.start))) + Number(Boolean(portAt(target, proven.end)))
+      const priorContacts = Number(Boolean(portAt(access.shape(source), current[0]!))) + Number(Boolean(portAt(access.shape(target), current[1]!)))
+      const nextContacts = Number(Boolean(portAt(access.shape(source), proven.start))) + Number(Boolean(portAt(access.shape(target), proven.end)))
       const losesContacts = nextContacts < priorContacts
-      const reducesOpposingInk = () => {
-        const others = ctx.edges.filter(other => other !== edge)
-        return countOpposingRouteOverlaps([{ ...edge, points: [proven.start, proven.end] }, ...others]) <
-          countOpposingRouteOverlaps([{ ...edge, points: current }, ...others])
-      }
-      if (losesContacts && countRouteCrossings([proven.start, proven.end], edge, ctx) >= countRouteCrossings(current, edge, ctx) && !reducesOpposingInk()) {
+
+      if (losesContacts && countGeometryRouteCrossings(access, [proven.start, proven.end], edge) >= countGeometryRouteCrossings(access, current, edge) && !access.reducesOpposingInk(edge, [proven.start, proven.end], current)) {
         const lane = current[0]![axis.cross]
         // The aesthetic inset may exclude an existing valid contact near a
         // corner. Re-prove its actual boundary and clear lane, rather than
         // replacing a canonical contact solely to satisfy that inset.
-        const priorProof = proveLane(edge, source, target, lane, ctx, axis, {
+        const priorProof = proveLaneGeometry(access, edge, source, target, lane, axis, {
           ...search,
           overlapLo: Math.min(search.overlapLo, lane), overlapHi: Math.max(search.overlapHi, lane),
           relaxedLo: Math.min(search.relaxedLo, lane), relaxedHi: Math.max(search.relaxedHi, lane),
@@ -775,7 +814,7 @@ export function tryStraighten(
         if (!('blockers' in priorProof) &&
           Math.hypot(priorProof.start.x - current[0]!.x, priorProof.start.y - current[0]!.y) <= EPS &&
           Math.hypot(priorProof.end.x - current[1]!.x, priorProof.end.y - current[1]!.y) <= EPS) {
-          if (edge.label) edge.labelPosition = priorProof.slot ?? undefined
+          if (access.edge(edge).label) access.setLabel(edge, priorProof.slot ?? undefined)
           return { applied: true, blockers: [] }
         }
         // A cosmetic spacing candidate that loses canonical contacts is not a
@@ -785,30 +824,20 @@ export function tryStraighten(
         continue
       }
     }
-    setRoutePoints(ctx, edge, [proven.start, proven.end])
-    if (edge.label) edge.labelPosition = proven.slot ?? undefined
+    access.setPoints(edge, [proven.start, proven.end])
+    if (access.edge(edge).label) access.setLabel(edge, proven.slot ?? undefined)
     return { applied: true, blockers: [], usedCandidateIndex: candidateIndex }
   }
   return { applied: false, blockers: dedupeBlockers(blockers) }
 }
 
-/**
- * Read-only predictor: the cross-lane `tryStraighten` would settle this edge
- * onto for the current node positions, or `null` when no straight lane proves
- * clear (the edge stays a staircase). Runs the SAME ranked candidate search and
- * per-lane proof as `tryStraighten` but mutates nothing — so a placement pass
- * can move the source onto the lane the straightener will use, BEFORE the
- * freeze, and have the exit land on the moved source's mid-port instead of the
- * straightener pulling it off. Restricted to primary-forward edges (the class
- * the placement passes repair); feedback/diamond-spread ranking is unchanged.
- */
-export function straightLaneFor(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, ctx: LaneContext, axis: Axis = ctx.axis): number | null {
-  const search = laneSearch(edge, source, target, ctx, axis)
+export function straightGeometryLaneFor<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, source: Node, target: Node, axis: Axis): number | null {
+  const search = laneSearchGeometry(read, edge, source, target, axis)
   if (!search || search.emptyRelaxed) return null
-  if (!isStraightenable(source) || !isStraightenable(target)) return null
-  if (!isMonotoneStaircase(edge.points, axis)) return null
+  if (!isStraightenable(read.shape(source)) || !isStraightenable(read.shape(target))) return null
+  if (!isMonotoneStaircase(read.points(edge), axis)) return null
   for (const c of search.candidates) {
-    const proven = proveLane(edge, source, target, c, ctx, axis, search)
+    const proven = proveLaneGeometry(read, edge, source, target, c, axis, search)
     if (!('blockers' in proven)) return c
   }
   return null
@@ -831,6 +860,9 @@ export function laneContextFor(
   return { ctx: { nodes, edges, groups, axis, style }, axis }
 }
 
+const positionedTrunkEdge = (value: PositionedEdge) => value
+const positionedTrunkPoints = (value: PositionedEdge) => value.points
+
 /**
  * The other edge whose collinear segment shares this labeled edge's pill trunk
  * (spec §11.4) — the exact condition ROUTE_LABEL_ON_SHARED_TRUNK audits, lifted
@@ -839,19 +871,28 @@ export function laneContextFor(
  * or null when the label is unambiguous.
  */
 export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[], style: LabelMetricsStyle, labelPosition = edge.labelPosition): PositionedEdge | null {
-  if (!edge.label || !labelPosition) return null
-  const m = edge.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(edge.label, edge.labelContent), style)
+  return sharedTrunkGeometryConflict(edge, edges, positionedTrunkEdge, positionedTrunkPoints, style, labelPosition)
+}
+
+/** Same trunk/caption predicate over explicit roster handles and the exact
+ * authored stroke/occurrence fields. Invisible peers remain part of the rule.
+ * Compare the result with null: a handle can be the number 0. */
+export function sharedTrunkGeometryConflict<Edge>(edge: Edge, edges: readonly Edge[], read: (edge: Edge) => Pick<PositionedEdge, 'label' | 'labelBlock' | 'labelContent' | 'style' | 'inlineStyle' | 'edgeIndex'>, points: (edge: Edge) => readonly Point[], style: LabelMetricsStyle, labelPosition: Point | undefined): Edge | null {
+  const data = read(edge)
+  if (!data.label || !labelPosition) return null
+  const m = data.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(data.label, data.labelContent), style)
   const pill = pillRectangle(labelPosition.x, labelPosition.y, m)
   // A caption beside a trunk, its halo against the line (captionBesideOffset),
   // names it as much as one on it: across the trunk the pill reaches as far
   // as its halo does.
-  const lineWidth = style.lineWidth ?? 1, halo = labelHaloExtension(edge, lineWidth) + 2 * CAPTION_BESIDE_GAP, own = edgeStrokeWidth(edge, lineWidth)
+  const lineWidth = style.lineWidth ?? 1, halo = labelHaloExtension(data, lineWidth) + 2 * CAPTION_BESIDE_GAP, own = edgeStrokeWidth(data, lineWidth)
   for (const other of edges) {
-    if (other === edge || (edge.edgeIndex !== undefined && other.edgeIndex === edge.edgeIndex)) continue
-    const reach = halo + Math.max(own, edgeStrokeWidth(other, lineWidth)) / 2
-    for (let i = 1; i < other.points.length; i++) {
-      const a = other.points[i - 1]!,
-        b = other.points[i]!
+    if (other === edge || (data.edgeIndex !== undefined && read(other).edgeIndex === data.edgeIndex)) continue
+    const reach = halo + Math.max(own, edgeStrokeWidth(read(other), lineWidth)) / 2
+    const otherPoints = points(other)
+    for (let i = 1; i < otherPoints.length; i++) {
+      const a = otherPoints[i - 1]!,
+        b = otherPoints[i]!
       const vertical = Math.abs(a.x - b.x) < EPS
       const horizontal = Math.abs(a.y - b.y) < EPS
       if (!vertical && !horizontal) continue
@@ -864,9 +905,10 @@ export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[
       if (!hitsPill) continue
       // Shared trunk only when one of THIS edge's segments is collinear with the
       // other's; a plain perpendicular crossing is not.
-      for (let j = 1; j < edge.points.length; j++) {
-        const c = edge.points[j - 1]!,
-          d = edge.points[j]!
+      const ownPoints = points(edge)
+      for (let j = 1; j < ownPoints.length; j++) {
+        const c = ownPoints[j - 1]!,
+          d = ownPoints[j]!
         const sameAxis = vertical ? Math.abs(c.x - d.x) < EPS && Math.abs(c.x - a.x) < CLEARANCE : Math.abs(c.y - d.y) < EPS && Math.abs(c.y - a.y) < CLEARANCE
         if (!sameAxis) continue
         const cLo = vertical ? Math.min(c.y, d.y) : Math.min(c.x, d.x)
@@ -880,12 +922,22 @@ export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[
   return null
 }
 
-export function routeAddsCrossings(points: Point[], edge: PositionedEdge, ctx: LaneContext): boolean {
+export function routeAddsCrossings(points: readonly Point[], edge: PositionedEdge, ctx: LaneContext): boolean {
   const prior = countRouteCrossings(edge.points, edge, ctx)
   return countRouteCrossings(points, edge, ctx, prior) > prior
 }
 
-export function routeEntersNodeBox(points: readonly Point[], node: PositionedNode): boolean {
+/**
+ * Whether a route runs through a node as drawn: the rubric's edgeThroughNode,
+ * so what a pass repairs and an audit reports is what the certificate counts.
+ * A route over the empty corner of a diamond's box runs through nothing. Use
+ * routeEntersNodeBox to keep a new route clear of the whole box.
+ */
+export function routeThroughShape(points: readonly Point[], node: ShapeRoutingInput): boolean {
+  return points.some((point, index) => index > 0 && segmentThroughShape(points[index - 1]!, point, node))
+}
+
+export function routeEntersNodeBox(points: readonly Point[], node: ShapeRoutingInput): boolean {
   const boundary = node.shape === 'cylinder' ? shapeRoutingProfile(node).boundary : undefined
   // These canonical decorations add internal lines to a full rectangle; they
   // do not leave an empty contact band around its body. Other symbols keep

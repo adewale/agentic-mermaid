@@ -16,7 +16,7 @@ import { STABLE_FAMILY_DESCRIPTOR_SEEDS } from './stable-family-metadata.ts'
 // ============================================================================
 
 import type { DiagramKind, DiagramBody, FamilyParsedBody, ValidDiagramMeta, ParseError, SourceMap, FamilyId, ExternalFamilyId, AnyMutationOp, MutationError, LayoutWarning, VerifyOptions, Result, RenderedLayout } from './types.ts'
-import type { SourceSpanGrammar } from './source-map-spans.ts'
+import type { StatementGroups } from './source-map-spans.ts'
 import type { ConfigDiagnostic, PositionedDiagram, RenderContext, RenderOptions, ResolvedFamilyRenderContext } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
 import type { InternalStyleFace, StyleSpec } from '../scene/style-registry.ts'
@@ -30,6 +30,8 @@ import type { TerminalConnectorProjection } from '../terminal-style.ts'
 import { ExtensionCollisionError, createExtensionIdentity, parseExtensionId, requireExtensionContractCompatibility, type ExtensionIdentity } from '../shared/extension-identity.ts'
 import { UPSTREAM_MERMAID_FAMILY_INDEX } from '../upstream-family-index.ts'
 import { boundedUtf8ByteLength } from '../shared/utf8.ts'
+import { statementEndsOf } from '../shared/accessibility-directives.ts'
+import type { FamilyStatement } from '../shared/statement-reader.ts'
 
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { C4_CONFIG_KEYS, C4_NOOP_CONFIG_KEYS } from '../c4/config.ts'
@@ -61,6 +63,23 @@ export interface FamilyLayoutResult<TPositioned extends PositionedDiagram = Posi
   /** Set by the positioning seam, never by a descriptor: report layout safety
    * drew geometry that failed certification only on drawable checks. */
   uncertifiedLayout?: import('../layout/uncertified-layout.ts').UncertifiedLayoutReceipt
+}
+
+/** Authored config fields that fix a family's drawing extent, which does not
+ * grow to fit its content (a chart's canvas size, a mark size the canvas
+ * keeps no room for, a rank gap a corridor must fit). The positioning seam
+ * consults it only on a path that already refuses, never replacing the
+ * drawing: the refusal is the author's (AuthoredGeometryError) when the
+ * layout with some of the fields at their defaults passes (`authoredCause`). */
+export interface FamilyAuthoredExtent {
+  /** The fields `ctx` sets; none when every one is at its default. */
+  readonly fields: (ctx: FamilyLayoutContext) => readonly string[]
+  /** `ctx` laid out again with `fields` at their defaults. */
+  readonly layoutAtDefaults: (ctx: FamilyLayoutContext, fields: readonly string[]) => FamilyLayoutResult | PositionedDiagram
+  /** Errors the layout throws to refuse geometry these fields can cause
+   * (ER's blocked corridor); the final check's off-canvas refusal always
+   * counts. */
+  readonly refusals?: readonly (abstract new (...args: never[]) => Error)[]
 }
 
 /** Inputs available to a descriptor's one request-boundary normalizer. Public
@@ -344,8 +363,15 @@ export interface FamilyOperations {
    * there: a quoted string may run onto later lines (see quotedTextEnds).
    * Source normalization reads no line inside a statement as a universal
    * accTitle/accDescr directive. Omission: each line is its own statement.
+   * A family with `statementGroups` has this computed from it, whatever it
+   * declares here.
    */
   statementEnds?: (lines: readonly string[]) => readonly number[]
+  /** The statements on these lines, by the family's own reader (`ends` is what
+   * its `statementEnds` answers). Read only for a source that holds one of the
+   * words accTitle and accDescr, to tell a directive from the family's text:
+   * see FamilyStatement. Omission: a line without its colon is the directive. */
+  statements?: (lines: readonly string[], ends?: readonly number[]) => readonly FamilyStatement[]
   /**
    * Family-specific structured parser. The context carries one normalized
    * source envelope: `lines` is the family grammar view (header included,
@@ -360,8 +386,11 @@ export interface FamilyOperations {
    * Optional source-map builder, run after a successful parse. The frozen
    * provenance context preserves authored payloads and original source spans.
    */
-  /** Grammar owned by the map producer for multiline authored statement spans. */
-  sourceMapGrammar?: SourceSpanGrammar
+  /** The family's statement reader, for a family whose parser reads its lines
+   * with the flowchart lexer: how they join into statements (a label, block
+   * or link running on; AgentFlow's trailing comments cut). Source-map spans,
+   * comment accounting and `statementEnds` read statements with it. */
+  statementGroups?: StatementGroups
   buildSourceMap?: (body: DiagramBody, canonicalSource: string, source?: FamilySourceMapContext) => SourceMap
   /**
    * Statements pinned Mermaid reads by where they stand while ours does not.
@@ -397,9 +426,12 @@ export interface FamilyOperations {
   layout?: (ctx: FamilyLayoutContext) => FamilyLayoutResult | PositionedDiagram
   /** Optional: this family's geometry depends on the frozen paint backend
    * (paint that leaves canonical bounds changes clearances). Only a declaring
-   * family's layout receives `paintBackendId`, and only for it does the backend
-   * enter the position-cache key; every other layout is paint-independent. */
+   * family's layout receives `paintBackendId`; every other layout is
+   * paint-independent. */
   layoutReadsPaintBackend?: true
+  /** Optional: the authored config fields that fix this family's extent, for
+   * refusals they cause (FamilyAuthoredExtent). */
+  authoredExtent?: FamilyAuthoredExtent
   /**
    * Optional typed projection of that same positioned artifact for layout
    * JSON, verification, route certificates, and quality metrics. This is a
@@ -463,10 +495,10 @@ export interface FamilyDescriptor extends FamilyOperations {
   readonly maturity: FamilyMaturity
   /** Higher priorities are consulted first; equal priorities sort by id. */
   readonly collisionPriority: number
-  /** Strict public-renderer detector over one normalized logical line. */
+  /** The family's header detector over one normalized logical line, for
+   * every surface. Words after a header it claims that it does not take are
+   * refused at admission (assertHeaderPlaced). */
   readonly detect: (firstLineLower: string) => boolean
-  /** Agent parser detector for malformed-but-recognizable family headers. */
-  readonly detectLoose?: (firstLineLower: string) => boolean
   readonly config?: FamilyConfigContract
   /** Family-scoped shared RenderOptions consumed by this implementation.
    * External families opt in explicitly; omission means none. Built-in
@@ -486,7 +518,6 @@ interface BuiltinFamilyDescriptorSeed extends BuiltinFamilyMetadata {
   upstreamId: string
   maturity: FamilyMaturity
   detect: (firstLineLower: string) => boolean
-  detectLoose?: (firstLineLower: string) => boolean
   aliases?: readonly string[]
   sceneRoles: readonly FamilySceneRolePrimitiveDeclaration[]
   semanticChannels: readonly SemanticChannelName[]
@@ -615,7 +646,6 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     },
     semanticChannels: ['status'],
     detect: familyDetection.detectsStateFamily,
-    detectLoose: familyDetection.detectsStateFamilyLoose,
     sceneRoles: [
       sceneRoleDeclaration('prelude', 'document'),
       sceneRoleDeclaration('title', 'text'),
@@ -727,7 +757,6 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     },
     semanticChannels: ['category'],
     detect: familyDetection.detectsSequenceFamily,
-    detectLoose: familyDetection.detectsSequenceFamilyLoose,
     sceneRoles: SEQUENCE_SCENE_ROLES,
     example: 'sequenceDiagram\n  participant U as User\n  participant S as Server\n  U->>S: request\n  S-->>U: response',
     editorExample: `sequenceDiagram
@@ -805,7 +834,6 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     },
     semanticChannels: ['category'],
     detect: familyDetection.detectsTimelineFamily,
-    detectLoose: familyDetection.detectsTimelineFamilyLoose,
     sceneRoles: [
       sceneRoleDeclaration('prelude', 'document'),
       sceneRoleDeclaration('chrome', 'document'),
@@ -846,7 +874,6 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     },
     semanticChannels: [],
     detect: familyDetection.detectsClassFamily,
-    detectLoose: familyDetection.detectsClassFamilyLoose,
     sceneRoles: [
       sceneRoleDeclaration('prelude', 'document'),
       sceneRoleDeclaration('title', 'text'),
@@ -895,7 +922,6 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     },
     semanticChannels: ['category'],
     detect: familyDetection.detectsErFamily,
-    detectLoose: familyDetection.detectsErFamilyLoose,
     sceneRoles: [
       sceneRoleDeclaration('prelude', 'document'),
       sceneRoleDeclaration('title', 'text'),
@@ -971,7 +997,6 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     },
     semanticChannels: ['value', 'category'],
     detect: familyDetection.detectsJourneyFamily,
-    detectLoose: familyDetection.detectsJourneyFamilyLoose,
     sceneRoles: [
       sceneRoleDeclaration('prelude', 'document'),
       sceneRoleDeclaration('defs', 'document', 'marker'),
@@ -1015,7 +1040,6 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     config: { section: 'architecture', keys: ['padding', 'iconSize', 'fontSize', 'nodeSeparation', 'idealEdgeLengthMultiplier', 'edgeElasticity', 'numIter', 'seed', 'randomize'], noopKeys: ['edgeElasticity', 'numIter', 'randomize', 'seed'] },
     semanticChannels: [],
     detect: familyDetection.detectsArchitectureFamily,
-    detectLoose: familyDetection.detectsArchitectureFamilyLoose,
     sceneRoles: [
       sceneRoleDeclaration('prelude', 'document'),
       sceneRoleDeclaration('defs', 'document', 'marker'),
@@ -1140,7 +1164,6 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     aliases: ['quadrant'],
     semanticChannels: ['category'],
     detect: familyDetection.detectsQuadrantFamily,
-    detectLoose: familyDetection.detectsQuadrantFamilyLoose,
     sceneRoles: [
       sceneRoleDeclaration('prelude', 'document'),
       sceneRoleDeclaration('chrome', 'document', 'shape', 'container'),
@@ -1183,7 +1206,6 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     },
     semanticChannels: ['status', 'progress', 'emphasis', 'category', 'importance'],
     detect: familyDetection.detectsGanttFamily,
-    detectLoose: familyDetection.detectsGanttFamilyLoose,
     sceneRoles: [
       sceneRoleDeclaration('prelude', 'document'),
       sceneRoleDeclaration('defs', 'document', 'marker'),
@@ -1226,7 +1248,6 @@ const BUILTIN_FAMILY_DESCRIPTOR_SEEDS = [
     config: { section: 'mindmap', keys: ['padding', 'maxNodeWidth', 'layoutAlgorithm', 'colorBy'], noopKeys: ['colorBy', 'layoutAlgorithm'] },
     semanticChannels: ['importance', 'category'],
     detect: familyDetection.detectsMindmapFamily,
-    detectLoose: familyDetection.detectsMindmapFamilyLoose,
     sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('title', 'text'), sceneRoleDeclaration('chrome', 'document'), sceneRoleDeclaration('edge', 'connector'), sceneRoleDeclaration('node', 'container', 'shape'), sceneRoleDeclaration('icon', 'container', 'shape', 'text'), sceneRoleDeclaration('label', 'text')],
     example: 'mindmap\n  root((Product))\n    Research\n      Interviews\n      Evidence\n    Delivery\n      Launch',
     editorExample: `mindmap
@@ -1265,7 +1286,6 @@ interviews, benchmarks, and Unicode naïve café\`"]
     config: { section: 'gitGraph', keys: ['showBranches', 'showCommitLabel', 'mainBranchName', 'mainBranchOrder', 'parallelCommits', 'rotateCommitLabel', 'arrowMarkerAbsolute', 'diagramPadding', 'nodeLabel', 'titleTopMargin'], noopKeys: ['arrowMarkerAbsolute', 'diagramPadding', 'nodeLabel', 'titleTopMargin'] },
     semanticChannels: ['status', 'category'],
     detect: familyDetection.detectsGitgraphFamily,
-    detectLoose: familyDetection.detectsGitgraphFamilyLoose,
     sceneRoles: [
       sceneRoleDeclaration('prelude', 'document'),
       sceneRoleDeclaration('chrome', 'document', 'shape'),
@@ -1345,7 +1365,6 @@ gitGraph LR:
     config: { section: 'sankey', keys: ['width', 'height', 'linkColor', 'nodeAlignment', 'showValues', 'prefix', 'suffix', 'labelStyle', 'nodeWidth', 'nodePadding', 'nodeColors', 'useMaxWidth'], noopKeys: ['useMaxWidth'] },
     semanticChannels: ['value', 'category'],
     detect: familyDetection.detectsSankeyFamily,
-    detectLoose: familyDetection.detectsSankeyFamilyLoose,
     sceneRoles: [sceneRoleDeclaration('prelude', 'document'), sceneRoleDeclaration('chrome', 'document'), sceneRoleDeclaration('defs', 'document'), sceneRoleDeclaration('edge', 'connector'), sceneRoleDeclaration('bar', 'shape', 'data-mark'), sceneRoleDeclaration('label', 'text'), sceneRoleDeclaration('title', 'text')],
     // Balanced by construction (Electricity grid: in 127.93 = out 71.24 + 56.69):
     // the example agents copy must clear the FLOW_IMBALANCE conservation lint.
@@ -1372,7 +1391,6 @@ gitGraph LR:
     config: { section: 'c4', keys: [...C4_CONFIG_KEYS, ...C4_NOOP_CONFIG_KEYS], noopKeys: C4_NOOP_CONFIG_KEYS },
     semanticChannels: ['category', 'status'],
     detect: familyDetection.detectsC4Family,
-    detectLoose: familyDetection.detectsC4FamilyLoose,
     sceneRoles: [
       sceneRoleDeclaration('prelude', 'document'),
       sceneRoleDeclaration('title', 'text'),
@@ -1519,7 +1537,9 @@ gitGraph LR:
 
 export type BuiltinFamilyId = (typeof BUILTIN_FAMILY_DESCRIPTOR_SEEDS)[number]['id']
 
-function completeBuiltinDescriptor(seed: BuiltinFamilyDescriptorSeed, hooks: FamilyOperations & Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'projectPositioned' | 'renderAscii' | 'lowerScene'>): FamilyDescriptor {
+const BUILTIN_COLLISION_PRIORITY = 100
+
+function completeBuiltinDescriptor(seed: BuiltinFamilyDescriptorSeed, hooks: FamilyOperations & Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'authoredExtent' | 'projectPositioned' | 'renderAscii' | 'lowerScene'>): FamilyDescriptor {
   const { sceneRoles, narrower: _narrower, editorDiagramType: _editorDiagramType, editorLabel: _editorLabel, editorDescription: _editorDescription, editorExampleId: _editorExampleId, editorGlyph: _editorGlyph, editorExample: _editorExample, ...descriptor } = seed
   const semanticRoles = sceneRoles.map(row => row.role)
   return freezeDescriptor({
@@ -1533,7 +1553,7 @@ function completeBuiltinDescriptor(seed: BuiltinFamilyDescriptorSeed, hooks: Fam
       compatibility: { core: PACKAGE_VERSION },
       provenance: { owner: 'agentic-mermaid', source: 'built-in' },
     }),
-    collisionPriority: 100,
+    collisionPriority: BUILTIN_COLLISION_PRIORITY,
     aliases: seed.aliases ?? [],
     semanticRoles,
     scenePrimitiveEvidence: declareFamilyScenePrimitiveEvidence(seed.id, sceneRoles, ['src/__tests__/section-a-family-descriptor-conformance.test.ts']),
@@ -1560,7 +1580,7 @@ export function builtinFamilyMetadata(kind: DiagramKind): BuiltinFamilyMetadata 
 /** Detection remains available before any executable family is fetched. */
 export function detectBuiltinFamilyFromFirstLine(firstLine: string): BuiltinFamilyId | undefined {
   const line = normalizeFamilyDetectionLine(firstLine)
-  return BUILTIN_FAMILY_DESCRIPTOR_SEEDS.find(seed => ('detectLoose' in seed ? seed.detectLoose : seed.detect)(line))?.id
+  return BUILTIN_FAMILY_DESCRIPTOR_SEEDS.find(seed => seed.detect(line))?.id
 }
 
 const BUILTIN_IDS = new Set<string>(BUILTIN_FAMILY_DESCRIPTOR_SEEDS.map(seed => seed.id))
@@ -1594,7 +1614,6 @@ const FAMILY_DESCRIPTOR_FIELDS = Object.freeze([
   'maturity',
   'collisionPriority',
   'detect',
-  'detectLoose',
   'config',
   'applicableRenderOptions',
   'semanticRoles',
@@ -1610,9 +1629,10 @@ const FAMILY_DESCRIPTOR_FIELDS = Object.freeze([
   'configDiagnostics',
   'extractLabels',
   'statementEnds',
+  'statements',
   'parse',
   'buildSourceMap',
-  'sourceMapGrammar',
+  'statementGroups',
   'existingTargets',
   'serialize',
   'mutate',
@@ -1620,6 +1640,7 @@ const FAMILY_DESCRIPTOR_FIELDS = Object.freeze([
   'verify',
   'layout',
   'layoutReadsPaintBackend',
+  'authoredExtent',
   'projectPositioned',
   'renderSvg',
   'lowerScene',
@@ -1732,6 +1753,21 @@ function snapshotExistingTargets(value: unknown): NonNullable<FamilyOperations['
   return Object.freeze({ targets: captured.targets as NonNullable<FamilyOperations['existingTargets']>['targets'], premature: captured.premature as NonNullable<FamilyOperations['existingTargets']>['premature'] })
 }
 
+function snapshotAuthoredExtent(value: unknown): FamilyAuthoredExtent {
+  const captured = captureFields(value, ['fields', 'layoutAtDefaults', 'refusals'] as const)
+  if (!captured || typeof captured.fields !== 'function' || typeof captured.layoutAtDefaults !== 'function') throw new TypeError('Family authoredExtent must hold fields and layoutAtDefaults functions')
+  if (captured.refusals !== undefined && !Array.isArray(captured.refusals)) throw new TypeError('Family authoredExtent refusals must be an array of error classes')
+  type Refusal = NonNullable<FamilyAuthoredExtent['refusals']>[number]
+  return Object.freeze({
+    fields: captured.fields as FamilyAuthoredExtent['fields'],
+    layoutAtDefaults: captured.layoutAtDefaults as FamilyAuthoredExtent['layoutAtDefaults'],
+    ...(captured.refusals === undefined ? {} : { refusals: snapshotDescriptorArray<unknown, Refusal>(captured.refusals, 'authoredExtent.refusals', item => {
+      if (typeof item !== 'function') throw new TypeError('Family authoredExtent refusals must be error classes')
+      return item as Refusal
+    }) as readonly Refusal[] }),
+  })
+}
+
 function freezeDescriptor(untrusted: FamilyDescriptor): FamilyDescriptor {
   void ALL_FAMILY_DESCRIPTOR_FIELDS_CAPTURED
   const captured = captureFields(untrusted, FAMILY_DESCRIPTOR_FIELDS)
@@ -1741,6 +1777,8 @@ function freezeDescriptor(untrusted: FamilyDescriptor): FamilyDescriptor {
   const defined = Object.fromEntries(Object.entries(captured).filter(([, value]) => value !== undefined))
   return Object.freeze({
     ...defined,
+    // A family with a statement reader has its statement ends from it.
+    ...(typeof captured.statementGroups === 'function' ? { statementEnds: statementEndsOf(captured.statementGroups as StatementGroups) } : {}),
     identity: snapshotFamilyIdentity(captured.identity),
     headers: snapshotDescriptorArray<string, string>(captured.headers, 'headers', item => item),
     aliases: snapshotDescriptorArray<string, string>(captured.aliases, 'aliases', item => item),
@@ -1752,6 +1790,7 @@ function freezeDescriptor(untrusted: FamilyDescriptor): FamilyDescriptor {
     capabilityEvidence: snapshotDescriptorArray<unknown, FamilyCapabilityEvidence>(captured.capabilityEvidence, 'capabilityEvidence', snapshotCapabilityCell),
     ...(captured.config === undefined ? {} : { config: snapshotFamilyConfig(captured.config) }),
     ...(captured.existingTargets === undefined ? {} : { existingTargets: snapshotExistingTargets(captured.existingTargets) }),
+    ...(captured.authoredExtent === undefined ? {} : { authoredExtent: snapshotAuthoredExtent(captured.authoredExtent) }),
     ...(captured.applicableRenderOptions === undefined
       ? {}
       : {
@@ -1762,8 +1801,8 @@ function freezeDescriptor(untrusted: FamilyDescriptor): FamilyDescriptor {
 
 function detectorClaims(descriptor: FamilyDescriptor, header: string): boolean {
   const normalized = normalizedHeader(header)
-  if (!descriptorOwnsDetectionLine(descriptor, normalized)) return false
-  return descriptor.detect(normalized) || Boolean(descriptor.detectLoose?.(normalized))
+  if (!descriptorOwnsDetectionLine(detectionEntry(descriptor, () => descriptor), normalized)) return false
+  return descriptor.detect(normalized)
 }
 
 const FAMILY_CAPABILITY_STATES = new Set<FamilyCapabilityState>(['native', 'source-preserved', 'diagnosed', 'not-applicable', 'absent'])
@@ -1821,7 +1860,7 @@ function expectedCapabilityState(descriptor: FamilyDescriptor, capability: Famil
   }
 }
 
-function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId, registry: ReadonlyMap<FamilyId, FamilyDescriptor> = REGISTRY): void {
+function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId, registry: ReadonlyMap<FamilyId, FamilyDescriptor> = installedFamilies()): void {
   if (!descriptor || typeof descriptor !== 'object') throw new TypeError('Family descriptor must be an object')
   if (!isBuiltinFamilyId(descriptor.id) && !isExternalFamilyId(descriptor.id)) {
     throw new Error(`External family id "${descriptor.id}" must use the "family:" namespace`)
@@ -1861,8 +1900,8 @@ function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId
   if (descriptor.bodyMeta !== undefined && typeof descriptor.bodyMeta !== 'function') throw new TypeError(`Family ${descriptor.id} bodyMeta must be a function`)
   if (descriptor.renderSource !== undefined && typeof descriptor.renderSource !== 'function') throw new TypeError(`Family ${descriptor.id} renderSource must be a function`)
   if (descriptor.canonicalSource !== undefined && descriptor.canonicalSource !== 'preserved') throw new TypeError(`Family ${descriptor.id} canonicalSource must name the preserved source policy`)
-  if (descriptor.sourceMapGrammar !== undefined && descriptor.sourceMapGrammar !== 'generic' && descriptor.sourceMapGrammar !== 'flowchart') throw new TypeError(`Family ${descriptor.id} sourceMapGrammar must name a supported source-map grammar`)
-  if (descriptor.statementEnds !== undefined && typeof descriptor.statementEnds !== 'function') throw new TypeError(`Family ${descriptor.id} statementEnds must be a function`)
+  if (descriptor.statementGroups !== undefined && typeof descriptor.statementGroups !== 'function') throw new TypeError(`Family ${descriptor.id} statementGroups must be a function`)
+  for (const field of ['statementEnds', 'statements'] as const) if (descriptor[field] !== undefined && typeof descriptor[field] !== 'function') throw new TypeError(`Family ${descriptor.id} ${field} must be a function`)
   if (typeof descriptor.detect !== 'function') throw new Error(`Family "${descriptor.id}" must declare a detector`)
   if (!Number.isSafeInteger(descriptor.collisionPriority)) throw new Error(`Family "${descriptor.id}" must declare an integer collisionPriority`)
 
@@ -2013,10 +2052,6 @@ function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId
   if (new Set(ownHeaders).size !== ownHeaders.length) throw new Error(`Family "${descriptor.id}" declares duplicate headers`)
   const unrecognized = ownHeaders.find(header => !descriptor.detect(header))
   if (unrecognized) throw new Error(`Family detector for "${descriptor.id}" does not recognize its declared header "${unrecognized}"`)
-  const looselyUnrecognized = descriptor.detectLoose ? ownHeaders.find(header => !descriptor.detectLoose!(header)) : undefined
-  if (looselyUnrecognized) {
-    throw new Error(`Family loose detector for "${descriptor.id}" does not recognize its declared header "${looselyUnrecognized}"`)
-  }
   const claimed = new Set(ownHeaders)
   for (const [id, existing] of registry) {
     if (id === replacingId) continue
@@ -2037,16 +2072,73 @@ function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId
   }
 }
 
+type BuiltinFamilyHooks = Parameters<typeof completeBuiltinDescriptor>[1]
+/** A built-in whose hooks are loaded and whose descriptor nothing has read. Its
+ * seed already holds everything header routing needs. */
+interface PendingBuiltin { readonly seed: BuiltinFamilyDescriptorSeed; readonly hooks: BuiltinFamilyHooks; descriptor?: FamilyDescriptor }
+
 /** Built-ins enter this authority only after their implementation is loaded. */
 const REGISTRY = new Map<FamilyId, FamilyDescriptor>()
+const PENDING_BUILTINS = new Map<FamilyId, PendingBuiltin>()
+const NO_FAMILIES: ReadonlyMap<FamilyId, FamilyDescriptor> = new Map()
+
+/** Complete, freeze and validate a pending built-in on its first read. This
+ * changes no routing: the family was installed when it became pending. It runs
+ * no extension code either, so the checks against other families, which call
+ * their detectors, are left to registration and to the built-in suite. */
+function completePending(pending: PendingBuiltin): FamilyDescriptor {
+  if (pending.descriptor) return pending.descriptor
+  const descriptor = completeBuiltinDescriptor(pending.seed, pending.hooks)
+  validateDescriptor(descriptor, undefined, NO_FAMILIES)
+  enrollOwnedFamily(descriptor)
+  pending.descriptor = descriptor
+  const { id } = descriptor
+  if (PENDING_BUILTINS.get(id) === pending) {
+    PENDING_BUILTINS.delete(id)
+    REGISTRY.set(id, descriptor)
+    CONFORMANCE.set(id, builtinFamilyConformanceReport(descriptor))
+  }
+  return descriptor
+}
+
+function installedFamily(id: FamilyId): FamilyDescriptor | undefined {
+  const pending = PENDING_BUILTINS.get(id)
+  return pending ? completePending(pending) : REGISTRY.get(id)
+}
+
+/** Every installed descriptor: built-ins in declaration order, then extensions
+ * in registration order. */
+function installedFamilies(): ReadonlyMap<FamilyId, FamilyDescriptor> {
+  return new Map([
+    ...BUILTIN_FAMILY_DESCRIPTOR_SEEDS.flatMap(({ id }) => { const descriptor = installedFamily(id); return descriptor ? [[id, descriptor] as const] : [] }),
+    ...[...REGISTRY].filter(([id]) => !isBuiltinFamilyId(id)),
+  ])
+}
+
+// Header routing order and each descriptor's normalized headers, derived from
+// the registry when first needed after a change.
+interface DetectionEntry {
+  readonly id: FamilyId
+  readonly headers: readonly string[]
+  readonly detect: FamilyDescriptor['detect']
+  /** The exact descriptor of the registry snapshot this order was built from. */
+  readonly descriptor: () => FamilyDescriptor
+}
+interface DetectionOrder {
+  readonly entries: readonly DetectionEntry[]
+  /** Each normalized header or alias, to the positions in `entries` that declare it. */
+  readonly byHeader: ReadonlyMap<string, readonly number[]>
+  readonly longestHeader: number
+}
+let detectionOrder: DetectionOrder | undefined
 // Every installed-family change advances the routing revision.
-function setRegisteredFamily(id: FamilyId, descriptor: FamilyDescriptor): void { REGISTRY.set(id, descriptor); noteFamilyRoutingChange() }
-function deleteRegisteredFamily(id: FamilyId): void { if (REGISTRY.delete(id)) noteFamilyRoutingChange() }
+function setRegisteredFamily(id: FamilyId, descriptor: FamilyDescriptor): void { REGISTRY.set(id, descriptor); detectionOrder = undefined; noteFamilyRoutingChange() }
+function deleteRegisteredFamily(id: FamilyId): void { if (REGISTRY.delete(id)) { detectionOrder = undefined; noteFamilyRoutingChange() } }
 
 /** @internal Complete first-party hooks, loaded eagerly by the library or on
  * demand by its hosted worker. Extensions use the conformance boundary. */
-export function installBuiltinFamily(id: DiagramKind, hooks: Parameters<typeof completeBuiltinDescriptor>[1]): FamilyDescriptor {
-  const existing = REGISTRY.get(id)
+export function installBuiltinFamily(id: DiagramKind, hooks: BuiltinFamilyHooks): FamilyDescriptor {
+  const existing = installedFamily(id)
   if (existing) return existing
   assertRegistryMutationAllowed()
   const seed = BUILTIN_FAMILY_DESCRIPTOR_SEEDS.find(seed => seed.id === id)
@@ -2059,10 +2151,21 @@ export function installBuiltinFamily(id: DiagramKind, hooks: Parameters<typeof c
   return descriptor
 }
 
+/** @internal Install every built-in of the full library without completing the
+ * descriptors a process never reads. */
+export function installBuiltinFamilies(hooksFor: (id: BuiltinFamilyId) => BuiltinFamilyHooks): void {
+  assertRegistryMutationAllowed()
+  for (const seed of BUILTIN_FAMILY_DESCRIPTOR_SEEDS) {
+    if (!REGISTRY.has(seed.id) && !PENDING_BUILTINS.has(seed.id)) PENDING_BUILTINS.set(seed.id, { seed, hooks: hooksFor(seed.id) })
+  }
+  detectionOrder = undefined
+  noteFamilyRoutingChange()
+}
+
 /** A preview worker may load rendering before editing. Add only the owning
  * mutation hooks, retaining its installed render/terminal implementations. */
 export function installBuiltinMutationHooks(id: DiagramKind, hooks: Pick<FamilyOperations, 'mutate' | 'mutateSource'>): FamilyDescriptor {
-  const existing = REGISTRY.get(id)
+  const existing = installedFamily(id)
   if (!existing) throw new Error(`Built-in family must be loaded before editing: ${id}`)
   if (existing.mutate === hooks.mutate && existing.mutateSource === hooks.mutateSource) return existing
   assertRegistryMutationAllowed()
@@ -2185,7 +2288,7 @@ export function stageFamilyCandidateForConformance(descriptor: FamilyDescriptor,
 /** Explicit replacement seam for characterization tests; returns an idempotent restore. */
 export function replaceFamilyForTest(id: FamilyId, replacement: FamilyDescriptor): () => void {
   assertRegistryMutationAllowed()
-  const previous = REGISTRY.get(id)
+  const previous = installedFamily(id)
   if (!previous) throw new Error(`Cannot replace unknown family "${id}"`)
   const token = Symbol(`replace:${id}`)
   stagedMutation = { id, token }
@@ -2210,11 +2313,12 @@ export function replaceFamilyForTest(id: FamilyId, replacement: FamilyDescriptor
 }
 
 export function getFamily(kind: FamilyId | string): FamilyDescriptor | undefined {
-  return REGISTRY.get(kind as FamilyId)
+  return installedFamily(kind as FamilyId)
 }
 
 /** Immutable executable evidence for one exact registered descriptor. */
 export function getFamilyConformanceReport(kind: FamilyId | string): FamilyConformanceReport | undefined {
+  installedFamily(kind as FamilyId)
   return CONFORMANCE.get(kind as FamilyId)
 }
 
@@ -2228,7 +2332,7 @@ export function effectiveFamilyCapabilityState(descriptor: FamilyDescriptor, cap
 }
 
 export function knownFamilies(): FamilyId[] {
-  const builtins = BUILTIN_FAMILY_DESCRIPTOR_SEEDS.map(f => f.id).filter(id => REGISTRY.has(id))
+  const builtins = BUILTIN_FAMILY_DESCRIPTOR_SEEDS.map(f => f.id).filter(id => REGISTRY.has(id) || PENDING_BUILTINS.has(id))
   const external = Array.from(REGISTRY.keys())
     .filter(id => !isBuiltinFamilyId(id))
     .sort()
@@ -2244,32 +2348,71 @@ export function knownBuiltinFamilies(): BuiltinFamilyId[] {
  * ordinary header arguments and gitGraph's colon form while preventing a
  * broad extension predicate from swallowing future headers such as
  * `auditDiagramV2` or an unrelated upstream family. */
-function descriptorOwnsDetectionLine(descriptor: FamilyDescriptor, line: string): boolean {
-  return [...descriptor.headers, ...descriptor.aliases].some(candidate => {
-    const header = normalizedHeader(candidate)
+function descriptorOwnsDetectionLine({ id, headers }: DetectionEntry, line: string): boolean {
+  return headers.some(header => {
     if (!line.startsWith(header)) return false
     const boundary = line[header.length]
-    return boundary === undefined || boundary === ':' || /\s/.test(boundary) || (descriptor.id === 'timeline' && (boundary === '#' || boundary === '%' || boundary === ';'))
+    return boundary === undefined || boundary === ':' || /\s/.test(boundary) || (id === 'timeline' && (boundary === '#' || boundary === '%' || boundary === ';'))
   })
 }
 
+function registeredDetectionOrder(): DetectionOrder {
+  if (detectionOrder) return detectionOrder
+  const installed = [
+    ...Array.from(REGISTRY.values(), descriptor => ({ family: descriptor, priority: descriptor.collisionPriority, descriptor: () => descriptor })),
+    ...Array.from(PENDING_BUILTINS.values(), pending => ({ family: pending.seed, priority: BUILTIN_COLLISION_PRIORITY, descriptor: () => completePending(pending) })),
+  ]
+  const entries = installed
+    .sort((a, b) => b.priority - a.priority || compareCodePointStrings(a.family.id, b.family.id))
+    .map(({ family, descriptor }) => detectionEntry(family, descriptor))
+  const byHeader = new Map<string, number[]>()
+  let longestHeader = 0
+  entries.forEach(({ headers }, index) => {
+    for (const header of headers) {
+      const owners = byHeader.get(header)
+      if (!owners) byHeader.set(header, [index])
+      else if (owners.at(-1) !== index) owners.push(index)
+      longestHeader = Math.max(longestHeader, header.length)
+    }
+  })
+  return detectionOrder = { entries, byHeader, longestHeader }
+}
+
+/** Positions, in routing order, of the descriptors whose header or alias
+ * starts the line at a header boundary (descriptorOwnsDetectionLine's rule). */
+function detectionCandidates({ entries, byHeader, longestHeader }: DetectionOrder, line: string): number[] {
+  const candidates: number[] = []
+  for (let end = 1; end <= Math.min(longestHeader, line.length); end++) {
+    const boundary = line[end]
+    const ordinary = boundary === undefined || boundary === ':' || /\s/.test(boundary)
+    if (!ordinary && boundary !== '#' && boundary !== '%' && boundary !== ';') continue
+    const owners = byHeader.get(line.slice(0, end))
+    if (owners) for (const index of owners) if (ordinary || entries[index]!.id === 'timeline') candidates.push(index)
+  }
+  return candidates.length < 2 ? candidates : [...new Set(candidates)].sort((a, b) => a - b)
+}
+
+function detectionEntry(family: BuiltinFamilyDescriptorSeed | FamilyDescriptor, descriptor: () => FamilyDescriptor): DetectionEntry {
+  return { id: family.id, headers: [...family.headers, ...(family.aliases ?? [])].map(normalizedHeader), detect: family.detect, descriptor }
+}
+
 /** Descriptor-driven routing for built-ins and installed extensions. */
-export function detectRegisteredFamilyDescriptorFromFirstLine(firstLine: string, mode: 'strict' | 'loose' = 'strict'): FamilyDescriptor | null {
+export function detectRegisteredFamilyDescriptorFromFirstLine(firstLine: string): FamilyDescriptor | null {
   const line = normalizeFamilyDetectionLine(firstLine)
-  const descriptors = Array.from(REGISTRY.values()).sort((a, b) => b.collisionPriority - a.collisionPriority || compareCodePointStrings(a.id, b.id))
-  for (const descriptor of descriptors) {
-    if (!descriptorOwnsDetectionLine(descriptor, line)) continue
-    const detector = mode === 'loose' ? (descriptor.detectLoose ?? descriptor.detect) : descriptor.detect
+  // A detector may change the registry; this walk keeps the order it started with.
+  const order = registeredDetectionOrder()
+  for (const index of detectionCandidates(order, line)) {
+    const { descriptor, detect } = order.entries[index]!
     // Return the immutable descriptor from this exact registry snapshot. A
     // detector is executable extension code and may mutate registry state; a
     // later id lookup would otherwise switch or lose the request's owner.
-    if (detector(line)) return descriptor
+    if (detect(line)) return descriptor()
   }
   return null
 }
 
-export function detectRegisteredFamilyFromFirstLine(firstLine: string, mode: 'strict' | 'loose' = 'strict'): FamilyId | null {
-  return detectRegisteredFamilyDescriptorFromFirstLine(firstLine, mode)?.id ?? null
+export function detectRegisteredFamilyFromFirstLine(firstLine: string): FamilyId | null {
+  return detectRegisteredFamilyDescriptorFromFirstLine(firstLine)?.id ?? null
 }
 
 installRegisteredFamilyResolver(detectRegisteredFamilyDescriptorFromFirstLine)

@@ -1,11 +1,13 @@
 import { displayText, normalizeBrTags, writeLineBreaks } from '../multiline-utils.ts'
 import { isCharacterReference } from './family-source.ts'
-import { encodeMermaidAuthoredEntities, encodeMermaidEntities, ENTITY_MARKER_RE, mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
+import { readOr } from '../shared/statement-reader.ts'
+import { encodeMermaidAuthoredEntities, encodeMermaidEntities, mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
-import { prepareDisplayText, replaceDisplayTextTokens, resolveLabelContent, writeDisplayText, type LabelContent } from '../shared/display-text.ts'
+import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, resolveLabelContent, writeDisplayText, type LabelContent } from '../shared/display-text.ts'
 
 const REFUSAL = { subject: 'Sequence text entity', example: 'A->>B: #35;' }
-const DISPLAY_ENTITY = new RegExp(`#\\w+;|${ENTITY_MARKER_RE.source}`, 'g')
+// Authored text shaped like a marker is text (toEntityMarkers).
+const DISPLAY_ENTITY = /#\w+;/g
 
 /** Controls are source syntax, read once before entity decoding. An encoded
  * colon or prefix therefore remains literal authored text. */
@@ -31,7 +33,7 @@ export function readSequenceText(authored: string): { value: string; content?: L
   if (value === authored) return { value }
   const prepared = replaceDisplayTextTokens(prepareDisplayText(normalizeBrTags(authored)), DISPLAY_ENTITY,
     token => decodeMermaidEntities(token, REFUSAL))
-  return { value, content: Object.freeze({ value, authored, prepared }) }
+  return { value, content: Object.freeze({ value, authored, prepared: freezeDisplayPlan(prepared) }) }
 }
 
 /** Parser models retain their normalized label strings for compatibility;
@@ -44,10 +46,13 @@ export function readSequenceLabel(authored: string): { label: string; labelConte
 
 /** What the renderers draw for an authored payload: their reading of it, with
  * label quotes, line breaks and formatting interpreted. Read-back surfaces
- * (facts, describe) use this, never the body's authored string. */
+ * (facts, describe) use this, never the body's authored string, unless the
+ * renderers refuse the payload and draw nothing: it stands as written then. */
 export function sequencePayloadDisplayText(authored: string): string {
-  const read = readSequenceLabel(authored)
-  return displayText(resolveLabelContent(read.label, read.labelContent))
+  return readOr(() => {
+    const read = readSequenceLabel(authored)
+    return displayText(resolveLabelContent(read.label, read.labelContent))
+  }, authored)
 }
 
 /** What the renderers draw for a typed body string: their reading of the

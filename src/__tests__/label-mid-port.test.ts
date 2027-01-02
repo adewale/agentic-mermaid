@@ -8,8 +8,8 @@
 // dogleg whose exit is A's mid-port.
 
 import { describe, test, expect } from 'bun:test'
-import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
+import { graphLayout } from './helpers/placed-routes.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import type { PositionedNode, PositionedEdge } from '../types.ts'
@@ -19,7 +19,7 @@ import type { PositionedNode, PositionedEdge } from '../types.ts'
 const MIN = 'flowchart LR\n  A -->|x| B\n  B2 --> B\n  B --> C'
 
 function abPortGap(): { portGap: number; straight: boolean } {
-  const p = layoutGraphSync(parseMermaid(MIN))
+  const p = graphLayout(MIN).layout.positioned
   const A = p.nodes.find(n => n.id === 'A')!
   const ab = p.edges.find(e => e.source === 'A' && e.target === 'B')!
   expect(p.nodes.map(node => node.id).sort()).toEqual(['A', 'B', 'B2', 'C'])

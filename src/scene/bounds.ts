@@ -2,15 +2,17 @@ import { tryParseCssColor } from '../shared/color-math.ts'
 import { rotateBoxBounds } from '../shared/transformed-bounds.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import type { ConnectorLabelDescriptor, ConnectorMark, Geometry, MarkPaint, MarkerDescriptor, SceneBox, SceneNode, ScenePoint, SceneTransform } from './ir.ts'
-import { connectorEndpointAnchors, connectorMidpoints } from './connector-geometry.ts'
-import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
-import { resolveLabelContent } from '../shared/display-text.ts'
+import { connectorEndpointAnchors, connectorMidpoints, type ConnectorGeometryRead } from './connector-contours.ts'
+import { preparePixelText, type PixelTextBlock, type PixelTextLine } from '../shared/prepared-text.ts'
+import { resolveLabelContent } from '../shared/display-text-reading.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { measureFittedTextWidth, measureMonospaceTextWidth } from '../text-metrics.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { joinMayMiter } from './stroke-joins.ts'
+import { RequestLocalMap } from '../shared/request-local.ts'
+import { INTER_SYMBOLS } from '../inter-symbols.ts'
 
-function pointsBounds(points: Array<{ x: number; y: number }>): Rectangle | undefined {
+export function pointEnvelopeBounds(points: readonly Readonly<{ x: number; y: number }>[]): Rectangle | undefined {
   if (points.length === 0) return undefined
   return rectangleFromEdges(
     Math.min(...points.map(point => point.x)),
@@ -55,16 +57,110 @@ export interface TypedPathSegment {
   readonly cubic?: readonly [ScenePoint, ScenePoint, ScenePoint, ScenePoint]
 }
 
-function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, work?: () => boolean): Rectangle | undefined {
-  const number = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y
-  let index = 0, x = 0, y = 0, startX = 0, startY = 0
-  let command = '', previous = ''
+/** The existing full corrected SVG arc ellipse envelope. Call only for a
+ * nondegenerate arc; this is policy geometry, not an exact painted arc. */
+export function arcEllipseBounds(x: number, y: number, nextX: number, nextY: number, radiusX: number, radiusY: number, rotation: number, largeArc: number, sweep: number): Rectangle | undefined {
+  let rx = Math.abs(radiusX), ry = Math.abs(radiusY)
+  const angle = rotation % 360 * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle)
+  const dx = (x - nextX) / 2, dy = (y - nextY) / 2
+  const xp = cos * dx + sin * dy, yp = -sin * dx + cos * dy
+  const correction = Math.hypot(xp / rx, yp / ry)
+  if (correction > 1) { rx *= correction; ry *= correction }
+  const ratio = (xp / rx) ** 2 + (yp / ry) ** 2
+  const factor = (largeArc === sweep ? -1 : 1) * Math.sqrt(Math.max(0, (1 - ratio) / ratio))
+  const cxp = factor * rx * yp / ry, cyp = -factor * ry * xp / rx
+  const cx = cos * cxp - sin * cyp + (x + nextX) / 2
+  const cy = sin * cxp + cos * cyp + (y + nextY) / 2
+  const extentX = Math.hypot(rx * cos, ry * sin), extentY = Math.hypot(rx * sin, ry * cos)
+  const x0 = cx - extentX, y0 = cy - extentY, x1 = cx + extentX, y1 = cy + extentY
+  return [x0, y0, x1, y1].every(Number.isFinite) ? rectangleFromEdges(x0, y0, x1, y1) : undefined
+}
+
+/** Stateful numeric half of the existing typed-path reader. The lexical
+ * adapter below remains responsible for command/operand admission and its
+ * exact work charges. Owned fixed source programs can use this same arithmetic
+ * without creating or parsing a path string; this is not a new path admission. */
+export function createPathBoundsRead(visit?: (segment: TypedPathSegment) => boolean) {
+  let x = 0, y = 0, startX = 0, startY = 0, previous = ''
   let control: ScenePoint | undefined
   let result: Rectangle | undefined
   let segmentBounds: Rectangle | undefined
+  const include = (px: number, py: number): boolean => {
+    if (!Number.isFinite(px) || !Number.isFinite(py)) return false
+    result = unionSceneBounds(result, rectangleFromEdges(px, py, px, py))
+    if (visit) segmentBounds = unionSceneBounds(segmentBounds, rectangleFromEdges(px, py, px, py))
+    return true
+  }
+  return {
+    get bounds(): Rectangle | undefined { return result },
+    command(command: string, args: readonly number[]): boolean {
+      const upper = command.toUpperCase(), relative = command !== upper
+      if (upper === 'Z') {
+        if (visit && !visit({ bounds: rectangleFromEdges(Math.min(x, startX), Math.min(y, startY), Math.max(x, startX), Math.max(y, startY)), line: [{ x, y }, { x: startX, y: startY }] })) return false
+        x = startX; y = startY; previous = 'Z'; control = undefined
+        return true
+      }
+      if (visit) segmentBounds = rectangleFromEdges(x, y, x, y)
+      let curve: TypedPathSegment['cubic']
+      const count = args.length
+      const px = (i: number): number => args[i]! + (relative ? x : 0)
+      const py = (i: number): number => args[i]! + (relative ? y : 0)
+      let nextX: number, nextY: number, nextControl: ScenePoint | undefined
+      if (upper === 'H') { nextX = px(0); nextY = y }
+      else if (upper === 'V') { nextX = x; nextY = py(0) }
+      else if (upper === 'C' || upper === 'S' || upper === 'Q' || upper === 'T') {
+        const reflected = control && (upper === 'S' ? previous === 'C' || previous === 'S' : previous === 'Q' || previous === 'T')
+          ? { x: 2 * x - control.x, y: 2 * y - control.y } : { x, y }
+        if ((upper === 'S' || upper === 'T') && !include(reflected.x, reflected.y)) return false
+        for (let i = 0; i < count - 2; i += 2) if (!include(px(i), py(i + 1))) return false
+        nextX = px(count - 2); nextY = py(count - 1)
+        nextControl = upper === 'T' ? reflected : { x: px(count - 4), y: py(count - 3) }
+        if (visit) {
+          const start = { x, y }, end = { x: nextX, y: nextY }
+          const first = upper === 'S' ? reflected : upper === 'T' ? reflected : { x: px(0), y: py(1) }
+          if (upper === 'C' || upper === 'S') curve = [start, first, nextControl, end]
+          else {
+            const lift = (from: ScenePoint): ScenePoint => ({ x: from.x + 2 / 3 * (first.x - from.x), y: from.y + 2 / 3 * (first.y - from.y) })
+            curve = [start, lift(start), lift(end), end]
+          }
+        }
+      } else if (upper === 'A') {
+        nextX = px(5); nextY = py(6)
+        if (Math.abs(args[0]!) > 0 && Math.abs(args[1]!) > 0 && (nextX !== x || nextY !== y)) {
+          const bounds = arcEllipseBounds(x, y, nextX, nextY, args[0]!, args[1]!, args[2]!, args[3]!, args[4]!)
+          if (!bounds || !include(bounds.x, bounds.y) || !include(bounds.right, bounds.bottom)) return false
+        }
+      } else {
+        nextX = px(0); nextY = py(1)
+        if (upper === 'M') { startX = nextX; startY = nextY }
+      }
+      if (!include(nextX, nextY)) return false
+      if (visit && upper !== 'M' && !visit({ bounds: segmentBounds!, ...(['L', 'H', 'V'].includes(upper) ? { line: [{ x, y }, { x: nextX, y: nextY }] as const } : {}), ...(curve ? { cubic: curve } : {}) })) return false
+      x = nextX; y = nextY; control = nextControl; previous = upper
+      return true
+    },
+  }
+}
+
+/** Original lexical command arity and character charge, shared by the
+ * lexical adapter and closed owned literal programs. Neither admits a path. */
+export function typedPathArgumentCount(upper: string): number {
+  return upper === 'A' ? 7 : upper === 'C' ? 6 : upper === 'S' || upper === 'Q' ? 4 : upper === 'H' || upper === 'V' ? 1 : 2
+}
+export function consumePathCharacters(count: number, work?: () => boolean): boolean {
+  if (work) for (let i = 0; i < count; i++) if (!work()) return false
+  return true
+}
+
+export type PathCommandRead = Pick<ReturnType<typeof createPathBoundsRead>, 'bounds' | 'command'>
+/** The path lexer. `reader` receives each admitted command; it defaults to
+ * the bounds reader. */
+export function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, work?: () => boolean, reader: PathCommandRead = createPathBoundsRead(visit)): Rectangle | undefined {
+  const number = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y
+  let index = 0, command = ''
   let stopped = false
   const consume = (count: number): boolean => {
-    if (work) for (let i = 0; i < count; i++) if (!work()) { stopped = true; return false }
+    if (!consumePathCharacters(count, work)) { stopped = true; return false }
     return true
   }
   const skip = (): void => { while (index < d.length && /[\s,]/.test(d[index]!)) { if (!consume(1)) return; index++ } }
@@ -86,82 +182,31 @@ function pathBounds(d: string, visit?: (segment: TypedPathSegment) => boolean, w
     const value = Number(match[0])
     return Number.isFinite(value) ? value : undefined
   }
-  const include = (px: number, py: number): boolean => {
-    if (!Number.isFinite(px) || !Number.isFinite(py)) return false
-    result = unionSceneBounds(result, rectangleFromEdges(px, py, px, py))
-    if (visit) segmentBounds = unionSceneBounds(segmentBounds, rectangleFromEdges(px, py, px, py))
-    return true
-  }
   while (true) {
     skip()
     if (stopped) return undefined
-    if (index >= d.length) return result
+    if (index >= d.length) return reader.bounds
     if (/[a-zA-Z]/.test(d[index]!)) {
       if (!consume(1)) return undefined
       command = d[index++]!
-      if (!/[MmLlHhVvCcSsQqTtAaZz]/.test(command) || (!result && command.toUpperCase() !== 'M')) return undefined
+      if (!/[MmLlHhVvCcSsQqTtAaZz]/.test(command) || (!reader.bounds && command.toUpperCase() !== 'M')) return undefined
       if (command.toUpperCase() === 'Z') {
-        if (visit && !visit({ bounds: rectangleFromEdges(Math.min(x, startX), Math.min(y, startY), Math.max(x, startX), Math.max(y, startY)), line: [{ x, y }, { x: startX, y: startY }] })) return undefined
-        x = startX; y = startY; previous = 'Z'; control = undefined; command = ''
+        if (!reader.command(command, [])) return undefined
+        command = ''
         continue
       }
     }
     if (!command) return undefined
-    const upper = command.toUpperCase(), relative = command !== upper
-    if (visit) segmentBounds = rectangleFromEdges(x, y, x, y)
-    let curve: TypedPathSegment['cubic']
-    const count = upper === 'A' ? 7 : upper === 'C' ? 6 : upper === 'S' || upper === 'Q' ? 4 : upper === 'H' || upper === 'V' ? 1 : 2
+    const upper = command.toUpperCase()
+    const count = typedPathArgumentCount(upper)
     const args: number[] = []
     for (let i = 0; i < count; i++) {
       const value = read(upper === 'A' && (i === 3 || i === 4))
       if (value === undefined) return undefined
       args.push(value)
     }
-    const px = (i: number): number => args[i]! + (relative ? x : 0)
-    const py = (i: number): number => args[i]! + (relative ? y : 0)
-    let nextX: number, nextY: number, nextControl: ScenePoint | undefined
-    if (upper === 'H') { nextX = px(0); nextY = y }
-    else if (upper === 'V') { nextX = x; nextY = py(0) }
-    else if (upper === 'C' || upper === 'S' || upper === 'Q' || upper === 'T') {
-      const reflected = control && (upper === 'S' ? previous === 'C' || previous === 'S' : previous === 'Q' || previous === 'T')
-        ? { x: 2 * x - control.x, y: 2 * y - control.y } : { x, y }
-      if ((upper === 'S' || upper === 'T') && !include(reflected.x, reflected.y)) return undefined
-      for (let i = 0; i < count - 2; i += 2) if (!include(px(i), py(i + 1))) return undefined
-      nextX = px(count - 2); nextY = py(count - 1)
-      nextControl = upper === 'T' ? reflected : { x: px(count - 4), y: py(count - 3) }
-      if (visit) {
-        const start = { x, y }, end = { x: nextX, y: nextY }
-        const first = upper === 'S' ? reflected : upper === 'T' ? reflected : { x: px(0), y: py(1) }
-        if (upper === 'C' || upper === 'S') curve = [start, first, nextControl, end]
-        else {
-          const lift = (from: ScenePoint): ScenePoint => ({ x: from.x + 2 / 3 * (first.x - from.x), y: from.y + 2 / 3 * (first.y - from.y) })
-          curve = [start, lift(start), lift(end), end]
-        }
-      }
-    } else if (upper === 'A') {
-      nextX = px(5); nextY = py(6)
-      let rx = Math.abs(args[0]!), ry = Math.abs(args[1]!)
-      if (rx > 0 && ry > 0 && (nextX !== x || nextY !== y)) {
-        const angle = args[2]! % 360 * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle)
-        const dx = (x - nextX) / 2, dy = (y - nextY) / 2
-        const xp = cos * dx + sin * dy, yp = -sin * dx + cos * dy
-        const correction = Math.hypot(xp / rx, yp / ry)
-        if (correction > 1) { rx *= correction; ry *= correction }
-        const ratio = (xp / rx) ** 2 + (yp / ry) ** 2
-        const factor = (args[3] === args[4] ? -1 : 1) * Math.sqrt(Math.max(0, (1 - ratio) / ratio))
-        const cxp = factor * rx * yp / ry, cyp = -factor * ry * xp / rx
-        const cx = cos * cxp - sin * cyp + (x + nextX) / 2
-        const cy = sin * cxp + cos * cyp + (y + nextY) / 2
-        const extentX = Math.hypot(rx * cos, ry * sin), extentY = Math.hypot(rx * sin, ry * cos)
-        if (!include(cx - extentX, cy - extentY) || !include(cx + extentX, cy + extentY)) return undefined
-      }
-    } else {
-      nextX = px(0); nextY = py(1)
-      if (upper === 'M') { startX = nextX; startY = nextY; command = relative ? 'l' : 'L' }
-    }
-    if (!include(nextX, nextY)) return undefined
-    if (visit && upper !== 'M' && !visit({ bounds: segmentBounds!, ...(['L', 'H', 'V'].includes(upper) ? { line: [{ x, y }, { x: nextX, y: nextY }] as const } : {}), ...(curve ? { cubic: curve } : {}) })) return undefined
-    x = nextX; y = nextY; control = nextControl; previous = upper
+    if (!reader.command(command, args)) return undefined
+    if (upper === 'M') command = command === upper ? 'L' : 'l'
   }
 }
 
@@ -171,14 +216,25 @@ export function visitTypedPathSegments(d: string, visit: (segment: TypedPathSegm
   return pathBounds(d, visit, work) !== undefined
 }
 
+export type PaintBoundsScalar = 'x' | 'y' | 'width' | 'height' | 'cx' | 'cy' | 'r' | 'rx' | 'ry' | 'x1' | 'y1' | 'x2' | 'y2'
+/** The original atomic extrema arithmetic, reading operands at each original
+ * use. Scalar consumers borrow columns; no Geometry object is constructed. */
+export function primitivePaintBounds(kind: 'rect' | 'circle' | 'ellipse' | 'line', read: (field: PaintBoundsScalar) => number): Rectangle {
+  switch (kind) {
+    case 'rect': return rectangleFromEdges(read('x'), read('y'), read('x') + read('width'), read('y') + read('height'))
+    case 'circle': return rectangleFromEdges(read('cx') - read('r'), read('cy') - read('r'), read('cx') + read('r'), read('cy') + read('r'))
+    case 'ellipse': return rectangleFromEdges(read('cx') - read('rx'), read('cy') - read('ry'), read('cx') + read('rx'), read('cy') + read('ry'))
+    case 'line': return rectangleFromEdges(Math.min(read('x1'), read('x2')), Math.min(read('y1'), read('y2')), Math.max(read('x1'), read('x2')), Math.max(read('y1'), read('y2')))
+  }
+}
 export function geometryBounds(geometry: Geometry): Rectangle | undefined {
   switch (geometry.kind) {
-    case 'rect': return rectangleFromEdges(geometry.x, geometry.y, geometry.x + geometry.width, geometry.y + geometry.height)
-    case 'circle': return rectangleFromEdges(geometry.cx - geometry.r, geometry.cy - geometry.r, geometry.cx + geometry.r, geometry.cy + geometry.r)
-    case 'ellipse': return rectangleFromEdges(geometry.cx - geometry.rx, geometry.cy - geometry.ry, geometry.cx + geometry.rx, geometry.cy + geometry.ry)
-    case 'line': return rectangleFromEdges(Math.min(geometry.x1, geometry.x2), Math.min(geometry.y1, geometry.y2), Math.max(geometry.x1, geometry.x2), Math.max(geometry.y1, geometry.y2))
+    case 'rect': return primitivePaintBounds('rect', field => field === 'x' ? geometry.x : field === 'y' ? geometry.y : field === 'width' ? geometry.width : geometry.height)
+    case 'circle': return primitivePaintBounds('circle', field => field === 'cx' ? geometry.cx : field === 'cy' ? geometry.cy : geometry.r)
+    case 'ellipse': return primitivePaintBounds('ellipse', field => field === 'cx' ? geometry.cx : field === 'cy' ? geometry.cy : field === 'rx' ? geometry.rx : geometry.ry)
+    case 'line': return primitivePaintBounds('line', field => field === 'x1' ? geometry.x1 : field === 'y1' ? geometry.y1 : field === 'x2' ? geometry.x2 : geometry.y2)
     case 'polygon':
-    case 'polyline': return pointsBounds(geometry.points)
+    case 'polyline': return pointEnvelopeBounds(geometry.points)
     case 'compound': {
       let bounds: Rectangle | undefined
       for (const child of geometry.children) {
@@ -200,6 +256,15 @@ export function markerBoundsAt(
   angle?: number,
 ): Rectangle | undefined {
   if (!marker || !anchor) return undefined
+  const local = markerLocalFrame(marker, painted)
+  return local && markerFrameBoundsAt(local, anchor, strokeWidth, painted, angle)
+}
+
+/** The part of a marker's box that depends on the marker alone: its local
+ * box in marker-viewport units, its reference point there, its unit and
+ * its scale hint. Undefined when the box is unmeasured. */
+interface MarkerLocalFrame { viewportLocal: Rectangle; refX: number; refY: number; strokeUnits: boolean; hinted: number }
+function markerLocalFrame(marker: MarkerDescriptor, painted: boolean): MarkerLocalFrame | undefined {
   const geometry = marker.geometry ? geometryBounds(marker.geometry) : undefined
   if (painted && marker.geometry && !geometry) return undefined
   let local = (marker.bounds ? sceneBoxRectangle(marker.bounds) : undefined)
@@ -237,11 +302,17 @@ export function markerBoundsAt(
     refY = y(refY)
   }
   // SVG's omitted markerUnits default is strokeWidth.
-  const unitScale = (marker.units ?? 'strokeWidth') === 'strokeWidth' ? strokeWidth : 1
+  const strokeUnits = (marker.units ?? 'strokeWidth') === 'strokeWidth'
   // `scale` is not written to the SVG: the marker is drawn at one. A painted
   // box scaled above one about the reference need not hold that ink (when
   // the reference lies outside it), so it holds the box at one as well.
   const hinted = Math.max(painted ? 1 : 0, marker.scale ?? 1)
+  return { viewportLocal, refX, refY, strokeUnits, hinted }
+}
+
+function markerFrameBoundsAt(frame: MarkerLocalFrame, anchor: ScenePoint, strokeWidth: number, painted: boolean, angle?: number): Rectangle | undefined {
+  const { viewportLocal, refX, refY, hinted } = frame
+  const unitScale = frame.strokeUnits ? strokeWidth : 1
   const at = (scale: number): Rectangle | undefined => {
     if (angle !== undefined) {
       const radians = angle * Math.PI / 180, cosine = Math.cos(radians), sine = Math.sin(radians)
@@ -354,35 +425,78 @@ function markerLocalInk(geometry: Geometry): { points: ScenePoint[]; reach: numb
   }
 }
 
+/** What a marker resource contributes to each of its occurrences, read once
+ * per descriptor for the length of one request (src/shared/request-local.ts):
+ * a maker hands every occurrence the same descriptor. `json` spells the
+ * descriptor for the repaint key; `frame` is the painted local frame of
+ * markerBoundsAt; `ink` is read only for a marker drawn at its own scale (see
+ * the hull below). */
+interface MarkerResourceFacts {
+  readonly json: string
+  readonly frame: MarkerLocalFrame | undefined
+  readonly ink: { points: readonly ScenePoint[]; reach: number; joins: boolean } | undefined
+  readonly inkExtent: number | undefined
+  readonly bandHalf: number | undefined
+}
+const markerResources = new RequestLocalMap<MarkerDescriptor, MarkerResourceFacts>()
+function markerResourceFacts(marker: MarkerDescriptor): MarkerResourceFacts {
+  let facts = markerResources.get(marker)
+  if (!facts) {
+    const ink = marker.geometry && (marker.scale ?? 1) === 1 ? markerLocalInk(marker.geometry) : undefined
+    facts = { json: JSON.stringify({ ...marker, orient: marker.orient ?? 'auto' }), frame: markerLocalFrame(marker, true), ink, inkExtent: ink && paintedStrokeExtent(marker.paint ?? {}, ink.joins), bandHalf: paintedStrokeExtent({ ...marker.paint, strokeLinecap: 'butt' }, false) }
+    markerResources.set(marker, facts)
+  }
+  return facts
+}
+
 /** Individual marker occurrences from the typed connector mark. */
+export interface ConnectorMarkerPlacementRead {
+  readonly endpoints: Readonly<{ starts: readonly ScenePoint[]; ends: readonly ScenePoint[] }>
+  readonly midpoints: readonly ScenePoint[]
+  /** Only used in the original unknown-orientation repaint signature. */
+  geometrySignature(): unknown
+}
 export function connectorMarkerPaintRegions(node: {
-  route: Pick<ConnectorMark['route'], 'geometry' | 'closed' | 'contours'>
+  route: Pick<ConnectorMark['route'], 'closed' | 'contours'> & { geometry: ConnectorGeometryRead }
   stroke: Pick<ConnectorMark['stroke'], 'width'>
   markers: ConnectorMark['markers']
   transform?: SceneTransform
 }, parentTransform?: SceneTransform, includeHull = true): ConnectorMarkerPaintRegion[] {
   const geometry = node.route.geometry, endpoints = connectorEndpointAnchors(geometry, node.route.closed)
   const mids = connectorMidpoints(geometry, node.route.closed)
+  return connectorMarkerReadRegions(node, { endpoints, midpoints: mids, geometrySignature: () => geometry }, parentTransform, includeHull)
+}
+/** The original marker placement/ink-envelope controller. Its scalar consumer
+ * supplies genuine endpoint/contour reads, not an alternate connector Geometry. */
+export function connectorMarkerReadRegions(node: {
+  route: { readonly contours: readonly Pick<ConnectorMark['route']['contours'][number], 'startTangent' | 'endTangent'>[] }
+  stroke: Pick<ConnectorMark['stroke'], 'width'>
+  markers: ConnectorMark['markers']
+  transform?: SceneTransform
+}, read: ConnectorMarkerPlacementRead, parentTransform?: SceneTransform, includeHull = true): ConnectorMarkerPaintRegion[] {
+  const endpoints = read.endpoints, mids = read.midpoints
   const transform = composedTransform(parentTransform, node.transform)
   const result: ConnectorMarkerPaintRegion[] = []
   const include = (position: ConnectorMarkerPaintRegion['position'], marker: MarkerDescriptor | undefined, anchor: ScenePoint | undefined, tangent?: ScenePoint): void => {
     if (!marker || !anchor) return
     const angle = typeof marker.orient === 'number' ? marker.orient : tangent ? Math.atan2(tangent.y, tangent.x) * 180 / Math.PI + (position === 'start' && marker.orient === 'auto-start-reverse' ? 180 : 0) : undefined
-    const strokeWidth = numericStrokeWidth(node.stroke.width)
-    const local = markerBoundsAt(marker, anchor, strokeWidth, true, angle)
+    const strokeWidth = numericStrokeWidth(node.stroke.width), unitScale = marker.units === 'userSpaceOnUse' ? 1 : strokeWidth
+    const facts = markerResourceFacts(marker)
+    const local = facts.frame && markerFrameBoundsAt(facts.frame, anchor, strokeWidth, true, angle)
     const matrix = transformMatrix(transform)
     // Equality is about the actual resource, orientation, unit scale and
     // composed linear transform, rather than an owner or resource count.
-    const repaint = JSON.stringify([{ ...marker, orient: marker.orient ?? 'auto' }, angle ?? ['unknown', geometry], marker.units === 'userSpaceOnUse' ? 1 : strokeWidth, matrix.slice(0, 4)])
+    // The JSON array, with the descriptor's JSON written in from the facts
+    // and each number spelled as JSON spells it.
+    const repaint = `[${facts.json},${angle === undefined ? JSON.stringify(['unknown', read.geometrySignature()]) : jsonNumber(angle)},${jsonNumber(unitScale)},[${jsonNumber(matrix[0])},${jsonNumber(matrix[1])},${jsonNumber(matrix[2])},${jsonNumber(matrix[3])}]]`
     let hull: ScenePoint[] | undefined, padding: number | undefined, placement: AffineMatrix | undefined
     const polygon = marker.geometry?.kind === 'polygon'
+    const sizeScale = marker.viewBox && marker.size ? Math.min(marker.size.width / marker.viewBox.width, marker.size.height / marker.viewBox.height) : 1
     // A marker is drawn at scale one whatever its `scale` hint says, so a
-    // hull is placed only for a marker whose hint is one.
-    const ink = includeHull && angle !== undefined && marker.geometry && (marker.scale ?? 1) === 1
-      ? polygon ? { points: (marker.geometry as Extract<Geometry, { kind: 'polygon' }>).points, reach: 0, joins: true } : markerLocalInk(marker.geometry) : undefined
+    // hull is placed only for a marker whose hint is one (facts.ink).
+    const ink = includeHull && angle !== undefined ? facts.ink : undefined
     if (ink && ink.points.length <= 64) {
-      const sizeScale = marker.viewBox && marker.size ? Math.min(marker.size.width / marker.viewBox.width, marker.size.height / marker.viewBox.height) : 1
-      const scale = sizeScale * (marker.units === 'userSpaceOnUse' ? 1 : strokeWidth)
+      const scale = sizeScale * unitScale
       const radians = angle! * Math.PI / 180, cosine = Math.cos(radians), sine = Math.sin(radians)
       const refX = marker.ref?.x ?? 0, refY = marker.ref?.y ?? 0
       // Data rather than a closure, so equal regions compare equal.
@@ -391,17 +505,15 @@ export function connectorMarkerPaintRegions(node: {
       hull = ink.points.map(point => transformPoint(point, placement!))
       const [a, b, c, d] = matrix
       const norm = (Math.hypot(a + d, b - c) + Math.hypot(a - d, b + c)) / 2
-      const extent = paintedStrokeExtent(marker.paint ?? {}, ink.joins)
+      const extent = facts.inkExtent
       padding = extent === undefined ? undefined : (ink.reach + extent) * scale * norm
       if (padding === undefined || !Number.isFinite(padding) || !hull.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) hull = placement = undefined
     }
     let symbolBand: number | undefined
     if (marker.shape === 'circle' || marker.shape === 'cross' || marker.geometry && !polygon) {
       const [a, b, c, d] = matrix
-      const sizeScale = marker.viewBox && marker.size ? Math.min(marker.size.width / marker.viewBox.width, marker.size.height / marker.viewBox.height) : 1
       const least = Math.abs(Math.hypot(a + d, b - c) - Math.hypot(a - d, b + c)) / 2
-      const half = paintedStrokeExtent({ ...marker.paint, strokeLinecap: 'butt' }, false)
-      const band = 2 * (half ?? 0) * sizeScale * Math.min(1, marker.scale ?? 1) * (marker.units === 'userSpaceOnUse' ? 1 : strokeWidth) * least
+      const band = 2 * (facts.bandHalf ?? 0) * sizeScale * Math.min(1, marker.scale ?? 1) * unitScale * least
       symbolBand = Number.isFinite(band) && band > 0 ? band : 0
     }
     result.push({ position, resource: marker.id, anchor: transformPoint(anchor, matrix), repaint, ...(hull ? { hull, padding, placement } : {}), ...(symbolBand !== undefined ? { symbolBand } : {}), ...(local ? { bounds: transformedBounds(local, transform) } : {}) })
@@ -413,6 +525,8 @@ export function connectorMarkerPaintRegions(node: {
   return result
 }
 
+function jsonNumber(value: number): string { return Number.isFinite(value) ? String(value) : 'null' }
+
 function numericStrokeWidth(width: string | number): number {
   const parsed = typeof width === 'number' ? width : parseFloat(width)
   return Number.isFinite(parsed) ? Math.max(0, parsed) : 1
@@ -421,7 +535,7 @@ function numericStrokeWidth(width: string | number): number {
 function connectorLocalBounds(node: ConnectorMark): Rectangle | undefined {
   const geometry = node.route.geometry
   let local = geometry.kind === 'path'
-    ? pointsBounds(geometry.points)
+    ? pointEnvelopeBounds(geometry.points)
     : geometryBounds(geometry)
   if (!local) return undefined
 
@@ -542,11 +656,37 @@ const TEXT_INK_OVERHANG: Readonly<Record<string, TextInkOverhang>> = {
  * are installed: its first bundled family, else the default family, Inter.
  * Other installed faces draw ink this table does not describe. */
 function bundledTextFace(stack: string | undefined): TextInkOverhang {
+  // Every text mark of a drawing asks for the same stack: the last answer is
+  // kept, for one stack of bounded length.
+  if (lastTextFace && stack === lastTextFace.stack) return lastTextFace.face
+  const face = stackTextFace(stack)
+  if (stack === undefined || stack.length <= MAX_REMEMBERED_STACK) lastTextFace = { stack, face }
+  return face
+}
+const MAX_REMEMBERED_STACK = 256
+let lastTextFace: { readonly stack: string | undefined; readonly face: TextInkOverhang } | undefined
+function stackTextFace(stack: string | undefined): TextInkOverhang {
   for (const family of (stack ?? '').split(',')) {
     const face = TEXT_INK_OVERHANG[family.trim().replace(/^(["'])(.*)\1$/, '$2').replace(/\s+/g, ' ').toLowerCase()]
     if (face) return face
   }
   return TEXT_INK_OVERHANG.inter!
+}
+
+/** The CSS generic families resvg resolves itself. */
+const GENERIC_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy'])
+
+/** A first family whose ink the allowance table describes: a directly named
+ * bundled face, or an unquoted generic family where the allowance also falls
+ * back to Inter, as both resvg rasterizers draw every generic family in their
+ * default family, bundled Inter (src/agent/png.ts, website/src/png-wasm.ts),
+ * whatever system fonts load. An unknown earlier family may resolve to an
+ * installed face that the table does not describe. */
+export function hasBundledTextInkFont(stack: string): boolean {
+  const written = stack.split(',')[0]!.trim()
+  const first = written.replace(/^(["'])(.*)\1$/, '$2').replace(/\s+/g, ' ').toLowerCase()
+  if (Object.hasOwn(TEXT_INK_OVERHANG, first)) return true
+  return written.toLowerCase() === first && GENERIC_FAMILIES.has(first) && bundledTextFace(stack) === TEXT_INK_OVERHANG.inter
 }
 
 /** How much a fitted advance stretches glyphs beyond the default estimate's
@@ -567,26 +707,82 @@ function edgeReaches(edges: string | undefined, glyph: string | undefined): bool
   return edges === undefined || glyph === undefined || glyph === ' ' || edges.includes(glyph)
 }
 
+const asciiText = (text: string): boolean => !/[^\x20-\x7e]/u.test(text)
+const preparedLineText = (line: PixelTextLine): string => line.runs.map(run => run.text).join('')
+/** A block holding non-ASCII text, which the writer leaves to viewer shaping. */
+const viewerShapedBlock = (block: PixelTextBlock): boolean => block.lineBlocks.some(line => !asciiText(preparedLineText(line)))
+/** Whether the writer draws a prepared line without a fitted advance
+ * (textLength): it is not drawn from its prepared block, it is not ASCII, or
+ * its block needs viewer shaping and the line has no fragments of its own. */
+function drawnUnfitted(line: PixelTextLine, text: string, written: boolean, shaped: boolean): boolean {
+  return !written || !asciiText(text) || (shaped && !line.fragments)
+}
+
+/** The code points the `natural` ink of TEXT_INK_OVERHANG was measured on in
+ * every bundled face: printable ASCII, Latin-1 and Latin Extended-A. */
+const NATURAL_INK_DOMAIN = /^[\x20-\x7e\u00a0-\u017f]*$/u
+/** In Inter, also the symbols it draws inside the reserve layout keeps for
+ * every non-ASCII glyph. A wider glyph (`↔`) must stay out rather than widen
+ * the band: nothing checks that a label's ink stays inside its node. */
+const INTER_INK_DOMAIN = new RegExp(`^[\\x20-\\x7e\\u00a0-\\u017f${INTER_SYMBOLS}]*$`, 'u')
+
+/** Why text drawn without a fitted advance is not measured, or undefined
+ * when it is. Such text is measured only when the stack resolves to a bundled
+ * face (undefined: the default face, Inter) and every code point is in the
+ * domain measured in that face. Otherwise its band holds only the class
+ * estimate's advance, which says nothing about where the viewer's glyphs, or a
+ * fallback face's, end: a row of 24 U+2030 ends 1.67em past it.
+ * `monospace` text names no face of its own here, but the page's `mono` class
+ * draws it in a monospace family, so Inter's symbols do not describe it.
+ * Both the Scene and the written-SVG certificates apply this one rule. */
+function unmeasuredUnfittedText(text: string, fontFamily: string | undefined, monospace = false): string | undefined {
+  if (fontFamily !== undefined && !hasBundledTextInkFont(fontFamily)) return `is set in ${fontFamily.split(',')[0]!.trim()}, not a bundled face`
+  if (NATURAL_INK_DOMAIN.test(text)) return undefined
+  const inter = !monospace && bundledTextFace(fontFamily) === TEXT_INK_OVERHANG.inter
+  if (inter && INTER_INK_DOMAIN.test(text)) return undefined
+  const domain = inter ? INTER_INK_DOMAIN : NATURAL_INK_DOMAIN
+  const outside = [...text].find(char => !domain.test(char))!
+  return `holds U+${outside.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')} '${outside}', outside the ${inter ? 'characters whose ink was measured in Inter' : 'printable ASCII, Latin-1 and Latin Extended-A characters whose ink was measured'}`
+}
+
+/** The first displayed line of a text node that the writer draws without a
+ * fitted advance and that unmeasuredUnfittedText rejects, with the reason.
+ * Uses the same fitted predicate and face as the node's ink allowance. */
+export function unmeasuredTextLine(node: Extract<SceneNode, { kind: 'text' }>, documentFont: string | undefined): Readonly<{ text: string; reason: string }> | undefined {
+  const block = node.block ?? preparePixelText(node.text, { display: node.display, fontSize: node.fontSize, fontWeight: node.fontWeight ?? 500, letterSpacing: node.letterSpacing })
+  const written = node.measurement === 'prepared' && node.block !== undefined, shaped = viewerShapedBlock(block), font = block.fontFamily ?? documentFont
+  for (const line of block.lineBlocks) {
+    const text = preparedLineText(line)
+    const reason = text.trim() && drawnUnfitted(line, text, written, shaped) ? unmeasuredUnfittedText(text, font, block.monospace) : undefined
+    if (reason) return { text, reason }
+  }
+  return undefined
+}
+
 /** Horizontal and downward ink allowance for one text node, in px. A line is
  * fitted (textLength) when the writer draws it from its prepared block, it is
  * ASCII, and either it has its own fragments or no line needs viewer shaping. */
 function textInkAllowance(node: Extract<SceneNode, { kind: 'text' }>, documentFont: string | undefined): { left: number; right: number; below: number } {
   const block = node.block ?? preparePixelText(node.text, { display: node.display, fontSize: node.fontSize, fontWeight: node.fontWeight ?? 500, letterSpacing: node.letterSpacing })
+  return preparedTextInkAllowance(block, node.fontSize, node.measurement === 'prepared' && node.block !== undefined, documentFont)
+}
+
+/** The bundled-face ink allowance of a prepared block at `em` px: how far
+ * its glyphs reach past the advance on each side, and below the line box.
+ * `written` says whether the writer draws the block's lines from it with a
+ * fitted advance (see drawnUnfitted). */
+function preparedTextInkAllowance(block: PixelTextBlock, em: number, written: boolean, documentFont: string | undefined): { left: number; right: number; below: number } {
   const face = bundledTextFace(block.fontFamily ?? documentFont)
   // Monospace class text names families we do not bundle, so it falls back
   // to the default face; text set in a bundled monospace face keeps it.
   const inter = TEXT_INK_OVERHANG.inter!
   const monospace: readonly [number, number] = [Math.max(face.monospace[0], inter.monospace[0]), Math.max(face.monospace[1], inter.monospace[1])]
-  const ascii = (text: string) => !/[^\x20-\x7e]/u.test(text)
-  const lineText = (line: PixelTextBlock['lineBlocks'][number]) => line.runs.map(run => run.text).join('')
-  const shaped = block.lineBlocks.some(line => !ascii(lineText(line)))
-  const written = node.measurement === 'prepared' && node.block !== undefined
-  const em = node.fontSize
+  const shaped = viewerShapedBlock(block)
   let left = 0, right = 0
   for (const line of block.lineBlocks) {
-    const text = lineText(line)
+    const text = preparedLineText(line)
     if (text === '') continue
-    if (!written || !ascii(text) || (shaped && !line.fragments)) {
+    if (drawnUnfitted(line, text, written, shaped)) {
       left = Math.max(left, face.natural[0] * em)
       right = Math.max(right, face.natural[1] * em)
       continue
@@ -604,6 +800,19 @@ function textInkAllowance(node: Extract<SceneNode, { kind: 'text' }>, documentFo
   return { left, right, below: face.below * em }
 }
 
+type RawTextMetrics = Readonly<{ width: number; height: number }> | Readonly<{ width: number; height: number; offsetY: number }>
+function rawTextOccupiedBounds(metrics: RawTextMetrics, x: number, y: number, fontSize: number, anchor: 'start' | 'middle' | 'end', ink: Readonly<{ left: number; right: number; below: number }>): Rectangle {
+  const width = metrics.width
+  const x0 = anchor === 'middle' ? x - width / 2 : anchor === 'end' ? x - width : x
+  const offsetY = 'offsetY' in metrics ? metrics.offsetY : -fontSize * 0.35
+  return rectangleFromEdges(x0 - ink.left, y + offsetY - metrics.height / 2, x0 + width + ink.right, y + offsetY + metrics.height / 2 + ink.below)
+}
+/** Exact existing raw prepared-text envelope policy. This is not a final
+ * emitted-glyph or installed-face certificate; source metrics stay raw. */
+export function preparedTextSourceBounds(block: PixelTextBlock, metrics: RawTextMetrics, x: number, y: number, fontSize: number, anchor: 'start' | 'middle' | 'end', prepared: boolean, documentFont?: string): Rectangle {
+  return rawTextOccupiedBounds(metrics, x, y, fontSize, anchor, preparedTextInkAllowance(block, fontSize, prepared, documentFont))
+}
+
 /** World-space visual bounds for typed Scene geometry. Connector paths use
  * routed source points and include stroke, endpoint markers, and label bounds.
  * Text encloses the glyph ink of the bundled face `documentFont` resolves to
@@ -614,11 +823,9 @@ export function nodeWorldBounds(node: SceneNode, documentFont?: string): Rectang
   else if (node.kind === 'connector') local = connectorLocalBounds(node)
   else if (node.kind === 'text') {
     const metrics = node.textLayout ?? preparePixelText(node.text, { display: node.display, fontSize: node.fontSize, fontWeight: node.fontWeight ?? 500, letterSpacing: node.letterSpacing })
-    const width = metrics.width
-    const x0 = node.anchor === 'middle' ? node.x - width / 2 : node.anchor === 'end' ? node.x - width : node.x
-    const offsetY = 'offsetY' in metrics ? metrics.offsetY : -node.fontSize * 0.35
-    const ink = textInkAllowance(node, documentFont)
-    local = rectangleFromEdges(x0 - ink.left, node.y + offsetY - metrics.height / 2, x0 + width + ink.right, node.y + offsetY + metrics.height / 2 + ink.below)
+    local = node.block
+      ? preparedTextSourceBounds(node.block, metrics, node.x, node.y, node.fontSize, node.anchor, node.measurement === 'prepared', documentFont)
+      : rawTextOccupiedBounds(metrics, node.x, node.y, node.fontSize, node.anchor, textInkAllowance(node, documentFont))
   } else return undefined
   return local ? transformedBounds(local, node.transform) : undefined
 }
@@ -642,10 +849,10 @@ export function transformedBounds(box: Rectangle, transform?: SceneTransform): R
   }
   const corners = [[x00, y00], [x01, y01], [x10, y10], [x11, y11]]
     .map(([x, y]) => transformPoint({ x: x!, y: y! }, m))
-  return corners.every(point => Number.isFinite(point.x) && Number.isFinite(point.y)) ? pointsBounds(corners) : undefined
+  return corners.every(point => Number.isFinite(point.x) && Number.isFinite(point.y)) ? pointEnvelopeBounds(corners) : undefined
 }
 
-function composedTransform(parent: SceneTransform | undefined, child: SceneTransform | undefined): SceneTransform | undefined {
+export function composedTransform(parent: SceneTransform | undefined, child: SceneTransform | undefined): SceneTransform | undefined {
   if (!parent) return child
   if (!child) return parent
   const [a, b, c, d, e, f] = composeMatrices(transformMatrix(parent), transformMatrix(child))
@@ -655,8 +862,14 @@ function composedTransform(parent: SceneTransform | undefined, child: SceneTrans
 /** An open explicit two-point polyline has one segment and no stroke join.
  * Paths/closed contours retain their conservative extent, regardless of their
  * sampled point count. Cap extent remains owned by paintedStrokeExtent. */
+export function readConnectorStrokeHasJoins(kind: () => 'line' | 'polyline' | 'path', count: () => number, closed: () => boolean): boolean {
+  return kind() !== 'line' && !(kind() === 'polyline' && count() === 2 && !closed())
+}
 export function connectorStrokeHasJoins(route: Pick<ConnectorMark['route'], 'geometry' | 'closed'>): boolean {
-  return route.geometry.kind !== 'line' && !(route.geometry.kind === 'polyline' && route.geometry.points.length === 2 && !route.closed)
+  const data: { readonly geometry: ConnectorMark['route']['geometry'] & { readonly points?: readonly ScenePoint[] }; readonly closed: boolean } = route
+  // count is called only after the controller reads kind === polyline; keep
+  // every original route/geometry Get at its original use site.
+  return readConnectorStrokeHasJoins(() => data.geometry.kind, () => data.geometry.points!.length, () => data.closed)
 }
 
 /** Numeric user-unit/px strokes have a typed extent. Relative and unresolved
@@ -679,7 +892,7 @@ export function paintedStrokeExtent(paint: MarkPaint, hasJoins: boolean): number
   return Number.isFinite(extent) ? extent : undefined
 }
 
-function paintedBox(box: Rectangle, extent: number, nonScaling: boolean, transform?: SceneTransform): Rectangle | undefined {
+export function paintedBox(box: Rectangle, extent: number, nonScaling: boolean, transform?: SceneTransform): Rectangle | undefined {
   if (!nonScaling) return transformedBounds(expandSceneBounds(box, extent), transform)
   const world = transformedBounds(box, transform)
   return world ? expandSceneBounds(world, extent) : undefined
@@ -689,12 +902,14 @@ function paintedBox(box: Rectangle, extent: number, nonScaling: boolean, transfo
  * band, nothing past its endpoints, so an axis line that ends on the canvas
  * edge stays on the canvas. Round and square caps, and a zero-length segment,
  * keep the axis-free envelope. */
-function lineStrokeBox(line: Extract<Geometry, { kind: 'line' }>, extent: number, cap: MarkPaint['strokeLinecap']): Rectangle {
-  const box = geometryBounds(line)!
-  const length = Math.hypot(line.x2 - line.x1, line.y2 - line.y1)
+export function lineStrokeReadBounds(box: Rectangle, read: (field: 'x1' | 'y1' | 'x2' | 'y2') => number, extent: number, cap: MarkPaint['strokeLinecap']): Rectangle {
+  const length = Math.hypot(read('x2') - read('x1'), read('y2') - read('y1'))
   if ((cap !== undefined && cap !== 'butt') || length === 0) return expandSceneBounds(box, extent)
-  const x = extent * Math.abs(line.y2 - line.y1) / length, y = extent * Math.abs(line.x2 - line.x1) / length
+  const x = extent * Math.abs(read('y2') - read('y1')) / length, y = extent * Math.abs(read('x2') - read('x1')) / length
   return rectangleFromEdges(box.x - x, box.y - y, box.right + x, box.bottom + y)
+}
+function lineStrokeBox(line: Extract<Geometry, { kind: 'line' }>, extent: number, cap: MarkPaint['strokeLinecap']): Rectangle {
+  return lineStrokeReadBounds(geometryBounds(line)!, field => line[field], extent, cap)
 }
 
 function strokedBox(geometry: Geometry, box: Rectangle, extent: number, cap: MarkPaint['strokeLinecap'], nonScaling: boolean, transform?: SceneTransform): Rectangle | undefined {
@@ -716,6 +931,13 @@ function ribbonCubicStrokeBounds(d: string, halfWidth: number): Rectangle | unde
   const values = tokens.filter(token => token !== 'M' && token !== 'C').map(Number)
   if (!values.every(Number.isFinite)) return undefined
   const [x0, y0, x1, y1, x2, y2, x3, y3] = values as [number, number, number, number, number, number, number, number]
+  return ribbonCubicPointBounds({ x: x0, y: y0 }, { x: x1, y: y1 }, { x: x2, y: y2 }, { x: x3, y: y3 }, halfWidth)
+}
+
+/** Same existing ribbon scalar authority, before any path serialization. */
+export function ribbonCubicPointBounds(start: ScenePoint, first: ScenePoint, second: ScenePoint, end: ScenePoint, halfWidth: number): Rectangle | undefined {
+  const { x: x0, y: y0 } = start, { x: x1, y: y1 } = first, { x: x2, y: y2 } = second, { x: x3, y: y3 } = end
+  if (![x0, y0, x1, y1, x2, y2, x3, y3].every(Number.isFinite)) return undefined
   if (x1 !== x2 || y1 !== y0 || y2 !== y3 || !((x1 - x0) * (x3 - x1) > 0)) return undefined
   const near = Math.abs(x1 - x0), far = Math.abs(x3 - x1), rise = Math.abs(y3 - y0), toward = Math.sign(x3 - x0)
   const ends = [x0 - toward * ribbonEndOvershoot(far, near, rise, halfWidth), x3 + toward * ribbonEndOvershoot(near, far, rise, halfWidth)]
@@ -745,18 +967,43 @@ export function ribbonEndOvershoot(near: number, far: number, rise: number, half
   return Math.min(half, reach)
 }
 
+/** Existing connector stroke/marker envelope, over genuine numeric local
+ * bounds and endpoint placements. No connector mark or path string is needed. */
+export function connectorPaintEnvelope(local: Rectangle, extent: number, nonScaling: boolean, strokeWidth: number, markers: readonly Readonly<{ marker: MarkerDescriptor; anchor: ScenePoint | undefined }>[], singleCubic?: Rectangle, transform?: SceneTransform): Rectangle | undefined {
+  let result = singleCubic ? transformedBounds(singleCubic, transform) : paintedBox(local, extent, nonScaling, transform)
+  if (!result) return undefined
+  for (const { marker, anchor } of markers) {
+    const bounds = markerBoundsAt(marker, anchor, strokeWidth, true)
+    const world = bounds && transformedBounds(bounds, transform)
+    if (!world) return undefined
+    result = unionSceneBounds(result, world)!
+  }
+  return result
+}
+
+export interface ConnectorPaintBoundsRead {
+  bounds(): Rectangle | undefined
+  hasJoins(): boolean
+  singleCubic(): Rectangle | undefined
+  anchors(): Readonly<{ starts: readonly ScenePoint[]; ends: readonly ScenePoint[] }>
+  midpoints(): readonly ScenePoint[]
+}
 function connectorPaintBounds(node: ConnectorMark, transform?: SceneTransform): Rectangle | undefined {
   const geometry = node.route.geometry
-  const local = geometryBounds(geometry)
-  const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, connectorStrokeHasJoins(node.route))
+  return connectorPaintReadBounds(node, {
+    bounds: () => geometryBounds(geometry), hasJoins: () => connectorStrokeHasJoins(node.route),
+    singleCubic: () => geometry.kind === 'path' && node.stroke.lineCap === 'butt' && !node.stroke.nonScaling ? ribbonCubicStrokeBounds(geometry.d, numericStrokeWidth(node.stroke.width) / 2) : undefined,
+    anchors: () => connectorEndpointAnchors(geometry, node.route.closed), midpoints: () => connectorMidpoints(geometry, node.route.closed),
+  }, transform)
+}
+/** The original whole connector envelope/label controller over explicit reads. */
+export function connectorPaintReadBounds(node: Pick<ConnectorMark, 'stroke' | 'markers' | 'labels'>, read: ConnectorPaintBoundsRead, transform?: SceneTransform): Rectangle | undefined {
+  const local = read.bounds()
+  const extent = paintedStrokeExtent({ stroke: node.stroke.color, strokeWidth: String(node.stroke.width), strokeLinecap: node.stroke.lineCap, strokeLinejoin: node.stroke.lineJoin, strokeMiterlimit: String(node.stroke.miterLimit) }, read.hasJoins())
   if (!local || extent === undefined) return undefined
-  const singleCubic = geometry.kind === 'path' && node.stroke.lineCap === 'butt' && !node.stroke.nonScaling
-    ? ribbonCubicStrokeBounds(geometry.d, numericStrokeWidth(node.stroke.width) / 2) : undefined
-  let result = singleCubic ? transformedBounds(singleCubic, transform) : paintedBox(local, extent, node.stroke.nonScaling, transform)
-  if (!result) return undefined
-  const width = numericStrokeWidth(node.stroke.width)
-  const anchors = connectorEndpointAnchors(geometry, node.route.closed)
-  const mids = connectorMidpoints(geometry, node.route.closed)
+  const singleCubic = read.singleCubic()
+  const anchors = read.anchors()
+  const mids = read.midpoints()
   const markers: Array<{ marker: MarkerDescriptor; anchor: ScenePoint | undefined }> = [
     ...anchors.starts.flatMap(anchor => node.markers.start ? [{ marker: node.markers.start, anchor }] : []),
     ...anchors.ends.flatMap(anchor => node.markers.end ? [{ marker: node.markers.end, anchor }] : []),
@@ -764,12 +1011,8 @@ function connectorPaintBounds(node: ConnectorMark, transform?: SceneTransform): 
       ? mids.map(anchor => ({ marker: node.markers.mid[0]!, anchor }))
       : node.markers.mid.map((marker, index) => ({ marker, anchor: mids[index] }))),
   ]
-  for (const { marker, anchor } of markers) {
-    const bounds = markerBoundsAt(marker, anchor, width, true)
-    const world = bounds && transformedBounds(bounds, transform)
-    if (!world) return undefined
-    result = unionSceneBounds(result, world)!
-  }
+  let result = connectorPaintEnvelope(local, extent, node.stroke.nonScaling, numericStrokeWidth(node.stroke.width), markers, singleCubic, transform)
+  if (!result) return undefined
   for (const label of node.labels) {
     // Companion TextMarks own their own artwork and transform. Inline labels
     // belong to this connector; legacy declared bounds remain conservative.
@@ -791,28 +1034,65 @@ export function nodePaintBounds(node: SceneNode, parentTransform?: SceneTransfor
   return paintBounds(node, parentTransform, documentFont)
 }
 
+function paintedPathEnvelope(local: Rectangle, paint: MarkPaint, childPaints?: readonly MarkPaint[], conditionalPaint?: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
+  let base: Rectangle | undefined
+  for (const piecePaint of [paint, ...childPaints ?? []]) {
+    const extent = paintedStrokeExtent(piecePaint, true)
+    const box = extent === undefined ? undefined : paintedBox(local, extent, piecePaint.vectorEffect === 'non-scaling-stroke', transform)
+    if (!box) return undefined
+    base = base ? unionSceneBounds(base, box) : box
+  }
+  if (!conditionalPaint) return base
+  const alternate = paintedStrokeExtent(conditionalPaint, true)
+  if (!base || alternate === undefined) return undefined
+  const alternateBounds = paintedBox(local, alternate, conditionalPaint.vectorEffect === 'non-scaling-stroke', transform)
+  return alternateBounds ? unionSceneBounds(base, alternateBounds) : undefined
+}
+
+/** Current shape paint bounds over genuine geometry and paint inputs.
+ * No mark identity, document, label or admission record is constructed. */
+/** Existing shape envelope controller over actual scalar/command reads. The
+ * legacy adapter below retains its original geometry and read order. */
+export interface ShapePaintBoundsRead {
+  kind(): Geometry['kind']
+  bounds(): Rectangle | undefined
+  stroke(local: Rectangle, extent: number, cap: MarkPaint['strokeLinecap'], nonScaling: boolean, transform?: SceneTransform): Rectangle | undefined
+}
+export function shapePaintReadBounds(read: ShapePaintBoundsRead, paint: MarkPaint, childPaints?: readonly MarkPaint[], conditionalPaint?: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
+  if (transform && !inverseMatrix(transformMatrix(transform))) return undefined
+  const local = read.bounds()
+  if (!local) return undefined
+  if (read.kind() === 'path' || read.kind() === 'compound') return paintedPathEnvelope(local, paint, childPaints, conditionalPaint, transform)
+  const open = ['polygon', 'polyline', 'path', 'compound'].includes(read.kind())
+  // A compound's pieces may stroke more widely than its summary paint.
+  let base: Rectangle | undefined
+  for (const piecePaint of [paint, ...childPaints ?? []]) {
+    const extent = paintedStrokeExtent(piecePaint, open)
+    const box = extent === undefined ? undefined : read.stroke(local, extent, piecePaint.strokeLinecap, piecePaint.vectorEffect === 'non-scaling-stroke', transform)
+    if (!box) return undefined
+    base = base ? unionSceneBounds(base, box) : box
+  }
+  if (!conditionalPaint) return base
+  const alternate = paintedStrokeExtent(conditionalPaint, ['polygon', 'polyline', 'path', 'compound'].includes(read.kind()))
+  if (!base || alternate === undefined) return undefined
+  const alternateBounds = read.stroke(local, alternate, conditionalPaint.strokeLinecap, conditionalPaint.vectorEffect === 'non-scaling-stroke', transform)
+  return alternateBounds ? unionSceneBounds(base, alternateBounds) : undefined
+}
+
+export function shapePaintBounds(geometry: Geometry, paint: MarkPaint, childPaints?: readonly MarkPaint[], conditionalPaint?: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
+  return shapePaintReadBounds({
+    kind: () => geometry.kind,
+    bounds: () => geometryBounds(geometry),
+    stroke: (local, extent, cap, nonScaling, matrix) => strokedBox(geometry, local, extent, cap, nonScaling, matrix),
+  }, paint, childPaints, conditionalPaint, transform)
+}
+
 function paintBounds(node: SceneNode, parentTransform: SceneTransform | undefined, documentFont: string | undefined): Rectangle | undefined {
   const transform = composedTransform(parentTransform, node.transform)
+  if (node.kind === 'shape') return shapePaintBounds(node.geometry, node.paint, node.childPaints, node.conditionalPaint, transform)
   if (transform && !inverseMatrix(transformMatrix(transform))) return undefined
   let local: Rectangle | undefined
-  if (node.kind === 'shape') {
-    local = geometryBounds(node.geometry)
-    if (!local) return undefined
-    const open = ['polygon', 'polyline', 'path', 'compound'].includes(node.geometry.kind)
-    // A compound's pieces may stroke more widely than its summary paint.
-    let base: Rectangle | undefined
-    for (const paint of [node.paint, ...node.childPaints ?? []]) {
-      const extent = paintedStrokeExtent(paint, open)
-      const box = extent === undefined ? undefined : strokedBox(node.geometry, local, extent, paint.strokeLinecap, paint.vectorEffect === 'non-scaling-stroke', transform)
-      if (!box) return undefined
-      base = base ? unionSceneBounds(base, box) : box
-    }
-    if (!node.conditionalPaint) return base
-    const alternate = paintedStrokeExtent(node.conditionalPaint, ['polygon', 'polyline', 'path', 'compound'].includes(node.geometry.kind))
-    if (!base || alternate === undefined) return undefined
-    const alternateBounds = strokedBox(node.geometry, local, alternate, node.conditionalPaint.strokeLinecap, node.conditionalPaint.vectorEffect === 'non-scaling-stroke', transform)
-    return alternateBounds ? unionSceneBounds(base, alternateBounds) : undefined
-  } else if (node.kind === 'connector') {
+  if (node.kind === 'connector') {
     return connectorPaintBounds(node, transform)
   } else if (node.kind === 'text') {
     // nodeWorldBounds already uses the retained occupied band/offset. Apply

@@ -17,7 +17,7 @@ import { join } from 'node:path'
 
 import { EDITOR_EXAMPLES } from '../../editor/examples.ts'
 import { knownStyles, renderMermaidSVG } from '../index.ts'
-import { scopeCss, scopeSvgStyles, svgStyleScope } from '../svg-style-scope.ts'
+import { scopeCss, scopeCssTemplate, scopeSvgStyles, svgStyleScope } from '../svg-style-scope.ts'
 
 const SCOPE = 'am-test0'
 
@@ -96,6 +96,7 @@ describe('style scoping rewrites selectors and nothing else', () => {
         const css = `\n  ${rules.map(rule => renderRule(rule, false)).join('\n  ')}\n`
         const expected = `\n  ${rules.map(rule => renderRule(rule, true)).join('\n  ')}\n`
         expect(scopeCss(css, SCOPE)).toBe(expected)
+        expect(scopeCssTemplate(css)?.(SCOPE)).toBe(expected)
       }),
       fcParameters({ numRuns: 300 }),
     )

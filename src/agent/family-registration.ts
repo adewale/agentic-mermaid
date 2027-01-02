@@ -5,6 +5,7 @@
 // example through the same canonical paths public callers use, and commits
 // only when every declared native capability has a deterministic witness.
 
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import {
   FAMILY_CAPABILITY_COLUMNS,
   FAMILY_CONFORMANCE_VERSION,
@@ -136,6 +137,12 @@ function sceneWitness(descriptor: FamilyDescriptor): unknown {
 }
 
 function svgWitness(descriptor: FamilyDescriptor): unknown {
+  // The witness digests whole receipts, certificates included, so it asks for
+  // them up front (plan decision 45).
+  return withCertificationAsked('report', () => svgWitnessAsked(descriptor))
+}
+
+function svgWitnessAsked(descriptor: FamilyDescriptor): unknown {
   const svg = executeGraphicalRequest(
     descriptor.example,
     WITNESS_RENDER_OPTIONS,

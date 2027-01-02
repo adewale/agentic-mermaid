@@ -10,4 +10,3 @@ export const PACKET_OP_SCHEMAS = {
   set_field_bits: { fields: { index: number(), bits: number() } },
   move_field: { fields: { from: number(), to: number() } },
 }
-export const PACKET_OP_KINDS = Object.keys(PACKET_OP_SCHEMAS) as Array<keyof typeof PACKET_OP_SCHEMAS>

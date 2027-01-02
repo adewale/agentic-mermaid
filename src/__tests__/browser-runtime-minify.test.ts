@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
-import { minifyBrowserRuntime } from '../../scripts/build/runtime-minify.ts'
+import { Script, createContext } from 'node:vm'
+import { minifyBrowserRuntime, minifyBrowserScript } from '../../scripts/build/runtime-minify.ts'
 
 test('browser module compression preserves observable calls, getters, coercion and inline-script safety', async () => {
   const source = `/*! @license runtime-minify-contract */
@@ -59,4 +60,32 @@ test('browser compression retains a valid empty ESM module when all declarations
   expect(compressed).toBe('')
   const module = await import(`data:text/javascript;base64,${Buffer.from(compressed).toString('base64')}`)
   expect(Object.keys(module)).toEqual([])
+})
+
+test('classic site minification preserves global declarations, receivers and shader string contents', async () => {
+  const source = `/*! @license classic-site-contract */
+    // Authoring prose has no runtime effect.
+    var publicValue = 7;
+    let lexicalValue = 9;
+    var outerReceiverMatches = this === globalThis;
+    function publicReceiver(first, second, third) {
+      return [this === globalThis, first, arguments.length, lexicalValue];
+    }
+    var result = publicReceiver(publicValue);
+    var shaderSource = 'void main() {\\n // retain shader comment\\n}';
+    var payload = '</script><script>untrusted</script>';
+  `
+  const compacted = await minifyBrowserScript(source)
+  expect(compacted).toContain('@license classic-site-contract')
+  expect(compacted).not.toContain('Authoring prose')
+  expect(compacted).not.toMatch(/<\/script/i)
+  const globals = createContext({})
+  new Script(compacted).runInContext(globals)
+  expect(globals.publicValue).toBe(7)
+  expect(globals.outerReceiverMatches).toBe(true)
+  expect(globals.publicReceiver.length).toBe(3)
+  expect(Array.from(globals.result)).toEqual([true, 7, 1, 9])
+  expect(Object.hasOwn(globals, 'lexicalValue')).toBe(false)
+  expect(globals.shaderSource).toBe('void main() {\n // retain shader comment\n}')
+  expect(globals.payload).toBe('</script><script>untrusted</script>')
 })

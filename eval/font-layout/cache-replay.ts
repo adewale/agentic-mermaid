@@ -14,7 +14,7 @@ if (!variant) {
   const rows = variants.map(v => {
     const result = spawnSync(process.execPath, [import.meta.path, '--root', root, '--reference', reference, '--variant', v.id], {
       encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, AGENTIC_MERMAID_ELK_CACHE: '1', AGENTIC_MERMAID_EXPERIMENTS: 'text-spans,position-cache', AGENTIC_MERMAID_LAYOUT_FEATURES: v.features.filter(f => f !== 'fonts').join(',') },
+      env: { ...process.env, AGENTIC_MERMAID_ELK_CACHE: '1', AGENTIC_MERMAID_EXPERIMENTS: 'text-spans,output-cache', AGENTIC_MERMAID_LAYOUT_FEATURES: v.features.filter(f => f !== 'fonts').join(',') },
     })
     return { variant: v.id, status: result.status, stderr: result.stderr, observations: result.status === 0 ? JSON.parse(result.stdout) : null }
   })

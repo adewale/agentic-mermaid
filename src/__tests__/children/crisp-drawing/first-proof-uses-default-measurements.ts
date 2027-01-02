@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import '../../../scene/default-backend.ts'
+import '../../../scene/backend-conformance-kit.ts'
 import { getBackendDescriptor } from '../../../scene/backend.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
 import { measureTextWidth } from '../../../text-metrics.ts'

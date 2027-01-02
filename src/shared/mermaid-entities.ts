@@ -26,13 +26,12 @@
 export const TERMINAL_CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/
 
 const ENTITY_CODE_RE = /#\w+;/g
-/** Upstream's markers: `ﬂ°°123¶ß` (digits) or `ﬂ°name¶ß`. */
-export const ENTITY_MARKER_RE = /ﬂ°°(\d+)¶ß|ﬂ°(\w+)¶ß/g
+/** Upstream's markers: `ﬂ°°123¶ß` (digits) or `ﬂ°name¶ß`, and the empty
+ * marker `ﬂ°¶ß`, which holds an authored `ﬂ°` (toEntityMarkers). A marker's
+ * name group is `''` for the empty one. */
+export const ENTITY_MARKER_RE = /ﬂ°°(\d+)¶ß|ﬂ°(\w*)¶ß/g
 
-/** The five names XML defines. Every other name resolves only through the HTML5 table. */
-export const XML_NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
-  ['amp', '&'], ['apos', "'"], ['gt', '>'], ['lt', '<'], ['quot', '"'],
-])
+import { characterReferenceAt } from './character-references.ts'
 
 /**
  * Upstream's first `encodeEntities` step, per physical line: strip the last
@@ -82,21 +81,18 @@ function stripEntityPrepassSemicolon(line: string, keyword: string): string {
   return line
 }
 
-/** Rewrite each `#name;` / `#123;` code to upstream's opaque marker. Two
- * spellings with one marker (`#35;` and a literal `ﬂ°°35¶ß`) are one key
- * upstream, so identity comparisons use this form. */
+/** Rewrite each `#name;` / `#123;` code to upstream's opaque marker, the
+ * form identity comparisons use. This module owns the marker alphabet: an
+ * authored `ﬂ°`, which would open a marker, is held as the empty marker
+ * `ﬂ°¶ß`, so authored text shaped like a marker (`ﬂ°°65¶ß`) is text and
+ * never the code it would spell to upstream, which reads it as `#65;`
+ * (docs/project/divergences.md). Apply it once: projectEntityMarkers
+ * shows what it marks. */
 export function toEntityMarkers(text: string): string {
-  return text.replace(ENTITY_CODE_RE, token => {
+  return (text.includes('ﬂ°') ? text.replaceAll('ﬂ°', 'ﬂ°¶ß') : text).replace(ENTITY_CODE_RE, token => {
     const inner = token.slice(1, -1)
     return /^\+?\d+$/.test(inner) ? `ﬂ°°${inner}¶ß` : `ﬂ°${inner}¶ß`
   })
-}
-
-/** Spell markers back as the `#…;` codes they came from, for a grammar that
- * must read markers (YAML, where a bare `#` starts a comment) but hands the
- * text on in authored form. */
-export function fromEntityMarkers(text: string): string {
-  return text.replace(ENTITY_MARKER_RE, (_token, numeric: string | undefined, named: string | undefined) => `#${numeric ?? named};`)
 }
 
 const NAMED_ENTITY: Readonly<Record<string, string>> = { '"': 'quot', '&': 'amp', '<': 'lt', '>': 'gt' }
@@ -127,8 +123,18 @@ const WORD_RE = /\w/
  * Upstream's prepass turns every entity into a marker before any grammar
  * runs, so an entity spelling never reintroduces a reserved character.
  * Terminal controls cannot be reserved: projection refuses their entities.
+ *
+ * With `references`, for a reader that reads a character reference as
+ * content and shows it once (owner decision 110), an `&` that would start
+ * one (`&amp;`, `&#38;`, `&#x26;`) is written `#amp;` too. With `'held'`,
+ * for a value that holds each reference as written and that reader, each
+ * reference is written as one: as it stands, or, where `;` is reserved, as
+ * the numeric references of what it spells, whose `;` ends a `#N;` code
+ * the prepass reads before any grammar. Either way a plain `&` that the
+ * characters written after it would turn into a reference (`&` before a `\`
+ * written `#92;`) is written `#amp;`.
  */
-export function encodeMermaidEntities(text: string, reserved = ''): string {
+export function encodeMermaidEntities(text: string, reserved = '', references: boolean | 'held' = false): string {
   const reservedSet = new Set(reserved)
   for (const character of reservedSet) {
     const code = character.codePointAt(0)!
@@ -137,6 +143,11 @@ export function encodeMermaidEntities(text: string, reserved = ''): string {
     }
   }
   const characters = [...text]
+  // A plain `&`: one that starts no reference in the text.
+  const plainAmpersand = new Set<number>()
+  for (let index = 0; index < characters.length; index++) {
+    if (characters[index] === '&' && characterReferenceAt(characters.slice(index, index + 40).join(''), 0) === undefined) plainAmpersand.add(index)
+  }
   const literal = (index: number): string | undefined => {
     const character = characters[index]
     return character !== undefined && !reservedSet.has(character) ? character : undefined
@@ -147,21 +158,53 @@ export function encodeMermaidEntities(text: string, reserved = ''): string {
     while (literal(next) !== undefined && WORD_RE.test(literal(next)!)) next++
     return next > index + 1 && literal(next) === ';'
   }
-  let out = ''
+  // Does the unreserved run after `&` at `index` read as a reference, as
+  // the one reader (characterReferenceAt) reads it?
+  const startsCharacterReference = (index: number): boolean => {
+    let run = '&'
+    for (let next = index + 1; literal(next) !== undefined && run.length < 40; next++) {
+      run += literal(next)
+      if (literal(next) === ';') break
+    }
+    return characterReferenceAt(run, 0) !== undefined
+  }
+  const pieces: string[] = []
+  // Indexes of pieces that are a plain `&` written raw.
+  const ampersands: number[] = []
   for (let index = 0; index < characters.length; index++) {
     const character = characters[index]!
-    if (reservedSet.has(character)) out += entityFor(character)
-    else if (character === '#' && startsEntityCode(index)) out += entityFor('#')
-    else if ((character === 'ﬂ' && literal(index + 1) === '°') || (character === '¶' && literal(index + 1) === 'ß')) out += entityFor(character)
-    else if (character === '%' && characters[index - 1] === '%' && literal(index + 1) === '{') out += entityFor(character)
-    else out += character
+    const held = references === 'held' && character === '&' && !reservedSet.has('&') && !plainAmpersand.has(index)
+      ? characterReferenceAt(characters.slice(index, index + 40).join(''), 0)
+      : undefined
+    if (held) {
+      const spelling = characters.slice(index, index + held.end).join('')
+      pieces.push(!reservedSet.has(';') || /^&#(?:\d+|[xX][0-9a-fA-F]+);$/.test(spelling) ? spelling : [...held.value].map(point => `&#${point.codePointAt(0)!};`).join(''))
+      index += held.end - 1
+    } else if (reservedSet.has(character)) pieces.push(entityFor(character))
+    else if (character === '#' && startsEntityCode(index)) pieces.push(entityFor('#'))
+    else if (references === true && character === '&' && startsCharacterReference(index)) pieces.push(entityFor('&'))
+    else if ((character === 'ﬂ' && literal(index + 1) === '°') || (character === '¶' && literal(index + 1) === 'ß')) pieces.push(entityFor(character))
+    else if (character === '%' && characters[index - 1] === '%' && literal(index + 1) === '{') pieces.push(entityFor(character))
+    else {
+      if (plainAmpersand.has(index)) ampersands.push(pieces.length)
+      pieces.push(character)
+    }
   }
-  return out
+  // A plain `&` before a character written as an entity code (`&` then `\`
+  // as `#92;`) would read with it as a reference: it is escaped too, judged on
+  // what is written after it.
+  for (let at = ampersands.length - 1; at >= 0; at--) {
+    const piece = ampersands[at]!
+    let after = ''
+    for (let next = piece + 1; next < pieces.length && after.length < 40; next++) after += pieces[next]
+    if (characterReferenceAt(`&${after.slice(0, 40)}`, 0) !== undefined) pieces[piece] = entityFor('&')
+  }
+  return pieces.join('')
 }
 
 /** Re-emit a parsed text payload without turning its entity tokens into
  * literal codes. Grammar-reserved characters between tokens still need the
  * strict writer. Callers must validate the authored-value snapshot first. */
-export function encodeMermaidAuthoredEntities(text: string, reserved = ''): string {
-  return text.split(/(#\w+;)/g).map((part, index) => index % 2 ? part : encodeMermaidEntities(part, reserved)).join('')
+export function encodeMermaidAuthoredEntities(text: string, reserved = '', references: false | 'held' = false): string {
+  return text.split(/(#\w+;)/g).map((part, index) => index % 2 ? part : encodeMermaidEntities(part, reserved, references)).join('')
 }

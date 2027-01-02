@@ -9,7 +9,7 @@
 // root `skills/` instead of `.claude/` or `.agents/` so the output mirrors this
 // repo's agent-agnostic skill layout.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { AGENT_INSTRUCTIONS } from './agent-instructions.ts'
 import { PACKAGE_VERSION } from '../version.ts'
@@ -74,17 +74,34 @@ export interface InitAgentResult {
 }
 
 function ensureDir(file: string): void {
-  const dir = dirname(file)
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  mkdirSync(dirname(file), { recursive: true })
+}
+
+/** Create `path` only if nothing is there: the existence check and the
+ * creation are one exclusive open, so a file that appears in between is
+ * never overwritten. A dangling symlink names nothing yet, so the file is
+ * created through it, at the link's target. */
+function createExclusive(path: string, content: string): boolean {
+  ensureDir(path)
+  try {
+    writeFileSync(path, content, { flag: 'wx' })
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+  if (!lstatSync(path).isSymbolicLink() || existsSync(path)) return false
+  writeFileSync(path, content)
+  return true
 }
 
 function writeIfMissing(path: string, content: string, result: InitAgentResult, force: boolean): void {
-  if (existsSync(path) && !force) {
+  if (force) {
+    ensureDir(path)
+    writeFileSync(path, content)
+  } else if (!createExclusive(path, content)) {
     result.skipped.push(path)
     return
   }
-  ensureDir(path)
-  writeFileSync(path, content)
   result.written.push(path)
 }
 
@@ -93,17 +110,15 @@ export function initAgentFiles(opts: { dir: string; force?: boolean }): InitAgen
   const result: InitAgentResult = { written: [], appended: [], skipped: [] }
 
   const agentsPath = join(dir, 'AGENTS.md')
-  if (!existsSync(agentsPath)) {
-    ensureDir(agentsPath)
-    writeFileSync(agentsPath, AGENTS_SNIPPET)
+  if (createExclusive(agentsPath, AGENTS_SNIPPET)) {
     result.written.push(agentsPath)
   } else {
     const existing = readFileSync(agentsPath, 'utf8')
     if (existing.includes(AGENTS_MARKER)) {
       result.skipped.push(agentsPath)
     } else {
-      const sep = existing.endsWith('\n') ? '\n' : '\n\n'
-      writeFileSync(agentsPath, existing + sep + AGENTS_SNIPPET)
+      // Append, so text added since the read is kept.
+      appendFileSync(agentsPath, (existing.endsWith('\n') ? '\n' : '\n\n') + AGENTS_SNIPPET)
       result.appended.push(agentsPath)
     }
   }

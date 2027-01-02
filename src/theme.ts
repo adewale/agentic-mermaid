@@ -19,7 +19,7 @@ import { estimatedResidency } from './experimental/cache-residency.ts'
 // ============================================================================
 
 import { decodeXML } from 'entities'
-import { escapeAttr } from './multiline-utils.ts'
+import { escapeAttr, escapeXml } from './multiline-utils.ts'
 import { splitCss } from './scene/resolved-css.ts'
 import { decodedSvgAttributeValue, scanSvgStartTags, projectSvgCss, transformSvgAttributes, transformSvgCssValues, type SvgCssProjection } from './svg-structure.ts'
 
@@ -34,6 +34,7 @@ import { decodedSvgAttributeValue, scanSvgStartTags, projectSvgCss, transformSvg
 import { parseHex, toHex, mixHex, isHexColor, luma255, contrastRatio, ensureContrast, tryParseCssColor, WCAG_AA_NON_TEXT_CONTRAST, WCAG_AA_TEXT_CONTRAST } from './shared/color-math.ts'
 import { requireSafeCssFontFamily } from './shared/css-font.ts'
 import { requireSafeCssPaint, safeCssPaint } from './shared/css-color.ts'
+import { xmlCarriableText } from './shared/text-controls.ts'
 
 export interface DiagramColors {
   /** Background color → CSS variable --bg */
@@ -327,13 +328,14 @@ export function buildStyleBlock(font: string, hasMonoFont: boolean, shadow?: boo
   // Font imports are opt-in. The family import is additionally suppressed for
   // var() references and multi-family
   // stacks — URL-encoding those yields a nonsense Google Fonts request.
+  const fontImport = (url: string): string => `@import url('${escapeXml(url, undefined, 'text')}');`
   const fontImports = embedFontImport
     ? [
         ...(isPlainFontFamily(font)
-          ? [`@import url('https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;500;600;700&amp;display=swap');`]
+          ? [fontImport(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;500;600;700&display=swap`)]
           : []),
         ...(hasMonoFont
-          ? [`@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap');`]
+          ? [fontImport('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap')]
           : []),
       ]
     : []
@@ -405,13 +407,8 @@ export interface SvgOpenTagOverrides {
  *
  * @param transparent - If true, omits the background style for transparent SVGs
  */
-export function svgOpenTag(
-  width: number,
-  height: number,
-  colors: DiagramColors,
-  transparent?: boolean,
-  extra?: Record<string, string> | SvgOpenTagOverrides,
-): string {
+/** Common root's CSS, before placement in its typed style attribute. */
+export function svgRootStyle(colors: DiagramColors, transparent?: boolean): string {
   // The safe spelling is single-quoted, so it cannot close the style attribute.
   const font = colors.font === undefined ? undefined : requireSafeCssFontFamily(colors.font)
   for (const field of ['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border'] as const) {
@@ -433,20 +430,69 @@ export function svgOpenTag(
   ].filter(Boolean).join(';')
 
   const bgStyle = transparent ? '' : ';background:var(--bg)'
+  return `${vars}${bgStyle}`
+}
+
+/** The original root attribute program. Typed consumers can retain actual
+ * operands and character charges without constructing a discarded root tag.
+ * This does not admit caller attributes or alter the legacy override surface. */
+function visitSvgOpenTagAttributes(
+  width: number,
+  height: number,
+  colors: DiagramColors,
+  transparent: boolean | undefined,
+  extra: Record<string, string> | SvgOpenTagOverrides | undefined,
+  write: (name: string, value: string) => void,
+  rootStyle: string | undefined,
+): void {
+  const commonStyle = rootStyle ?? svgRootStyle(colors, transparent)
   const overrides = isSvgOpenTagOverrides(extra) ? extra : undefined
   const attrs = overrides?.attrs ?? (extra as Record<string, string> | undefined) ?? {}
   const maxWidth = overrides?.maxWidth === undefined ? '' : `;max-width:${formatSvgNumber(overrides.maxWidth)}px`
-  const style = `${vars}${bgStyle}${overrides?.style ? `;${overrides.style}` : ''}${maxWidth}`
-  const extraAttrs = Object.entries(attrs)
-    .filter(([, value]) => value !== undefined)
-    .map(([key, value]) => `${key}="${value}"`)
-    .join(' ')
-  const attrBlock = extraAttrs ? ` ${extraAttrs}` : ''
+  const style = `${commonStyle}${overrides?.style ? `;${overrides.style}` : ''}${maxWidth}`
+  // Preserve the old eager extra-value conversion before the fixed numeric
+  // operands are formatted, including its failure/evaluation order.
+  const extraAttrs = Object.entries(attrs).filter(([, value]) => value !== undefined).map(([key, value]) => [key, `${value}`] as const)
+  write('xmlns', 'http://www.w3.org/2000/svg')
+  write('viewBox', `0 0 ${formatSvgNumber(width)} ${formatSvgNumber(height)}`)
+  write('width', formatSvgNumericAttribute('width', String(overrides?.width ?? width)))
+  write('height', formatSvgNumericAttribute('height', String(overrides?.height ?? height)))
+  write('style', style)
+  for (const [key, value] of extraAttrs) write(key, value)
+}
+/** The same literal pieces write and account for an original root attribute. */
+function visitSvgRootAttributeParts(name: string, value: string, write: (part: string) => void): void {
+  write(' '); write(name); write('="'); write(value); write('"')
+}
 
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${formatSvgNumber(width)} ${formatSvgNumber(height)}" ` +
-    `width="${formatSvgNumericAttribute('width', String(overrides?.width ?? width))}" height="${formatSvgNumericAttribute('height', String(overrides?.height ?? height))}" style="${style}"${attrBlock}>`
-  )
+/** Visit only this existing common-root template's actual literal/value
+ * pieces. An observer can retain its source attributes while the same pass
+ * writes them or accounts their characters without making a spare SVG tag.
+ * `rootStyle` is svgRootStyle's answer for these colors when the caller
+ * already holds it (the default shell's). */
+export function visitSvgOpenTagParts(
+  width: number, height: number, colors: DiagramColors, transparent: boolean | undefined,
+  extra: Record<string, string> | SvgOpenTagOverrides | undefined,
+  write: (part: string) => void, attribute?: (name: string, value: string) => void, rootStyle?: string,
+): void {
+  write('<svg')
+  visitSvgOpenTagAttributes(width, height, colors, transparent, extra, (name, value) => {
+    attribute?.(name, value)
+    visitSvgRootAttributeParts(name, value, write)
+  }, rootStyle)
+  write('>')
+}
+
+export function svgOpenTag(
+  width: number,
+  height: number,
+  colors: DiagramColors,
+  transparent?: boolean,
+  extra?: Record<string, string> | SvgOpenTagOverrides,
+): string {
+  let output = ''
+  visitSvgOpenTagParts(width, height, colors, transparent, extra, part => { output += part })
+  return output
 }
 
 // ============================================================================
@@ -479,23 +525,21 @@ export interface ResolvedColors {
   keyBadge: string
 }
 
-/** resolveColors is pure, and families ink text against its tones one label
- * at a time, so each palette's resolution is kept (a small, bounded cache). */
-const resolvedColorsCache = new WeightedLru<string, ResolvedColors>(64, 256 * 1024)
-
 /**
  * Resolve all derived colors from a DiagramColors to concrete hex values.
  * Starts from the CSS color-mix() derivations in buildStyleBlock(), then repairs
  * concrete text, connector and outline tones against their known backgrounds.
+ * Families ink text against these tones one label at a time, so they are kept
+ * with the palette's record.
  */
 export function resolveColors(colors: DiagramColors): ResolvedColors {
-  const key = [colors.bg, colors.fg, colors.line, colors.accent, colors.muted, colors.surface, colors.border].join('\n')
-  const cached = resolvedColorsCache.get(key)
-  if (cached) return cached
-  const resolved = Object.freeze(deriveColors(concretePalette(colors) ?? colors))
-  const weight = key.length * 2 + estimatedResidency(resolved, 256 * 1024)
-  resolvedColorsCache.set(key, resolved, weight)
-  return resolved
+  const palette = paletteByValue(colors)
+  if (!palette) return deriveResolvedColors(colors)
+  return palette.resolved ??= deriveResolvedColors(palette.colors)
+}
+
+function deriveResolvedColors(colors: DiagramColors): ResolvedColors {
+  return Object.freeze(deriveColors(concretePalette(colors) ?? colors))
 }
 
 /** Preserve the existing hex path (including alpha hex), and admit other
@@ -584,8 +628,10 @@ function legibleOnEvery(candidate: string, surfaces: readonly string[], fallback
  * keyed by name without the leading dashes, or undefined when the palette is
  * not concrete (live CSS theming cannot be resolved ahead of the host). */
 export function diagramColorVariables(colors: DiagramColors): Map<string, string> | undefined {
-  if (!concretePalette(colors)) return undefined
-  const rc = resolveColors(colors)
+  return concretePalette(colors) ? concreteColorVariables(colors, resolveColors(colors)) : undefined
+}
+
+function concreteColorVariables(colors: DiagramColors, rc: ResolvedColors): Map<string, string> {
   const vars = new Map<string, string>()
   // User-facing variables
   vars.set('bg', rc.bg)
@@ -617,7 +663,8 @@ export function resolvedColorValue(value: string, colors: DiagramColors): string
   if (isHexColor(value)) return value
   const reference = value.match(/^var\(\s*--([\w-]+)\s*(?:,\s*(#[0-9a-fA-F]{3,8})\s*)?\)$/)
   if (!reference) return undefined
-  return diagramColorVariables(colors)?.get(reference[1]!) ?? reference[2]
+  const palette = paletteByValue(colors)
+  return (palette ? palette.variables : diagramColorVariables(colors))?.get(reference[1]!) ?? reference[2]
 }
 
 /** Whether a fill hides what is painted under it: a color that resolves to
@@ -629,19 +676,104 @@ export function opaqueFillValue(value: string | undefined, colors: DiagramColors
   return rgba !== null && rgba[3] === 1
 }
 
+// Color resolution is a pure function of the palette's color fields and the
+// CSS paint definitions in scope. Both are read by value on every call, so a
+// palette object that changes between calls resolves with its current fields;
+// equal inputs share one prepared resolution and its resolved values, within
+// a render and across renders.
+const PALETTE_FIELDS = ['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border', 'font'] as const
+const MAX_KEY_UNITS = 256 * 1024
+// Each resolution retains at most this many UTF-16 units of resolved values.
+const MEMO_UNITS = 16 * 1024
+const MEMO_WEIGHT = MEMO_UNITS * 2 + 4096
+type PaletteByValue = {
+  key: string
+  colors: DiagramColors
+  /** Derived on first use where the palette is not concrete. */
+  resolved: ResolvedColors | undefined
+  variables: ReadonlyMap<string, string> | undefined
+}
+const palettes = new WeightedLru<string, PaletteByValue>(32, 256 * 1024)
+const frozenPalettes = new WeakMap<object, PaletteByValue>()
+const resolutions = new WeightedLru<string, ColorResolution | null>(8, 8 * (MEMO_WEIGHT * 2) + 2 * MAX_KEY_UNITS)
+const colorPhases = new WeightedLru<string, (value: string) => string>(8, 8 * MEMO_WEIGHT + 2 * MAX_KEY_UNITS)
+const contextDefinitions = new WeightedLru<string, readonly (readonly [string, string])[]>(32, 512 * 1024)
+
+/** The palette's color fields, read once, when reading them observes nothing
+ * else: a plain object of data properties with string or absent fields.
+ * Accessors, inherited fields and other values resolve afresh on each call.
+ * A frozen palette cannot change, so its first reading is kept with it. */
+function paletteByValue(colors: DiagramColors): PaletteByValue | undefined {
+  const frozen = frozenPalettes.get(colors)
+  if (frozen && PALETTE_FIELDS.every(name => Object.hasOwn(colors, name) || !(name in colors))) return frozen
+  const prototype = Object.getPrototypeOf(colors)
+  if (prototype !== Object.prototype && prototype !== null) return undefined
+  for (const name of Reflect.ownKeys(colors)) if (!('value' in Object.getOwnPropertyDescriptor(colors, name)!)) return undefined
+  const fields: (string | undefined)[] = []
+  // Each field is self-delimiting: absent, or its length and its text.
+  let key = ''
+  for (const name of PALETTE_FIELDS) {
+    if (!Object.hasOwn(colors, name)) { if (name in colors) return undefined; fields.push(undefined); key += '-'; continue }
+    const value = colors[name]
+    if (value !== undefined && typeof value !== 'string') return undefined
+    fields.push(value)
+    key += paletteFieldKey(value)
+  }
+  let palette = palettes.get(key)
+  if (!palette) {
+    const [bg, fg, line, accent, muted, surface, border, font] = fields as [string, string, ...(string | undefined)[]]
+    const snapshot: DiagramColors = { bg, fg, line, accent, muted, surface, border, font }
+    const resolved = concretePalette(snapshot) ? deriveResolvedColors(snapshot) : undefined
+    palette = { key, colors: snapshot, resolved, variables: resolved && concreteColorVariables(snapshot, resolved) }
+    palettes.set(key, palette, key.length * 6 + 6144)
+  }
+  if (Object.isFrozen(colors)) frozenPalettes.set(colors, palette)
+  return palette
+}
+
+/** One palette field in a palette's key: absent, or its length and its text. */
+function paletteFieldKey(value: string | undefined): string { return value === undefined ? '-' : `${value.length}:${value}` }
+
+/** A bounded string memo: past its budget it starts afresh. */
+function textMemo<V extends string | undefined>(compute: (value: string) => V): (value: string) => V {
+  const values = new Map<string, V>()
+  let units = 0
+  return value => {
+    const known = values.get(value)
+    if (known !== undefined || values.has(value)) return known as V
+    const result = compute(value)
+    units += value.length + (result?.length ?? 0)
+    if (units > MEMO_UNITS) { values.clear(); units = value.length + (result?.length ?? 0) }
+    values.set(value, result)
+    return result
+  }
+}
+
 /** Read each owned CSS context separately: a final root declaration need not
  * end with a semicolon. Family aliases may contain exact non-hex paints or
  * live references, including intentionally absent outlines. */
-function cssPaintDefinitions(projection: SvgCssProjection): Map<string, string> {
+function cssPaintDefinitions(contexts: Iterable<string>): Map<string, string> {
   const definitions = new Map<string, string>()
-  for (const range of projection.styleContexts) {
-    const css = projection.source.slice(range.start, range.end)
-    for (const match of css.matchAll(/--([\w-]+)\s*:\s*([^;{}]+)/g)) {
-      const value = match[2]!.trim()
-      if (value === 'none' || value.toLowerCase() === 'currentcolor' || tryParseCssColor(value) || (value.startsWith('var(') && safeCssPaint(value))) definitions.set(match[1]!, value)
-    }
-  }
+  for (const css of contexts) for (const [name, value] of contextPaintDefinitions(css)) definitions.set(name, value)
   return definitions
+}
+
+/** The paint definitions of one CSS context, in source order. */
+function contextPaintDefinitions(css: string): readonly (readonly [string, string])[] {
+  const known = contextDefinitions.get(css)
+  if (known) return known
+  const found = new Map<string, string>()
+  appendCssPaintDefinitions(css, found)
+  const definitions = [...found]
+  if (css.length <= MAX_KEY_UNITS) contextDefinitions.set(css, definitions, css.length * 2 + estimatedResidency(definitions, 1024 * 1024))
+  return definitions
+}
+
+function appendCssPaintDefinitions(css: string, definitions: Map<string, string>): void {
+  for (const match of css.matchAll(/--([\w-]+)\s*:\s*([^;{}]+)/g)) {
+    const value = match[2]!.trim()
+    if (value === 'none' || value.toLowerCase() === 'currentcolor' || tryParseCssColor(value) || (value.startsWith('var(') && safeCssPaint(value))) definitions.set(match[1]!, value)
+  }
 }
 
 /**
@@ -661,63 +793,116 @@ function cssPaintDefinitions(projection: SvgCssProjection): Map<string, string> 
  * is returned as-is since the eventual host supplies their values.
  */
 export function inlineResolvedColors(svg: string, colors: DiagramColors): string {
-  const resolution = colorResolution(colors, svg)
-  return resolution ? resolveSvgColors(svg, resolution) : svg
+  // Some family renderers define concrete custom properties on the SVG root
+  // before using them in style-block fallbacks. Learn those up front so
+  // var(--family-token, fallback) prefers the authored token over fallback.
+  const palette = paletteByValue(colors)
+  if (palette && !palette.variables) return svg
+  const projection = projectSvgCss(svg)
+  const resolution = colorResolution(palette?.colors ?? colors, cssPaintDefinitions(projection.styleContexts.map(range => svg.slice(range.start, range.end))), palette)
+  return resolution ? resolveSvgColors(svg, resolution, projection) : svg
 }
 
 /** Resolve one Scene paint with the same CSS and XML rules as an SVG fill.
  * Keep the escaped attribute representation through substitution: an authored
  * character reference or whitespace must not acquire a different fallback.
- * No SVG context exists here, so there are no family variable definitions. */
+ * No SVG context exists here, so there are no family variable definitions.
+ * Resolution rewrites only var() and color-mix() calls: any other value is
+ * final, and the writer writes it as given. */
 export function resolveInlineColorAttribute(value: string, colors: DiagramColors): string | undefined {
-  const escaped = escapeAttr(value)
+  if (!value.includes('(')) return value
   const resolution = colorResolution(colors)
-  return resolvedInlineColorAttribute(escaped, resolution)
+  return resolution ? resolution.attribute(value) : decodeXML(escapeAttr(value))
 }
 
-/** One consumer can reuse immutable palette preparation without retaining it
- * across calls. Mutable, inherited and accessor colors still resolve afresh. */
+/** Common document/paint values. Actual common contexts use the original
+ * complete color phase; standalone callers retain their context-free policy.
+ * Callers supply typed source-owned CSS values, not markup to inspect.
+ */
+export function createCommonPaletteCssResolver(colors: DiagramColors, styleContexts: readonly string[]): {
+  css: (value: string) => string
+  attribute: (value: string) => string
+}
+export function createCommonPaletteCssResolver(colors: DiagramColors, styleContexts?: readonly string[]): {
+  css: (value: string) => string
+  attribute: (value: string) => string | undefined
+}
+export function createCommonPaletteCssResolver(colors: DiagramColors, styleContexts?: readonly string[]): {
+  css: (value: string) => string
+  attribute: (value: string) => string | undefined
+} {
+  if (styleContexts) {
+    const css = createCommonColorPhaseResolver(colors, styleContexts)
+    return { css, attribute: value => decodeXML(css(escapeAttr(value))) }
+  }
+  const resolution = colorResolution(colors)
+  return resolution ?? { css: value => value, attribute: value => decodeXML(escapeAttr(value)) }
+}
+
+/** The original color phase over the common document's actual, source-ordered
+ * CSS contexts. Values remain XML-encoded: this is the transform before late
+ * namespace/formatting, not the decoded paint used by the finished writer. */
+export function createCommonColorPhaseResolver(colors: DiagramColors, styleContexts: readonly string[]): (value: string) => string {
+  const palette = paletteByValue(colors)
+  const key = palette && commonColorPhaseKey(palette.key, styleContexts)
+  const known = key === undefined ? undefined : colorPhases.get(key)
+  if (known) return known
+  const contexts = styleContexts.map(xmlCarriableText)
+  const resolution = colorResolution(palette?.colors ?? colors, cssPaintDefinitions(contexts), palette)
+  if (!resolution) return xmlCarriableText
+  const definitions = new Map<string, string>()
+  for (const css of contexts) appendCssPaintDefinitions(resolution.css(css), definitions)
+  const phase = textMemo(value => {
+    const resolved = resolution.css(xmlCarriableText(value))
+    return definitions.size ? resolution.resolveCss(resolved, definitions, 5) : resolved
+  })
+  if (key !== undefined && key.length <= MAX_KEY_UNITS) colorPhases.set(key, phase, key.length * 2 + MEMO_WEIGHT)
+  return phase
+}
+
+/** The colour phase's key: the palette's, then its CSS contexts as JSON. The
+ * default shell's palette and contexts are constants, so their key is written
+ * once with the shell; a direct drawing of the default stylesheet reads it too. */
+function commonColorPhaseKey(paletteKey: string, styleContexts: readonly string[]): string {
+  const shell = defaultShell
+  return shell && paletteKey === shell.paletteKey && styleContexts.length === 2 && styleContexts[0] === shell.style && styleContexts[1] === shell.css
+    ? shell.phaseKey : `${paletteKey}\u0000${JSON.stringify(styleContexts)}`
+}
+
+/** Scene paints resolve by palette value; this factory remains for callers
+ * that hold one resolver per pass. */
 export function createInlineColorAttributeResolver(): typeof resolveInlineColorAttribute {
-  let palette: DiagramColors | undefined
-  let resolution: ReturnType<typeof colorResolution>
-  return (value, colors) => {
-    const escaped = escapeAttr(value)
-    if (colors !== palette) {
-      const fields = Object.isFrozen(colors) ? Object.getOwnPropertyDescriptors(colors) as Record<PropertyKey, PropertyDescriptor> : undefined
-      const reusable = fields && Reflect.ownKeys(fields).every(name => 'value' in fields[name]!)
-        && ['bg', 'fg', 'line', 'accent', 'muted', 'surface', 'border', 'font'].every(name => {
-          const field = fields[name]
-          return Object.hasOwn(fields, name) && (field!.value === undefined || typeof field!.value === 'string')
-        })
-      if (!reusable) return resolvedInlineColorAttribute(escaped, colorResolution(colors))
-      resolution = colorResolution(colors)
-      palette = colors
-    }
-    return resolvedInlineColorAttribute(escaped, resolution)
-  }
+  return resolveInlineColorAttribute
 }
 
-function resolvedInlineColorAttribute(escaped: string, resolution: ReturnType<typeof colorResolution>): string | undefined {
-  const resolved = resolution ? resolution.resolveCss(escaped, resolution.vars, 10) : escaped
-  // Scene admission excludes context-breaking palette values. Preserve the
-  // full SVG path even for a direct caller that supplies such a substitution.
-  if (resolution && /[<"]/.test(resolved)) {
-    const svg = resolveSvgColors(`<rect fill="${escaped}"/>`, resolution)
-    return decodedSvgAttributeValue(scanSvgStartTags(svg)[0]!, 'fill')
-  }
-  return decodeXML(resolved)
+type ColorResolution = {
+  vars: ReadonlyMap<string, string>
+  SKIP_VARS: ReadonlySet<string>
+  resolveCss: (input: string, definitions: ReadonlyMap<string, string>, passes: number) => string
+  /** A CSS value resolved against `vars`. */
+  css: (value: string) => string
+  /** A Scene paint resolved like an SVG fill attribute, then decoded. */
+  attribute: (value: string) => string | undefined
 }
 
-function colorResolution(colors: DiagramColors, svg?: string) {
-  const palette = diagramColorVariables(colors)
+/** The resolution of `colors` over family `definitions`, shared by value when
+ * the palette's fields can be read by value. */
+function colorResolution(colors: DiagramColors, definitions?: ReadonlyMap<string, string>, known?: PaletteByValue): ColorResolution | undefined {
+  const palette = known ?? paletteByValue(colors)
+  if (!palette) return buildColorResolution(colors, diagramColorVariables(colors), definitions)
+  const key = definitions?.size ? `${palette.key}\u0000${JSON.stringify([...definitions])}` : palette.key
+  const cached = resolutions.get(key)
+  if (cached !== undefined) return cached ?? undefined
+  const resolution = buildColorResolution(palette.colors, palette.variables, definitions)
+  if (key.length <= MAX_KEY_UNITS) resolutions.set(key, resolution ?? null, key.length * 2 + MEMO_WEIGHT * 2)
+  return resolution
+}
+
+function buildColorResolution(colors: DiagramColors, palette: ReadonlyMap<string, string> | undefined, definitions: ReadonlyMap<string, string> | undefined): ColorResolution | undefined {
   if (!palette) return undefined
   const rc = resolveColors(colors)
 
-  // Some family renderers define concrete custom properties on the SVG root
-  // before using them in style-block fallbacks. Learn those up front so
-  // var(--family-token, fallback) prefers the authored token over fallback.
-  const projection = svg === undefined ? undefined : projectSvgCss(svg)
-  const vars = projection ? cssPaintDefinitions(projection) : new Map<string, string>()
+  const vars = new Map<string, string>(definitions)
   for (const [name, value] of palette) if (name.startsWith('_') || value !== undefined && !vars.has(name)) vars.set(name, value)
   // Literal RGB/named pages were normalized for concrete color-mix math;
   // their authored root tokens must not undo that internal normalization.
@@ -765,23 +950,33 @@ function colorResolution(colors: DiagramColors, svg?: string) {
     return text
   }
 
-  return { vars, SKIP_VARS, resolveCss, projection }
+  const resolution: ColorResolution = {
+    vars,
+    SKIP_VARS,
+    resolveCss,
+    css: textMemo(value => resolveCss(value, vars, 10)),
+    attribute: textMemo(value => {
+      const escaped = escapeAttr(value)
+      const resolved = resolution.css(escaped)
+      // Scene admission excludes context-breaking palette values. Preserve the
+      // full SVG path even for a direct caller that supplies such a substitution.
+      if (/[<"]/.test(resolved)) {
+        const svg = `<rect fill="${escaped}"/>`
+        const resolvedSvg = resolveSvgColors(svg, resolution, projectSvgCss(svg))
+        return decodedSvgAttributeValue(scanSvgStartTags(resolvedSvg)[0]!, 'fill')
+      }
+      return decodeXML(resolved)
+    }),
+  }
+  return resolution
 }
 
-function resolveSvgColors(svg: string, resolution: NonNullable<ReturnType<typeof colorResolution>>): string {
-  const { vars, SKIP_VARS, resolveCss } = resolution
-  const projection = resolution.projection ?? projectSvgCss(svg)
+function resolveSvgColors(svg: string, resolution: ColorResolution, projection: SvgCssProjection): string {
+  const { SKIP_VARS, resolveCss } = resolution
   // Resolve only actual CSS-bearing contexts. Text/title/desc and ordinary
   // data attributes are authored content, even when they happen to contain a
   // string such as `var(--fg)` or `color-mix(...)`.
-  const resolvedValues = new Map<string, string>()
-  let text = transformSvgCssValues(svg, css => {
-    const prior = resolvedValues.get(css)
-    if (prior !== undefined) return prior
-    const resolved = resolveCss(css, vars, 10)
-    resolvedValues.set(css, resolved)
-    return resolved
-  }, projection)
+  let text = transformSvgCssValues(svg, resolution.css, projection)
 
   // Phase 2 rewrites only var() references it may resolve and color-mix()
   // calls. When neither occurs anywhere in the document it would return the
@@ -798,7 +993,7 @@ function resolveSvgColors(svg: string, resolution: NonNullable<ReturnType<typeof
   // Phase 2: Extract CSS variable definitions from <style> blocks and resolve
   // any remaining var() references (e.g. --xychart-color-0 defined in style)
   let textProjection = projectSvgCss(text)
-  const cssDefs = cssPaintDefinitions(textProjection)
+  const cssDefs = cssPaintDefinitions(textProjection.styleContexts.map(range => text.slice(range.start, range.end)))
 
   if (cssDefs.size > 0) {
     for (let pass = 0; pass < 5; pass++) {
@@ -819,4 +1014,41 @@ function isSvgOpenTagOverrides(
     value &&
     ('width' in value || 'height' in value || 'style' in value || 'maxWidth' in value || 'attrs' in value),
   )
+}
+
+// ============================================================================
+// The default common shell
+//
+// A common document's root style and stylesheet depend on its palette, font,
+// transparency, shadow and font import, never on the diagram. With the default
+// palette and font, opaque, and no optional colour, shadow or font import,
+// they are constants: svgRootStyle and buildStyleBlock write them once, on
+// first use, with every check they make, and a recipe equal to these
+// constants field by field is written with them. Nothing a caller passes is
+// kept: the shell is the same whichever render makes it.
+// ============================================================================
+
+const DEFAULT_FONT_FAMILY = 'Inter'
+export interface DefaultCommonShell {
+  /** The root's style attribute, as svgRootStyle writes it. */
+  readonly style: string
+  /** The `<style>` element, as buildStyleBlock writes it, and its rules. */
+  readonly stylesheet: string
+  readonly css: string
+  /** The default palette's key, and the colour phase's key of it and the contexts. */
+  readonly paletteKey: string
+  readonly phaseKey: string
+}
+let defaultShell: DefaultCommonShell | undefined
+
+/** The default shell, when these are the default recipe's fields. */
+export function defaultCommonShell(colors: DiagramColors, transparent: boolean | undefined, font: string): DefaultCommonShell | undefined {
+  if (font !== DEFAULT_FONT_FAMILY || transparent || colors.shadow || colors.embedFontImport || colors.bg !== DEFAULTS.bg || colors.fg !== DEFAULTS.fg || colors.font !== DEFAULT_FONT_FAMILY
+    || colors.line !== undefined || colors.accent !== undefined || colors.muted !== undefined || colors.surface !== undefined || colors.border !== undefined) return undefined
+  if (defaultShell) return defaultShell
+  const palette: DiagramColors = { bg: DEFAULTS.bg, fg: DEFAULTS.fg, font: DEFAULT_FONT_FAMILY }
+  const style = svgRootStyle(palette, false), stylesheet = buildStyleBlock(DEFAULT_FONT_FAMILY, false, undefined, false)
+  const css = stylesheet.slice('<style>'.length, -'</style>'.length)
+  const paletteKey = PALETTE_FIELDS.map(name => paletteFieldKey(palette[name])).join('')
+  return defaultShell = { style, stylesheet, css, paletteKey, phaseKey: `${paletteKey}\u0000${JSON.stringify([style, css])}` }
 }

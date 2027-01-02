@@ -1,17 +1,18 @@
-import { appendGrammarAccessibilityLines, parseAccessibilityDirective, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
+import { appendGrammarAccessibilityLines, parseAccessibilityDirective, scanAccessibilityDirectives, statementEndAt } from '../shared/accessibility-directives.ts'
 import type { Accessibility, DiagramBody, FamilyParsedBody, ValidDiagramMeta } from './types.ts'
 import type { FamilyOperations } from './family-registry.ts'
-import { getInstalledFamilyDescriptor } from '../shared/family-router.ts'
+import { familyDirectiveEnds } from '../shared/accessibility-colon.ts'
+import { getInstalledFamilyDescriptor, installedFamilyStatementEnds } from '../shared/family-router.ts'
 
 export class AccessibilityTextError extends Error {}
 
 /** Inspect the writer's actual fields: families with an owned grammar escape
  * or JSON transport can protect text which the ordinary field cannot spell.
  * A literal opener lets pinned preprocessing consume even an unclosed directive. */
-export function accessibilitySerializationProblem(source: string, statementEnds?: (lines: readonly string[]) => readonly number[]): string | undefined {
+export function accessibilitySerializationProblem(source: string, family?: Pick<FamilyOperations, 'statementEnds' | 'statements'>): string | undefined {
   if (!source.includes('%%{')) return undefined
   const lines = source.split(/\r?\n/)
-  const value = scanAccessibilityDirectives(lines, statementEnds?.(lines)).accessibility
+  const value = scanAccessibilityDirectives(lines, familyDirectiveEnds(family, lines)).accessibility
   return [value.title, value.descr].some(text => text?.includes('%%{')) ? 'Accessibility text contains an init-directive opener. Source is preserved for our parser; remove the literal opener before typed editing or portable export.' : undefined
 }
 
@@ -91,12 +92,13 @@ export function ensureAccessibilityLines(source: string, accessibility: Accessib
   const usesGrammarFields = /^(?:zenuml|eventmodeling|block(?:-beta)?|sankey(?:-beta)?|mindmap|ishikawa(?:-beta)?|kanban)(?:\s|$)/i.test(header)
   const present = new Set<string>()
   const physical = source.split(/\r?\n/)
+  const ends = installedFamilyStatementEnds(header, physical)
   for (let index = 0; index < physical.length; index++) {
     const directive = parseAccessibilityDirective(physical, index)
     if (directive) {
       present.add(directive.title ? 'title' : 'descr')
       index = directive.endIndex
-    }
+    } else index = statementEndAt(ends, index, physical.length)
   }
   const missing: string[] = []
   const append = usesGrammarFields ? appendGrammarAccessibilityLines : appendAccessibilityLines

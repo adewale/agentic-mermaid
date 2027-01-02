@@ -1,13 +1,14 @@
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { applyTextTransform } from '../styles.ts'
+import { graphemes } from '../shared/graphemes.ts'
 import { beforeAll, describe, expect, it } from 'bun:test'
-import { concatDisplayText, prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens, resolveLabelContent, writeDisplayText } from '../shared/display-text.ts'
+import { concatDisplayText, prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens, resolveLabelContent, writeDisplayText, type PreparedDisplayText } from '../shared/display-text.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { encodeMermaidEntities } from '../shared/mermaid-entities.ts'
 import { prepareCellText } from '../ascii/prepared-text.ts'
 import { labelDisplayLength } from '../agent/label-metrics.ts'
-import { preparePixelText, fitPixelText } from '../shared/prepared-text.ts'
+import { preparePixelText, fitPixelText, freezePreparedText, isImmutablePixelTextPart, pixelTextLine, transferRetainedPixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
 import { renderMultilineText } from '../multiline-utils.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { nodeWorldBounds } from '../scene/bounds.ts'
@@ -167,21 +168,6 @@ describe('prepared display text', () => {
     expect(block.prepared.source).toBe('#lt;b#gt;')
     expect(block.lineBlocks[0]!.runs.map(run => run.text).join('')).toBe('<b>')
     expect(block.prepared.lines[0]![0]!.text).toBe('<b>')
-    expect(Object.isFrozen(block.prepared)).toBe(true)
-    expect(Object.isFrozen(block.prepared.lines[0]![0]!.clusters)).toBe(true)
-  })
-
-  it('preserves measurement observations for supplied fragment accessors', () => {
-    const style = { bold: false, italic: false, underline: false, strikethrough: false }
-    const fragments = [
-      { ...style, get text() { fragments.length = 1; return 'A' }, sourceStart: 0, sourceEnd: 1 },
-      { ...style, text: 'B', sourceStart: 1, sourceEnd: 2 },
-    ]
-    const input = { source: 'AB', display: 'literal' as const, lineStarts: [0], lines: [[{ ...style, text: 'AB', sourceStart: 0, sourceEnd: 2, fragments }]] }
-    const measured: string[] = []
-    const execution = createTextMeasurementExecution({ id: 'test:fragment-accessors', version: '1.0.0', measure: ({ text }) => { measured.push(text); return text.length * 10 } }, 'Inter')
-    withTextMeasurementExecution(execution, () => preparePixelText(input, { fontSize: 14, fontWeight: 400, maxWidth: 1000 }))
-    expect(measured).toEqual(['AB', 'A'])
   })
 
   it('keeps monospace metrics distinct from proportional text', () => {
@@ -281,8 +267,6 @@ describe('prepared display text', () => {
     expect(block.width).toBeGreaterThan(5)
     expect(block.lineBlocks[0]!.originX).toBeGreaterThan(0)
     expect(fitPixelText('iiiiiiiiiiii', { ...typography, letterSpacing: -12 }, { width: 1, height: 100 }).kind).toBe('needs-space')
-    expect(Object.isFrozen(block.lines)).toBe(true)
-    expect(Object.isFrozen(block.lineBlocks[0]!.runs[0])).toBe(true)
   })
 
   it.each([3, -12])('retains the actual glyph allocations for tracking %s across measurement contexts', letterSpacing => {
@@ -296,8 +280,6 @@ describe('prepared display text', () => {
     const problems: string[] = []
     nodeProblems(node, 'tracked', problems)
     expect(problems).toEqual([])
-    expect(Object.isFrozen(block.lineBlocks[0]!.fragments)).toBe(true)
-    expect(Object.isFrozen(block.lineBlocks[0]!.fragments![0])).toBe(true)
   })
 })
 
@@ -618,4 +600,55 @@ describe('formatting across line breaks', () => {
   it('leaves literal text unstyled across lines', () => {
     expect(prepareDisplayText('<b>a\nb</b>', 'literal').lines.flat().every(run => !run.bold)).toBe(true)
   })
+})
+
+
+// A finished block is shared between stages without a copy, so nothing it
+// reaches may be writable. Each row takes a different constructor path.
+it.each<[string, () => PixelTextBlock]>([
+  ['plain and formatted lines', () => preparePixelText('One <b>two</b>\n\nthree', typography)],
+  ['wrapped lines with a soft hyphen', () => preparePixelText('Extra\u00adordinary <i>long</i> words', { ...typography, maxWidth: 60 })],
+  ['graphemes wider than a code unit', () => preparePixelText('\u{1f469}\u200d\u{1f467} e\u0301 \u0007', typography)],
+  ['tracked glyphs', () => preparePixelText('A<b>B</b>', { ...typography, letterSpacing: 2 })],
+  ['a text transform', () => preparePixelText('stra\u00dfe', { ...typography, transform: 'uppercase' })],
+  ['decoded tokens joined to literals', () => preparePixelText(concatDisplayText(['1. ', replaceDisplayTextTokens(prepareDisplayText('#lt;b'), /#\w+;/g, decodeMermaidEntities)]), typography)],
+  ['a projected line', () => pixelTextLine(preparePixelText('one\ntwo', typography), 1)!],
+  ['a caller\'s own prepared text', () => preparePixelText(structuredClone(prepareDisplayText('Own <b>text</b>')), typography)],
+])('text a hook returns to a host is frozen throughout: %s', (_name, build) => {
+  const block = build(), writable: string[] = []
+  const visit = (value: unknown, path: string): void => {
+    if (typeof value === 'function') writable.push(path)
+    if (value === null || typeof value !== 'object') return
+    if (!Object.isFrozen(value)) writable.push(path)
+    for (const key of Reflect.ownKeys(value)) visit(Reflect.get(value, key), `${path}.${String(key)}`)
+  }
+  expect(isImmutablePixelTextPart(block)).toBe(true)
+  // A layout record can hold a block's lines beside, and before, the block.
+  visit(freezePreparedText({ lines: block.lines, block }).block, 'block')
+  expect(writable).toEqual([])
+})
+
+it('keeps none of the live objects a caller put in its own prepared text', () => {
+  const supplied = structuredClone(prepareDisplayText('Own text')) as unknown as { lines: Array<Array<Record<string, unknown>>> }
+  const live = { text: 'later' }, run = supplied.lines[0]![0]!
+  run.extra = live
+  let reads = 0
+  const text = run.text
+  Object.defineProperty(run, 'text', { enumerable: true, get: () => reads++ === 0 ? text : 'Changed' })
+  const borrowed = [run]
+  Object.defineProperty(supplied.lines, 'map', { value: () => borrowed })
+  const block = preparePixelText(supplied as unknown as PreparedDisplayText, typography)
+  live.text = 'changed'; borrowed.length = 0
+  expect(block.text).toBe('Own text')
+  expect(block.prepared.lines[0]!.map(part => part.text)).toEqual(['Own text'])
+  expect(JSON.stringify(block)).not.toContain('changed')
+  expect(() => preparePixelText({ ...supplied, lines: [[{ ...run, text: live }]] } as unknown as PreparedDisplayText, typography)).toThrow('scalar text')
+})
+
+it('vouches for a projected line only when it built the whole block', () => {
+  const block = preparePixelText('one\ntwo', typography), copy = structuredClone(block)
+  transferRetainedPixelText(block, copy)
+  expect(isImmutablePixelTextPart(pixelTextLine(block, 0)!)).toBe(true)
+  expect(isImmutablePixelTextPart(copy)).toBe(false)
+  expect(isImmutablePixelTextPart(pixelTextLine(copy, 0)!)).toBe(false)
 })

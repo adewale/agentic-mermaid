@@ -17,8 +17,19 @@ export interface CycleNode<Port> {
   ports: Port[]
   cycleIndex?: number
   modelOrder?: number
+  /** Agentic Mermaid: the model order cycle breaking reads, where a caller
+   * reordered the node's siblings for crossing minimization only
+   * (`agentic.layered.cycleBreaking.authoredOrder`); otherwise unset, and
+   * cycle breaking reads `modelOrder`. */
+  cycleModelOrder?: number
   layerConstraint?: CycleLayerConstraint
   cycleBreakingGroupId?: number
+  /** Agentic Mermaid: the node's `partitioning.partition`, read once by
+   * preprocessPartitions while partitioning is active; otherwise unset. */
+  partition?: number
+  /** Set on the dummy that stands for an external port of a graph laid
+   * out on its own (read by boundaryEnd). */
+  externalPortSide?: string
 }
 
 export interface CyclePort<Node, Edge> {
@@ -52,7 +63,7 @@ export interface ModelOrderCycleGraph<
   enforceGroupModelOrder: boolean
 }
 
-type ModelOrderNode = Pick<CycleNode<unknown>, 'layerConstraint' | 'modelOrder' | 'cycleBreakingGroupId'>
+type ModelOrderNode = Pick<CycleNode<unknown>, 'layerConstraint' | 'modelOrder' | 'cycleModelOrder' | 'cycleBreakingGroupId'>
 
 /**
  * GreedyCycleBreaker.process/updateNeighbors, ELK v0.11.0
@@ -205,13 +216,13 @@ class GroupModelOrderCalculator {
 
   computeConstraintModelOrder(node: ModelOrderNode, offset: number): number {
     let modelOrder = this.constraintOrder(node, offset)
-    if (node.modelOrder !== undefined) modelOrder += node.modelOrder
+    if (node.modelOrder !== undefined) modelOrder += node.cycleModelOrder ?? node.modelOrder
     return modelOrder
   }
 
   computeConstraintGroupModelOrder(node: ModelOrderNode, offset: number, smallOffset: number): number {
     let modelOrder = this.constraintOrder(node, offset)
-    if (node.modelOrder !== undefined) modelOrder += (node.cycleBreakingGroupId ?? 0) * smallOffset + node.modelOrder
+    if (node.modelOrder !== undefined) modelOrder += (node.cycleBreakingGroupId ?? 0) * smallOffset + (node.cycleModelOrder ?? node.modelOrder)
     return modelOrder
   }
 
@@ -221,7 +232,20 @@ class GroupModelOrderCalculator {
   }
 }
 
-/** ModelOrderCycleBreaker.process from the same pinned ELK source. */
+/** Agentic Mermaid: an external port's dummy that only sends or only
+ * receives edges. ELK orders a WEST or EAST port's dummy first or last
+ * through its layer constraint, but gives a NORTH or SOUTH one model order 0,
+ * ahead of every node. Such a port is on a side face of any group laid out on
+ * its own, turned or not (a BT group in a BT chart as well as a turned
+ * group), so model order reversed each exit to it and layered the exit's
+ * dummy before the member it leaves (mermaid-rs-renderer#152's MEM --> DB
+ * left the Gateway group a rank above Memory). */
+function boundaryEnd(node: CycleNode<CyclePort<unknown, unknown>>): boolean {
+  return node.externalPortSide !== undefined && (node.ports.every(port => port.incoming.length === 0) || node.ports.every(port => port.outgoing.length === 0))
+}
+
+/** ModelOrderCycleBreaker.process from the same pinned ELK source, made
+ * partition-aware and boundary-aware (below). */
 export function breakModelOrderCycles<Node extends CycleNode<CyclePort<Node, Edge>>, Edge extends CycleEdge<CyclePort<Node, Edge>>>(graph: ModelOrderCycleGraph<Node, Edge>): void {
   const reversedEdges: Edge[] = []
   const offset = Math.max(graph.nodes.length, graph.maxModelOrderNodes)
@@ -236,6 +260,16 @@ export function breakModelOrderCycles<Node extends CycleNode<CyclePort<Node, Edg
       if (port.outgoing.length === 0) continue
       for (const edge of port.outgoing) {
         const target = edge.target.node
+        // Agentic Mermaid: preprocessPartitions has already turned every
+        // edge between two partitions to run from the lower to the higher,
+        // and model order would reverse a ranked node's edge back, leaving
+        // the layering cyclic, so such an edge stays as it is. Within one
+        // partition, model order decides.
+        if (source.partition !== undefined && target.partition !== undefined && source.partition !== target.partition) continue
+        // Agentic Mermaid: an edge at a boundary end is on no cycle, and its
+        // direction is the port's (an exit leaves after the node it comes
+        // from), so model order does not reverse it (boundaryEnd).
+        if (boundaryEnd(source) || boundaryEnd(target)) continue
         const modelOrderTarget = enforceGroupModelOrder
           ? calculator.computeConstraintGroupModelOrder(target, bigOffset, offset)
           : calculator.computeConstraintModelOrder(target, offset)
@@ -247,29 +281,4 @@ export function breakModelOrderCycles<Node extends CycleNode<CyclePort<Node, Edg
     graph.reverseEdge(edge)
     graph.cyclic = true
   }
-}
-
-/** GreedyModelOrderCycleBreaker.chooseNodeWithMaxOutflow from the same source. */
-export function breakGreedyModelOrderCycles<Node extends CycleNode<CyclePort<Node, Edge>>, Edge extends CycleEdge<CyclePort<Node, Edge>>>(graph: ModelOrderCycleGraph<Node, Edge>): void {
-  runGreedyCycleBreaker(graph, nodes => {
-    let returnNode: Node | null = null
-    let minimumModelOrder = 2147483647
-    const offset = Math.max(graph.nodes.length, graph.maxModelOrderNodes)
-    const bigOffset = offset * graph.modelOrderGroupCount
-    const calculator = new GroupModelOrderCalculator()
-    const enforceGroupModelOrder = graph.enforceGroupModelOrder
-    for (const node of nodes) {
-      if (node.modelOrder !== undefined) {
-        const modelOrder = enforceGroupModelOrder
-          ? calculator.computeConstraintGroupModelOrder(node, bigOffset, offset)
-          : calculator.computeConstraintModelOrder(node, offset)
-        if (minimumModelOrder > modelOrder) {
-          minimumModelOrder = modelOrder
-          returnNode = node
-        }
-      }
-    }
-    if (returnNode === null) return nodes[graph.random.nextInt(nodes.length)]!
-    return returnNode
-  })
 }

@@ -143,7 +143,6 @@ const descriptorData = Object.freeze({
   "example": "treemap\n\"Product\"\n  \"Engineering\": 60\n  \"Design\": 40"
 } as const),
   detect: familyDetection.detectsTreemapFamily,
-  detectLoose: familyDetection.detectsTreemapFamily,
 })
 
 export default descriptorData

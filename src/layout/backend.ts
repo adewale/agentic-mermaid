@@ -22,14 +22,17 @@ export interface GraphLayoutDecision {
 }
 
 export class GraphLayoutUnsupportedError extends Error {
+  readonly reason: string
   readonly code = 'GRAPH_LAYOUT_UNSUPPORTED'
-  constructor(readonly reason: string) {
+  constructor(reason: string) {
     super(`Graph layout configuration is unsupported: ${reason}`)
+    this.reason = reason
     this.name = 'GraphLayoutUnsupportedError'
   }
 }
 
 let observer: ((decision: GraphLayoutDecision) => void) | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = observer; return () => { observer = held } })
 
 export function withGraphLayoutDecisionObserver<T>(observe: (decision: GraphLayoutDecision) => void, run: () => T): T {
   const previous = observer
@@ -51,12 +54,6 @@ function assertElkSelection(policy: GraphLayoutOptions | undefined): void {
   if (Object.hasOwn(policy, 'backend') || Object.hasOwn(policy, 'fallback')) {
     throw new GraphLayoutUnsupportedError('graphLayout backend and fallback were removed in 0.6.0; ELK is the only graph engine')
   }
-}
-
-/** Specialized families retain their actual ELK producer evidence. */
-export function selectElkForGraphFamily(options: Pick<RenderOptions, 'graphLayout'>, _family: string): GraphLayoutDecision {
-  assertElkSelection(options.graphLayout)
-  return elkDecision()
 }
 
 function elkDecision(): GraphLayoutDecision {

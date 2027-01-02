@@ -1,10 +1,11 @@
 import { containsFlowchartOpaqueSyntax } from '../agent/flowchart-unsupported.ts'
-import { coalesceFlowchartLines, type FlowchartLineGroup, type FlowchartScan, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartGroupPosition, flowchartNodeIdLength, flowchartStatementSpans, matchFlowchartLink, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
+import { coalesceAgentflowLines, type FlowchartLineGroup, type FlowchartScan, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartGroupPosition, flowchartNodeIdLength, flowchartStatementSpans, matchFlowchartLink, matchTextArrow, scanFlowchart, scanFlowchartOpenLabelQuoteAsText } from '../flowchart-lexer.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { parseMermaid } from '../parser.ts'
+import { ACCESSIBILITY_LINE } from '../shared/accessibility-directives.ts'
 import { assertMermaidGraphWork } from '../shared/diagram-limits.ts'
 import { consumeClassShorthandPrefix } from '../shared/mermaid-identifiers.ts'
-import { prepareDisplayText } from '../shared/display-text.ts'
+import { freezeDisplayPlan, prepareDisplayText } from '../shared/display-text.ts'
 import { observeParserMutation, observeParserStatement, parserObservationActive, withParserObservationGrammar } from '../shared/parser-observation.ts'
 import { MermaidSyntaxError } from '../shared/syntax-error.ts'
 import type { MermaidSubgraph } from '../types.ts'
@@ -64,7 +65,14 @@ export function agentflowRole(shape: unknown): AgentflowRole { return agentflowS
  * Shape payloads and earlier links come from the shared lexer, so label text
  * cannot become a metadata target in a compound node/link statement. */
 function metadataDeclaration(text: string, scan: FlowchartScan, before: number): string {
-  const end = text.slice(0, before).trimEnd().length
+  let end = text.slice(0, before).trimEnd().length
+  // A class shorthand (`A:::c@{…}`, `A["x"]:::c@{…}`) stays in the topology
+  // for Flowchart to apply; the block belongs to the node before it. A link
+  // after the `:::` (`A:::c--xB@{…}`) ends the class name, and the block
+  // belongs to the node after the link.
+  const classAt = text.lastIndexOf(':::', end - 3)
+  if (classAt > 0 && scan.topLevel[classAt] && !scan.links.some(link => link.start >= classAt && link.start < end)
+    && consumeClassShorthandPrefix(text.slice(classAt, end))?.length === end - classAt) end = classAt
   const shape = scan.regions.find(region => region.parent === -1 && region.kind === 'shape' && region.end === end)
   const nameEnd = shape?.start ?? end
   let afterLink = 0
@@ -75,6 +83,8 @@ function metadataDeclaration(text: string, scan: FlowchartScan, before: number):
   if (!scan.topLevel[start]) throw syntaxError('AgentFlow metadata target must be outside label text')
   return match[1]!
 }
+
+const UNREAD_METADATA = 'Unclosed quote or bracket before AgentFlow metadata'
 
 const edgeIdPrefix = new RegExp(FLOWCHART_EDGE_ID_PREFIX_SOURCE, 'uy')
 
@@ -166,6 +176,7 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
   const origins: number[] = []
   const append = (text: string, group: number, start: number): void => { grammar.push(text); origins.push(group, start) }
   const declaredParents = new Map<string, string | undefined>()
+  const flowHeaders = new Map<string, { line: number; col: number }>()
   const openScope = (id: string, global: boolean): void => {
     if (!declaredParents.has(id)) declaredParents.set(id, frames.at(-1)?.id)
     frames.push({ global, id, ...(!global && collectMappings ? { mapping: mappings.length } : {}) })
@@ -184,7 +195,9 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
     authoredIds.add(id)
     return id
   }
-  const groups = coalesceFlowchartLines(source.split(/\r?\n/))
+  // Mermaid's AgentFlow lexer reads `%%` (not `%%{`) outside strings and
+  // brackets as a comment to the end of the line, after any statement.
+  const groups = coalesceAgentflowLines(source.split(/\r?\n/))
   for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
     const group = groups[groupIndex]!
     // A full comment owns the rest of its physical line, including semicolons.
@@ -208,7 +221,7 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
         mappings.push(mapping)
         return mapping
       } : undefined
-      const scan = scanFlowchart(text)
+      const scan = scanFlowchartOpenLabelQuoteAsText(text)
       const blocks = scan.regions.filter(region => region.kind === 'metadata' && region.parent === -1)
       let attachment = false, withoutMetadata = '', cursor = 0
       const anonymousFlow = /^flow\s*(?:@\s*\{|$)/i.test(text) ? syntheticIdentity('flow') : undefined
@@ -253,11 +266,14 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
         append('end', groupIndex, statement.start); continue
       }
       const flow = text.match(/^flow\s+([\p{L}\p{N}_.:-]+)(.*)$/u)
-      if (flow) { openScope(flow[1]!, false); map?.(flow[1]!, 'flow'); append(`subgraph ${flow[1]}${flow[2]}`, groupIndex, statement.start); continue }
+      if (flow) {
+        if (!declaredParents.has(flow[1]!)) flowHeaders.set(flow[1]!, flowchartGroupPosition(group, statement.start))
+        openScope(flow[1]!, false); map?.(flow[1]!, 'flow'); append(`subgraph ${flow[1]}${flow[2]}`, groupIndex, statement.start); continue
+      }
       if (/^(?:subgraph|global|flow)\b/i.test(text)) throw syntaxError('Unsupported AgentFlow container declaration')
       const connector = text.match(/^connector\s+([\p{L}\p{N}_.:-]+)(.*)$/u)
       if (connector) { connectors.add(connector[1]!); globals.add(connector[1]!); map?.(connector[1]!, 'connector'); text = `${connector[1]}${connector[2]}` }
-      else if (map && !/^(?:direction|classDef|class|style|linkStyle|click|href|accTitle|accDescr)(?:\s|$)/i.test(text)) mapGraphOccurrences(statement.text, scan, map)
+      else if (map && !/^(?:direction|classDef|class|style|linkStyle|click|href)(?:\s|$)/i.test(text) && !ACCESSIBILITY_LINE.test(text)) mapGraphOccurrences(statement.text, scan, map)
       // An attachment does not redeclare its target or move it into a flow.
       if (attachment && /^[\p{L}\p{N}_.:-]+\s*$/u.test(text)) continue
       if (frames.at(-1)?.global && !/^(?:direction|classDef|class|style|linkStyle|click)\b/.test(text)) {
@@ -278,7 +294,10 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
   const topology = grammar.join('\n')
   if (containsFlowchartOpaqueSyntax(topology)) throw syntaxError('AgentFlow contains source-preserved graph constructs')
   let graph: ReturnType<typeof parseMermaid>
-  try { graph = withParserObservationGrammar('agentflow', 'flowchart', () => parseMermaid(topology)) }
+  // Every block AgentFlow classified is gone from the topology, so a block
+  // Flowchart's reader still finds is one AgentFlow took for label text;
+  // Flowchart would keep only the keys it knows, so it refuses it there.
+  try { graph = withParserObservationGrammar('agentflow', 'flowchart', () => parseMermaid(topology, { unreadMetadata: UNREAD_METADATA })) }
   catch (error) {
     if (error instanceof MermaidSyntaxError) locateTopologyError(error, grammar, origins, groups)
     throw error
@@ -291,7 +310,10 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
   for (const group of allGroups.values()) group.children = []
   graph.subgraphs = []
   for (const [id, parentId] of declaredParents) {
-    const group = allGroups.get(id)!
+    const group = allGroups.get(id)
+    // Flowchart reads the rest of a `flow` header as its subgraph's label; a
+    // rest it reads as a whole title instead names another subgraph.
+    if (!group) throw syntaxError(`AgentFlow cannot read the header of flow ${id}`, flowHeaders.get(id))
     if (parentId === undefined) graph.subgraphs.push(group)
     else allGroups.get(parentId)!.children.push(group)
     if (parserObservationActive('agentflow')) observeParserMutation('agentflow', 'attach-flow', { id, parent: parentId })
@@ -323,7 +345,7 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
     roleMap.set(id, connectors.has(id) ? 'connector' : agentflowRole(data?.shape || node.shape))
     if (data?.label !== undefined) {
       node.label = String(data.label)
-      node.labelContent = { value: node.label, prepared: prepareDisplayText(node.label, data.labelType === 'markdown' ? 'formatted' : 'literal') }
+      node.labelContent = { value: node.label, prepared: freezeDisplayPlan(prepareDisplayText(node.label, data.labelType === 'markdown' ? 'formatted' : 'literal')) }
       if (data.labelType === 'markdown') node.markdownLabel = true
       else delete node.markdownLabel
     }

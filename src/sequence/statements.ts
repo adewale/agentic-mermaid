@@ -96,7 +96,7 @@ function scanStatementLines<T>(lines: readonly string[], statement: (raw: string
         }
         if (/^(?:rect|box)\s+#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8});/i.test(remainder)
           || isSequenceCommentLine(remainder)
-          || /^(?:accTitle|accDescr)(?:\s*:|\s+)/i.test(remainder)) {
+          || /^(?:accTitle|accDescr)\s*:/i.test(remainder)) {
           pushStatement(line.slice(start), start)
           finished = true
           break

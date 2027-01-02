@@ -27,6 +27,8 @@
 // across npm install runs. See docs/quality.md "PNG determinism".
 // ============================================================================
 
+// A PNG draws a graph-kit family on Basalt, also when this module loads alone.
+import '../basalt/graph-kit.ts'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
@@ -62,11 +64,13 @@ import {
   withPngRasterizer,
 } from '../png-contract.ts'
 import { finalizePngRasterSvg, renderPngGraphicalProjection } from '../png-graphical.ts'
+import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { RESOURCE_MANIFEST } from '../font-manifest.ts'
 import { NodeResourceResolver } from '../node-resource-resolver.ts'
 import { verifyRegisteredEmbeddedFontResources } from './embedded-font-resources.ts'
 import { snapshotHostBackendPolicy, type HostBackendPolicy } from '../scene/backend.ts'
 import { snapshotTextMeasurementProfile, type TextMeasurementProfile } from '../text-measurement-profile.ts'
+import { admitEntryRenderOptions } from '../render-options-snapshot.ts'
 export type { PngFontWarning, PngRasterWarning } from '../shared/png-font-warnings.ts'
 export type { PngLegibilityWarning } from '../shared/png-legibility-warnings.ts'
 
@@ -541,7 +545,14 @@ function resolveBundledFonts(): BundledFonts {
     const embedded = verifyRegisteredEmbeddedFontResources(RESOURCE_MANIFEST)
     if (embedded) cachedBundledFonts = materializeVerifiedFontSnapshot(embedded.resources)
   }
-  if (!cachedBundledFonts) throw new Error('RESOURCE_MISSING: required bundled font manifest could not be located')
+  // A bundle moves the code away from the package's assets/fonts, which no
+  // bundler carries: say so rather than report a rasterizer fault.
+  if (!cachedBundledFonts) {
+    throw new PngRasterizerError(
+      `loading bundled fonts: no assets/fonts was found in ${dirname(here)} or the 5 directories above it. PNG reads its fonts from the installed agentic-mermaid package; a bundle that moved the code away from that package cannot render PNG (SVG and terminal output do not need the fonts)`,
+      new Error('RESOURCE_MISSING: required bundled font manifest could not be located'),
+    )
+  }
   return cachedBundledFonts
 }
 
@@ -570,8 +581,9 @@ function fallbackMaskerCode(): string {
   return maskerCode
 }
 
-/** Prepared fallback entries, or null for a caller file that cannot be masked. */
-const fallbackEntries = new Map<string, CacheEntry | null>()
+/** Prepared fallback entries, or null for a caller file that cannot be masked.
+ * One dropped here is found again on disk, or the file is read again. */
+const fallbackEntries = new WeightedLru<string, CacheEntry | null>(256, 1024 * 1024)
 
 /**
  * A directory holding the fallback copy of a font file: a copy whose faces
@@ -647,10 +659,11 @@ function fallbackEntry({ file, earlier, earlierCallerFiles, source }: FallbackFi
     },
     [[file, version], ...earlierCallerFiles],
   )
-  if (entry !== undefined) fallbackEntries.set(key, entry)
-  else if (unmaskable) fallbackEntries.set(key, null)
+  if (entry !== undefined || unmaskable) fallbackEntries.set(key, entry ?? null, key.length * 2 + 1024)
   return entry
 }
+
+const PNG_EXECUTABLE_OPTIONS: readonly string[] = ['onWarning']
 
 /** Renders drawn while an entry was swept are retried this many times in all. */
 const MAX_RENDER_ATTEMPTS = 3
@@ -736,6 +749,9 @@ export function renderMermaidPNGWithReceiptForHost(
   // the SVG still declares its font-family preference via --font.
   const preparedInput = projection?.input ?? prepareRenderInput(input)
   const source = preparedInput.source
+  // The PNG entry reads its output options before the render contract reads
+  // the rest, so the caller's are admitted here, once, by the render's rule.
+  opts = admitEntryRenderOptions(opts, PNG_EXECUTABLE_OPTIONS)
   const onWarning = opts.onWarning
   if (onWarning !== undefined && typeof onWarning !== 'function') {
     throw new TypeError('PNG onWarning must be a function')

@@ -10,8 +10,9 @@
  * the caller's concern; only entity-produced ones are refused here.
  */
 
+import { CHARACTER_REFERENCE_MARKER_RE, projectCharacterReferenceMarkers, XML_NAMED_ENTITIES } from './character-references.ts'
 import { decodeHtmlEntityReference } from './html-entity-table.ts'
-import { ENTITY_MARKER_RE, TERMINAL_CONTROL_RE, toEntityMarkers, XML_NAMED_ENTITIES } from './mermaid-entities.ts'
+import { ENTITY_MARKER_RE, TERMINAL_CONTROL_RE, toEntityMarkers } from './mermaid-entities.ts'
 import { syntaxError } from './syntax-error.ts'
 
 const windows1252 = new TextDecoder('windows-1252')
@@ -33,6 +34,8 @@ const DEFAULT_REFUSAL: EntityRefusal = { subject: 'Mermaid entity', example: '#3
  */
 export function projectEntityMarkers(text: string, refusal: EntityRefusal = DEFAULT_REFUSAL): string {
   return text.replace(ENTITY_MARKER_RE, (_token, numeric: string | undefined, named: string | undefined) => {
+    // The empty marker holds an authored opener (toEntityMarkers).
+    if (named === '') return 'ﬂ°'
     let decoded: string
     if (numeric !== undefined) {
       const codePoint = Number(numeric)
@@ -56,6 +59,15 @@ export function projectEntityMarkers(text: string, refusal: EntityRefusal = DEFA
     }
     return decoded
   })
+}
+
+const ENTITY_OR_REFERENCE_MARKER_RE = new RegExp(`${ENTITY_MARKER_RE.source}|${CHARACTER_REFERENCE_MARKER_RE.source}`, 'g')
+
+/** Text holding entity markers and reference markers as it is shown: both
+ * read in one left-to-right pass, so a character one reading produces (a
+ * `#64258;` is the reference marker's opener `ﬂ`) is never read by the other. */
+export function projectTextMarkers(text: string, refusal: EntityRefusal = DEFAULT_REFUSAL, lineBreaks = false): string {
+  return text.replace(ENTITY_OR_REFERENCE_MARKER_RE, token => token.startsWith('ﬂ¤') ? projectCharacterReferenceMarkers(token, lineBreaks) : projectEntityMarkers(token, refusal))
 }
 
 /** The text a label displays once upstream has read its entity codes. */

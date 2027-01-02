@@ -255,7 +255,6 @@ describe('Sequence newline and semicolon statement equivalence', () => {
     expect(agent.ok).toBe(true)
     if (agent.ok) expect(agent.value.meta.accessibility.title).toBe('Hello; world')
 
-    expect(parseSequenceDiagram(['sequenceDiagram; accTitle First; second']).accessibilityTitle).toBe('First; second')
     expect(parseSequenceDiagram(['sequenceDiagram', 'accDescr: {', 'first; second', '}', 'A->>B: hi']).accessibilityDescription).toBe('first; second')
   })
 

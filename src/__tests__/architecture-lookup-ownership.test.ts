@@ -1,8 +1,8 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import * as graphLayout from '../layout-engine.ts'
-import { layoutArchitectureDiagram } from '../architecture/layout.ts'
+import * as basaltPlace from '../basalt/families/architecture/place.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
+import { layoutArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 import { parseArchitectureDiagram } from '../architecture/parser.ts'
-import type { PositionedArchitectureJunction } from '../architecture/types.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 
 const elkOptions = { graphLayout: {} }
@@ -20,41 +20,31 @@ a:B --> T:first
 first:R --> L:second
 align row a b`))
     const original = structuredClone(model)
-    const placed = layoutArchitectureDiagram(model, elkOptions), expected = structuredClone(placed)
+    const placed = layoutArchitectureOnBasalt(model, elkOptions), expected = structuredClone(placed)
     placed.services[0]!.x = 999999
     placed.junctions[0]!.width = 999999
     placed.groups[0]!.width = 999999
     placed.edges[0]!.points[0]!.y = 999999
-    expect(layoutArchitectureDiagram(model, elkOptions)).toEqual(expected)
+    expect(layoutArchitectureOnBasalt(model, elkOptions)).toEqual(expected)
     expect(model).toEqual(original)
     const edited = structuredClone(model)
     edited.services[0]!.label = 'A substantially wider authored service label'
-    const changed = layoutArchitectureDiagram(edited, elkOptions)
+    const changed = layoutArchitectureOnBasalt(edited, elkOptions)
     expect(changed.services[0]!.label).toBe(edited.services[0]!.label)
     expect(changed.services[0]!.width).toBeGreaterThan(expected.services[0]!.width)
-    expect(layoutArchitectureDiagram(model, { ...elkOptions, nodeSpacing: 71 })).not.toEqual(expected)
+    expect(layoutArchitectureOnBasalt(model, { ...elkOptions, nodeSpacing: 71 })).not.toEqual(expected)
   })
 
-  test('route obstacles iterate junctions in positioned-array order after the lookup is reused', () => {
+  test('positioned junctions follow the placement order', () => {
     const model = parseArchitectureDiagram(toMermaidLines('architecture-beta\njunction first\njunction second\nfirst:R --> L:second'))
-    const produce = graphLayout.layoutElkGraphPlacementSync
-    const producer = spyOn(graphLayout, 'layoutElkGraphPlacementSync').mockImplementation((graph, options) => {
-      const result = produce(graph, options)
+    const place = basaltPlace.placeArchitectureGraph
+    const producer = spyOn(basaltPlace, 'placeArchitectureGraph').mockImplementation((graph, options, layout) => {
+      const result = place(graph, options, layout)
       return { ...result, nodes: result.nodes.slice().sort((a, b) => a.id < b.id ? 1 : a.id > b.id ? -1 : 0) }
     })
-    const originalValues = Map.prototype.values, snapshots: unknown[][] = []
-    const values = spyOn(Map.prototype, 'values').mockImplementation(function (this: Map<unknown, unknown>) {
-      const items = [...originalValues.call(this)]
-      if (items.length === 2 && items.every(value => value !== null && typeof value === 'object' && 'id' in value && ['first', 'second'].includes(String(value.id)))) snapshots.push(items)
-      return originalValues.call(this)
-    })
     try {
-      const placed = layoutArchitectureDiagram(model, elkOptions)
-      expect(placed.junctions.map(junction => junction.id)).toEqual(['second', 'first'])
-      const routeOrders = snapshots.filter(items => items.every(item => placed.junctions.includes(item as PositionedArchitectureJunction))).map(items => items.map(item => (item as PositionedArchitectureJunction).id))
-      expect(routeOrders.length).toBeGreaterThan(0)
-      for (const order of routeOrders) expect(order).toEqual(['second', 'first'])
-    } finally { values.mockRestore(); producer.mockRestore() }
+      expect(layoutArchitectureOnBasalt(model, elkOptions).junctions.map(junction => junction.id)).toEqual(['second', 'first'])
+    } finally { producer.mockRestore() }
   })
 })
 
@@ -62,11 +52,18 @@ align row a b`))
 test('propagates a cross-axis gap through its complete ELK component', () => {
   const source = 'architecture-beta\nservice a(server)[Same]\nservice b(server)[Same]\nservice c(server)[Same]\nservice d(server)[Same]\nalign row a b\nalign row c d\nalign column a d'
   const model = parseArchitectureDiagram(toMermaidLines(source)), original = structuredClone(model)
-  const elk = graphLayout.layoutElkGraphPlacementSync
-  const stack = (placed: ReturnType<typeof elk>) => ({ ...placed, nodes: placed.nodes.map((node, index) => ({ ...node, x: 40, y: 40 + index * (node.height + 20) })) })
-  const elkProducer = spyOn(graphLayout, 'layoutElkGraphPlacementSync').mockImplementation((graph, options) => stack(elk(graph, options)))
+  const place = basaltPlace.placeArchitectureGraph
+  // Stack the placed services in one column, as an ELK result could.
+  const elkProducer = spyOn(basaltPlace, 'placeArchitectureGraph').mockImplementation((graph, options, layout) => {
+    const placed = place(graph, options, layout), boxes = layout.slab.boxes
+    for (const [index, node] of placed.nodes.entries()) {
+      const at = node.box, height = boxes.height[at]!
+      layout.slab.setBox(at, { owner: boxes.owner[at]!, role: boxes.role[at]!, ...rectangleFromSize(40, 40 + index * (height + 20), boxes.width[at]!, height) })
+    }
+    return placed
+  })
   try {
-    const placed = layoutArchitectureDiagram(model, { graphLayout: {}, nodeSpacing: 20 })
+    const placed = layoutArchitectureOnBasalt(model, { graphLayout: {}, nodeSpacing: 20 })
     const byId = new Map(placed.services.map(item => [item.id, item]))
     const cy = (id: string) => { const item = byId.get(id)!; return item.y + item.height / 2 }
     const cx = (id: string) => { const item = byId.get(id)!; return item.x + item.width / 2 }

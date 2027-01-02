@@ -1,18 +1,18 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
 import { createFillInkResolver } from '../color-resolver.ts'
 import { escapeAttr } from '../multiline-utils.ts'
-import { DefaultBackend } from '../scene/backend.ts'
 import type { SceneOwner } from '../scene/ir.ts'
-import { drawingDocument } from '../shared/scene-document.ts'
+import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import type { RenderContext } from '../types.ts'
 import type { KanbanText, PositionedKanbanDiagram } from './types.ts'
+import { linkInMode } from '../output-security.ts'
 
 export function lowerKanbanDrawing<T>(marks: DrawingFactory<T>, { positioned: diagram, colors, resolved }: RenderContext<PositionedKanbanDiagram>): DrawingDocument<T> {
   const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace)
   const inkOnFill = createFillInkResolver(colors)
   const transparent = resolved.renderOptions.transparent ?? false
-  const parts: T[] = []
+  const parts: T[] = [drawingDocumentOpen(marks, diagram, colors, transparent)]
   if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style)))
   const textMark = (id: string, text: KanbanText, fill: string, owner: SceneOwner): T =>
     marks.text({ id, role: 'label', owner, text: text.block.text, block: text.block, x: text.x, y: text.y, fontSize: text.block.fontSize, fontWeight: text.block.fontWeight, letterSpacing: text.block.letterSpacing, anchor: 'start', paint: { fill } })
@@ -50,7 +50,8 @@ export function lowerKanbanDrawing<T>(marks: DrawingFactory<T>, { positioned: di
         ?.split(/\s+/)
         .filter(token => /^[\w-]+$/.test(token))
         .join(' ')
-      const link = task.ticketUrl && resolved.renderOptions.security !== 'strict' ? ` data-href="${escapeAttr(task.ticketUrl)}" role="link" tabindex="0"` : ''
+      const href = linkInMode(task.ticketUrl, resolved.renderOptions.security)
+      const link = href ? ` data-href="${escapeAttr(href)}" role="link" tabindex="0"` : ''
       children.push(marks.group({ id: task.id, role: 'node', open: `<g data-id="${escapeAttr(task.id)}" data-parent="${escapeAttr(column.id)}"${classes ? ` class="${escapeAttr(classes)}"` : ''}${link}>`, close: '</g>', children: nodes.map(node => ({ node, indent: 2 })) }))
     }
     const classes = column.className
@@ -60,9 +61,6 @@ export function lowerKanbanDrawing<T>(marks: DrawingFactory<T>, { positioned: di
     parts.push(marks.group({ id: column.id, role: 'group', open: `<g data-id="${escapeAttr(column.id)}"${classes ? ` class="${escapeAttr(classes)}"` : ''}>`, close: '</g>', children: children.map(node => ({ node, indent: 2 })) }))
   }
   return drawingDocument(marks, 'kanban', diagram, colors, transparent, parts)
-}
-export function renderKanbanSvg(context: RenderContext<PositionedKanbanDiagram>): string {
-  return DefaultBackend.render(lowerKanbanScene(context), { seed: 0 })
 }
 
 export const lowerKanbanScene = sceneLowering<PositionedKanbanDiagram>(lowerKanbanDrawing)

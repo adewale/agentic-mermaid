@@ -23,7 +23,6 @@ import { applyTextTransform, resolveRenderStyle } from '../styles.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import type { MarkerDescriptor, SemanticChannels } from '../scene/ir.ts'
 import { hashId } from '../scene/seed.ts'
-import { DefaultBackend } from '../scene/backend.ts'
 import { resolveRoleStyle } from '../scene/style-registry.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { categoricalPalette } from '../shared/categorical-palette.ts'
@@ -31,11 +30,8 @@ import { apcaContrast, minPairwiseDeltaEOK } from '../shared/perceptual-color.ts
 import { hexToHsl, hslToHex, isDarkBackground } from '../shared/series-colors.ts'
 import { isHexColor, legibleInk, mixHex, tryParseCssColor, wcagCssContrastRatio } from '../shared/color-math.ts'
 import { serializeMarkerResource } from '../scene/marker-resources.ts'
-import {
-  projectConnectorPath,
-  type ConnectorPathProjection,
-  type ConnectorPathProjectionSegment,
-} from '../scene/connector-geometry.ts'
+import type { ConnectorPathProjection, ConnectorPathProjectionSegment } from '../scene/connector-geometry.ts'
+import { projectConnectorPath } from '../scene/connector-path-projection.ts'
 
 // ============================================================================
 // Journey diagram SVG renderer
@@ -80,15 +76,6 @@ interface JourneyPaints {
   scoreFaceFill: string
   scoreFaceStroke: string
   scoreFaceInk: string
-}
-
-/**
- * Render a positioned journey diagram as an SVG string.
- */
-export function renderJourneySvg(
-  ctx: RenderContext<PositionedJourneyDiagram>,
-): string {
-  return DefaultBackend.render(lowerJourneyScene(ctx), { seed: 0 })
 }
 
 /**
@@ -954,6 +941,5 @@ function sectionStroke(index: number, paints: JourneyPaints): string {
 function sectionTextColor(index: number, paints: JourneyPaints): string {
   return paints.sectionTextColors[index % paints.sectionTextColors.length]!
 }
-
 
 export const lowerJourneyScene = sceneLowering<PositionedJourneyDiagram>(lowerJourneyDrawing)

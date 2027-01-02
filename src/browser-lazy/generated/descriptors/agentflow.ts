@@ -201,7 +201,6 @@ const descriptorData = Object.freeze({
   "example": "agentflow-beta\n A[Plan]@{ shape: task }\n B[Search]@{ shape: tool }\n A --> B"
 } as const),
   detect: familyDetection.detectsAgentflowFamily,
-  detectLoose: familyDetection.detectsAgentflowFamily,
 })
 
 export default descriptorData

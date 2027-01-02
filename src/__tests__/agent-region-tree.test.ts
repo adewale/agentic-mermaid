@@ -58,8 +58,8 @@ describe('stable region tree MVP', () => {
     expect(describeMermaidTree(edited.value).edges.map(edge => edge.label)).toEqual(['one', 'changed', 'out'])
     const svg = renderMermaidSVG(edited.value, options)
     const svgEdges = [...svg.matchAll(/data-id="([^"]+)" data-role="edge"/g)].map(match => match[1]!.replaceAll('&gt;', '>'))
-    expect(svgEdges).toContain(named ? firstId : 'edge:A->B#0')
-    expect(svgEdges).toContain(named ? secondId : 'edge:A->B#1')
+    expect(svgEdges).toContain(firstId)
+    expect(svgEdges).toContain(secondId)
     expect(svg).toContain('changed')
   })
 

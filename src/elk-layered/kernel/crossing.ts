@@ -41,21 +41,21 @@ type LongEdgeOrderingStrategy = 'DUMMY_NODE_OVER' | 'DUMMY_NODE_UNDER' | 'EQUAL'
 type GroupOrderStrategy = 'ONLY_WITHIN_GROUP' | 'MODEL_ORDER' | 'ENFORCED'
 type ModelElement = Node | Port | Edge
 class ModelOrderContext {
+  readonly options: Options
+  readonly order: Order
+  readonly maxModelOrderNodes: number
   readonly strategy: OrderingStrategy
   readonly groupStrategy: GroupOrderStrategy
   readonly portModelOrder: boolean
   readonly longEdgeStrategy: LongEdgeOrderingStrategy
-  constructor(readonly options: Options, readonly order: Order, private maximum?: number) {
+  constructor(options: Options, order: Order, maxModelOrderNodes: number) {
+    this.options = options
+    this.order = order
+    this.maxModelOrderNodes = maxModelOrderNodes
     this.strategy = enumOption(options, 'layered.considerModelOrder.strategy', ['NONE', 'NODES_AND_EDGES', 'PREFER_EDGES', 'PREFER_NODES'] as const, 'NONE')
     this.groupStrategy = enumOption(options, 'layered.considerModelOrder.groupModelOrder.cmGroupOrderStrategy', ['ONLY_WITHIN_GROUP', 'MODEL_ORDER', 'ENFORCED'] as const, 'ONLY_WITHIN_GROUP')
     this.portModelOrder = booleanOption(options, 'layered.considerModelOrder.portModelOrder', false)
     this.longEdgeStrategy = enumOption(options, 'layered.considerModelOrder.longEdgeStrategy', ['DUMMY_NODE_OVER', 'DUMMY_NODE_UNDER', 'EQUAL'] as const, 'DUMMY_NODE_OVER')
-  }
-  get maxModelOrderNodes(): number {
-    // The source unboxes this optional graph property only when a comparator
-    // actually needs it. Joined child graphs do not acquire a local default.
-    if (this.maximum === undefined) throw new TypeError("Cannot read properties of undefined (reading 'value_0')")
-    return this.maximum
   }
   groupId(element: ModelElement): number {
     return 'ports' in element ? element.crossingMinimizationGroupId : integerOption(element.options, 'layered.considerModelOrder.groupModelOrder.crossingMinimizationId', 0)
@@ -107,8 +107,17 @@ class TransitiveOrdering<T> {
 }
 
 class ModelOrderPortComparator {
+  private context: ModelOrderContext
+  private previous: Node[]
+  private targetNodeModelOrder: Map<Node, number> | null
+  private portModelOrder: boolean
   private relation = new TransitiveOrdering<Port>()
-  constructor(private context: ModelOrderContext, private previous: Node[], private targetNodeModelOrder: Map<Node, number> | null, private portModelOrder: boolean) {}
+  constructor(context: ModelOrderContext, previous: Node[], targetNodeModelOrder: Map<Node, number> | null, portModelOrder: boolean) {
+    this.context = context
+    this.previous = previous
+    this.targetNodeModelOrder = targetNodeModelOrder
+    this.portModelOrder = portModelOrder
+  }
   private update(bigger: Port, smaller: Port, reverse: number): void { this.relation.update(reverse < 0 ? smaller : bigger, reverse < 0 ? bigger : smaller) }
   private result(a: Port, b: Port, reverse: number, result: number): number { if (result > 0) this.update(a, b, reverse); else this.update(b, a, reverse); return result > 0 ? reverse : -reverse }
   private checkReferenceLayer(layer: Node[], a: Node, b: Node): number { for (const node of layer) { if (node === a) return -1; if (node === b) return 1 }; return 0 }
@@ -168,8 +177,17 @@ class ModelOrderPortComparator {
 }
 
 class ModelOrderNodeComparator {
+  private context: ModelOrderContext
+  private previous: Node[]
+  private longEdgeOrder: LongEdgeOrderingStrategy
+  private beforePorts: boolean
   private relation = new TransitiveOrdering<Node>()
-  constructor(private context: ModelOrderContext, private previous: Node[], private longEdgeOrder: LongEdgeOrderingStrategy, private beforePorts: boolean) {}
+  constructor(context: ModelOrderContext, previous: Node[], longEdgeOrder: LongEdgeOrderingStrategy, beforePorts: boolean) {
+    this.context = context
+    this.previous = previous
+    this.longEdgeOrder = longEdgeOrder
+    this.beforePorts = beforePorts
+  }
   clearTransitiveOrdering(): void { this.relation.clear() }
   private connectedOrder(node: Node): number {
     const port = node.ports.find(p => p.incoming.length > 0)
@@ -315,10 +333,13 @@ class BinaryIndexedTree {
 }
 
 class CrossingsCounter {
+  private positions: Map<Port, number>
   private indexTree = new BinaryIndexedTree(0)
   private ends: number[] = []
   private nodeCardinalities = new Map<Node, number>()
-  constructor(private positions: Map<Port, number>) {}
+  constructor(positions: Map<Port, number>) {
+    this.positions = positions
+  }
   private positionOf(port: Port): number { return this.positions.get(port)! }
   private initPositions(nodes: Node[], ports: Port[], side: Side, topDown: boolean, cardinalities: boolean): void {
     let numPorts = ports.length
@@ -452,7 +473,10 @@ class CrossingsCounter {
 
 interface Hyperedge { edges: Edge[]; ports: Port[]; upperLeft: number; lowerLeft: number; upperRight: number; lowerRight: number; identityOrder: number }
 class HyperedgeCrossingsCounter {
-  constructor(private positions: Map<Port, number>) {}
+  private positions: Map<Port, number>
+  constructor(positions: Map<Port, number>) {
+    this.positions = positions
+  }
   countCrossings(left: Node[], right: Node[]): number {
     let sourceCount = 0
     for (const node of left) for (const port of node.ports) {
@@ -586,8 +610,13 @@ class AllCrossingsCounter {
 
 interface BarycenterState { barycenter: number | null; summedWeight: number; degree: number; visited: boolean }
 class ModelOrderBarycenterHeuristic {
+  private context: ModelOrderContext
+  private stateOf: (node: Node) => BarycenterState
   private relation = new TransitiveOrdering<Node>()
-  constructor(private context: ModelOrderContext, private stateOf: (node: Node) => BarycenterState) {}
+  constructor(context: ModelOrderContext, stateOf: (node: Node) => BarycenterState) {
+    this.context = context
+    this.stateOf = stateOf
+  }
   clearTransitiveOrdering(): void { this.relation.clear() }
   compare(a: Node, b: Node): number {
     if (a.layerConstraint === 'FIRST_SEPARATE' || a.layerConstraint === 'LAST_SEPARATE' || b.layerConstraint === 'FIRST_SEPARATE' || b.layerConstraint === 'LAST_SEPARATE') return 0
@@ -711,13 +740,15 @@ class ForsterConstraintResolver {
 }
 
 class BarycenterPortDistributor {
+  private nodeRelative: boolean
   readonly portRanks = new Map<Port, number>()
   private portBarycenter = new Map<Port, number>()
   private nodePositions = new Map<Node, number>()
   private inLayerPorts: Port[] = []
   private minBarycenter = 0
   private maxBarycenter = 0
-  constructor(order: Order, private nodeRelative: boolean) {
+  constructor(order: Order, nodeRelative: boolean) {
+    this.nodeRelative = nodeRelative
     for (const layer of order) for (let i = 0; i < layer.length; i++) {
       const node = layer[i]!
       this.nodePositions.set(node, i)
@@ -822,8 +853,14 @@ class BarycenterPortDistributor {
 }
 
 class BarycenterHeuristic {
+  private resolver: ForsterConstraintResolver
+  private random: Random
+  private distributor: BarycenterPortDistributor
   private modelOrder: ModelOrderBarycenterHeuristic | null
-  constructor(private resolver: ForsterConstraintResolver, private random: Random, private distributor: BarycenterPortDistributor, context?: ModelOrderContext) {
+  constructor(resolver: ForsterConstraintResolver, random: Random, distributor: BarycenterPortDistributor, context?: ModelOrderContext) {
+    this.resolver = resolver
+    this.random = random
+    this.distributor = distributor
     this.modelOrder = context === undefined ? null : new ModelOrderBarycenterHeuristic(context, node => this.stateOf(node))
   }
   private stateOf(node: Node): BarycenterState { return this.resolver.states.get(node)! }
@@ -927,10 +964,14 @@ class AdjacencyList {
 }
 
 class BetweenLayerEdgeTwoNodeCrossingsCounter {
+  private order: Order
+  private free: number
   private positions = new Map<Port, number>()
   private easternAdjacencies = new Map<Node, AdjacencyList>()
   private westernAdjacencies = new Map<Node, AdjacencyList>()
-  constructor(private order: Order, private free: number) {
+  constructor(order: Order, free: number) {
+    this.order = order
+    this.free = free
     if (free > 0) this.setPortPositionsForLayer(free - 1, 'EAST')
     if (free + 1 < order.length) this.setPortPositionsForLayer(free + 1, 'WEST')
   }
@@ -1028,13 +1069,15 @@ class NorthSouthNeighbourCounter {
 }
 
 class GreedySwitchHeuristic {
+  private hierarchy?: { parent: Node; parentOrder: Order; parentPositions: Map<Port, number>; bottomUp: boolean }
   private left: CrossingsCounter
   private right: CrossingsCounter
   private matrix = new Map<Node, Map<Node, number>>()
   private between!: BetweenLayerEdgeTwoNodeCrossingsCounter
   private parentCounter?: CrossingsCounter
   private northSouth!: NorthSouthNeighbourCounter
-  constructor(order: Order, private hierarchy?: { parent: Node; parentOrder: Order; parentPositions: Map<Port, number>; bottomUp: boolean }) {
+  constructor(order: Order, hierarchy?: { parent: Node; parentOrder: Order; parentPositions: Map<Port, number>; bottomUp: boolean }) {
+    this.hierarchy = hierarchy
     const positions = new Map<Port, number>()
     for (const layer of order) for (const node of layer) for (const port of node.ports) positions.set(port, 0)
     this.left = new CrossingsCounter(positions); this.right = new CrossingsCounter(positions)
@@ -1101,10 +1144,21 @@ class GreedySwitchHeuristic {
   }
 }
 
+/** Agentic Mermaid: a child graph joined into its parent's layout keeps no
+ * model-order maximum of its own (the importer counts model order across
+ * the whole joined hierarchy and records it on the top graph), and ELK's
+ * model-order comparators then fail on the unset value whenever the child
+ * asks for model order (`forceNodeModelOrder`, as an adjacency hint sets it;
+ * elkjs fails alike). The child reads the hierarchy's count instead. */
+function joinedMaxModelOrderNodes(graph: LayoutGraph): number {
+  let current = graph
+  while (current.maxModelOrderNodes === undefined) current = current.parentNode!.layoutGraph!
+  return current.maxModelOrderNodes
+}
 /** SortByInputModelProcessor at its separate, pre-crossing hierarchy slot. */
 export function prepareCrossingModelOrder(graph: LayoutGraph): void {
   if (graph.layers === undefined || graph.phaseOptions === undefined) throw new Error('Crossing model order requires prepared graph layers and phase options.')
-  const context = new ModelOrderContext(graph.phaseOptions, graph.layers, graph.maxModelOrderNodes)
+  const context = new ModelOrderContext(graph.phaseOptions, graph.layers, joinedMaxModelOrderNodes(graph))
   if (context.strategy !== 'NONE') sortByInputModel(graph.layers, context)
 }
 
@@ -1117,6 +1171,9 @@ interface NodeInfluence { connected: number; hierarchical: number; random: numbe
 
 /** GraphInfoHolder and LayerSweepTypeDecider use one record per active LGraph. */
 class GraphInfoHolder {
+  readonly graph: LayoutGraph
+  readonly type: HierarchicalCrossMinType
+  readonly parentRecord: GraphInfoHolder | undefined
   readonly order: Order
   readonly options: Options
   readonly random: Random
@@ -1131,7 +1188,10 @@ class GraphInfoHolder {
   initialOrder = false
   currentBest: SweepCopy | null = null
   best: SweepCopy | null = null
-  constructor(readonly graph: LayoutGraph, readonly type: HierarchicalCrossMinType, readonly parentRecord: GraphInfoHolder | undefined) {
+  constructor(graph: LayoutGraph, type: HierarchicalCrossMinType, parentRecord: GraphInfoHolder | undefined) {
+    this.graph = graph
+    this.type = type
+    this.parentRecord = parentRecord
     if (graph.layers === undefined || graph.phaseOptions === undefined || graph.random === undefined) throw new Error('Hierarchical crossing requires prepared graph layers, phase options, and random streams.')
     this.order = graph.layers.map(layer => layer.slice())
     this.options = graph.phaseOptions; this.random = graph.random; this.parent = graph.parentNode
@@ -1140,7 +1200,7 @@ class GraphInfoHolder {
     // LayerSweepTypeDecider.initAtLayerLevel reads the first node even when
     // an empty child layer will later be skipped by bottom-up processing.
     if (this.order.some(layer => layer.length === 0)) throw new TypeError("Cannot read properties of undefined (reading 'layer')")
-    this.context = new ModelOrderContext(this.options, graph.layers, graph.maxModelOrderNodes)
+    this.context = new ModelOrderContext(this.options, graph.layers, joinedMaxModelOrderNodes(graph))
     for (const layer of this.order) for (const node of layer) {
       if (node.nestedGraph !== undefined) this.children.push(node.nestedGraph)
       for (const port of node.ports) this.positions.set(port, 0)
@@ -1190,12 +1250,14 @@ class GraphInfoHolder {
 
 /** The shared LayerSweepCrossingMinimizer controller, preserving its root RNG. */
 class HierarchicalLayerSweep {
+  private type: HierarchicalCrossMinType
   private records: GraphInfoHolder[] = []
   private byGraph = new Map<LayoutGraph, GraphInfoHolder>()
   private changed = new Set<GraphInfoHolder>()
   private random: Random
   private seed: bigint
-  constructor(root: LayoutGraph, private type: HierarchicalCrossMinType) {
+  constructor(root: LayoutGraph, type: HierarchicalCrossMinType) {
+    this.type = type
     if (root.random === undefined) throw new Error('Hierarchical crossing requires a prepared root random stream.')
     this.random = root.random; this.seed = this.random.nextLong()
     const graphs = [root]

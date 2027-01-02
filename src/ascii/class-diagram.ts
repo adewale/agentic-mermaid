@@ -3,7 +3,7 @@ import { paintContainerTitle } from './container-title.ts'
 import { classRoutesDecision, classLinkFooterText, namespaceHeaderLabel } from './class-route-contract.ts'
 // Class layout keeps integer cards, endpoint demand and label rectangles
 // authoritative before emitting owned terminal primitives.
-import { classRelationshipLineStyle, parseClassDiagram } from '../class/parser.ts'
+import { classRelationshipLineStyle, readClassDrawingLines } from '../class/parser.ts'
 import { memberToString } from '../class/text.ts'
 import type { ClassNamespace, ClassNode, ClassRelationship, RelationshipType } from '../class/types.ts'
 import { displayText, normalizeBrTags } from '../multiline-utils.ts'
@@ -20,6 +20,8 @@ import type { AsciiConfig, AsciiTheme, ColorMode } from './types.ts'
 import { visualWidth } from './width.ts'
 import { terminalKeyword, wrapText } from './wrap.ts'
 import { TerminalWorkLimitError } from './terminal-limits.ts'
+import { drawableLinkTarget } from '../output-security.ts'
+import { graphMarkerInk } from '../shared/edge-ink.ts'
 
 interface PlacedClass extends TerminalBox {
   cls: ClassNode
@@ -78,7 +80,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
       .split('\n')
       .map(line => line.trim())
       .filter(line => line && !line.startsWith('%%'))
-  const diagram = parseClassDiagram(lines(text), authoredText === undefined ? undefined : lines(authoredText))
+  const diagram = readClassDrawingLines(lines(authoredText ?? text))
   diagram.title ??= config.title
   checkAllClassLikeAuthoredStyles(diagram.classDefs, diagram.classes)
   if (!diagram.classes.length && !diagram.namespaces.length && !diagram.notes.length) {
@@ -517,6 +519,8 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
   })
   const doc = new TerminalDocument()
   const ascii = config.useAscii
+  // An end draws its marker only where the SVG's marker paint puts colour down.
+  const heads = graphMarkerInk(config.edgeStroke)
   const frame = (box: TerminalBox, owner: TerminalOwner, opaque = false) => paintTerminalFrame(doc, box, owner, ascii, opaque)
   for (const box of namespaces.sort((a, b) => a.depth - b.depth || compareCodePointStrings(a.id, b.id))) {
     const owner = doc.element({ id: box.id, kind: 'cluster', parent: box.parentId === undefined ? undefined : { id: box.parentId, kind: 'cluster' }, members: box.members })
@@ -557,7 +561,7 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
     }
     for (const [end, type, enabled] of relationshipEnds(rel)) {
       const port = end === 'start' ? route.source : route.target
-      const marker = enabled ? classMarker(type, port.side, ascii) : undefined
+      const marker = enabled && heads ? classMarker(type, port.side, ascii) : undefined
       doc.expectMarkers(owner, end, marker ? [marker] : [])
       if (marker) doc.marker(port.x, port.y, marker, { owner, role: 'arrow' })
       else joins.push({ owner, port })
@@ -608,7 +612,10 @@ function renderClassCells(text: string, config: AsciiConfig, colorMode: ColorMod
     paintTerminalNote(doc, box, box.lines, owner, ascii)
   }
   joinUnmarkedEnds(doc, joins, ascii)
-  for (const cls of diagram.classes) if (cls.href) doc.text(0, doc.height + 1, classLinkFooterText(cls.id, cls.href), { owner: { id: cls.id, kind: 'node' }, role: 'text' })
+  for (const cls of diagram.classes) {
+    const href = drawableLinkTarget(cls.href)
+    if (href !== undefined) doc.text(0, doc.height + 1, classLinkFooterText(cls.id, href), { owner: { id: cls.id, kind: 'node' }, role: 'text' })
+  }
   if (diagram.title) {
     const lines = wrapText(displayText(normalizeBrTags(diagram.title)), targetWidth),
       titled = new TerminalDocument(Math.max(doc.width, ...lines.map(visualWidth)), doc.height + lines.length + 1)

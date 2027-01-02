@@ -4,7 +4,7 @@ import { fcParameters } from './helpers/fc-parameters.ts'
 
 import { toMermaidLines } from '../mermaid-source.ts'
 import { parseArchitectureDiagram } from '../architecture/parser.ts'
-import { layoutArchitectureDiagram } from '../architecture/layout.ts'
+import { layoutArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 import { parseSequenceDiagram } from '../sequence/parser.ts'
 import { layoutSequenceDiagram } from '../sequence/layout.ts'
 import { parseTimelineDiagram } from '../timeline/parser.ts'
@@ -225,7 +225,7 @@ describe('property-based architecture layout bounds', () => {
         )
 
         const diagram = parseArchitectureDiagram(lines)
-        const positioned = layoutArchitectureDiagram(diagram)
+        const positioned = layoutArchitectureOnBasalt(diagram)
         expect(positioned.services.map(service => service.id).sort()).toEqual([...serviceNames].sort())
         expect(positioned.edges).toHaveLength(edgeLines.length)
 
@@ -273,7 +273,7 @@ describe('property-based architecture layout bounds', () => {
         )
 
         const diagram = parseArchitectureDiagram(lines)
-        const positioned = layoutArchitectureDiagram(diagram)
+        const positioned = layoutArchitectureOnBasalt(diagram)
 
         expect(positioned.groups.length).toBeGreaterThanOrEqual(1)
 
@@ -312,7 +312,7 @@ describe('property-based architecture layout bounds', () => {
         )
 
         const diagram = parseArchitectureDiagram(lines)
-        const positioned = layoutArchitectureDiagram(diagram)
+        const positioned = layoutArchitectureOnBasalt(diagram)
         expect(positioned.edges).toHaveLength(1)
 
         for (const edge of positioned.edges) {

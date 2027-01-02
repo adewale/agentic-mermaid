@@ -1,6 +1,5 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
 import { escapeAttr } from '../multiline-utils.ts'
-import { DefaultBackend } from '../scene/backend.ts'
 import { semanticChildId, semanticNamespacedId, semanticRelationIds } from '../scene/identity.ts'
 import { generatedIds } from '../shared/generated-identity.ts'
 import type { Geometry } from '../scene/ir.ts'
@@ -35,10 +34,6 @@ export function resolveGitGraphThemeProjection(raw: unknown): GitGraphThemeProje
     if (color !== undefined) projected[key] = color
   }
   return projected
-}
-
-export function renderGitGraphSvg(ctx: RenderContext<PositionedGitGraphDiagram>): string {
-  return DefaultBackend.render(lowerGitGraphScene(ctx), { seed: 0 })
 }
 
 export function lowerGitGraphDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedGitGraphDiagram>): DrawingDocument<T> {

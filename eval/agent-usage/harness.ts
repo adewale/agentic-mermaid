@@ -15,7 +15,7 @@
 
 import { parseRegisteredMermaid as parseMermaid } from '../../src/agent/parse.ts'
 import { mutate, edgeIdOf } from '../../src/agent/mutate.ts'
-import { verifyMermaid } from '../../src/agent/verify.ts'
+import { verifyMermaid } from '../../src/agent/core.ts'
 import { serializeMermaid } from '../../src/agent/serialize.ts'
 import { asFlowchart, asSequence, asTimeline, asClass, asEr, type DiagramKind } from '../../src/agent/types.ts'
 

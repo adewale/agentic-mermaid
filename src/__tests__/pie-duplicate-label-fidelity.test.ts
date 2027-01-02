@@ -161,7 +161,7 @@ test('Pie terminal, width, HTML and metadata projections keep entity-distinct ro
 })
 
 test('Pie grammar entities remain decoded while section-label entity spelling remains authored', async () => {
-  for (const encoded of ['pie&#32;showData\n  "A" : 1', 'pie\n  "A" &#58; 1', 'pie\n  "A" : &#49;']) {
+  for (const encoded of ['pie\n  "A" &#58; 1', 'pie\n  "A" : &#49;']) {
     expect(drawnSlices(encoded)).toEqual([['A', 1]])
     expect(renderMermaidASCII(encoded, { colorMode: 'none' })).toContain('A  ')
   }
@@ -173,28 +173,35 @@ test('Pie grammar entities remain decoded while section-label entity spelling re
   }
 })
 
-test('numeric entity spelling collides with Mermaid’s pre-parser marker in first-wins identity', async () => {
+// Authored text shaped like Mermaid's entity marker is text (a divergence:
+// Mermaid's pre-parser reads `ﬂ°°35¶ß` as the code `#35;`, so the two labels
+// are one key there and the second shows `#`). Each label is drawn as
+// written, and the written source reads back to the same slices.
+test('an authored entity marker is text, never the entity code it spells to Mermaid', async () => {
   const source = 'pie\n  "A&#35;B" : 1\n  "A&ﬂ°°35¶ßB" : 2\n'
   expect(await upstreamSections(source)).toEqual([['A&ﬂ°°35¶ßB', 1]])
   expect(parsePieChart(source.trim().split('\n'))).toMatchObject({
-    entries: [{ label: 'A&#35;B', value: 1 }], hasDuplicateSourceLabels: true,
+    entries: [{ label: 'A&#35;B', value: 1 }, { label: 'A&ﬂ°°35¶ßB', value: 2 }],
   })
-  expect(drawnSlices(source)).toEqual([['A&#35;B', 1]])
-  const parsed = parseRegisteredMermaid(source)
-  expect(parsed.ok).toBe(true)
-  if (parsed.ok) {
-    expect(parsed.value.body.kind).toBe('opaque')
-    expect(serializeMermaid(parsed.value)).toBe(source)
-  }
+  expect(drawnSlices(source)).toEqual([['A&#35;B', 1], ['A&ﬂ°°35¶ßB', 2]])
   const escaped = 'pie\n  "A#\\35;B" : 1\n  "Aﬂ°°35¶ßB" : 2\n'
   expect(await upstreamSections(escaped)).toEqual([['A#35;B', 1], ['Aﬂ°°35¶ßB', 2]])
   expect(parsePieChart(escaped.trim().split('\n')).entries).toEqual([
-    { label: 'A#35;B', value: 1 }, { label: 'Aﬂ°°35¶ßB', displayLabel: 'A#B', value: 2 },
+    { label: 'A#35;B', value: 1 }, { label: 'Aﬂ°°35¶ßB', value: 2 },
   ])
   expect(drawnSlices(escaped)).toEqual([['A#35;B', 1], ['Aﬂ°°35¶ßB', 2]])
-  expect(renderMermaidASCII(escaped, { colorMode: 'none' })).toContain('A#B  ')
   expect(renderMermaidASCIIWithMeta(escaped, { colorMode: 'none' }).regions.filter(region => region.kind === 'node').map(region => region.projectedText))
-    .toEqual(['A#35;B', 'A#B'])
+    .toEqual(['A#35;B', 'Aﬂ°°35¶ßB'])
+  for (const authored of [source, escaped]) {
+    const parsed = parseRegisteredMermaid(authored)
+    expect(parsed.ok && parsed.value.body.kind).toBe('pie')
+    if (!parsed.ok) continue
+    const written = serializeMermaid(parsed.value)
+    expect(drawnSlices(written)).toEqual(drawnSlices(authored))
+  }
+})
+
+test('numeric entity spelling collides with Mermaid’s pre-parser style prepass in first-wins identity', async () => {
   const prepass = 'pie\n  "styleX:#35;" : 1\n  "styleX:#35" : 2\n'
   expect(await upstreamSections(prepass)).toEqual([['styleX:#35', 1]])
   expect(parsePieChart(prepass.trim().split('\n'))).toMatchObject({ hasDuplicateSourceLabels: true })

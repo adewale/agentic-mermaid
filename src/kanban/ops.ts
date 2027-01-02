@@ -15,4 +15,3 @@ export const KANBAN_OP_SCHEMAS = {
   set_accessibility_title: { fields: { title: string(false) } },
   set_accessibility_description: { fields: { description: string(false) } },
 }
-export const KANBAN_OP_KINDS = Object.keys(KANBAN_OP_SCHEMAS) as Array<keyof typeof KANBAN_OP_SCHEMAS>

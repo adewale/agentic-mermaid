@@ -10,14 +10,16 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { analyzeMermaid } from '../agent/analyze.ts'
+import { applyOps } from '../agent/apply.ts'
 import { describeMermaid } from '../agent/describe.ts'
 import { ganttGeometryWarnings } from '../agent/family-layouts.ts'
-import { layoutMermaid, renderMermaidASCIIWithMeta, renderMermaidSVG } from '../agent/index.ts'
+import { layoutMermaid, layoutMermaidWithReceipt, renderMermaidASCIIWithMeta, renderMermaidSVG } from '../agent/index.ts'
 import { mutate } from '../agent/mutate.ts'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
 import type { GanttBodyTaskTag, GanttMutationOp, GanttValidDiagram } from '../agent/types.ts'
 import { asGantt } from '../agent/types.ts'
+import { GanttError } from '../gantt/types.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { parseGanttModel } from '../gantt/parser.ts'
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
@@ -110,9 +112,31 @@ describe('gantt structured parse', () => {
           [label, 'a', '2024-01-01', '2d'], ['Ship', 'ship', 'after a', '1d'],
         ])
         const schedule = resolveGanttSchedule(parseGanttModel(normalizeMermaidSource(serializeMermaid(reloaded)).lines))
-        expect(schedule.tasks.map(task => [task.start, task.end])).toEqual([
+        expect(schedule.tasks.map((task): number[] => [task.start, task.end])).toEqual([
           [Date.UTC(2024, 0, 1), Date.UTC(2024, 0, 3)], [Date.UTC(2024, 0, 3), Date.UTC(2024, 0, 4)],
         ])
+      }
+    } finally {
+      upstream.close()
+    }
+  })
+
+  // gantt.md#4: under `dateFormat HH:mm` a task's start is a time of day, and
+  // Mermaid reads its colon as part of the task data.
+  test('time-of-day dates keep every typed edit, written as Mermaid reads them', async () => {
+    const source = 'gantt\n    dateFormat HH:mm\n    axisFormat %H:%M\n    Initial milestone : milestone, m1, 17:49, 2m\n    Task A : 10m\n    Task B : 5m\n    Final milestone : milestone, m2, 18:08, 4m\n'
+    const edits: Array<[GanttMutationOp, string]> = [
+      [{ kind: 'rename_task', sectionIndex: 0, taskIndex: 0, label: 'Kickoff' }, source.replace('Initial milestone', 'Kickoff')],
+      [{ kind: 'set_task_dates', sectionIndex: 0, taskIndex: 1, start: '18:00', end: '18:20' }, source.replace('Task A : 10m', 'Task A : 18:00, 18:20')],
+      [{ kind: 'add_task', sectionIndex: 0, label: 'Review', taskId: 'r1', start: '18:30', end: '2m' }, `${source}    Review : r1, 18:30, 2m\n`],
+    ]
+    const upstream = startUpstreamMermaid()
+    try {
+      for (const [op, reference] of edits) for (const mode of ['source-preserving', 'structured'] as const) {
+        const result = applyOps({ source, ops: [op], mode })
+        if (!result.ok) throw new Error(`${op.kind} ${mode}: ${JSON.stringify(result.error)}`)
+        const [written, expected] = await upstream.projectAll([result.source, reference], d => d.db.getTasks().map((task: any) => [task.task.trim(), task.id, task.milestone, task.startTime.getHours() * 60 + task.startTime.getMinutes(), task.endTime.getHours() * 60 + task.endTime.getMinutes()]))
+        expect(written, `${op.kind} ${mode}`).toEqual(expected)
       }
     } finally {
       upstream.close()
@@ -347,7 +371,7 @@ describe('gantt lexical text and structure-level failures', () => {
         expect(await upstream.accepts(written), written).toBe(true)
         expect(gantt(written).body, label).toEqual(parsed.value.body)
         const schedule = resolveGanttSchedule(parseGanttModel(normalizeMermaidSource(source).lines))
-        expect(schedule.tasks.map(task => [task.label, task.id, task.start, task.end]), label).toEqual([
+        expect(schedule.tasks.map((task): Array<string | number | undefined> => [task.label, task.id, task.start, task.end]), label).toEqual([
           ['Build', 'a', Date.UTC(2024, 0, 1), Date.UTC(2024, 0, 3)],
           [label, 'b', Date.UTC(2024, 0, 3), Date.UTC(2024, 0, 4)],
           ['Ship', 'ship', Date.UTC(2024, 0, 4), Date.UTC(2024, 0, 5)],
@@ -371,7 +395,6 @@ describe('gantt lexical text and structure-level failures', () => {
   })
 
   const opaqueCases: Array<[string, string]> = [
-    ['header suffix', 'gantt LR\n  Task :t1, 2024-01-01, 1d'],
     ['duplicate task ids', 'gantt\n  A :x, 2024-01-01, 1d\n  B :x, 2024-01-02, 1d'],
     ['unclosed accDescr block', 'gantt\n  accDescr {\n    never closed\n  Task :t1, 2024-01-01, 1d'],
   ]
@@ -460,6 +483,9 @@ describe('gantt mutation ops (every declared op round-trips)', () => {
       [{ kind: 'add_task', sectionIndex: 0, label: 'X', taskId: 'core', end: '1d' }, 'DUPLICATE_TASK'],
       [{ kind: 'add_task', sectionIndex: 0, label: 'Has\nnewline', end: '1d' }, 'INVALID_OP'],
       [{ kind: 'add_task', sectionIndex: 0, label: 'X', end: 'has, comma' }, 'INVALID_OP'],
+      [{ kind: 'add_task', sectionIndex: 0, label: 'X', end: 'a#b' }, 'INVALID_OP'],
+      [{ kind: 'add_task', sectionIndex: 0, label: 'X', end: '10:00; Y :1d' }, 'INVALID_OP'],
+      [{ kind: 'add_task', sectionIndex: 0, label: 'X', end: '10:00 %% later' }, 'INVALID_OP'],
       [{ kind: 'add_task', sectionIndex: 0, label: 'X', taskId: 'bad id', end: '1d' }, 'INVALID_OP'],
       [{ kind: 'add_task', sectionIndex: 0, label: 'X', end: '' }, 'INVALID_OP'],
       [{ kind: 'set_title', title: '' }, 'INVALID_OP'],
@@ -973,5 +999,73 @@ describe('gantt differential vs renderer-grade parser', () => {
     expect(model.sections.filter(s => s.label !== undefined).map(s => s.label)).toEqual(d.body.sections.filter(s => s.label !== undefined).map(s => s.label))
     expect(model.tasks.map(t => t.label)).toEqual(d.body.sections.flatMap(s => s.tasks.map(t => t.label)))
     expect(model.tasks.map(t => t.id)).toEqual(d.body.sections.flatMap(s => s.tasks.map(t => t.taskId)))
+  })
+})
+
+// A Date holds instants within ±8.64e15 ms (100,000,000 days either side of
+// 1970-01-01: -271821-04-20 to 275760-09-13). A task reaching past that is
+// the author's error on the task's line, the same on every surface; a task
+// ending inside it draws real dates, never NaN.
+describe('gantt instants past the Date range', () => {
+  const START_DAY = Date.UTC(2024, 0, 1) / 86_400_000
+  const LAST_DAY = 100_000_000
+  type Surfaces = { verify: string | undefined; svg: string; ascii: string; layout: string }
+  const failure = (run: () => unknown): string => {
+    try {
+      const out = run()
+      return typeof out === 'string' && out.includes('NaN') ? 'NaN' : 'drawn'
+    } catch (error) {
+      return error instanceof GanttError ? `${error.code}@${error.line}` : `threw ${String(error)}`
+    }
+  }
+  const surfaces = (source: string): Surfaces => ({
+    verify: verifyMermaid(source).warnings.find(warning => warning.code === 'UNRESOLVABLE_SCHEDULE')?.reason.split(':')[0],
+    svg: failure(() => renderSourceSVG(source)),
+    ascii: failure(() => renderSourceASCII(source)),
+    layout: failure(() => JSON.stringify(layoutMermaidWithReceipt(source).layout)),
+  })
+  const everywhere = (outcome: string): Surfaces => ({ verify: outcome === 'drawn' ? undefined : outcome.split('@')[0], svg: outcome, ascii: outcome, layout: outcome })
+  const H = 'gantt\n  dateFormat YYYY-MM-DD\n  section S\n'
+  const ROWS: Array<[name: string, source: string, outcome: string]> = [
+    ['999999 years', `${H}  Task A :a1, 2024-01-01, 999999y`, 'GANTT_BAD_DURATION@4'],
+    ['100000000 days, then a task after it', `${H}  Task A :a1, 2024-01-01, 100000000d\n  Task B :b1, after a1, 1d`, 'GANTT_BAD_DURATION@4'],
+    ['3500000 months', `${H}  Task A :a1, 2024-01-01, 3500000M`, 'GANTT_BAD_DURATION@4'],
+    ['a task after one ending on the last day', `${H}  Task A :a1, 2024-01-01, ${LAST_DAY - START_DAY}d\n  Task B :b1, after a1, 1d`, 'GANTT_BAD_DURATION@5'],
+    ['273760 years from 2000-09-01, ending in the last month', `${H}  Task A :a1, 2000-09-01, 273760y`, 'drawn'],
+    ['a task ending on the last day', `${H}  Task A :a1, 2024-01-01, ${LAST_DAY - START_DAY}d\n  Task B :b1, after a1, 0d`, 'drawn'],
+    ['99000000 days, then a task after it', `${H}  Task A :a1, 2024-01-01, 99000000d\n  Task B :b1, after a1, 1d`, 'drawn'],
+  ]
+  for (const [name, source, outcome] of ROWS) test(`${name}: ${outcome}`, () => {
+    expect(surfaces(source)).toEqual(everywhere(outcome))
+  })
+
+  // Durations within three units of the last day, in every unit: the task is
+  // drawn exactly when its end, counted on the calendar, is on or before
+  // 275760-09-13.
+  const UNIT_MS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 }
+  test('a duration near the last day is drawn or refused on every surface alike', () => {
+    fc.assert(fc.property(
+      fc.integer({ min: 2000, max: 2100 }), fc.integer({ min: 1, max: 12 }), fc.integer({ min: 1, max: 28 }),
+      fc.constantFrom('ms', 's', 'm', 'h', 'd', 'w', 'M', 'y'), fc.integer({ min: -3, max: 3 }),
+      (year, month, day, unit, delta) => {
+        let count: number, inside: boolean
+        if (unit === 'M' || unit === 'y') {
+          const perUnit = unit === 'y' ? 12 : 1
+          // Months from the start to September 275760, the last month.
+          const months = (275760 - year) * 12 + (9 - month)
+          count = Math.floor(months / perUnit) + delta
+          const target = (month - 1) + count * perUnit
+          const targetYear = year + Math.floor(target / 12), targetMonth = (target % 12) + 1
+          inside = targetYear < 275760 || (targetYear === 275760 && (targetMonth < 9 || (targetMonth === 9 && day <= 13)))
+        } else {
+          const start = Date.UTC(year, month - 1, day)
+          count = Math.floor((LAST_DAY * 86_400_000 - start) / UNIT_MS[unit]!) + delta
+          inside = start + count * UNIT_MS[unit]! <= LAST_DAY * 86_400_000
+        }
+        const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+        const source = `${H}  Task A :a1, ${date}, ${count}${unit}`
+        expect({ source, ...surfaces(source) }).toEqual({ source, ...everywhere(inside ? 'drawn' : 'GANTT_BAD_DURATION@4') })
+      },
+    ), fcParameters({ numRuns: 16, examples: [[2024, 1, 1, 'd', 0], [2024, 1, 31 - 3, 'M', 1], [2000, 9, 13, 'y', 0], [2000, 9, 14, 'y', 0]] }))
   })
 })

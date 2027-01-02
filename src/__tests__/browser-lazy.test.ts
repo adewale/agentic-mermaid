@@ -7,6 +7,7 @@ import { detectBrowserBuiltinFamilyFromFirstLine } from '../browser-lazy/generat
 import { renderLoadedFamilySvg, renderLoadedFamilySvgWithReceipt } from '../browser-lazy/render-core.ts'
 import { registerStyle } from '../scene/style-registry.ts'
 import { renderMermaidSVG } from '../index.ts'
+import { withoutCertificationOperations } from './helpers/certification-operations.ts'
 import { DeferredDependencyError, LayoutCertificationError } from '../layout/certification-error.ts'
 import { DeferredDependencyError as BackendDeferredDependencyError } from '../layout/backend.ts'
 import { HtmlEntityTableNotLoadedError } from '../shared/html-entity-table.ts'
@@ -43,7 +44,8 @@ describe('async browser SVG entry', () => {
     const source = 'pie\n "One" : 1', style = 'palette:test/public-lazy-snapshot'
     let dispose = registerStyle({ formatVersion: 1, name: style, colors: { fg: '#0000ff' } })
     try {
-      const options = { style: ['crisp', 'dracula', { colors: { accent: '#123456' } }, style, 'dracula', style] }
+      // Whole receipts are compared, so the renders ask for their certificates (plan decision 52).
+      const options = { style: ['crisp', 'dracula', { colors: { accent: '#123456' } }, style, 'dracula', style], certify: true }
       const canonical = resolveRenderRequestForExecution(source, options, 'svg')
       expect(canonical.appearance.styleReferences).toEqual([
         { input: 'dracula', canonicalId: 'palette:dracula' },
@@ -145,12 +147,13 @@ describe('async browser SVG entry', () => {
     expect(position(1, 5)).toEqual({ line: 5, column: 7 })
     expect(position(2, 3)).toEqual({ line: 6, column: 7 })
   })
-  test.each(['Agentic layout', 'Forest layout'])('replays YAML, %s, ELK, entities, State comments, indexed crossings and the Swimlane layout without changing the admitted request', async producer => {
+  test.each(['Agentic layout', 'Forest layout'])('replays YAML, %s, ELK, entities, State comments, indexed crossings, the Swimlane layout and the ER frames, arches and detours without changing the admitted request', async producer => {
     const { default: descriptor } = await import('../browser-lazy/families/pie.ts')
     const source = 'pie\n "One" : 1'
-    const expected = await renderLoadedFamilySvgWithReceipt(source, {}, descriptor)
+    // The receipts are compared, so the renders ask for their certificates (plan decision 52).
+    const expected = await renderLoadedFamilySvgWithReceipt(source, { certify: true }, descriptor)
     const loaded: string[] = []
-    const names = ['YAML', producer, 'ELK', 'HTML entities', 'Layout optimization', 'Authored parser positions', 'State comments', 'Indexed crossings', 'Swimlane layout']
+    const names = ['YAML', producer, 'ELK', 'HTML entities', 'Layout optimization', 'Authored parser positions', 'State comments', 'Indexed crossings', 'Swimlane layout', 'ER subgraph frames', 'ER self-relationships', 'ER route detours']
     const dependencies = names.map(name => {
       const load = async () => { loaded.push(name) }
       return name === 'HTML entities' ? new HtmlEntityTableNotLoadedError('&hearts;', load)
@@ -163,14 +166,15 @@ describe('async browser SVG entry', () => {
       }
       return descriptor.layout!(context)
     } }
-    expect(await renderLoadedFamilySvgWithReceipt(source, {}, suspended)).toEqual(expected)
+    expect(withoutCertificationOperations(await renderLoadedFamilySvgWithReceipt(source, { certify: true }, suspended))).toEqual(withoutCertificationOperations(expected))
     expect(loaded).toEqual(names)
   })
 
   test('propagates acquisition failure and permits a new explicit request to retry', async () => {
     const { default: descriptor } = await import('../browser-lazy/families/pie.ts')
     const source = 'pie\n "One" : 1'
-    const expected = await renderLoadedFamilySvgWithReceipt(source, {}, descriptor)
+    // The receipts are compared, so the renders ask for their certificates (plan decision 52).
+    const expected = await renderLoadedFamilySvgWithReceipt(source, { certify: true }, descriptor)
     const failure = new Error('provider download failed')
     let loads = 0, ready = false
     const load = async () => {
@@ -183,7 +187,7 @@ describe('async browser SVG entry', () => {
     } }
     await expect(renderLoadedFamilySvgWithReceipt(source, {}, suspended)).rejects.toBe(failure)
     expect(loads).toBe(1)
-    expect(await renderLoadedFamilySvgWithReceipt(source, {}, suspended)).toEqual(expected)
+    expect(withoutCertificationOperations(await renderLoadedFamilySvgWithReceipt(source, { certify: true }, suspended))).toEqual(withoutCertificationOperations(expected))
     expect(loads).toBe(2)
   })
 
@@ -230,8 +234,9 @@ describe('async browser SVG entry', () => {
     const dispose = registerStyle({ formatVersion: 1, name: style, stroke: 'jittered' })
     let replacement: (() => void) | undefined
     try {
-      const expected = await renderLoadedFamilySvgWithReceipt(source, { style }, descriptor)
-      const pending = renderLoadedFamilySvgWithReceipt(source, { style }, descriptor)
+      // The receipts are compared, so the renders ask for their certificates (plan decision 52).
+      const expected = await renderLoadedFamilySvgWithReceipt(source, { style, certify: true }, descriptor)
+      const pending = renderLoadedFamilySvgWithReceipt(source, { style, certify: true }, descriptor)
       dispose()
       replacement = registerStyle({ formatVersion: 1, name: style, stroke: 'freehand', colors: { fg: '#ff0000' } })
       expect(await pending).toEqual(expected)
@@ -254,7 +259,8 @@ describe('async browser SVG entry', () => {
     } }
     const diagnostics: ConfigDiagnostic[] = []
     let reads = 0
-    const options = { get style() { reads++; return style }, mermaidConfig: { pie: { textPosition: 2 } },
+    // certify is captured with the rest, so the replayed render asks too (plan decision 52).
+    const options = { get style() { reads++; return style }, mermaidConfig: { pie: { textPosition: 2 } }, certify: true,
       onConfigDiagnostic: (value: ConfigDiagnostic) => diagnostics.push(value) }
     try {
       const expected = await renderLoadedFamilySvgWithReceipt(source, { ...options, onConfigDiagnostic: () => {} }, descriptor)
@@ -266,7 +272,7 @@ describe('async browser SVG entry', () => {
       options.mermaidConfig.pie.textPosition = 0.5
       options.onConfigDiagnostic = () => { throw new Error('replacement callback must not run') }
       release()
-      expect(await pending).toEqual(expected)
+      expect(withoutCertificationOperations(await pending)).toEqual(withoutCertificationOperations(expected))
       expect(reads).toBe(1)
       expect(diagnostics.map(value => value.field)).toEqual(['pie.textPosition'])
       expect((await renderLoadedFamilySvgWithReceipt(source, { style }, descriptor)).svg).not.toBe(expected.svg)
@@ -396,7 +402,6 @@ timeline
   title Wrapped
   2026 : Ship`, 'Ship'],
     ['header comment', 'packet %% Header comment\n0-7: "Header"', 'Header'],
-    ['encoded header and comment', 'sequence&#68;iagram %% Header comment\nAlice->>Bob: Decoded once', 'Decoded once'],
     ['ignored directive before header', '%%{config: {}}%%packet\n0-7: "Header"', 'Header'],
     ['ignored directive within header', 'pa%%{config: {}}%%cket\n0-7: "Header"', 'Header'],
   ])('normalizes %s before loading', async (_name, source, label) => {
@@ -404,6 +409,25 @@ timeline
     expect(svg).toContain(label)
     expect(svg)
       .toBe(renderMermaidSVG(source, { security: 'strict' }))
+  })
+
+  // A character reference in the header (owner decision 110), and words
+  // after a family's header that it does not take (decision 111), are
+  // refused as the synchronous entry refuses them, whether or not a family
+  // claims the line.
+  test.each([
+    ['kanban&#10;a', 'Character reference '],
+    ['&#106;ourney\nsection W', 'Character reference '],
+    ['sequence&#68;iagram %% Header comment\nAlice->>Bob: hi', 'Character reference '],
+    ['futureDiagram &NewLine;x', 'Character reference '],
+    ['classDiagram foo\n  class A', '"foo" after the classDiagram header '],
+    ['gitGraph LR foo\n  commit', '"foo" after the gitGraph LR header '],
+  ])('refuses the header of %j as the synchronous entry does', async (source, start) => {
+    let sync: unknown
+    try { renderMermaidSVG(source) } catch (error) { sync = error }
+    expect(sync).toBeInstanceOf(Error)
+    expect((sync as Error).message).toStartWith(start)
+    await expect(renderMermaidSVGAsync(source)).rejects.toThrow((sync as Error).message)
   })
 
   test('rejects an unknown family before downloading a runtime', async () => {

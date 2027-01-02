@@ -136,7 +136,6 @@ const descriptorData = Object.freeze({
   "example": "sankey-beta\n  Coal,Electricity grid,127.93\n  Electricity grid,Industry,71.24\n  Electricity grid,Losses,56.69"
 } as const),
   detect: familyDetection.detectsSankeyFamily,
-  detectLoose: familyDetection.detectsSankeyFamilyLoose,
 })
 
 export default descriptorData

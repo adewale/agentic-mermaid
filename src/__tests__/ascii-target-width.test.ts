@@ -279,6 +279,17 @@ note left of S0 : 全角文字の長い注釈テキスト`, 40],
     }
   })
 
+  test('a width search that spends the cell budget reports the width it measured', () => {
+    // mermaid#6337 at padding 12: the first render leaves little of the
+    // request's cell budget, so its verification renders run out of it.
+    // Running out is not "does not fit": 855 draws, a wider width is wrong.
+    const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-6337.mmd'), 'utf8')
+    let error: unknown
+    try { renderMermaidASCII(source, { boxBorderPadding: 12, targetWidth: 200, colorMode: 'none' }) } catch (thrown) { error = thrown }
+    expect(error).toBeInstanceOf(AsciiWidthError)
+    expect((error as AsciiWidthError).requiredWidth).toBe(855)
+  }, 30_000)
+
   test('measures HTML color output after renderer-owned escaping', () => {
     for (const [label, targetWidth] of [
       ['Tom & Jerry', 9],

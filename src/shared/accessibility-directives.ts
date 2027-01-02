@@ -18,8 +18,12 @@ export interface ParsedAccessibilityDirective {
   value: string
   /** Index of the last physical line consumed by this directive. */
   endIndex: number
-  /** A family statement authored after the closing brace on the same line. */
+  /** A family statement authored after the closing brace on the same line,
+   * at the line's indent. */
   suffixLine?: string
+  /** A `%%` comment authored alone after the closing brace (from its `%%`):
+   * a comment line there in every family, never a statement. */
+  suffixComment?: string
 }
 
 export interface AccessibilityScan {
@@ -32,8 +36,13 @@ export interface AccessibilityScan {
   unclosedIndex?: number
 }
 
-const ACC_TITLE_RE = /^\s*accTitle(?:\s*:\s*|\s+)([^\r\n]+)$/i
-const ACC_DESCR_PREFIX_RE = /^\s*accDescr(?=\s|:|\{|$)/i
+// Every Mermaid 12.2.0 grammar with these lines requires the `:` (or the `{` of
+// an accDescr block). Without it the words are the family's own: a node, a
+// task, an entity.
+/** Whether a line starts as one of these directives, complete or not. */
+export const ACCESSIBILITY_LINE = /^\s*acc(?:Title\s*:|Descr\s*[:{])/i
+const ACC_TITLE_RE = /^\s*accTitle\s*:\s*([^\r\n]+)$/i
+const ACC_DESCR_PREFIX_RE = /^\s*accDescr(?=\s|:|\{)/i
 /**
  * Parse one universal accessibility directive. `null` means the line is not
  * a directive; `undefined` means it opens an unclosed description block and
@@ -61,10 +70,11 @@ export function parseAccessibilityDirective(
     // spans in the former block regex backtracked quadratically when a long
     // whitespace-only line had no opening brace.
     let description = line.slice(descriptionPrefix[0].length).trimStart()
-    if (description.startsWith(':')) description = description.slice(1).trimStart()
+    const colon = description.startsWith(':')
+    if (colon) description = description.slice(1).trimStart()
     if (!description.startsWith('{')) {
       const value = description.trim()
-      return value ? { title: false, form: 'inline', value, endIndex: startIndex } : null
+      return colon && value ? { title: false, form: 'inline', value, endIndex: startIndex } : null
     }
     const parts: string[] = []
     for (let index = startIndex; index < lines.length; index++) {
@@ -76,14 +86,18 @@ export function parseAccessibilityDirective(
       }
       const beforeClosing = content.slice(0, closing).trim()
       parts.push(beforeClosing)
-      const suffix = content.slice(closing + 1)
-      const indent = lines[index]!.match(/^\s*/)?.[0] ?? ''
+      // The block holds no `}`, so the physical line's first one closes it.
+      const physical = lines[index]!
+      const after = physical.slice(physical.indexOf('}') + 1)
+      const suffix = after.trim()
+      const indent = physical.match(/^\s*/)?.[0] ?? ''
       return {
         title: false,
         form: 'block',
         value: parts.join('\n').trim(),
         endIndex: index,
-        ...(suffix.trim() ? { suffixLine: indent + suffix.trimStart() } : {}),
+        ...(/^%%(?!\{)/.test(suffix) ? { suffixComment: suffix }
+          : suffix ? { suffixLine: indent + after.trimStart() } : {}),
       }
     }
     return undefined
@@ -130,8 +144,11 @@ export function scanAccessibilityDirectives(lines: readonly string[], statementE
     const value = readValue ? readValue(directive) : directive.value
     if (directive.title) accessibility.title = value
     else accessibility.descr = value
-    if (directive.suffixLine) {
-      familyLines.push(directive.suffixLine)
+    // The family reads a statement after the closer, or a comment there as
+    // a comment line.
+    const suffix = directive.suffixLine ?? (directive.suffixComment && (lines[directive.endIndex]!.match(/^\s*/)?.[0] ?? '') + directive.suffixComment)
+    if (suffix) {
+      familyLines.push(suffix)
       familyOrigins.push(directive.endIndex)
     }
     index = directive.endIndex
@@ -150,6 +167,31 @@ export function scanAccessibilityDirectives(lines: readonly string[], statementE
 export function statementEndAt(statementEnds: readonly number[] | undefined, index: number, lineCount: number): number {
   const end = statementEnds?.[index] ?? index
   return end > index ? Math.min(end, lineCount - 1) : index
+}
+
+/** A family's statement reader (`FamilyOperations.statementGroups`): the
+ * groups of lines it reads as one statement, by the 0-based index of each
+ * group's first line and of each line joined on. */
+export type StatementGroupReader = (lines: readonly string[]) => ReadonlyArray<{ line: number; joined?: ReadonlyArray<{ line: number }> }>
+
+/** A family's statementEnds, computed from its statement reader. The reader
+ * is given the lines trimmed, without blank and `%%` lines, as a parser reads
+ * them; such a line between a statement's first and last line is inside it. */
+export function statementEndsOf(statementGroups: StatementGroupReader): (lines: readonly string[]) => number[] {
+  return lines => {
+    const ends = lines.map((_, index) => index)
+    const read: number[] = []
+    const texts: string[] = []
+    lines.forEach((line, index) => {
+      const text = line.trim()
+      if (text && !text.startsWith('%%')) { read.push(index); texts.push(text) }
+    })
+    for (const group of statementGroups(texts)) {
+      const last = group.joined?.at(-1)?.line
+      if (last !== undefined) ends[read[group.line]!] = read[last]!
+    }
+    return ends
+  }
 }
 
 /** Apply the common strict-family policy without duplicating parser guards. */

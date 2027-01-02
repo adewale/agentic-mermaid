@@ -42,6 +42,12 @@ export function reviewedUpstreamCases(root: string): ReviewedUpstreamCase[] {
     if (/^state-upstream-(?:description-after-second-state|hide-empty-description|scale|shall-handle-descriptions-including-minus-signs|should-handle-multiple-recursive-state-definitions|should-state-definition-with-quotes)(?:-2)?$/.test(entry.id)) {
       entry.assertions.expectStructured = true
     }
+    // A plain relative Flowchart link is modelled since every family's link
+    // target is decided by one check (drawableLinkTarget); a tooltip or target
+    // window still keeps the source opaque.
+    if (entry.id === 'flowchart-upstream-should-handle-interaction-click-to-a-link' || entry.id === 'flowchart-upstream-should-handle-interaction-click-to-a-click-and-href-link') {
+      entry.assertions.expectStructured = true
+    }
     if (entry.id === 'sequence-upstream-it-should-handle-par-over-statements') {
       entry.assertions.expectStructured = true
       entry.assertions.labelsContain = ['Alice', 'Bob', 'Alice note', 'Bob note', 'Message', 'Parallel overlap']

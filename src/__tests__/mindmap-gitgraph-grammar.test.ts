@@ -6,7 +6,9 @@ import { describeMermaidFacts } from '../agent/facts.ts'
 import { mutate, parseRegisteredMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { layoutGitGraph } from '../gitgraph/layout.ts'
 import { GitGraphParseError, MindmapParseError, parseGitGraph, parseMindmap, renderMermaidASCII, renderMermaidSVG, serializeGitGraph, serializeMindmap } from '../index.ts'
+import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
+import type { MindmapNode } from '../mindmap/types.ts'
 
 const OFFICIAL_MARKDOWN_MINDMAP = `mindmap
   id1["\`**Root** with
@@ -39,12 +41,33 @@ describe('Mindmap grammar, round-trip, and branch geometry', () => {
         ['mindmap\n  root(text\n    more) %% c\n    B', { id: 'root', label: 'text\nmore', shape: 'rounded', children: [{ id: 'B' }] }],
         ['mindmap\n  r))bang\ntext((', { id: 'r', label: 'bang\ntext', shape: 'bang' }],
         ['mindmap\n  root(text\n    %% a comment\n    more)', { id: 'root', label: 'text\nmore', shape: 'rounded' }],
+        // An icon runs to its first `)`; a quote in it opens no string.
+        ['mindmap\n  root[x]\n    ::icon(fa ") %% c', { id: 'root', label: 'x', shape: 'rect', icon: 'fa "' }],
+        // A quote opening an icon is text, and the nodes after it stay nodes.
+        ['mindmap\n  root\n    A\n    ::icon("fa) %% icon note\n    B1\n    B2\n    B3["(a)"]\n    C', { id: 'root', children: [{ id: 'A', icon: '"fa' }, { id: 'B1' }, { id: 'B2' }, { id: 'B3', label: '(a)' }, { id: 'C' }] }],
+        ['mindmap\n  root\n    A\n    ::icon("fa)\n    B1\n    B2\n    B3["(a)"]\n    C', { id: 'root', children: [{ id: 'A', icon: '"fa' }, { id: 'B1' }, { id: 'B2' }, { id: 'B3', label: '(a)' }, { id: 'C' }] }],
+        // An icon runs on to its `)`; a node whose id starts `::` keeps its shape's text across lines.
+        ['mindmap\n  root\n    A\n    ::icon(fa\n    B)\n    C', { id: 'root', children: [{ id: 'A', icon: 'fa\nB' }, { id: 'C' }] }],
+        ['mindmap\n  root\n    ::a["x\n    y"]\n    C', { id: 'root', children: [{ id: '::a', label: 'x\ny', shape: 'rect' }, { id: 'C' }] }],
+        // A Markdown String opens only at a description's start; elsewhere `["\`` is text.
+        ['mindmap\n  idI am a cloud(["``"]', { id: 'idI am a cloud', label: '["``"', shape: 'cloud' }],
+        ['mindmap\n  root\n    a(["`x\n    y`"]\n    b', { id: 'root', children: [{ id: 'a', label: '["`x\ny`"', shape: 'cloud' }, { id: 'b' }] }],
+        // A `%%` line inside a Markdown String is a comment in every shape, and a comment opens none.
+        ['mindmap\n  root\n    a["`x\n%% c\ny`"]', { id: 'root', children: [{ id: 'a', label: 'x\ny', shape: 'rect' }] }],
+        ['mindmap\n  root\n    a("`x\n%% c\ny`")', { id: 'root', children: [{ id: 'a', label: 'x\ny', shape: 'rounded' }] }],
+        ['mindmap\n  root\n    %% a["`x\n    b\n    c', { id: 'root', children: [{ id: 'b' }, { id: 'c' }] }],
         // The word `mindmap` is the keyword only on its own: here it is text.
         ['mindmap\n  mindmapper\n    [mindmap child]', { id: 'mindmapper', children: [{ id: 'mindmap child', label: 'mindmap child', shape: 'rect' }] }],
       ] as const) {
-        expect(await upstream.accepts(source)).toBe(true)
         const parsed = parseMindmap(source)
         expect(parsed.root).toMatchObject(expected)
+        // Every node Mermaid reads, in order, with its icon.
+        const nodes = (node: MindmapNode): string[] => [`${node.id}${node.icon ? ` ::icon(${node.icon.replace(/\s+/g, ' ')})` : ''}`, ...node.children.flatMap(nodes)]
+        const upstreamNodes = await upstream.project(source, diagram => {
+          const visit = (node: { nodeId: string; icon?: string; children: unknown[] }): string[] => [`${node.nodeId}${node.icon ? ` ::icon(${node.icon.replace(/\s+/g, ' ')})` : ''}`, ...(node.children as typeof node[]).flatMap(visit)]
+          return visit(diagram.db.getMindmap())
+        })
+        expect(upstreamNodes).toEqual({ ok: true, value: nodes(parsed.root) })
         const canonical = serializeMindmap(parsed)
         expect(await upstream.accepts(canonical)).toBe(true)
         expect(parseMindmap(canonical)).toEqual(parsed)
@@ -57,11 +80,36 @@ describe('Mindmap grammar, round-trip, and branch geometry', () => {
   test('quotes shaped labels containing delimiters so canonical output remains valid Mermaid', async () => {
     const upstream = startUpstreamMermaid()
     try {
-      for (const source of ['mindmap\n  root["String containing []"]', 'mindmap\n  root("String containing ()")', 'mindmap\n  root(("String containing ()"))', 'mindmap\n  root{{"String containing }}"}}', 'mindmap\n  root)"String containing ("(', 'mindmap\n  root))"String containing (("((']) {
+      for (const [source, label] of [
+        ['mindmap\n  root["String containing []"]', 'String containing []'],
+        ['mindmap\n  root("String containing ()")', 'String containing ()'],
+        ['mindmap\n  root(("String containing ()"))', 'String containing ()'],
+        ['mindmap\n  root{{"String containing }}"}}', 'String containing }}'],
+        ['mindmap\n  root)"String containing ("(', 'String containing ('],
+        ['mindmap\n  root))"String containing (("((', 'String containing (('],
+        // A quoted label is a quote, any characters but a quote, a quote: a
+        // backslash is text, also just before the closing quote.
+        ['mindmap\n  root("(a)\\")\n    child', '(a)\\'],
+        ['mindmap\n  ("(a)\\")', '(a)\\'],
+        ['mindmap\n  root["[a]\\"] %% comment', '[a]\\'],
+        ['mindmap\n  root(("(a)\\"))', '(a)\\'],
+        ['mindmap\n  root{{"}a\\"}}', '}a\\'],
+        ['mindmap\n  root)"(a\\"(', '(a\\'],
+        ['mindmap\n  root))"((a\\"((', '((a\\'],
+        ['mindmap\n  root["a\\\\"]', 'a\\\\'],
+        ['mindmap\n  root["\\"]', '\\'],
+        ['mindmap\n  root["`(a)\\`"]', '(a)\\'],
+        // A backtick is text in a quoted label, though not in a Markdown String.
+        ['mindmap\n  root["a`b (c)"]', 'a`b (c)'],
+      ] as const) {
         const parsed = parseMindmap(source)
+        expect(parsed.root.label).toBe(label)
+        expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX')).toEqual([])
         const serialized = serializeMindmap(parsed)
-        expect(await upstream.accepts(source)).toBe(true)
-        expect(await upstream.accepts(serialized)).toBe(true)
+        for (const text of [source, serialized]) {
+          const upstreamLabel = await upstream.project(text, diagram => diagram.db.getMindmap().descr as string)
+          expect(upstreamLabel.ok && projectEntityMarkers(upstreamLabel.value)).toBe(label)
+        }
         expect(parseMindmap(serialized)).toEqual(parsed)
         expect(serializeMindmap(parseMindmap(serialized))).toBe(serialized)
       }

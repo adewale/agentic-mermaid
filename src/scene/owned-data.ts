@@ -8,34 +8,30 @@ import type { SceneDoc } from './ir.ts'
 const ownedScenes = new WeakSet<object>()
 export function isOwnedScene(scene: object): boolean { return ownedScenes.has(scene) }
 
-/** Finalize data constructed by an owned drawing program in place. Public
- * constructors and external scenes still use the defensive copying boundary.
- * Charge the same property visits as direct emission's generic snapshot. */
-export function freezeOwnedDrawingData<T>(value: T, pay: (count?: number) => boolean = () => true, depth = 0, materializeDeferred = false): T {
-  if (depth > (materializeDeferred ? SCENE_VALIDATION_LIMITS.maxDepth * 4 : 64)) throw new RangeError('Owned drawing data is too deeply nested')
+/** Finalize data constructed by an owned drawing program in place: freeze
+ * it and materialize genuine deferred terminal projections. Public
+ * constructors and external scenes still use the defensive copying boundary. */
+function finalizeOwnedDrawingData<T>(value: T, depth: number): T {
+  if (depth > SCENE_VALIDATION_LIMITS.maxDepth * 4) throw new RangeError('Owned drawing data is too deeply nested')
   if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'string' || typeof value === 'number') return value
-  if (typeof value !== 'object' || !pay()) throw new TypeError('Unsupported owned drawing data')
-  if (isImmutablePixelTextPart(value)) return value
-  const keys = Object.getOwnPropertyNames(value)
-  if (!pay(keys.length)) throw new RangeError('Owned drawing data exceeds its work allowance')
-  const deferred = deferredTerminalProjectionInput(value)
-  for (const key of keys) {
-    if (!pay()) throw new RangeError('Owned drawing data exceeds its work allowance')
-    if (Array.isArray(value) && key === 'length') continue
+  if (typeof value !== 'object') throw new TypeError('Unsupported owned drawing data')
+  // Text is shared unfrozen between our stages; this document may reach a host.
+  if (Object.isFrozen(value) && isImmutablePixelTextPart(value)) return value
+  const deferred = deferredTerminalProjectionInput(value), array = Array.isArray(value)
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (array && key === 'length') continue
     if (key === 'terminalProjection' && deferred) {
-      if (!materializeDeferred) continue
       const descriptor = Object.getOwnPropertyDescriptor(value, key)!
       const projection = materializeOwnTerminalProjection(value, key, descriptor)
       Object.defineProperty(value, key, { value: projection, enumerable: true, configurable: true, writable: true })
     }
-    freezeOwnedDrawingData((value as Record<string, unknown>)[key], pay, depth + 1, materializeDeferred)
+    finalizeOwnedDrawingData((value as Record<string, unknown>)[key], depth + 1)
   }
-  if (deferred && !pay(3)) throw new RangeError('Owned drawing data exceeds its work allowance')
   return Object.freeze(value)
 }
 
 export function finalizeOwnedScene(scene: SceneDoc): SceneDoc {
-  freezeOwnedDrawingData(scene, undefined, 0, true)
+  finalizeOwnedDrawingData(scene, 0)
   ownedScenes.add(scene)
   return scene
 }

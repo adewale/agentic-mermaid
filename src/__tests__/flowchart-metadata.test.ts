@@ -165,6 +165,19 @@ describe('flowchart @{...} node metadata preservation (issue #29)', () => {
       fcParameters({ numRuns: 30 }),
     )
   })
+
+  // An edge's block and a node's block have separate readers, and either
+  // refuses a block it cannot read.
+  test.each([
+    ['a node', 'A@{ shape: rect'],
+    ['a node that ends a link', 'A --> B@{ a: 1, a: 2 }'],
+    ['an edge', 'A e1@--> B\n  e1@{ curve: linear'],
+    ['an id no edge has yet', 'e1@{ curve: linear\n  A e1@--> B'],
+  ])('malformed metadata on %s is refused', (_owner, statements) => {
+    const source = `flowchart LR\n  ${statements}\n`
+    expect(() => renderMermaidSVG(source)).toThrow('Invalid @{} metadata in "')
+    expect(verifyMermaid(source)).toMatchObject({ ok: false, warnings: [{ code: 'RENDER_FAILED' }] })
+  })
 })
 
 // Image nodes from real diagrams (official example #69, mermaid #6844, #7308,

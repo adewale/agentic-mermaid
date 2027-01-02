@@ -1,9 +1,10 @@
+import { MIDLINE_ACCESSIBILITY_MESSAGE, midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
 import type { LayoutWarning } from './types.ts'
 import type { PrematureStatement } from './family-registry.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
-import { emptyFlowchartGraph, flowchartInteractionTarget, flowchartStatementNotes, parseMermaid, splitFlowchartStatements, splitInlineHeaderStatements } from '../parser.ts'
+import { emptyFlowchartGraph, flowchartInteractionTarget, flowchartStatementNotes, isFlowchartLinkAlone, parseMermaid, splitFlowchartStatements, splitInlineHeaderStatements } from '../parser.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
-import { coalesceFlowchartLines, FLOWCHART_EDGE_ID_PREFIX_SOURCE, FLOWCHART_LINK_SOURCE, flowchartNodeIdLength, flowchartStatementSpans, flowchartStyleValueCanSerialize, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
+import { coalesceFlowchartLines, type FlowchartLineGroup, FLOWCHART_EDGE_ID_PREFIX_SOURCE, FLOWCHART_LINK_SOURCE, flowchartIdCharMermaidRejects, flowchartNodeIdLength, flowchartStatementSpans, flowchartStyleValueCanSerialize, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
 import { metadataText, readMetadataBlock } from '../shared/metadata-yaml.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
@@ -24,7 +25,7 @@ export interface FlowchartStatement {
 // lossless opaque fallback. Markdown strings render with styled emphasis but
 // stay opaque so the authored quoting round-trips byte-verbatim.
 export function containsFlowchartOpaqueSyntax(source: string): boolean {
-  const statements = flowchartStatements(source)
+  const statements = flowchartStatements(source, coalesceFlowchartLines)
   const edgeIds = declaredEdgeIds(statements)
   return statements.some(({ text }) =>
     hasMarkdownString(text)
@@ -35,9 +36,18 @@ export function containsFlowchartOpaqueSyntax(source: string): boolean {
   )
 }
 
+/** Mermaid reads a target after `href` only as a string, which ends at the
+ * next `"`: an unquoted one, which ours may read as a link, and one with
+ * text against its closing quote (`"a\"b"`) are rejected. Flowchart,
+ * Swimlane and Agentflow read the same `click` grammar, each over its own
+ * statements. */
+export function flowchartLinkSpellingWarning(text: string, line: number): LayoutWarning[] {
+  return isFlowchartInteractionDirective(text) && (flowchartInteractionTarget(text)?.unlikeMermaid || /^click\s+\S+\s+href\s+(?:[^\s"]|"[^"]*"(?=\S))/i.test(text.trim())) ? [{ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_link_spelling', message: 'Pinned Mermaid reads a `click … href` target only between double quotes, as written and not empty, and rejects this line. Ours reads an unquoted URL as that link and an empty target as a link it does not draw, and keeps any other such line as authored. The writer writes a target between double quotes; Mermaid has no spelling for an empty target or one holding `"`.' }] : []
+}
+
 export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
-  const statements = flowchartStatements(source)
+  const statements = flowchartStatements(source, coalesceFlowchartLines)
   const edgeIds = declaredEdgeIds(statements)
   const explicitNodeIds = explicitlyDeclaredNodeIds(statements)
   for (const { text, line } of statements) {
@@ -54,7 +64,7 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_image_placeholder', message: 'Flowchart img metadata is typed and preserved, but static offline rendering uses a deterministic placeholder instead of fetching the authored URL.' })
     }
     if (isUnsupportedFlowchartInteraction(text)) {
-      warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_interaction_directive', message: 'Flowchart callbacks and unsafe href directives are preserved but never made executable; safe http(s)/mailto hrefs render as inert data-href metadata.' })
+      warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_interaction_directive', message: 'Flowchart callbacks, and links with a tooltip or target window, are preserved as source but never made executable. A plain link is modelled, and drawn as inert data-href metadata unless its target is refused (LINK_NOT_DRAWN).' })
     }
     if (hasMarkdownString(text)) {
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_markdown_string', message: 'Flowchart markdown strings render with bold/italic styled runs, explicit breaks, and wrapping, but remain source-preserved rather than structurally mutable. The source is preserved verbatim.' })
@@ -64,7 +74,50 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: malformed.syntax, message: malformed.message })
     }
   }
+  warnings.push(...nonMermaidIdWarnings(source))
   return warnings
+}
+
+/** An id holding a character our reader takes and pinned Mermaid does not
+ * (flowchartIdCharMermaidRejects: a non-ASCII digit such as `¹`, or a letter
+ * outside Mermaid's UNICODE_TEXT table), or whose end the `;` after it makes
+ * an entity code (`&#32;A-->B`), draws; the typed body keeps the source as
+ * written. */
+function nonMermaidIdWarnings(source: string): LayoutWarning[] {
+  return flowchartIdsMermaidRejects(source).map(({ id, char, line }) => ({ code: 'UNSUPPORTED_SYNTAX' as const, line, syntax: 'flowchart_non_letter_id', message: char.endsWith(';') && char.length > 1
+  ? `Flowchart id ${JSON.stringify(id)} ends where a \`;\` ends its statement, and pinned Mermaid reads ${JSON.stringify(char)} there as an entity code, a character it does not read in an id, so it rejects the diagram. We draw the id as written and keep the source as written; put the statement after the \`;\` on its own line, or rename the id.`
+  : `Flowchart id ${JSON.stringify(id)} holds ${JSON.stringify(char)}, which pinned Mermaid does not read in an id, so it rejects the diagram. We draw it, and keep the source as written; rename the id with ASCII letters and digits or letters Mermaid reads.` }))
+}
+
+/** The one walk for the identifier rule: each statement-level id token our
+ * reader takes (flowchartNodeIdLength) that holds a character pinned Mermaid
+ * does not read in an id (flowchartIdCharMermaidRejects), with the authored
+ * line of the statement it stands in, first occurrence of each id only. The
+ * typed body is opaque when there is one, and verify warns for each. */
+export function flowchartIdsMermaidRejects(source: string): Array<{ readonly id: string; readonly char: string; readonly line: number }> {
+  if (!/[^\x00-\x7F]|#\w+;/.test(source)) return []
+  const found = new Map<string, { id: string; char: string; line: number }>()
+  const lines = source.split(/\r?\n/)
+  for (const { text, line } of flowchartStatements(source, coalesceFlowchartLines)) {
+    // Style and class values are no ids (`classDef hot fill:#f96;`).
+    const codes = /#\w+;/.test(lines[line - 1] ?? '') && !/^(?:style|classDef|class|linkStyle|click|href|subgraph|direction)\s/.test(text)
+    if (!codes && !/[^\x00-\x7F]/.test(text)) continue
+    const { topLevel } = scanFlowchart(text)
+    for (let index = 0; index < text.length; index++) {
+      if (!topLevel[index]) continue
+      const length = flowchartNodeIdLength(text, index)
+      if (length === 0) continue
+      const id = text.slice(index, index + length)
+      // An id ending where the `;` that ends its statement makes an entity
+      // code of its end (`&#32;A`, `A#1;B`): Mermaid's entity prepass reads
+      // the code before its grammar, so its id holds the coded character.
+      const code = codes && index + length === text.length ? /#\w+$/.exec(id) : null
+      const char = code !== null && lines[line - 1]!.includes(`${id};`) ? `${code[0]};` : flowchartIdCharMermaidRejects(id)
+      if (char !== undefined && !found.has(id)) found.set(id, { id, char, line })
+      index += length - 1
+    }
+  }
+  return [...found.values()]
 }
 
 // ---- Source ours reads where pinned Mermaid rejects it -----------------------
@@ -80,22 +133,34 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
  * at where pinned Mermaid's entity prepass reads it otherwise, a `;` between
  * style properties, which Mermaid reads as ending the statement, and a link
  * repeating an earlier link's edge id, which Mermaid accepts and, as ours
- * does, leaves off that link. */
+ * does, leaves off that link.
+ *
+ * Known limit: each statement is read alone. Mermaid pairs `"` one after
+ * another through the whole source (a quote can close on a later line, and
+ * an empty pair `""` gives no token) and starts a directive at any `%%{`, so
+ * on such a source the label-delimiter and subgraph-title warnings can name
+ * a rejection Mermaid does not make (docs/project/divergences.md). */
 export function flowchartUpstreamRejectedSyntaxWarnings(source: string): LayoutWarning[] {
-  const statements = flowchartStatements(source)
+  const statements = flowchartStatements(source, coalesceFlowchartLines)
   const warnings: LayoutWarning[] = []
   // The lines of the subgraphs open so far.
   const openSubgraphs: number[] = []
   // The links read so far, whose edge ids a later link may repeat.
   const graph = emptyFlowchartGraph()
+  warnings.push(...flowchartAccessibilityNameWarnings(statements, 'flowchart_accessibility_name'))
   for (const { text, line } of statements) {
+    warnings.push(...flowchartLinkSpellingWarning(text, line))
     if (/^subgraph(?![\w-])/.test(text) && /direction\s+(?:TB|BT|RL|LR|TD)/.test(text)) warnings.push({
       code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_subgraph_direction_text',
       message: 'Direction-like text in a subgraph title is read as its label. Pinned Mermaid consumes the whole line as a direction token, even inside quotes; canonical export protects the label with an entity code.',
     })
+    // Mermaid's lexer ends a subgraph at `end` before any non-word character
+    // (`end%%`, `end.x` is `end` and a node `.x`); a link, `:::` or quote
+    // straight after it is rejected whatever the subgraphs.
+    const end = /^end(?![\w:"]|-[-.=])/.test(text)
     if (/^subgraph(?![\w-])/.test(text)) openSubgraphs.push(line)
-    else if (text === 'end' && openSubgraphs.length > 0) openSubgraphs.pop()
-    else if (text === 'end') {
+    else if (end && openSubgraphs.length > 0) openSubgraphs.pop()
+    else if (end) {
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_stray_end', message: 'An `end` with no subgraph open closes nothing and is ignored. Pinned Mermaid rejects this; remove it.' })
     }
     // Mermaid's lexer reads a label after its cleanup gives a tag's
@@ -137,7 +202,7 @@ export function flowchartUpstreamRejectedSyntaxWarnings(source: string): LayoutW
   for (const line of openSubgraphs) {
     warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_unclosed_subgraph', message: 'A subgraph with no `end` holds everything after it, to the end of the diagram. Pinned Mermaid rejects this; close it with `end`.' })
   }
-  return [...warnings, ...entitySemicolonWarnings(source), ...linkStyleIndexWarnings(source, statements), ...flowchartPrematureStatements(source).map(premature => statementBeforeEntityWarning(premature))]
+  return [...warnings, ...entitySemicolonWarnings(source), ...flowchartLinkStyleWarnings(source, 'flowchart_link_style_index', statements), ...flowchartPrematureStatements(source).map(premature => statementBeforeEntityWarning(premature))]
 }
 
 function statementBeforeEntityWarning({ line, statement, names }: PrematureStatement): LayoutWarning {
@@ -192,7 +257,7 @@ export function flowchartPrematureStatements(source: string): PrematureStatement
   })
   if (premature.length === 0) return []
   // Each statement on its line, matched in order.
-  const statements = flowchartStatements(source)
+  const statements = flowchartStatements(source, coalesceFlowchartLines)
   let cursor = 0
   return premature.flatMap(({ statement, names }) => {
     const found = statements.findIndex((candidate, index) => index >= cursor && candidate.text === statement)
@@ -250,18 +315,18 @@ const NUMBERED_LINK_STYLE_RE = /^linkStyle\s+([\d,\s]+)\s+(.+)$/
 
 /** Each `linkStyle` index past the links defined above its line, as the
  * parser counts them (upstream's `updateLink` rejects it): one that names a
- * link defined later styles it, and one that names no link styles nothing. */
-function linkStyleIndexWarnings(source: string, statements: FlowchartStatement[]): LayoutWarning[] {
+ * link defined later styles it, and one that names no link styles nothing.
+ * `countLinks` reads the links of a family's first statements. */
+export function linkStyleIndexWarnings(statements: readonly FlowchartStatement[], countLinks: (statements: string[]) => number, syntax: string): LayoutWarning[] {
   const styled = statements.flatMap(({ text, line }, at) => {
     const match = text.match(NUMBERED_LINK_STYLE_RE)
     const indices = match ? match[1]!.split(',').map(index => Number.parseInt(index.trim(), 10)).filter(Number.isInteger) : []
     return indices.length > 0 ? [{ at, line, indices }] : []
   })
   if (styled.length === 0) return []
-  const header = source.split(/\r?\n/, 1)[0]!
   const edgesBefore = (at: number): number | undefined => {
     try {
-      return parseMermaid([header, ...statements.slice(0, at).map(statement => statement.text)].join('\n')).edges.length
+      return countLinks(statements.slice(0, at).map(statement => statement.text))
     } catch {
       return undefined // A source ours cannot read fails the render; verify reports that.
     }
@@ -278,12 +343,32 @@ function linkStyleIndexWarnings(source: string, statements: FlowchartStatement[]
     const before = edgesBefore(at) ?? beforeFirst
     for (const index of late.filter(index => index >= before)) {
       const message = index >= total
-        ? `linkStyle ${index} names no link (the flowchart has ${total}), so it styles nothing. Pinned Mermaid rejects this; ${total === 0 ? 'remove it' : `use an index from 0 to ${total - 1}, counting links in source order`}.`
+        ? `linkStyle ${index} names no link (the diagram has ${total}), so it styles nothing. Pinned Mermaid rejects this; ${total === 0 ? 'remove it' : `use an index from 0 to ${total - 1}, counting links in source order`}.`
         : `linkStyle ${index} comes before the link it styles, and styles it. Pinned Mermaid rejects this; put the linkStyle after that link.`
-      warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_link_style_index', message })
+      warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax, message })
     }
   }
   return warnings
+}
+
+// A node name takes more only after a letter, `_`, `-` or `.`: Mermaid's lexer
+// reads a leading number or `*`, and each letter beyond ASCII, as a token.
+/** The text before a word that the Flowchart lexer reads as more of one name. */
+export const FLOWCHART_WORD = /[A-Za-z_\-.][\w!#$%&'*+.`?\\/-]*$/
+
+/** Each statement naming a node or subgraph `accTitle` or `accDescr` where
+ * Mermaid reads an accessibility line; label text is no name. */
+export function flowchartAccessibilityNameWarnings(statements: readonly FlowchartStatement[], syntax: string): LayoutWarning[] {
+  return statements.filter(({ text }) => {
+    const words = midlineAccessibilityWords(text, FLOWCHART_WORD)
+    return words.length > 0 && (({ topLevel }) => words.some(index => topLevel[index]))(scanFlowchart(text))
+  }).map(({ line }) => ({ code: 'UNSUPPORTED_SYNTAX', line, syntax, message: `${MIDLINE_ACCESSIBILITY_MESSAGE}.` }))
+}
+
+/** The rule above for Flowchart text, a Swimlane's included. */
+export function flowchartLinkStyleWarnings(source: string, syntax: string, statements: FlowchartStatement[]): LayoutWarning[] {
+  const header = source.split(/\r?\n/, 1)[0]!
+  return linkStyleIndexWarnings(statements, before => parseMermaid([header, ...before].join('\n')).edges.length, syntax)
 }
 
 // ---- `@{ ... }` metadata classification ------------------------------------
@@ -402,7 +487,7 @@ function malformedFlowchartStatement(statement: string): { syntax: string; messa
   return null
 }
 
-export function flowchartStatements(source: string): FlowchartStatement[] {
+export function flowchartStatements(source: string, statementGroups: (lines: readonly string[]) => FlowchartLineGroup[]): FlowchartStatement[] {
   const statements: FlowchartStatement[] = []
   // A `id@{ ... }` metadata block, a label or a link may span lines (the
   // form Mermaid's docs use for metadata). Join it into ONE statement anchored
@@ -413,7 +498,7 @@ export function flowchartStatements(source: string): FlowchartStatement[] {
   // statement after `;` on it (`flowchart TD;A["x`) may run on.
   // An accTitle/accDescr directive is no flowchart statement; one written
   // after a block's `}` on its line is.
-  for (const { text: raw, line, directive, joined } of coalesceFlowchartLines(source.split(/\r?\n/))) {
+  for (const { text: raw, line, directive, joined } of statementGroups(source.split(/\r?\n/))) {
     if (directive) {
       const suffix = parseAccessibilityDirective(raw.split('\n'), 0)?.suffixLine ?? ''
       for (const text of splitFlowchartStatements(suffix)) statements.push({ text, line: (joined?.at(-1)?.line ?? line) + 1 })
@@ -435,7 +520,9 @@ function isFlowchartInteractionDirective(statement: string): boolean {
 
 function isUnsupportedFlowchartInteraction(statement: string): boolean {
   if (!isFlowchartInteractionDirective(statement)) return false
-  return !/^(?:click\s+)?\S+\s+(?:href\s+)?(?:"(?:https?:|mailto:)[^"]*"|(?:https?:|mailto:)\S+)\s*$/i.test(statement.trim())
+  // A link alone (flowchartInteractionTarget) is modelled, whatever its
+  // target; drawableLinkTarget decides whether it is drawn.
+  return !isFlowchartLinkAlone(statement)
 }
 
 function declaredEdgeIds(statements: FlowchartStatement[]): Set<string> {

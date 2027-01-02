@@ -1,14 +1,22 @@
+import { transferConstructedBundleRoute } from '../layout/bundle-routes.ts'
 import { describe, expect, it, spyOn } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
-import { bendCount, steepArrivals } from '../layout/route-geometry.ts'
+import { passRollbacks } from './helpers/pass-rollbacks.ts'
+import { bendCount, steepArrivals, setRoutePoints } from '../layout/route-geometry.ts'
+import { hasDirectLaneBlocker } from '../layout/route-lanes.ts'
 import { forwardLinkFlags } from '../layout/forward-links.ts'
-import { createLayoutRouteEdges, routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
-import { buildRoutePortHints, layoutGraphSync } from '../layout-engine.ts'
-import { parseMermaid } from '../parser.ts'
-import { applyRouteContracts, auditRouteContracts, hasBundleRouteExemption, classifyRoutes, closeRouteContracts, diamondFacetPorts, directLaneBlockers, findLabelSlot, findRouteHitches, laneContextFor, straightLaneFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, separateEdgeLabelPills } from '../route-contracts.ts'
+import { routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { buildRoutePortHints, turnedSubgraphs } from '../basalt/graph/place/setup.ts'
+import { resolvedSubgraphDirections } from '../flowchart/subgraph-direction.ts'
+import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.ts'
+import { withFamilyPlacement } from '../basalt/graph/place-families.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
+import { layoutParsed as layoutGraphSync, parseMermaid } from './helpers/parsed-layout.ts'
+import { auditRouteContracts, hasBundleRouteExemption, classifyRoutes, diamondFacetPorts, findLabelSlot, findRouteHitches, laneContextFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairMarkerTerminals, separateEdgeLabelPills } from '../route-contracts.ts'
+import { applyRouteContracts, closeRouteContracts, directLaneBlockers, repairLabelsOnSharedTrunks, seatClippedGraphCaptions, straightLaneFor } from './helpers/positioned-route-contracts.ts'
 import { seatCaption } from '../layout/label-seat.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from '../layout-rubric.ts'
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
@@ -20,6 +28,7 @@ import type { AnyPort, Point, PositionedEdge, PositionedGraph, PositionedGroup, 
 import { EDGE_FORMS, renderEdgeLine } from './helpers/edge-vocabulary.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { labelRectangle } from '../route-contracts.ts'
 import { LABEL_PILL_PADDING } from '../shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
@@ -31,25 +40,29 @@ import { measureLabelConflicts } from '../layout/label-conflicts.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { connector, shape } from '../scene/marks.ts'
 import { certifyScenePaint } from '../scene/paint-certification.ts'
-import { endpointRepairMoves, repairInwardEndpointApproaches, rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
+import { endpointRepairMoves, rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
 import { runsAlongOwnBorder } from '../layout/own-border-runs.ts'
 import { bentArrowheads } from '../../eval/quality/score.ts'
-import { alignPortLanes } from '../layout/passes/port-lanes.ts'
+import { alignPortLanes, createLayoutRouteEdges, repairInwardEndpointApproaches } from './helpers/positioned-route-stages.ts'
 import { trimOccludedShapeEndpoint } from '../shape-clipping.ts'
 import { LABEL_ROOM } from '../shape-label-room.ts'
 import { labelSeatPaintContext, labelShafts, shaftBreaksHeader } from '../layout/graph-paint-support.ts'
 import { decodedSvgAttributeValue, scanSvgStartTags } from '../svg-structure.ts'
-import { clonePositioned } from '../experimental/position-cache.ts'
-import { separateFixedLabelPills } from '../route-finishing.ts'
-import { denseLabelSeats, fixedLabelSeats } from '../layout/label-seat-search.ts'
+import { settleC4Captions } from '../basalt/families/c4/caption-seats.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
-import { layoutC4Diagram } from '../c4/layout.ts'
+import { layoutC4OnBasalt } from '../basalt/families/c4/layout.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 
 // A finished layout is immutable. Tests that corrupt one edit a private copy,
 // which keeps the original's bundle-route ownership.
-const editableLayout = (...args: Parameters<typeof layoutGraphSync>): PositionedGraph => clonePositioned(layoutGraphSync(...args))
+// A finished layout may be frozen; edit a copy whose edges keep their
+// constructed bundle routes.
+const editableLayout = (...args: Parameters<typeof layoutGraphSync>): PositionedGraph => {
+  const layout = layoutGraphSync(...args), copy = structuredClone(layout)
+  layout.edges.forEach((edge, at) => transferConstructedBundleRoute(edge, copy.edges[at]!))
+  return copy
+}
 
 describe('outward exact endpoint approaches', () => {
   it.each((['LR', 'RL', 'TD', 'BT'] as const).flatMap(direction => [false, true].map(labelled => [direction, labelled] as const)))('keeps feedback approaches outward through optional alignment in %s layouts (labels: %s)', (direction, labelled) => {
@@ -113,6 +126,27 @@ describe('outward exact endpoint approaches', () => {
     expect(alone.work).toBeGreaterThan(0)
     expect(alone.route).toEqual([{ x: 250, y: 90 }, { x: 250, y: 145 }, { x: 230, y: 145 }, { x: 230, y: 200 }])
     expect(seat(60)).toEqual(alone)
+  })
+  // The seat search stops a trial once it crosses or touches more than it may,
+  // and drops seats that cannot rank before a best route without crossings.
+  // Routes and unbounded work were read from the search without either bound.
+  it.each([
+    { bound: 'later seats, after the first port wins', lanes: [[190, 250, 200]], route: [[250, 90], [250, 145], [230, 145], [230, 200]], work: 4, unbounded: 12 },
+    { bound: 'later seats, but not before a route without crossings is found', lanes: [[220, 280, 150]], route: [[250, 90], [250, 146.73], [216, 146.73], [216, 203.47]], work: 10, unbounded: 12 },
+    { bound: 'a trial past its limit, while a seat crossing fewer routes still wins', lanes: [[220, 340, 200], [210, 260, 130]], route: [[250, 90], [250, 146.73], [216, 146.73], [216, 203.47]], work: 17, unbounded: 18 },
+  ] as Array<{ bound: string; lanes: number[][]; route: number[][]; work: number; unbounded: number }>)('bounds the seat search without changing its route: $bound', ({ lanes, route, work, unbounded }) => {
+    const box = (id: string, x: number, y: number, width: number, height: number, shape: PositionedNode['shape'] = 'rectangle'): PositionedNode => ({ id, label: id, shape, x, y, width, height })
+    const link = (source: string, target: string, points: number[][]): PositionedEdge => ({ source, target, label: undefined, style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: points.map(([x, y]) => ({ x: x!, y: y! })) })
+    const nodes = [box('A', 220, 50, 60, 40), box('B', 200, 200, 60, 60, 'circle')], edges = [link('A', 'B', [[250, 90], [250, 207.64]])]
+    for (const [i, [from, to, y]] of lanes.entries()) {
+      nodes.push(box(`S${i}`, from! - 4, y! - 2, 4, 4), box(`T${i}`, to!, y! - 2, 4, 4))
+      edges.push(link(`S${i}`, `T${i}`, [[from!, y!], [to!, y!]]))
+    }
+    let paid = 0
+    expect(repairInwardEndpointApproaches(nodes, edges, [], undefined, undefined, undefined, true, operations => { paid += operations })).toBe(1)
+    expect(edges[0]!.points.map(point => [Number(point.x.toFixed(2)), Number(point.y.toFixed(2))])).toEqual(route)
+    expect(paid).toBe(work)
+    expect(paid).toBeLessThan(unbounded)
   })
   // A curved flowchart node in a loop with each of its k steps (a captioned
   // edge out to each and one back) is laid out so every arrow meets its
@@ -194,7 +228,8 @@ describe('outward exact endpoint approaches', () => {
     const seats = layoutMermaid(parsed.value, look ? { style: [look] } : {}).edges.filter(edge => edge.to === 'B' && ['A', 'C', 'M'].includes(edge.from)).map(edge => edge.path.at(-1)![1]!).sort((a, b) => a - b)
     expect(seats).toHaveLength(3)
     expect(Math.min(seats[1]! - seats[0]!, seats[2]! - seats[1]!)).toBeGreaterThanOrEqual(apart)
-    expect(renderMermaidSVGWithReceipt(source, look ? { style: [look] } : {}).receipt.layoutCertification?.status).toBe('passed')
+    // The certificate is read, so the render asks for it (plan decision 45).
+    expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, look ? { style: [look] } : {})).receipt.layoutCertification?.status).toBe('passed')
   })
   // A seat the arrival rule gives an end keeps a last run long enough for
   // its whole marker (terminalHookLength): a thick arrowhead, or one in a
@@ -699,30 +734,11 @@ describe('dense label seat search', () => {
   const nested = ['C4Container', '  Person(user, "User")', '  System_Boundary(shop, "Shop") {', '    Container(web, "Web", "TS")', '    Container_Boundary(core, "Core") {',
     '      Container(api, "API", "Go")', '      ContainerDb(db, "Orders", "SQL")', '    }', '  }',
     '  Rel(user, web, "Browses")', '  Rel(web, api, "Calls")', '  Rel(api, web, "Notifies")', '  Rel(api, db, "Reads")', '  Rel(api, db, "Writes")', '  Rel(user, api, "Scripts")', '  BiRel(web, db, "Caches")'].join('\n')
-  it('pays for each fixed shaft query and measures staged or caller-edited routes live', () => {
+  it('measures staged or caller-edited routes live', () => {
     const edge: PositionedEdge = { source: 'A', target: 'B', style: 'solid', hasArrowStart: false, hasArrowEnd: true,
       points: [{ x: 0, y: 0 }, { x: 300, y: 0 }], label: 'Calls', labelPosition: { x: 150, y: 0 } }
-    const style = resolveRenderStyle(), paid: number[] = []
-    edge.labelBlock = graphEdgeTextBlock('Calls', style)
-    const view = fixedLabelSeats({ nodes: [], edges: [edge], groups: [] }, style)!
-    const route = view.positioned.edges[0]!
-    let allowed = true
-    const fixed = view.rescue(units => { paid.push(units); return allowed })!.shafts
-    paid.length = 0
-    allowed = false
-    expect(fixed(route)).toBeUndefined()
-    allowed = true
-    const ink = fixed(route)
-    expect(ink?.[0]?.right).toBe(300)
-    view.commit(route, { x: 75, y: 0 })
-    expect(edge.labelPosition).toEqual({ x: 75, y: 0 })
-    expect(fixed(route)).toBe(ink)
-    allowed = false
-    expect(fixed(route)).toBeUndefined()
-    expect(paid).toEqual([48, 48, 48, 48])
-    allowed = true
     const staged = structuredClone(edge.points)
-    const live = labelShafts([edge], style)
+    const live = labelShafts([edge], resolveRenderStyle())
     expect(live(edge, staged)?.[0]?.right).toBe(300)
     staged[1]!.x = 310
     expect(live(edge, staged)?.[0]?.right).toBe(310)
@@ -733,16 +749,6 @@ describe('dense label seat search', () => {
     expect(live(edge)?.[0]?.height).toBe(6)
     edge.style = 'dotted'
     expect(live(edge)).toBeUndefined()
-    expect(route.points[1]!.x).toBe(300)
-    expect(route.inlineStyle).toBeUndefined()
-    expect(route.style).toBe('solid')
-    expect(fixed(route)).toBe(ink)
-    expect(Reflect.set(route.points[0]!, 'x', 10)).toBe(false)
-    expect(Reflect.set(route, 'hasArrowEnd', false)).toBe(false)
-    expect(Reflect.set(route, 'labelPosition', { x: 42, y: 0 })).toBe(false)
-    expect(route.points[0]!.x).toBe(0)
-    expect(route.hasArrowEnd).toBe(true)
-    expect(route.labelPosition).toEqual({ x: 75, y: 0 })
   })
   it('keeps fixed marker footprints through the closing label check', () => {
     const edges: PositionedEdge[] = [0, 100, 200].map(y => ({
@@ -751,7 +757,7 @@ describe('dense label seat search', () => {
     }))
     const markers = spyOn(graphConnectors, 'graphEdgeMarkerPaintRegions')
     try {
-      separateFixedLabelPills(fixedLabelSeats({ nodes: [], edges, groups: [] }, resolveRenderStyle())!)
+      settleC4Captions({ nodes: [], edges, groups: [] }, resolveRenderStyle())
       expect(edges.map(edge => edge.labelPosition)).toEqual([{ x: 150, y: 0 }, { x: 150, y: 100 }, { x: 150, y: 200 }])
       expect(markers.mock.calls.length).toBeLessThanOrEqual(edges.length)
     } finally {
@@ -759,21 +765,20 @@ describe('dense label seat search', () => {
     }
   })
   it.each([['complete 9', 'their midpoints', systems(9)], ['complete 9', 'one point', systems(9)], ['nested boundaries', 'one point', nested]] as const)('%s with labels piled at %s', (_, pile, source) => {
-    const laid = layoutC4Diagram(parseC4Diagram(source)), style = resolveRenderStyle()
+    const laid = layoutC4OnBasalt(parseC4Diagram(source)), style = resolveRenderStyle()
     const first = calculatePathMidpoint(laid.edges[0]!.points)
     for (const edge of laid.edges) edge.labelPosition = pile === 'their midpoints' ? calculatePathMidpoint(edge.points) : { ...first }
-    const seat = (seats?: typeof denseLabelSeats | 'fixed') => {
+    const seat = (c4 = false) => {
       const positioned = structuredClone({ nodes: laid.nodes, edges: laid.edges, groups: laid.groups })
       positioned.edges.forEach((edge, i) => { edge.labelBlock = laid.edges[i]!.labelBlock })
       const graph = parseMermaid('flowchart LR\nA --> B')
-      if (seats === 'fixed') separateFixedLabelPills(fixedLabelSeats(positioned, style)!)
-      else separateEdgeLabelPills(positioned, graph, style, seats && { seats })
+      if (c4) settleC4Captions(positioned, style)
+      else separateEdgeLabelPills(positioned, graph, style)
       return positioned.edges.map(edge => edge.labelPosition)
     }
     const reference = seat()
     expect(reference).not.toEqual(laid.edges.map(edge => edge.labelPosition))
-    expect(seat(denseLabelSeats)).toEqual(reference)
-    expect(seat('fixed')).toEqual(reference)
+    expect(seat(true)).toEqual(reference)
   })
 })
 
@@ -851,7 +856,7 @@ describe('label candidate endpoint clearance', () => {
   it.each(['BT', 'TD'])('keeps duplicate terminal occurrences visible after shared-trunk label repair in %s', direction => {
     const source = [`flowchart ${direction}`, 'A[(Node 2-3)]', 'B{Node 2-5}', 'C(Node 2-0)', 'D((Node 2-7))',
       'A -->|edge 4 xxxxxxx| B', 'D -->|another long label xxxxxxxxxxxxx| B', 'A --> C', 'B --> C', 'A --> B', 'D --> B'].join('\n')
-    const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {} }))
     const tags = scanSvgStartTags(rendered.svg).map(tag => ({ name: tag.name, attrs: Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])) }))
     const connectors = tags.filter(tag => tag.attrs.class?.split(/\s+/).includes('edge'))
     expect(connectors.map(tag => [tag.attrs['data-from'], tag.attrs['data-to']])).toEqual([
@@ -1417,12 +1422,32 @@ describe('certificates', () => {
     expect(hints.relaxations).toContainEqual({ edgeIndex: 0, routeClass: 'container', reason: 'subgraph-endpoint' })
   })
 
-  it('pre-layout port hints skip nodes inside direction-override subgraphs', () => {
+  it('pre-layout port hints leave a link inside a direction-override subgraph to its own layout', () => {
     const graph = parseMermaid('flowchart TD\n  subgraph Inner\n    direction LR\n    A --> B\n  end\n  C --> D')
-    const hints = buildRoutePortHints(graph, new Set())
+    const hints = buildRoutePortHints(graph, new Set(['Inner']), turnedSubgraphs(graph, resolvedSubgraphDirections(graph)))
     expect(hints.byEndpoint.has('0:source')).toBe(false)
     expect(hints.byEndpoint.has('0:target')).toBe(false)
+    expect(hints.relaxations).toContainEqual({ edgeIndex: 0, routeClass: 'primary-forward', reason: 'direction-override-node' })
     expect(hints.byEndpoint.get('1:source')).toMatchObject({ nodeId: 'C', side: 'S' })
+    expect(hints.byEndpoint.get('1:source')!.boundaryOrder).toBeUndefined()
+  })
+
+  // frankenmermaid#14: the member end of a route crossing a turned group
+  // meets it on the parent's flow face, the face its boundary port takes,
+  // and carries the order Basalt fixes there (boundaryOrder, which puts
+  // agentic.layered.northSouthPorts.boundaryOrder on the member's placement
+  // input).
+  it('pre-layout port hints pin a turned group member\'s crossing ends to its parent\'s flow faces', () => {
+    const graph = parseMermaid('flowchart TD\n  O --> S\n  subgraph Inner\n    direction LR\n    S --> H\n  end\n  H --> D\n  Inner --> D')
+    const hints = buildRoutePortHints(graph, new Set(['Inner']), turnedSubgraphs(graph, resolvedSubgraphDirections(graph)))
+    expect(hints.byEndpoint.get('0:target')).toMatchObject({ nodeId: 'S', side: 'N', constraint: 'FIXED_SIDE', routeClass: 'cross-hierarchy', boundaryOrder: true })
+    expect(hints.byEndpoint.get('2:source')).toMatchObject({ nodeId: 'H', side: 'S', constraint: 'FIXED_SIDE', routeClass: 'cross-hierarchy', boundaryOrder: true })
+    expect(hints.byNode.get('S')).toEqual([hints.byEndpoint.get('0:target')!])
+    // The outside ends keep no pin, and neither route is reported relaxed;
+    // the link inside the group and the group's own link are.
+    expect(hints.byEndpoint.has('0:source')).toBe(false)
+    expect(hints.byEndpoint.has('2:target')).toBe(false)
+    expect(hints.relaxations.map(relaxation => relaxation.edgeIndex)).toEqual([1, 3])
   })
 
   it('feedback endpoints get flipped-side semantic roles without changing sourcePort/targetPort', () => {
@@ -1456,8 +1481,8 @@ describe('ROUTE_HITCH tripwire (issue #25 acceptance criterion 3)', () => {
     const [a, b] = e.points as [{ x: number; y: number }, { x: number; y: number }]
     e.points = [a, { x: (a.x + b.x) / 2, y: a.y }, { x: (a.x + b.x) / 2, y: a.y + 10 }, { x: b.x, y: a.y + 10 }]
     const hitches = findRouteHitches(positioned, graph)
-    expect(hitches.some(h => h.edge === 'B->C#0')).toBe(true)
-    expect(hitches.find(h => h.edge === 'B->C#0')!.deviationPx).toBe(10)
+    expect(hitches.some(h => h.edge === 'B->C')).toBe(true)
+    expect(hitches.find(h => h.edge === 'B->C')!.deviationPx).toBe(10)
   })
 
   it('validation never mutates the layout it inspects', () => {
@@ -1496,7 +1521,7 @@ describe('bundle exemptions belong to constructed routes (#265)', () => {
       : [a, { x: a.x, y: first }, { x: a.x + 12, y: first }, { x: a.x + 12, y: second }, { x: b.x, y: second }, b]
     const { straightened: _straightened, ...saved } = edge.routeCertificate!
     edge.routeCertificate = { ...saved, invariant: 'bundle', bendCount: 4 }
-    expect(findRouteHitches(positioned, graph)).toContainEqual(expect.objectContaining({ edge: 'A->B#0' }))
+    expect(findRouteHitches(positioned, graph)).toContainEqual(expect.objectContaining({ edge: 'A->B' }))
     const assessment = assessLayout(graph, positioned)
     expect(hardViolations(assessment)).toContainEqual(expect.objectContaining({ metric: 'hitches' }))
     expect(assessment.metrics.totalBends).toBe(4)
@@ -1523,7 +1548,7 @@ describe('bundle exemptions belong to constructed routes (#265)', () => {
     edge.points = [a, { x: a.x + 16, y: a.y }, { x: a.x + 16, y: a.y + 12 }, { x: b.x - 16, y: a.y + 12 }, { x: b.x - 16, y: b.y }, b]
     const { straightened: _straightened, ...copied } = bundle.edges[0]!.routeCertificate!
     edge.routeCertificate = { ...copied, invariant: 'bundle', edgeIndex: edge.edgeIndex!, bendCount: 4 }
-    expect(findRouteHitches(positioned, graph)).toContainEqual(expect.objectContaining({ edge: 'A->B#0' }))
+    expect(findRouteHitches(positioned, graph)).toContainEqual(expect.objectContaining({ edge: 'A->B' }))
   })
 
   it('reissuing a certificate cannot inherit a bundle exemption after changing its lane', () => {
@@ -1793,6 +1818,104 @@ describe('directLaneBlockers (unit)', () => {
   const ctx = (over: Partial<{ nodes: unknown[]; edges: unknown[] }> = {}) =>
     ({ nodes: [], edges: [], axis, style, ...over }) as Parameters<typeof directLaneBlockers>[4]
 
+  it('keeps repeated readonly proofs live across context and policy replacement', () => {
+    const current = ctx()
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
+    current.nodes = [node('X', 40, 40, 20, 20)]
+    expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([{ kind: 'node', id: 'X' }])
+    current.nodes = []
+    const group: PositionedGroup = { id: 'G', label: 'G', x: 30, y: 40, width: 40, height: 80, headerHeight: 20, children: [] }
+    current.groups = [group]
+    expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([{ kind: 'group-header', id: 'G' }])
+    group.concurrencyRegion = true
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
+    current.groups = []
+
+    const forward = { ...probe, edgeIndex: 0 }
+    const feedback = edge('B', 'A', [{ x: 300, y: 200 }, { x: 320, y: 200 }], { edgeIndex: 1, label: 'No', labelPosition: { x: 50, y: 50 } })
+    current.edges = [forward, feedback]
+    current.classes = ['primary-forward', 'feedback']
+    expect(hasDirectLaneBlocker(forward, 50, 0, 100, current, axis)).toBe(false)
+    current.fixedLabels = true
+    expect(hasDirectLaneBlocker(forward, 50, 0, 100, current, axis)).toBe(true)
+    current.fixedLabels = false
+    current.finalLabelClearance = true
+    expect(hasDirectLaneBlocker(forward, 50, 0, 100, current, axis)).toBe(true)
+    current.finalLabelClearance = false
+    current.classes = undefined
+    expect(hasDirectLaneBlocker(forward, 50, 0, 100, current, axis)).toBe(true)
+    current.edges = []
+    const labelled = { ...probe, label: 'Many' }
+    current.style = { ...style, edgeLabelFontSize: 1 }
+    expect(hasDirectLaneBlocker(labelled, 50, 0, 100, current, axis)).toBe(false)
+    current.style = { ...style, edgeLabelFontSize: 100 }
+    expect(hasDirectLaneBlocker(labelled, 50, 0, 100, current, axis)).toBe(true)
+  })
+
+  it('keeps caller-owned index invalidation and channel replacement at each query', () => {
+    const current = ctx({ nodes: Array.from({ length: 32 }, (_, index) => node(`far${index}`, index * 5, 400, 1, 1)) })
+    current.nodeLaneIndexes = {}
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
+    current.nodes = [node('X', 40, 40, 20, 20), ...current.nodes.slice(1)]
+    current.nodeLaneIndexes = {}
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(true)
+    current.nodes = []
+    current.nodeLaneIndexes = undefined
+    const peer = edge('P', 'Q', [{ x: 20, y: 50 }, { x: 80, y: 50 }])
+    current.edges = [peer]
+    current.routeChannelGeometry = new WeakMap()
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(true)
+    setRoutePoints(current, peer, [{ x: 20, y: 500 }, { x: 80, y: 500 }])
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
+    current.routeChannelGeometry = new WeakMap()
+    setRoutePoints(current, peer, [{ x: 20, y: 50 }, { x: 80, y: 50 }])
+    expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([{ kind: 'channel', id: 'P->Q' }])
+  })
+
+  it('preserves actual context Get order on repeated calls and after a throw', () => {
+    const trace: string[] = [], sentinel = new Error('actual context failed')
+    let fail = false
+    const current = new Proxy(ctx(), {
+      get(target, key, receiver) { trace.push(String(key)); if (key === 'groups' && fail) throw sentinel; return Reflect.get(target, key, receiver) },
+      ownKeys() { throw new Error('Unexpected context key enumeration') },
+      getOwnPropertyDescriptor() { throw new Error('Unexpected context descriptor read') },
+      getPrototypeOf() { throw new Error('Unexpected context prototype read') },
+    })
+    // The caller passes the axis, so the proof itself reads the context from
+    // its node index on.
+    const expected = ['nodeLaneIndexes', 'nodes', 'nodes', 'groups', 'routeChannelGeometry', 'edges']
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
+      expect(trace.splice(0)).toEqual(expected)
+    }
+    fail = true
+    let thrown: unknown
+    try { hasDirectLaneBlocker(probe, 50, 0, 100, current, axis) } catch (error) { thrown = error }
+    expect(thrown).toBe(sentinel)
+    expect(trace.splice(0)).toEqual(expected.slice(0, 4))
+    fail = false
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
+    expect(trace).toEqual(expected)
+    for (const malformed of [null, undefined]) expect(() => Reflect.apply(hasDirectLaneBlocker, undefined, [probe, 50, 0, 100, malformed, axis])).toThrow(/nodeLaneIndexes/)
+  })
+
+  it('keeps nested readonly queries on the same context live', () => {
+    const backing = ctx(), nested: boolean[] = []
+    let entered = false
+    const current = new Proxy(backing, { get(target, key, receiver) {
+      if (key === 'nodes' && !entered) {
+        entered = true
+        nested.push(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis))
+        target.nodes = [node('X', 40, 40, 20, 20)]
+      }
+      return Reflect.get(target, key, receiver)
+    } })
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(true)
+    expect(nested).toEqual([false])
+    backing.nodes = []
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
+  })
+
   it('reports every distinct blocker in discovery order for certificate evidence', () => {
     const labeled = { ...probe, label: 'this label cannot fit on the short lane' }
     const other = edge('P', 'Q', [{ x: 20, y: 50 }, { x: 80, y: 50 }], {
@@ -1936,10 +2059,14 @@ describe('straightenable shape whitelist', () => {
 
   it('service nodes (architecture-projected graphs) straighten like rectangles', () => {
     // The flowchart parser never emits 'service'; architecture graphs do, and
-    // they route through the same layoutGraphSync. Build the graph directly.
+    // Architecture's placement routes them through the graph engine's
+    // candidates (withFamilyPlacement). Build the graph directly.
     const graph = parseMermaid('flowchart LR\n  A[Gateway] --> B[Auth]\n  B --> A')
     for (const node of graph.nodes.values()) node.shape = 'service'
-    const positioned = layoutGraphSync(graph)
+    const positioned = withFamilyPlacement(graph, {}, placement => {
+      const final = placement.produced.state.final
+      return { nodes: placement.drawing.nodes.map(node => ({ id: node.source.id })), edges: final.edges.map((row): PositionedEdge => ({ ...row.presentation, points: [...final.pathPoints(row.path)] })) }
+    })
     expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
     expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
     expect(isStraightHorizontal(findEdge(positioned.edges, 'A', 'B'))).toBe(true)
@@ -1972,7 +2099,7 @@ describe('validation ignores non-staircase routes', () => {
     // Diagonal middle segment: not orthogonal routing, so not a "hitch" —
     // it is a different kind of corruption that EDGE rendering would surface.
     e.points = [a, { x: (a.x + b.x) / 2, y: a.y + 15 }, b]
-    expect(findRouteHitches(positioned, graph).filter(h => h.edge === 'B->C#0')).toEqual([])
+    expect(findRouteHitches(positioned, graph).filter(h => h.edge === 'B->C')).toEqual([])
   })
 })
 
@@ -2258,7 +2385,7 @@ describe('straightened certificate finality (fast-check counterexample, pinned)'
   it('does not expose straightened on a final detour', () => {
     // Exercise the default candidate's late detour. Preference exploration
     // can select a different candidate with a valid straight route instead.
-    const positioned = layoutGraphSync(parseMermaid(`flowchart BT
+    const source = `flowchart BT
   N1 -- No --> N4
   N4 -- yes --> N1
   N4 --> N3
@@ -2267,8 +2394,12 @@ describe('straightened certificate finality (fast-check counterexample, pinned)'
   N4 --> N2
   N2 -- yes --> N0
   N1 -- No --> N2
-  N3 -- on error --> N0`), { compareRoutePreferences: false })
-    const e = positioned.edges.find(e => e.source === 'N0' && e.target === 'N2' && e.label === undefined)!
+  N3 -- on error --> N0`
+    // The default candidate as Basalt's producer completes it.
+    const e = withResolvedRouteGraphRequest(resolveRenderRequestForExecution(source, {}, 'svg'), scope => scope.withProducer(producer => {
+      const { state } = producer.produce({ ...producer.options, compareRoutePreferences: false })
+      return state.final.edges.map(row => ({ ...row.presentation, points: state.final.pathPoints(row.path) }))
+    })).find(e => e.source === 'N0' && e.target === 'N2' && e.label === undefined)!
     expect(e.points.length).toBeGreaterThan(2)
     expect(e.routeCertificate?.invariant).toBe('explained-detour')
     expect(e.routeCertificate?.straightened).toBeUndefined()
@@ -2426,8 +2557,8 @@ describe('ROUTE_HITCH tripwire covers feedback lanes', () => {
     const [a, b] = back.points as [{ x: number; y: number }, { x: number; y: number }]
     back.points = [a, { x: (a.x + b.x) / 2, y: a.y }, { x: (a.x + b.x) / 2, y: a.y + 10 }, { x: b.x, y: a.y + 10 }]
     const hitches = findRouteHitches(positioned, graph)
-    expect(hitches.some(h => h.edge === 'B->A#0')).toBe(true)
-    expect(hitches.find(h => h.edge === 'B->A#0')!.deviationPx).toBe(10)
+    expect(hitches.some(h => h.edge === 'B->A')).toBe(true)
+    expect(hitches.find(h => h.edge === 'B->A')!.deviationPx).toBe(10)
   })
 })
 
@@ -2534,6 +2665,17 @@ describe('route audit tripwires fire on post-certification corruption', () => {
     expect(findings.some(f => f.code === 'ROUTE_STALE_AFTER_NODE_MOVE' && 'node' in f && f.node === 'A')).toBe(true)
   })
 
+  // The facet from (120, 100) to (100, 120) leaves the box's corner empty.
+  it.each([
+    { over: 'the empty corner', x: 105, y: 105, codes: [] },
+    { over: 'the body', x: 112, y: 116, codes: ['ROUTE_STALE_AFTER_NODE_MOVE'] },
+  ])('ROUTE_STALE_AFTER_NODE_MOVE: a route over $over of a diamond\'s box', ({ x, y, codes }) => {
+    const graph = parseMermaid('flowchart LR\nA-->B')
+    const node: PositionedNode = { id: 'C', label: 'C', shape: 'diamond', x: 100, y: 100, width: 40, height: 40 }
+    const edge: PositionedEdge = { ...graph.edges[0]!, edgeIndex: 0, points: [{ x: 60, y }, { x, y }, { x, y: 60 }] }
+    expect(auditRouteContracts({ nodes: [node], edges: [edge], groups: [] }, graph).map(finding => finding.code)).toEqual([...codes])
+  })
+
   it('ROUTE_STALE_AFTER_NODE_MOVE: a non-incident node moved onto a certified route', () => {
     const graph = parseMermaid('flowchart LR\n  A --> B\n  C')
     const positioned = editableLayout(graph)
@@ -2601,7 +2743,7 @@ describe('edge-targeted findings name the edge the edge operations resolve', () 
       const pair = `${edge.source}->${edge.target}`
       const k = seen.get(pair) ?? 0
       seen.set(pair, k + 1)
-      return edge.id ?? `${pair}#${k}`
+      return edge.id ?? (k === 0 ? pair : `${pair}#${k}`)
     })
   }
   const label = fc.constantFrom('', 'go', 'x'.repeat(41))
@@ -2671,7 +2813,7 @@ describe('routes through a foreign self-loop', () => {
     const mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 }
     const route = positioned.edges.find(edge => edge.source === 'B')!
     route.points = [{ x: mid.x, y: mid.y }, { x: mid.x, y: mid.y - 500 }]
-    expect(through(auditRouteContracts(positioned, graph))).toEqual(['B->C#0 through A->A#0'])
+    expect(through(auditRouteContracts(positioned, graph))).toEqual(['B->C through A->A'])
   })
 })
 
@@ -2928,6 +3070,84 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
     expect(e.routeCertificate?.sourcePort).toBe(side)
     expect(e.points.length).toBeLessThanOrEqual(4)
     expect(e.routeCertificate?.targetPort).toBeDefined()
+  })
+
+  // Side occupancy counts flow lines only, so the line leaving the group left
+  // Decide's exit side looking single. The vertex hook then bent the straight
+  // line beside it, which the pass's own metric budget refused: no drawing.
+  it.each(['LR', 'RL'].flatMap(direction => [['', ''], ['|yes|', '|no|']].map(([yes, no]) => [direction, yes, no] as const)))(
+    '%s: a decision with one line inside its group and one leaving draws both straight (labels %s %s)', (direction, yes, no) => {
+      const source = `flowchart ${direction}
+  subgraph Search
+    Decide{"Release search?"}
+    Index
+  end
+  Decide -->${yes} Index
+  Decide -->${no} Report`
+      const graph = parseMermaid(source), positioned = layoutGraphSync(graph)
+      expect(positioned.edges.map(edge => [edge.source, edge.target, edge.points.length, edge.routeCertificate?.invariant]).sort()).toEqual([
+        ['Decide', 'Index', 2, 'straight'], ['Decide', 'Report', 2, 'straight'],
+      ])
+      expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
+      expect(verifyMermaid(source).ok).toBe(true)
+      expect(renderMermaidSVG(source)).toContain('Report')
+    })
+
+  // The loop's caption would meet the card above, so the loop takes the
+  // decision's flow-side point. Moving the line there clear of the loop would
+  // take it off its port, so the pass is undone and the line stays straight.
+  it.each(['LR', 'RL'])('%s: a loop at a decision\'s point leaves the line there straight', direction => {
+    const source = `flowchart ${direction}
+  subgraph G [Search]
+    d0{"Did the<br/>index build?"}
+    i0[Go]
+    i1[Go]
+    i2{Go}
+  end
+  d0 -.->|a longer branch label| i2
+  o2 -->|no| d0
+  o2 --> i2
+  d0 -->|no| d0
+  d0 --> o2
+  d0 -->|no| i1`
+    const graph = parseMermaid(source), { result: positioned, rollbacks } = passRollbacks(() => layoutGraphSync(graph))
+    expect(rollbacks).toEqual(['applyRouteContracts:portRate'])
+    expect(positioned.edges.find(edge => edge.target === 'i1')!.points).toHaveLength(2)
+    expect(countEdgeCrossings(positioned.edges)).toBe(0)
+    expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
+    expect(verifyMermaid(source).ok).toBe(true)
+  })
+
+  // d0 -> o0 turns above the empty corner of i2's box. Taking that for a route
+  // through i2, the pass moved the line off its port to repair nothing.
+  it.each(['TB', 'BT'])('%s: a line over the empty corner of a decision\'s box keeps its port', direction => {
+    const graph = parseMermaid(`flowchart ${direction}
+  d0{Go}
+  i2{"Did the<br/>index build?"}
+  d0 -->|no| i0
+  d0 -->|a longer branch label| o0
+  d0 -->|no| i0
+  i2 --> i2`)
+    const positioned = layoutGraphSync(graph)
+    expect(positioned.edges.find(edge => edge.target === 'o0')!.routeCertificate?.sourcePort).toBeDefined()
+    expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
+  })
+
+  // n0 --> n1 looks straight but keeps a collinear point. The pass slid n0 for
+  // it although a twin already ends on that port, and the pair was bent apart.
+  it.each(['LR', 'RL'])('%s: twin links beside a straight one draw without undoing a pass', direction => {
+    const source = `flowchart ${direction}
+  subgraph G [Search]
+    n0[Go]
+    n1[Go]
+  end
+  n1 --> n3
+  n0 --> n1
+  n1 --> n0
+  n1 --> n0
+  n2 -.-> n0`
+    expect(passRollbacks(() => renderMermaidSVG(source)).rollbacks).toEqual([])
+    expect(verifyMermaid(source).ok).toBe(true)
   })
 
   it("a blocked vertex emit hooks into the target's facing cross-side port (1 bend, not a 2-bend Z)", () => {
@@ -3409,7 +3629,7 @@ describe('DECISION_BRANCH_UNLABELED lint (ISO 5807 10.3.1.2 / ANSI X3.5 4.10.2)'
   it.each(['Q{Decide}', 'Q@{ shape: diam, label: "Decide" }', 'Q@{ shape: decision, label: "Decide" }'])('fires once per unlabeled branch of a multi-exit decision drawn as %s', decision => {
     const { warnings } = verifyMermaid(`flowchart LR\n  ${decision} -- yes --> A[Go]\n  Q --> B[Stop]`)
     const hits = warnings.filter(w => w.code === 'DECISION_BRANCH_UNLABELED')
-    expect(hits).toEqual([{ code: 'DECISION_BRANCH_UNLABELED', node: 'Q', edge: 'Q->B#0' }])
+    expect(hits).toEqual([{ code: 'DECISION_BRANCH_UNLABELED', node: 'Q', edge: 'Q->B' }])
   })
 
   it('stays silent for fully labeled decisions, single exits, and non-decisions', () => {
@@ -3472,7 +3692,7 @@ it('new terminal detour never changes a simple route into selfcontact',()=>{
 })
 it('website Cloud source retains all authored nodes, groups, markers and literal bands crossed only beside their titles',async()=>{
  const source="graph TD\n  subgraph Cloud\n    subgraph us-east [US East Region]\n      A[Web Server] --> B[App Server]\n    end\n    subgraph us-west [US West Region]\n      C[Web Server] --> D[App Server]\n    end\n  end\n  E[Load Balancer] --> A\n  E --> C"
- const result=renderMermaidSVGWithReceipt(source,{idPrefix:'cloud-owner-'})
+ const result=withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source,{idPrefix:'cloud-owner-'}))
  expect(result.receipt.layoutCertification?.status).toBe('passed')
  const tags=[...result.svg.matchAll(/<polyline\b[^>]*data-from="([^"]+)"[^>]*data-to="([^"]+)"[^>]*>/g)]
  expect(tags.map(m=>`${m[1]}->${m[2]}`).sort()).toEqual(['A->B','C->D','E->A','E->C']);expect(tags.every(m=>m[0].includes('marker-end='))).toBe(true)
@@ -3917,26 +4137,10 @@ describe('unresolved marker-label seats', () => {
 describe('marker-label rescue refusal and custody', () => {
   const style={...resolveRenderStyle(),edgeLabelFontSize:11}, graph=parseMermaid('flowchart TD\nA-->A\nC-->D')
   const loop=():PositionedEdge=>({source:'A',target:'A',style:'solid',hasArrowStart:false,hasArrowEnd:true,label:'repeat seal',points:[{x:130,y:100},{x:130,y:90},{x:170,y:90},{x:170,y:100}],labelPosition:{x:150,y:77.85}})
-  it('reads a borrowed marker again when a search changes it after priming clearance', () => {
-    const edge = loop()
-    edge.hasArrowEnd = false
-    const options: { seats: typeof denseLabelSeats } = {
-      seats(...args) {
-        expect(this).toBe(options)
-        expect(args).toHaveLength(6)
-        const [, , , clear] = args
-        clear(rectangleFromEdges(200, 500, 250, 540), 4, edge)
-        edge.hasArrowEnd = true
-        return { clear: () => false, memo: search => search }
-      },
-    }
-    separateEdgeLabelPills({ nodes: [], groups: [], edges: [edge] }, graph, style, options)
-    expect(edge.labelPosition).toEqual({ x: 150, y: 71.85 })
-  })
   it('preserves a shared edge when a borrowed roster repeats the same object', () => {
     const edge = loop()
     edge.labelBlock = graphEdgeTextBlock(edge.label!, style)
-    separateEdgeLabelPills({ nodes: [], groups: [], edges: [edge, edge] }, graph, style, { seats: denseLabelSeats })
+    separateEdgeLabelPills({ nodes: [], groups: [], edges: [edge, edge] }, graph, style)
     expect(edge.labelPosition).toEqual({ x: 150, y: 71.85 })
   })
   it.each(['unknown-ink','no-room','work-exhausted'] as const)('retains the complete original when rescue has %s',mode=>{

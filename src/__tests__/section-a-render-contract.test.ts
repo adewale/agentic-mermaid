@@ -3,6 +3,7 @@ import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { BUILTIN_FAMILY_METADATA, getFamily } from '../agent/families.ts'
 import { replaceFamilyForTest } from '../agent/family-registry.ts'
+import { parseRegisteredMermaid, renderMermaidSVG, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { renderMermaidPNG } from '../agent/png.ts'
 import type { DiagramKind } from '../agent/types.ts'
 import { DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
@@ -96,7 +97,31 @@ const OPTION_EFFECT_PROBES: Readonly<Record<string, { source?: string; value?: u
   'kanban/kanban': { source: `kanban\n${['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'].map((column, i) => `  c${i}[${column}]\n    t${i}[task ${i}]`).join('\n')}`, value: { maxWidth: 400 } },
 }
 
+// A caller's config object that is not plain data: a compiled module's
+// exports carry a hidden `__esModule`. The render reads it once, into the copy
+// it admits; each form is applied at the top and inside themeVariables.
+const CALLER_CONFIG_FORMS: ReadonlyArray<readonly [string, (target: Record<string, unknown>, key: string) => void]> = [
+  ['a non-enumerable property', target => { Object.defineProperty(target, '__esModule', { value: true }) }],
+  ['a getter', (target, key) => { const value = target[key]; Object.defineProperty(target, key, { get: () => value, enumerable: true }) }],
+  ['a symbol key', target => { Object.defineProperty(target, Symbol('meta'), { value: true, enumerable: true }) }],
+  ['a hidden getter', target => { Object.defineProperty(target, 'hidden', { get: () => 'unread' }) }],
+]
+const CALLER_CONFIGS = CALLER_CONFIG_FORMS.flatMap(([form, apply]) => (['the top', 'themeVariables'] as const).map(place => [`${form} at ${place}`, () => {
+  const config = { theme: 'dark', themeVariables: { primaryColor: '#ff0000' } }
+  if (place === 'the top') apply(config, 'theme')
+  else apply(config.themeVariables, 'primaryColor')
+  return config
+}] as const))
+
 describe('Section A canonical render contracts', () => {
+  test.each(CALLER_CONFIGS)('verify reads the mermaidConfig the render admits, with %s', (_name, config) => {
+    const plain = { mermaidConfig: { theme: 'dark', themeVariables: { primaryColor: '#ff0000' } } }
+    const expected = verifyMermaid(SOURCE, { renderOptions: plain })
+    expect(expected.ok).toBe(true)
+    expect(renderMermaidSVG(SOURCE, { mermaidConfig: config() })).toBe(renderMermaidSVG(SOURCE, plain))
+    expect(verifyMermaid(SOURCE, { renderOptions: { mermaidConfig: config() } })).toEqual(expected)
+  })
+
   test('deferred evidence captures mutable accessors once and rejects invalid data immediately', () => {
     const data = { label: 'captured' }
     let reads = 0
@@ -158,6 +183,23 @@ describe('Section A canonical render contracts', () => {
       restore()
     }
     expect(resolveRenderRequest(source).familyConfig).toBeUndefined()
+  })
+
+  test('a family shares one appearance among sources without configuration, and only those', () => {
+    const plain = resolveRenderRequest('flowchart LR\n  Shared --> Appearance')
+    expect(resolveRenderRequest('flowchart TD\n  Other --> Diagram').appearance).toBe(plain.appearance)
+    const titled = resolveRenderRequest('---\ntitle: Own\nflowchart:\n  nodeSpacing: 90\n---\nflowchart LR\n  Shared --> Appearance')
+    expect(titled.renderOptions.nodeSpacing).toBe(90)
+    expect(resolveRenderRequest('flowchart LR\n  Back --> Again').renderOptions).toBe(plain.renderOptions)
+    // Every built-in family, its second example resolved after its first: what
+    // it received is what resolving its own source alone gives.
+    for (const { id, example, editorExample } of BUILTIN_FAMILY_METADATA) {
+      resolveRenderRequest(example)
+      const request = resolveRenderRequest(editorExample)
+      const direct = resolveAppearance({ family: resolvedRenderExecutionPlanOf(request).family, source: request.source, options: {} })
+      expect({ id, digest: request.appearance.digest, familyConfig: request.familyConfig, renderOptions: request.renderOptions })
+        .toEqual({ id, digest: direct.appearance.digest, familyConfig: direct.familyConfig, renderOptions: direct.renderOptions })
+    }
   })
 
   test('reused admitted request data keeps every digest value and bound of a full walk', () => {
@@ -307,6 +349,11 @@ describe('Section A canonical render contracts', () => {
   test('geometry schemas reject impossible shared and architecture metrics at admission', () => {
     for (const options of [{ padding: -1 }, { nodeSpacing: -1 }, { layerSpacing: -1 }, { componentSpacing: -1 }, { wrappingWidth: 0 }, { timeline: { maxWidth: 0 } }]) {
       expect(validateSerializableRenderOptions(options).join(' '), JSON.stringify(options)).toMatch(/non-negative|positive|greater than 0/)
+    }
+    // Padding and spacing stop at the largest extent a Scene can hold.
+    for (const field of ['padding', 'nodeSpacing', 'layerSpacing']) {
+      expect(validateSerializableRenderOptions({ [field]: 1_000_000 }), field).toEqual([])
+      expect(validateSerializableRenderOptions({ [field]: 1_000_001 }), field).toEqual([`render option "${field}" must be a non-negative finite number no greater than 1000000`])
     }
 
     expect(
@@ -525,7 +572,6 @@ xychart-beta
 
   test('recursive Mermaid JSON rejection identifies an injected non-JSON leaf', () => {
     const invalidLeaf = fc.constantFrom(
-      { value: undefined, message: 'must be a JSON value, not undefined' },
       { value: () => true, message: 'must be a JSON value, not function' },
       { value: Symbol('invalid'), message: 'must be a JSON value, not symbol' },
       { value: 1n, message: 'must be a JSON value, not bigint' },
@@ -683,5 +729,155 @@ xychart-beta
     const spaced = normalizeMermaidSource('flowchart LR\n  accTitle Spaced title\n  accDescr Spaced description\n  A --> B')
     expect(compact.accessibility).toEqual({ title: 'Compact title', descr: 'Compact description' })
     expect(spaced.accessibility).toEqual({ title: 'Spaced title', descr: 'Spaced description' })
+  })
+
+  // Mermaid 12.2.0 needs the colon, so it draws each of these words.
+  test.each([
+    ['flowchart TD\nA --> B\naccTitle --> C', 'accTitle'],
+    ['flowchart TD\nA -->\naccDescr', 'accDescr'],
+    ['swimlane-beta\nsubgraph L\naccTitle --> B\nend', 'accTitle'],
+    ['agentflow-beta\nA[a] --> B[b]\naccTitle --> B', 'accTitle'],
+    ['usecase-beta\nactor A\naccTitle --> A', 'accTitle'],
+    ['erDiagram\naccTitle ||--|| C : x', 'accTitle'],
+    ['stateDiagram-v2\naccDescr --> C', 'accDescr'],
+    ['classDiagram\naccTitle <|-- C', 'accTitle'],
+    ['sequenceDiagram\naccTitle ->> B: yo', 'accTitle'],
+    ['timeline\naccDescr Sales : e', 'accDescr Sales'],
+    ['journey\naccTitle Sales: 3: Me', 'accTitle Sales'],
+    ['gantt\ndateFormat YYYY-MM-DD\naccTitle Sales :b, 2024-01-02, 1d', 'accTitle Sales'],
+    ['quadrantChart\naccTitle Sales: [0.3, 0.4]', 'accTitle Sales'],
+    ['block-beta\naccTitle Sales', 'accTitle'],
+    ['mindmap\n  root\n    accTitle Sales', 'accTitle Sales'],
+    ['kanban\n  Todo\n    accDescr Sales', 'accDescr Sales'],
+    ['sankey-beta\naccTitle Sales,B,2', 'accTitle Sales'],
+    ['treeView-beta\naccTitle Sales', 'accTitle Sales'],
+    ['ishikawa-beta\nRoot\n  accDescr Sales', 'accDescr Sales'],
+    // What each family's own reader takes, in its fuller spellings.
+    ...['accTitle u--o| B : x', 'accTitle 1+--0+ B : x', 'accTitle many(0)--1 B : x'].map(line => [`erDiagram\n${line}`, 'accTitle']),
+    ...['Sales(10)', 'Sales[]', '*Sales', 'Sales,Region'].map(name => [`erDiagram\nA {\naccTitle ${name}\n}`, name]), ['erDiagram\nA {\naccTitle Sales pk\n}', 'Sales'],
+    ['sequenceDiagram\naccTitle Sales->>B: hi', 'accTitle Sales'], ['sequenceDiagram\naccTitle Sales -->> B: hi', 'accTitle Sales'],
+    ['sequenceDiagram\nA->>B: a #59; accTitle x', 'a ; accTitle x'],
+    ['sequenceDiagram\nparticipant A as Sales #59; accDescr Team\nA->>B: x', 'Sales ; accDescr Team'],
+    ['block\naccTitle A[/"x"/]', 'accTitle'], ['block\naccTitle blockArrowId<["x"]>(right)', 'accTitle'],
+    // A line of a class body is a member, with a colon or without.
+    ['classDiagram\nclass A { +a\n  accTitle kept\n}', 'accTitle kept'], ['classDiagram\nclass A {\n  accTitle: String\n}', 'accTitle: String'],
+    ['classDiagram\nnamespace N {\nclass A {\n  accDescr: String\n}\n}', 'accDescr: String'],
+  ])('%j draws "%s" and gives it no other meaning', (source, name) => {
+    const drawn = (text: string): string => renderMermaidSVG(text).replace(/<(title|desc)\b[^>]*>[^<]*<\/\1>/g, '').replace(/<[^>]*>/g, '')
+    expect(drawn(source)).toContain(name)
+    expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: [] })
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(drawn(serializeMermaid(parsed.value))).toContain(name)
+  })
+
+  // Where the words make no statement of the family, they are the directive.
+  test.each([
+    ['flowchart TD\nA --> B\naccTitle Sales (2024), up', 3], ['swimlane-beta\nsubgraph L\nA --> B\nend\naccTitle Sales (2024), up', 5],
+    ['agentflow-beta\nA[a] --> B[b]\naccTitle Sales (2024), up', 3], ['sequenceDiagram\nA->>B: hi\naccTitle Sales (2024), up', 3],
+    ['sequenceDiagram; accTitle Sales (2024), up\nA->>B: hi', 1], ['classDiagram\nclass A\naccTitle Sales (2024), up', 3],
+    ['stateDiagram-v2\nA --> B\naccTitle Sales (2024), up', 3], ['erDiagram\nA {\nint x\n}\naccTitle Sales (2024), up', 5],
+    ['journey\nWake: 3: Me\naccTitle Sales (2024), up', 3], ['gantt\ndateFormat YYYY-MM-DD\na: 2024-01-01, 1d\naccTitle Sales (2024), up', 4],
+    ['quadrantChart\nA: [0.3, 0.4]\naccTitle Sales (2024), up', 3], ['xychart-beta\nbar [1, 2]\naccTitle Sales (2024), up', 3],
+    ['pie\n"a": 1\naccTitle Sales (2024), up', 3], ['C4Context\nPerson(a, "x")\naccTitle Sales (2024), up', 3],
+    ['requirementDiagram\nrequirement r {\nid: 1\n}\naccTitle Sales (2024), up', 5], ['block\nA\naccTitle Sales (2024), up', 3],
+    ['mindmap\n  root\n  accTitle Sales (2024), up', 3], ['kanban\n  Todo\n    a\n accTitle Sales (2024), up', 4],
+    ['sankey-beta\nA,B,2\naccTitle Sales (2024), up', 3], ['usecase-beta\nactor A\naccTitle Sales (2024), up', 3],
+    ['venn-beta\nset A\naccTitle Sales (2024), up', 3], ['wardley-beta\ncomponent A [0.5, 0.5]\naccTitle Sales (2024), up', 3],
+    ['architecture-beta\nservice a(server)[A]\naccTitle Sales (2024), up', 3], ['gitGraph\ncommit\naccTitle Sales (2024), up', 3],
+    // On the header line, as on a line of its own.
+    ['journey accTitle Sales (2024), up\nsection S\nWake: 3: Me', 1], ['stateDiagram accTitle Sales (2024), up\nA --> B', 1],
+    ['radar-beta accTitle Sales (2024), up\naxis A, B', 1], ['radar-beta\u2028accTitle Sales (2024), up\naxis A, B', 1],
+    ['sequenceDiagram accTitle Sales (2024), up\nA->>B: hi', 1],
+  ])('%j is titled by its last words, with a warning', (source, line) => {
+    const verified = verifyMermaid(source)
+    expect(verified.ok).toBe(true)
+    expect(verified.warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'accessibility_missing_colon', line }))
+    expect(renderMermaidSVG(source)).toContain('>Sales (2024), up</title>')
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(parsed.value.body.kind).not.toBe('opaque')
+    const written = serializeMermaid(parsed.value)
+    expect(verifyMermaid(written).warnings.filter(warning => 'syntax' in warning && warning.syntax === 'accessibility_missing_colon')).toEqual([])
+    expect(renderMermaidSVG(written)).toContain('>Sales (2024), up</title>')
+  })
+
+  // Mermaid reads an accessibility line in mid-statement, and rejects it.
+  // The name is kept: the writer declares it where no accessibility line is
+  // read, so nothing is reported lost.
+  test.each([
+    ['flowchart TD\nA --> accDescr{x}', 'flowchart_accessibility_name'], ['flowchart TD\nA --> accTitle:::hot', 'flowchart_accessibility_name'],
+    ['swimlane-beta\nsubgraph L\nA --> accDescr{x}\nend', 'flowchart_accessibility_name'], ['agentflow-beta\nA[a] --> accDescr{x}', 'agentflow_accessibility_name'],
+    ['classDiagram\nB -- accTitle : go', 'class_accessibility_name'], ['stateDiagram-v2\nA --> accTitle:::hot', 'state_accessibility_endpoint'],
+    ['quadrantChart\na accTitle: [0.1, 0.2]', 'quadrant_accessibility_name'],
+    // Where Mermaid's lexer starts a new word before it.
+    ['flowchart TD\nA --> éaccDescr{x}', 'flowchart_accessibility_name'], ['flowchart TD\nA --> 1accTitle:::hot', 'flowchart_accessibility_name'],
+    ['classDiagram\nB -- éaccTitle : go', 'class_accessibility_name'], ['classDiagram\nB -- x-accTitle : go', 'class_accessibility_name'],
+    ['quadrantChart\nx1accTitle: [0.1, 0.2]', 'quadrant_accessibility_name'],
+    // A character reference is content: in a bare ER name, or in a Flowchart
+    // id the `;` after it makes an entity code of for Mermaid.
+    ['erDiagram\n&#65; ||--o{ B : x\nB ||--o{ C : y', 'er_name_reference'],
+    ['flowchart LR\n&#32;A-->B', 'flowchart_non_letter_id'], ['flowchart LR\nA#1;B-->C', 'flowchart_non_letter_id'],
+  ])('%j is drawn and reported', (source, syntax) => {
+    expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: expect.arrayContaining([expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax })]) })
+    expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'CONTENT_DROPPED_ON_ROUNDTRIP')).toEqual([])
+  })
+
+  // A named reference's `;` where Mermaid's lexer reads it as syntax, judged
+  // on the statement as written. The text shows what it names, and the
+  // writer's numeric spelling of it loses nothing.
+  test.each([
+    ['classDiagram\n  A --> B : uses &lt;T&gt;', 'class_relation_label_named_reference'],
+    ['quadrantChart\n  quadrant-1 A &amp; B', 'quadrant_unquoted_text'], ['quadrantChart\n  x-axis A &amp; B --> C', 'quadrant_unquoted_text'],
+    ['quadrantChart\n  P &lt;1&gt;: [0.3, 0.4]', 'quadrant_unquoted_text'], ['quadrantChart\n  quadrant-2 caf&eacute;', 'quadrant_unquoted_text'],
+  ])('%j is drawn and reported, and nothing is lost', (source, syntax) => {
+    const verified = verifyMermaid(source)
+    expect(verified.warnings.map(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? warning.syntax : warning.code)).toEqual([syntax])
+    expect(verified.ok).toBe(true)
+  })
+
+  test.each([
+    'flowchart TD\nA --> B["accDescr{x}"]', 'flowchart TD\nA -->|accTitle: x| B', 'flowchart TD\nA --> accTitle',
+    'classDiagram\nB -- `accTitle` : go', 'quadrantChart\ntitle accTitle: x\nA: [0.1, 0.2]',
+    'classDiagram\nclass A {\n  accTitle kept\n}', 'erDiagram\nA {\n  accTitle x\n}',
+    'flowchart TD\nA --> x1accTitle:::hot', 'flowchart TD\nA --> x/accTitle:::hot', 'classDiagram\nB -- 1accTitle : go', 'quadrantChart\nxaccTitle: [0.1, 0.2]',
+    'classDiagram\n  A --> B : uses &#60;T&#62;', 'quadrantChart\n  quadrant-1 A &#38; B', 'quadrantChart\n  "P &lt;1&gt;": [0.3, 0.4]',
+  ])('%j has nothing to report', source => {
+    expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: [] })
+  })
+
+  // The raw text holds an entity ER's reader refuses; the render reads it decoded.
+  test.each([
+    ['erDiagram\nA {\n  string x "first\naccTitle y"\n}\nENTITY-B {\n  int n "tab&#9;here"\n}', 'ENTITY-B'],
+    ['erDiagram\nA {\n  int n "c&#9;d"\n}\naccTitle ||--o{ ENTITY-B : has', 'ENTITY-B'],
+  ])('an entity refused in one line of %j loses no other', (source, entity) => {
+    const svg = renderMermaidSVG(source)
+    expect(svg).toContain(`>${entity}<`)
+    expect(svg).not.toMatch(/<title id=/)
+  })
+
+  test('a class keeps its accTitle member beside the diagram title through a rewrite', () => {
+    const parsed = parseRegisteredMermaid('classDiagram\nclass A {\n  accTitle: String\n  accDescr {\n    About A\n  }\n  +a\n}\naccTitle: Real title')
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    for (const svg of [renderMermaidSVG(parsed.value), renderMermaidSVG(serializeMermaid(parsed.value))]) {
+      expect(svg).toContain('>Real title</title>')
+      expect(svg).toContain('>About A</desc>')
+      expect(svg.replace(/<[^>]*>/g, '')).toContain('accTitle: String')
+    }
+  })
+
+  test.each([
+    ['sequenceDiagram\n%% TODO; accTitle later\nA->>B: hi', '%% TODO; accTitle later'], ['sequenceDiagram\naccTitle ->> B: hi; C->>D: yo', 'C->>D: yo'],
+  ])('%j keeps its statement "%s"', (source, statement) => {
+    expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: [] })
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(serializeMermaid(parsed.value).split('\n').map(line => line.trim())).toContain(statement)
+  })
+
+  test.each(['accDescr is short', 'accDescr: is short', 'accTitle Later and more'])('a C4 argument that runs on to "%s" is only its text', line => {
+    const source = `C4Context\nPerson(a, "Alice", "one\n${line}")`
+    expect(renderMermaidSVG(source)).not.toMatch(/<desc|<title[^>]*>(?:is|Later)/)
+    expect(verifyMermaid(source).warnings.filter(warning => 'syntax' in warning && warning.syntax === 'accessibility_missing_colon')).toEqual([])
   })
 })

@@ -27,30 +27,31 @@ import type { RailroadNode, RailroadRule } from './types.ts';
 
 // `railroad-ebnf-beta`: EBNF in the W3C and ISO 14977 styles.
 
-const enum T {
-  keyword,
-  defines,
-  equals,
-  semicolon,
-  bar,
-  comma,
-  group,
-  groupEnd,
-  option,
-  optionEnd,
-  repeat,
-  repeatEnd,
-  question,
-  star,
-  plus,
-  minus,
-  title,
-  accTitle,
-  accDescr,
-  id,
-  string,
-  special,
-}
+const T = {
+  keyword: 0,
+  defines: 1,
+  equals: 2,
+  semicolon: 3,
+  bar: 4,
+  comma: 5,
+  group: 6,
+  groupEnd: 7,
+  option: 8,
+  optionEnd: 9,
+  repeat: 10,
+  repeatEnd: 11,
+  question: 12,
+  star: 13,
+  plus: 14,
+  minus: 15,
+  title: 16,
+  accTitle: 17,
+  accDescr: 18,
+  id: 19,
+  string: 20,
+  special: 21,
+} as const
+type T = (typeof T)[Exclude<keyof typeof T, number>]
 
 // A question mark, text with something other than blanks in it and no `?` or `;`, and a question mark.
 // Mermaid's pattern looks ahead with two nested runs, which rescans; this reads the text once.

@@ -17,11 +17,13 @@
 // base revision with that revision's renderer and this checkout's rules.
 // ============================================================================
 
+import { certificationAskAt } from './certification-ask.ts'
 import { resolve } from 'node:path'
 import type { Geometry, SceneDoc, SceneNode, SceneRole } from '../../src/scene/ir.ts'
 import type { ScenePaintPrimitive } from '../../src/scene/inspection.ts'
 import type { AffineMatrix } from '../../src/scene/transforms.ts'
 import type { PaintLayoutCertification } from '../../src/scene/paint-certification.ts'
+import type { RenderOptions } from '../../src/types.ts'
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 type Point = readonly [number, number]
@@ -60,8 +62,9 @@ type Api = {
 
 /** What a render may vary besides the source: a registered look (a style
  * name such as `accessible-high-contrast`), which can change sizes, padding,
- * fonts and strokes, and so the layout. */
-export interface PaintOptions { look?: string }
+ * fonts and strokes, and so the layout; or any other render options
+ * (`render`), for a gate that varies them. */
+export interface PaintOptions { look?: string; render?: RenderOptions }
 
 /** A function that renders one source with the renderer of the checkout at
  * `root` and returns its SVG (renderMermaidSVG's output with
@@ -79,15 +82,16 @@ export async function paintedTextApi(root = ROOT): Promise<(source: string, opti
     ...await import(`${root}/src/scene/inspection.ts`),
     ...await import(`${root}/src/scene/bounds.ts`),
   }
-  return (source, options = {}) => {
+  const ask = await certificationAskAt(root, 'refuse')
+  return (source, options = {}) => ask(() => {
     const input = api.prepareRenderInput(source)
-    const request = api.resolveRenderRequestForExecution(input.source, { embedFontImport: false, ...options.look ? { style: [options.look] } : {} }, 'svg', undefined, input.resolutionOptions)
+    const request = api.resolveRenderRequestForExecution(input.source, { embedFontImport: false, ...options.render, ...options.look ? { style: [options.look] } : {} }, 'svg', undefined, input.resolutionOptions)
     const layout = (api.positionFamilyForDirectRender ?? api.positionFamilyForNativeRender!)(request)
     const capture = api.createScenePartCapture()
     const { svg, layoutCertification } = api.renderPositionedMermaidSVG(request, layout, [], capture)
     if (!capture.scene) throw new Error('the renderer did not lower a Scene')
     return { svg, painting: painting(capture.scene, api), ...layoutCertification ? { certification: layoutCertification } : {} }
-  }
+  })
 }
 
 /** Overlap (px) below which paint only grazes a glyph box. */

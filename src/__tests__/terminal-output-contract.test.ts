@@ -13,6 +13,7 @@ import { connector } from '../scene/marks.ts'
 import { prepareDisplayText } from '../shared/display-text.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { resolveTerminalOutputPolicy, TerminalOutputPolicyError } from '../terminal-contract.ts'
+import { TerminalWorkLimitError } from '../ascii/terminal-limits.ts'
 import { secureTerminalHtmlOutput } from '../terminal-security.ts'
 import { projectTerminalStyle } from '../terminal-style.ts'
 import { withoutTerminalColor } from './helpers/terminal-text.ts'
@@ -155,17 +156,12 @@ describe('terminal text security boundary', () => {
     { source: 'flowchart LR\nA -- "x&#27;y&#7;z #lt;b#gt;literal#lt;/b#gt; <b>MiXeD</b><br/>next" --> B', expected: 'x?y?z <b>literal</b> MiXeD\nnext', replaced: true },
     { source: 'sequenceDiagram\nA->>B: #lt;b#gt;literal#lt;/b#gt; *MiXeD*\u001b\u009d<br/>next', expected: '<b>literal</b> MiXeD??\nnext', replaced: true },
     { source: 'flowchart LR\nA -- "#lt;b#gt;literal#lt;/b#gt;<br/>#92;n" --> B', expected: '<b>literal</b>\n\\n', replaced: false },
-  ])('sanitizes connector receipt labels and provenance as well as emitted cells: $source', ({ source, expected, replaced }) => {
+  ])('sanitizes connector labels in emitted cells and carries no unsanitized receipt copy: $source', ({ source, expected, replaced }) => {
     for (const style of [undefined, { roles: { edge: { textTransform: 'uppercase' as const } } }]) {
       const rendered = renderMermaidASCIIWithReceipt(source, { colorMode: 'none', style })
-      const projection = rendered.terminalStyle.connectorProjection
-      expect(projection.connectors.flatMap(item => item.labels.map(label => label.text))).toEqual([expected])
+      // A built-in receipt holds no pixel connector copy of the labels.
+      expect(rendered.terminalStyle.connectorProjection).toMatchObject({ evidence: 'not-evaluated', count: 0, connectors: [] })
       for (const line of expected.split('\n')) expect(rendered.text).toContain(line)
-      const serializedProjection = JSON.stringify(projection, (_key, value) => {
-        if (typeof value === 'string') expect(containsTerminalControl(value)).toBe(false)
-        return value
-      })
-      expect(serializedProjection).not.toMatch(/\\u00(?:0[0-9b-f]|1[0-9a-f]|7f|[89][0-9a-f])/)
       expect(containsTerminalControl(rendered.text)).toBe(false)
       expect(rendered.terminalStyle.diagnostics.some(item => item.code === 'TERMINAL_CONTROL_CHARACTERS_REPLACED')).toBe(replaced)
     }
@@ -387,32 +383,6 @@ describe('canonical terminal output policy', () => {
     }
   })
 
-  test('terminal cell rendering does not depend on optional graphical hooks', () => {
-    const descriptor = getFamily('flowchart')!
-    const originalAscii = descriptor.renderAscii!
-    const restore = replaceFamilyForTest('flowchart', {
-      ...descriptor,
-      lowerScene() {
-        throw new Error('optional Scene projection unavailable')
-      },
-      renderAscii(context) {
-        return originalAscii(context)
-      },
-    })
-    try {
-      const rendered = renderMermaidASCIIWithReceipt(SOURCE, { useAscii: true, colorMode: 'none' })
-      expect(rendered.text).toContain('Start')
-      expect(rendered.terminalStyle.diagnostics).toContainEqual({
-        code: 'TERMINAL_CONNECTOR_PROJECTION_UNAVAILABLE',
-        feature: 'connectors',
-        message: 'Optional Scene connector projection failed; the terminal cell renderer continued independently.',
-      })
-      expect(rendered.terminalStyle.connectorProjection.evidence).toBe('unavailable')
-    } finally {
-      restore()
-    }
-  })
-
   test('every registered family preserves terminal semantics in every color mode', () => {
     const plain = (value: string) =>
       value
@@ -495,26 +465,30 @@ describe('canonical terminal output policy', () => {
     expect(regions.filter(region => region.kind === 'node').map(region => region.id)).toEqual(['A', 'B'])
   })
 
-  test('built-in text avoids optional graphical work and full receipts memoize its evidence', () => {
+  test('a built-in render and its full receipt run no pixel layout and no Scene lowering or admission', () => {
     const descriptor = getFamily('flowchart')!
-    let calls = 0
+    const calls = { layout: 0, lowerScene: 0 }
     const restore = replaceFamilyForTest('flowchart', {
       ...descriptor,
       layout(context) {
-        calls++
+        calls.layout++
         return descriptor.layout!(context)
+      },
+      lowerScene(context) {
+        calls.lowerScene++
+        return descriptor.lowerScene!(context)
       },
     })
     try {
-      const rendered = renderMermaidASCIIWithReceipt(SOURCE, { colorMode: 'none' })
+      const diagnostics: string[] = []
+      const rendered = renderMermaidASCIIWithReceipt(SOURCE, { colorMode: 'none', onProjectionDiagnostic: item => diagnostics.push(item.code) })
       expect(rendered.text).toContain('Start')
-      expect(calls).toBe(0)
-      expect(rendered.terminalStyle.connectorProjection.evidence).toBe('scene')
-      expect(calls).toBe(1)
       const receipt = rendered.receipt
       expect(rendered.receipt).toBe(receipt)
-      expect(rendered.terminalStyle.connectorProjection.count).toBeGreaterThan(0)
-      expect(calls).toBe(1)
+      expect(receipt.layoutCertification?.status).toBe('passed')
+      expect(rendered.terminalStyle.connectorProjection).toMatchObject({ evidence: 'not-evaluated', count: 0, connectors: [] })
+      expect([...(receipt.diagnostics ?? []).map(item => item.code), ...diagnostics].filter(code => code.startsWith('TERMINAL_CONNECTOR_'))).toEqual([])
+      expect(calls).toEqual({ layout: 0, lowerScene: 0 })
     } finally {
       restore()
     }
@@ -562,55 +536,14 @@ describe('canonical terminal output policy', () => {
     expect(() => renderMermaidASCIIWithMeta(parsed.value, { colorMode: 'none' })).toThrow(MermaidFamilyDetectionError)
   })
 
-  test('Gantt defers graphical evidence and retains its captured explicit clock', () => {
-    const source = 'gantt\n  dateFormat YYYY-MM-DD\n  Build :build, 2026-10-01, 10d'
-    const descriptor = getFamily('gantt')!
-    let calls = 0
-    let observedClock: string | undefined
-    const restore = replaceFamilyForTest('gantt', {
-      ...descriptor,
-      layout(context) {
-        calls++
-        observedClock = context.renderOptions.ganttToday
-        return descriptor.layout!(context)
-      },
-    })
-    try {
-      const options = { colorMode: 'none' as const, ganttToday: '2026-10-05' }
-      const delayed = renderMermaidASCIIWithReceipt(source, options)
-      const marker = terminalDocumentOf(delayed)!
-        .regions()
-        .find(region => region.id === 'today-marker')!
-      expect(marker.ownedCellSpans!.length).toBeGreaterThan(0)
-      expect(calls).toBe(0)
-      // Mutating the caller's object before consuming the receipt cannot move
-      // its marker or change the date passed to optional graphical layout.
-      options.ganttToday = '2026-10-08'
-      const delayedStyle = delayed.terminalStyle
-      expect(observedClock).toBe('2026-10-05')
-      expect(calls).toBe(1)
-      // The same explicit clock is the same layout key, so the eager render reuses it.
-      const eager = renderMermaidASCIIWithReceipt(source, { colorMode: 'none', ganttToday: '2026-10-05', onProjectionDiagnostic() {} })
-      expect(eager.text).toBe(delayed.text)
-      expect(eager.terminalStyle).toEqual(delayedStyle)
-      expect(eager.receipt).toEqual(delayed.receipt)
-      expect(calls).toBe(1)
-    } finally {
-      restore()
-    }
-  })
-
-  test('model reuse respects admitted entity decoding in labels, headers and grammar', () => {
-    const encoded = 'flowchart&#32;LR\nA[&lt;b&gt;Start&lt;/b&gt;] --&gt; B[Finish]'
-    const decoded = 'flowchart LR\nA[<b>Start</b>] --> B[Finish]'
-    const actual = renderMermaidASCIIWithMeta(encoded, { colorMode: 'none' })
-    const expected = renderMermaidASCIIWithMeta(decoded, { colorMode: 'none' })
-    expect(actual.ascii).toBe(expected.ascii)
-    expect(actual.ascii).toContain('Start')
-    const labelOnly = renderMermaidASCIIWithMeta('flowchart&#32;LR\nA[&lt;b&gt;Start&lt;/b&gt;] --> B[Finish]', { colorMode: 'none' })
-    expect(labelOnly.ascii).toBe(expected.ascii)
+  // A character reference is content (owner decision 110): a label's
+  // references are its text, tags included. The same source with its header
+  // spelled by a reference is refused on every surface (agent-family-layouts).
+  test('a label reads its references as its text', () => {
+    const labelOnly = renderMermaidASCIIWithMeta('flowchart LR\nA[&lt;b&gt;Start&lt;/b&gt;] --> B[Finish]', { colorMode: 'none' })
+    expect(labelOnly.ascii).toContain('<b>Start</b>')
     expect(labelOnly.regions.find(region => region.id === 'A')?.sourceLine).toBe(2)
-    expect(actual.regions.filter(region => region.kind === 'edge')).toHaveLength(1)
+    expect(labelOnly.regions.filter(region => region.kind === 'edge')).toHaveLength(1)
   })
 
   test('the output registry records the terminal security gate', () => {
@@ -673,7 +606,14 @@ describe('canonical terminal output policy', () => {
     for (const value of invalid) {
       expect(() => resolveTerminalOutputPolicy(value as never), JSON.stringify(value)).toThrow(TerminalOutputPolicyError)
     }
-    expect(() => renderMermaidASCIIWithReceipt(SOURCE, { paddingX: -1 })).toThrow(/non-negative finite integer/)
+    expect(() => renderMermaidASCIIWithReceipt(SOURCE, { paddingX: -1 })).toThrow(/an integer from 0 through 256/)
+    // Padding sizes grids before any output ceiling applies; past 256 cells it
+    // is refused at admission rather than exhausting memory while drawing.
+    for (const field of ['paddingX', 'paddingY', 'boxBorderPadding'] as const) {
+      expect(resolveTerminalOutputPolicy({ [field]: 256 })[field]).toBe(256)
+      expect(() => resolveTerminalOutputPolicy({ [field]: 257 }), field).toThrow(expect.objectContaining({ code: 'INVALID_FIELD' }))
+    }
+    expect(() => renderMermaidASCIIWithReceipt('flowchart LR\nA-->B', { boxBorderPadding: 500 })).toThrow(TerminalOutputPolicyError)
     expect(() => renderMermaidASCIIWithReceipt(SOURCE, { colorMode: 'ansi1024' as never })).toThrow(/colorMode/)
 
     const symbolInput = { colorMode: 'none' } as Record<PropertyKey, unknown>
@@ -703,3 +643,57 @@ describe('canonical terminal output policy', () => {
     expect(widerPadding.text).not.toBe(implicit.text)
   })
 })
+
+test('an admitted padding whose graph canvas could not be emitted is refused before any box is drawn', () => {
+  // These grids pass option admission but span more cells than certified
+  // output holds, so they are refused as source work before drawing.
+  const chain = `flowchart LR\n${Array.from({ length: 7 }, (_, i) => `  N${i} --> N${i + 1}`).join('\n')}`
+  const fan = `flowchart LR\n${Array.from({ length: 30 }, (_, i) => `  H --> N${i}`).join('\n')}`
+  expect(() => renderMermaidASCIIWithReceipt(chain, { boxBorderPadding: 256 })).toThrow(TerminalWorkLimitError)
+  expect(() => renderMermaidASCIIWithReceipt(fan, { boxBorderPadding: 100 })).toThrow(TerminalWorkLimitError)
+  expect(renderMermaidASCIIWithReceipt('flowchart LR\n  A[Alpha]', { boxBorderPadding: 256 }).text.split('\n').length).toBe(515)
+})
+
+test('a render is bounded by the cells it places, retries and fallback grids included, not by its canvas', async () => {
+  // Every placed cell is held until the engine collects it, which under a
+  // bounded address space it may not do before the next large allocation.
+  // The stress fixture's grid at padding 100 fits the canvas bound, and its
+  // routing retries and fallback grid together place more than the render's
+  // cells. A six-box chain at padding 256 fits because each box's blank
+  // interior is placed once, and a real diagram's sparse 1.4 million-cell
+  // grid at padding 12 places far fewer cells than it spans.
+  const fixture = (name: string) => Bun.file(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url)).text()
+  let refusal: unknown
+  Bun.gc(true)
+  try { renderMermaidASCIIWithReceipt(await fixture('cyclic-labelled-9-chains'), { boxBorderPadding: 100 }) } catch (error) { refusal = error }
+  expect(refusal).toBeInstanceOf(TerminalWorkLimitError)
+  expect((refusal as TerminalWorkLimitError).resource).toBe('cells')
+  Bun.gc(true)
+  const chain = `flowchart LR\n${Array.from({ length: 5 }, (_, index) => `  N${index} --> N${index + 1}`).join('\n')}`
+  expect(renderMermaidASCIIWithReceipt(chain, { boxBorderPadding: 256 }).text.length).toBeGreaterThan(1_500_000)
+  Bun.gc(true)
+  expect(renderMermaidASCIIWithReceipt(await fixture('mermaid-6337'), { boxBorderPadding: 12 }).text.length).toBeGreaterThan(1_000_000)
+})
+
+// Memory is what the cell bound exists for, and only a bounded address space
+// shows whether the bound comes first: with room to spare, a render that
+// would run out under a host's limit is refused at the bound anyway. These
+// flowcharts of nested subgraphs hold the most of a render alive per placed
+// cell of any shape measured.
+test.skipIf(process.platform !== 'linux')('under a 3 GB address space, nested-subgraph flowcharts are refused at the cell bound before memory runs out', async () => {
+  const nested = ['flowchart TD', ...[0, 1, 2, 3].flatMap(group => [
+    `  subgraph G${group}[Group ${group}]`, `    subgraph H${group}[Inner ${group}]`,
+    ...[0, 1, 2, 3].map(item => `      A${group}_${item}[Item ${group}.${item}] --> A${group}_${(item + 1) % 4}`),
+    '    end', `    B${group}[Outer ${group}] <--> A${group}_0`, '  end',
+  ]), ...[0, 1, 2].flatMap(group => [`  G${group} --> G${group + 1}`, `  A${group}_2 -.-> B${group + 1}`])].join('\n')
+  const real = await Bun.file(new URL('../../eval/layout-compare/fixtures/mermaid-8767.mmd', import.meta.url)).text()
+  const script = `
+    const { renderMermaidASCIIWithReceipt } = await import(${JSON.stringify(new URL('../ascii/index.ts', import.meta.url).pathname)})
+    for (const [source, boxBorderPadding] of ${JSON.stringify([[real, 160], [nested, 128]])}) {
+      try { renderMermaidASCIIWithReceipt(source, { boxBorderPadding }); console.log('drew') } catch (error) { console.log(error.resource ?? String(error)) }
+    }`
+  const { BUN_OPTIONS: _, ...env } = process.env
+  const child = Bun.spawn(['sh', '-c', 'ulimit -v 3000000 && exec "$0" "$@"', process.execPath, '-e', script], { env, stdout: 'pipe', stderr: 'pipe' })
+  const [code, stdout] = await Promise.all([child.exited, new Response(child.stdout).text()])
+  expect({ code, outcomes: stdout.trim().split('\n') }).toEqual({ code: 0, outcomes: ['cells', 'cells'] })
+}, 120_000)

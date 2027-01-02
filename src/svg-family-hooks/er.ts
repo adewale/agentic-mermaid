@@ -1,32 +1,37 @@
-import { withParserSource } from '../shared/parser-source.ts'
+import { erStatements } from '../er/parser.ts'
 import { diagnoseErConfig } from '../er/config-diagnostics.ts'
+import { resolveErRenderOptions } from '../er/config.ts'
+import type { PositionedErDiagram } from '../er/types.ts'
 import { projectErPositioned } from '../positioned-views/er.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
-import { applyErFrontmatterDirection, layoutErDiagram, resolveErRenderOptions } from '../er/layout.ts'
-import { parseErDiagram } from '../er/parser.ts'
-import { lowerErScene } from '../er/renderer.ts'
-import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
-import { withFrontmatterTitle } from '../mermaid-source.ts'
-import { checkAllClassLikeAuthoredStyles } from '../shared/style-props.ts'
+import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
+import { sceneLowering } from '../scene/drawing.ts'
+import { ErRouteGeometryError } from '../er/errors.ts'
+import { configSpacing } from '../shared/config-spacing.ts'
 
 /** The ER SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const ER_SVG_HOOKS = {
+  statements: erStatements,
   configDiagnostics: diagnoseErConfig,
   normalizeRequest: ctx => ({
     renderOptions: resolveErRenderOptions(ctx.source.frontmatter, ctx.renderOptions),
   }),
-  // Wire-or-warn config threading: er.layoutDirection + nodeSpacing/
-  // rankSpacing fold into the parsed diagram/options (statement + explicit
-  // options win over frontmatter).
-  layout: ctx => {
-    const diagram = withFrontmatterTitle(applyErFrontmatterDirection(
-      withAccessibilityFields(withParserSource(ctx.source, () => ctx.source.familyLines, () => parseErDiagram(ctx.source.familyLines)), ctx.source.accessibility),
-      ctx.source.frontmatter,
-    ), ctx.source.frontmatter)
-    checkAllClassLikeAuthoredStyles(diagram.classDefs, diagram.entities)
-    return layoutResult(layoutErDiagram(diagram, ctx.renderOptions, ctx.styleFace))
+  layout: ctx => layoutResult(basaltLayout<PositionedErDiagram>('er', ctx)),
+  // A blocked corridor is the authored rank gap's when ER's own gap draws
+  // the same diagram.
+  authoredExtent: {
+    fields: ctx => {
+      const gap = ctx.renderOptions.layerSpacing
+      if (gap === undefined) return []
+      return [configSpacing(ctx.source.frontmatter, 'er', 'rankSpacing') === gap ? 'er.rankSpacing' : 'layerSpacing']
+    },
+    layoutAtDefaults: ctx => {
+      const { layerSpacing: _, ...renderOptions } = ctx.renderOptions
+      return layoutResult(basaltLayout<PositionedErDiagram>('er', { ...ctx, renderOptions }))
+    },
+    refusals: [ErRouteGeometryError],
   },
   projectPositioned: positionedView(projectErPositioned),
-  lowerScene: scene(lowerErScene),
+  lowerScene: scene(sceneLowering<PositionedErDiagram>(basaltDrawing('er'))),
 } satisfies BrowserSvgFamilyHooks

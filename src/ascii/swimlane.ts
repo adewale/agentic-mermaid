@@ -1,8 +1,8 @@
 import type { AsciiContext } from '../agent/families.ts'
 import { checkAllGraphAuthoredStyles } from '../shared/style-props.ts'
-import { parseSwimlaneRenderSource } from '../swimlane/parser.ts'
+import { parseSwimlaneDrawing } from '../swimlane/parser.ts'
 import { convertToAsciiGraph } from './converter.ts'
-import { drawNode, joinUnmarkedEnds } from './draw.ts'
+import { drawNode, joinUnmarkedEnds, paintNodeBox } from './draw.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { paintContainerTitle } from './container-title.ts'
 import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
@@ -14,6 +14,9 @@ import { swimlaneGrid, type LaneCell } from '../swimlane/grid.ts'
 import type { MermaidSubgraph } from '../types.ts'
 import { AsciiWidthError } from './width-error.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
+import { graphEdgePublicIds } from '../shared/edge-selectors.ts'
+import { graphEdgeInk } from '../shared/edge-ink.ts'
+import { resolveEdgeInlineStyle } from '../color-resolver.ts'
 
 interface Item extends TerminalBox {
   children: Item[]
@@ -30,7 +33,7 @@ interface Item extends TerminalBox {
  * tasks. Authored lane identities, nested memberships and shape-specific
  * cards are retained; the box router owns the physical connector ports. */
 export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact {
-  const parsed = parseSwimlaneRenderSource(context.source.authoredFamilyBody ?? context.source.familyBody, context.source.familyBody)
+  const parsed = parseSwimlaneDrawing(context.source)
   checkAllGraphAuthoredStyles(parsed)
   const config = { ...context.config, graphDirection: parsed.direction === 'LR' || parsed.direction === 'RL' ? 'LR' as const : 'TD' as const,
     reverseDirection: parsed.direction === 'RL', flippedVertically: false }
@@ -277,7 +280,8 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     }
     return boxes
   }
-  const relations = parsed.edges.map((edge, index) => ({ id: edge.id ?? `${edge.source}->${edge.target}#${index}`, from: edge.source, to: edge.target,
+  const publicIds = graphEdgePublicIds(parsed)
+  const relations = parsed.edges.map((edge, index) => ({ id: publicIds[index]!, from: edge.source, to: edge.target,
     ...(edge.label ? { lines: text(edge.label).lines } : {}) }))
   let boxes: Item[] = []
   // A caption is sought first in a lane its hand-off joins: the middle of the
@@ -302,27 +306,33 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
   const joins: Array<{ owner: TerminalOwner; port: (typeof routes)[number]['source'] }> = []
   for (const [index, route] of routes.entries()) {
     const edge = parsed.edges[index]!
-    if (edge.style === 'invisible') continue
-    const owner: TerminalOwner = { id: route.relation.id, kind: 'edge', from: edge.source, to: edge.target, route: 'connected' }
-    paintBoxRoute(document, route, owner, config.useAscii, terminalEdgeLineStyle(edge.style))
-    for (const end of ['start', 'end'] as const) {
-      const enabled = end === 'start' ? edge.hasArrowStart : edge.hasArrowEnd
+    // The SVG's decisions, as the grid layout takes them (graphEdgeInk).
+    const ink = graphEdgeInk({ style: edge.style, inlineStyle: resolveEdgeInlineStyle(index, parsed), label: edge.label }, config.edgeStroke)
+    if (!ink.line && !ink.markers && !ink.caption) continue
+    const owner: TerminalOwner = { id: route.relation.id, kind: 'edge', from: edge.source, to: edge.target, ...(ink.line ? { route: 'connected' as const } : {}) }
+    if (ink.line) paintBoxRoute(document, route, owner, config.useAscii, terminalEdgeLineStyle(edge.style))
+    else if (ink.markers) {
+      // Markers without their line stand at the route's ports.
+      const element = document.element(owner)
+      document.port(element, route.path.source); document.port(element, route.path.target)
+    }
+    if (ink.line || ink.markers) for (const end of ['start', 'end'] as const) {
+      const enabled = ink.markers && (end === 'start' ? edge.hasArrowStart : edge.hasArrowEnd)
       const port = end === 'start' ? route.source : route.target
       const marker = terminalEdgeMarker(end === 'start' ? edge.startMarker : edge.endMarker, oppositeTerminalSide(port.side), config.useAscii)
       document.expectMarkers(owner, end, enabled ? [marker] : [])
       if (enabled) document.marker(port.x, port.y, marker, { owner, role: 'arrow' })
-      else joins.push({ owner, port })
+      else if (ink.line) joins.push({ owner, port })
     }
-    paintBoxText(document, route.label, owner)
+    if (ink.caption) paintBoxText(document, route.label, owner)
   }
   for (const box of boxes.filter(box => !box.container)) {
     const node = asciiNodes.get(box.id)!
     node.gridCoord = { x: 0, y: 0 }
     graph.columnWidth = new Map([[0, 1], [1, box.width - 2]])
     graph.rowHeight = new Map([[0, 1], [1, box.height - 2]])
-    const drawing = drawNode(node, graph)
     document.region({ id: box.id, kind: 'node', parent: { id: box.parent!, kind: 'subgraph' } }, box)
-    document.overlay(drawing, box.x, box.y)
+    paintNodeBox(document, node, graph, drawNode(node, graph), box)
   }
   joinUnmarkedEnds(document, joins, config.useAscii)
   if (maxWidth && document.width > maxWidth) throw new AsciiWidthError(maxWidth, document.width, 'swimlane', 'MINIMUM_GEOMETRY')

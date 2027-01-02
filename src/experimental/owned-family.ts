@@ -7,6 +7,19 @@ const owned = new WeakSet<object>()
 export function enrollOwnedFamily(descriptor: object): void { owned.add(descriptor) }
 export function isOwnedFamily(descriptor: object): boolean { return owned.has(descriptor) }
 
+// First-party request normalizers that read the diagram itself (its text or
+// accessibility fields), not only its configuration. Their result belongs to
+// one source, so request resolution never shares it between sources.
+type RequestNormalizer = NonNullable<FamilyDescriptor['normalizeRequest']>
+const diagramReadingNormalizers = new WeakSet<RequestNormalizer>()
+export function normalizerReadsDiagram(normalize: RequestNormalizer): RequestNormalizer {
+  diagramReadingNormalizers.add(normalize)
+  return normalize
+}
+export function requestNormalizationReadsDiagram(family: FamilyDescriptor): boolean {
+  return family.normalizeRequest !== undefined && diagramReadingNormalizers.has(family.normalizeRequest)
+}
+
 // A public layout hook supplies complete geometry. Internal projection and
 // drawing can share a smaller artifact when the family supports one.
 type Layout = NonNullable<FamilyDescriptor['layout']>

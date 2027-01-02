@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt, layoutMermaid, layoutMermaidWithReceipt, parseRegisteredMermaid, describeMermaidFacts, verifyMermaid } from '../agent/core.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
@@ -6,17 +7,17 @@ import type { FamilyDescriptor } from '../agent/families.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { renderLoadedFamilySvg } from '../browser-lazy/render-core.ts'
 import { measureQuality } from '../agent/quality.ts'
-import { layoutC4Diagram, type PositionedC4Diagram } from '../c4/layout.ts'
+import { layoutC4OnBasalt, type PositionedC4Diagram } from '../basalt/families/c4/layout.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
-import { c4LabelBox } from '../c4/pixel-labels.ts'
-import * as pixelLabels from '../c4/pixel-labels.ts'
+import { c4LabelBox } from '../basalt/families/c4/labels.ts'
+import * as pixelLabels from '../basalt/families/c4/labels.ts'
 import { placeC4Boxes } from '../c4/placement.ts'
-import { angleRoutes, proposeC4Compaction, straightenRoutes } from '../c4/compaction.ts'
+import { angleRoutes, proposeC4Compaction, straightenRoutes } from '../basalt/families/c4/compact.ts'
 import type { PositionedGroup } from '../types.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
-import * as routing from '../c4/routing.ts'
-import { C4RouteWorkLimitError } from '../c4/routing.ts'
+import * as routing from '../basalt/families/c4/route.ts'
+import { C4RouteWorkLimitError } from '../c4/errors.ts'
 import { collectSamples } from '../../eval/layout-compare/run.ts'
 import { groupRespectFindings } from '../family-rubric.ts'
 
@@ -339,7 +340,7 @@ describe('C4 measured pixel layout quality', () => {
     const source = id.startsWith('fixture/') ? collectSamples().find(sample => sample.id === id)!.source : extractOfficialCorpus().find(fence => fence.id === id)!.source
     const drawings = spyOn(routing, 'routeC4Pixels')
     try {
-      layoutC4Diagram(parseC4Diagram(source))
+      layoutC4OnBasalt(parseC4Diagram(source))
       expect(drawings).toHaveBeenCalledTimes(1)
     } finally {
       drawings.mockRestore()
@@ -441,7 +442,7 @@ describe('C4 measured pixel layout quality', () => {
   // survives it: without the hint's order C slides up beside A, the room
   // between them being free.
   test('a direction hint between two cards holds after the drawing is compacted', () => {
-    const layout = layoutC4Diagram(parseC4Diagram('C4Context\nSystem(a,"A")\nSystem(b,"B")\nSystem(c,"C")\nSystem(d,"D")\nRel(a,b,"Uses")\nLay_D(a,c)\nLay_R(b,d)'))
+    const layout = layoutC4OnBasalt(parseC4Diagram('C4Context\nSystem(a,"A")\nSystem(b,"B")\nSystem(c,"C")\nSystem(d,"D")\nRel(a,b,"Uses")\nLay_D(a,c)\nLay_R(b,d)'))
     const at = (id: string) => layout.nodes.find(node => node.id === id)!
     expect(at('c').y).toBeGreaterThanOrEqual(at('a').y + at('a').height + layout.config.rowGap - .01)
     expect(at('d').x).toBeGreaterThanOrEqual(at('b').x + at('b').width + layout.config.gap - .01)
@@ -641,7 +642,8 @@ describe('C4 measured pixel layout quality', () => {
     ['the bottom cap, two parallel and one reciprocal', 'C4Container\n  UpdateLayoutConfig($c4ShapeInRow="1")\n  ContainerDb(db, "DB")\n  Container(api, "API")\n  Rel(api, db, "Writes")\n  Rel(api, db, "Reads")\n  Rel(db, api, "Notifies")', 2],
     ['a bidirectional start marker', 'C4Context\n  SystemDb(db, "Store")\n  System(app, "App")\n  BiRel(db, app, "Syncs")', 1],
   ] as const)('an arrowhead on %s of a database stays in its outline band and certifies', (_name, source, count) => {
-    const { receipt, svg } = renderMermaidSVGWithReceipt(source), layout = layoutMermaidWithReceipt(source)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const { receipt, svg } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source)), layout = layoutMermaidWithReceipt(source)
     expect(receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
     expect(layout.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
     const db = layout.layout.nodes.find(node => node.id === 'db')!

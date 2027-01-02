@@ -1,20 +1,13 @@
-import { withParserSource } from '../shared/parser-source.ts'
+import { parseMermaid } from '../parser.ts'
+import { statementsAlone } from '../shared/statement-reader.ts'
 import { diagnoseFlowchartConfig } from '../flowchart/config-diagnostics.ts'
 import { projectGraphPositioned } from '../positioned-views/graph.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
-import { resolveFlowchartRenderOptions, applyFlowchartLabelWrapping } from '../flowchart-config.ts'
-import { flowchartStatementEnds } from '../flowchart-lexer.ts'
-import { flowchartLayoutGraph } from '../flowchart/subgraph-direction.ts'
-import { layoutFlowchartViewport } from '../layout/flowchart-viewport.ts'
-import { curvedPortSizes } from '../layout/curved-port-sizing.ts'
-import { resolveRenderStyle } from '../styles.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
-import { parseFlowchartRenderSource } from '../parser.ts'
-import { lowerGraphScene } from '../renderer.ts'
-import { frontmatterTitle } from '../mermaid-source.ts'
-import { checkAllGraphAuthoredStyles } from '../shared/style-props.ts'
-import { flowchartUsesSwimlaneLayout } from '../swimlane/config.ts'
-import { layoutFlowchartLanes } from '../swimlane/flowchart-lanes.ts'
+import { resolveFlowchartRenderOptions } from '../flowchart-config.ts'
+import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
+import { sceneLowering } from '../scene/drawing.ts'
+import type { PositionedGraph } from '../types.ts'
+import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
 
 /** The flowchart SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
@@ -24,24 +17,15 @@ import { layoutFlowchartLanes } from '../swimlane/flowchart-lanes.ts'
 // INEFFECTIVE_CONFIG lint) and applies measured-width label wrapping before
 // ELK sizing so layout, renderer, and SVG see the same lines.
 export const FLOWCHART_SVG_HOOKS = {
+  statements: statementsAlone(text => parseMermaid(`flowchart\n${text}`)),
   configDiagnostics: diagnoseFlowchartConfig,
-  statementEnds: flowchartStatementEnds,
+  statementGroups: coalesceFlowchartLines,
   normalizeRequest: ctx => ({
     renderOptions: resolveFlowchartRenderOptions(ctx.source.frontmatter, ctx.renderOptions),
   }),
-  layout: ctx => {
-    const parsed = withParserSource(ctx.source, () => ctx.source.familyBody.split('\n'), () => parseFlowchartRenderSource(ctx.source.authoredFamilyBody ?? ctx.source.familyBody, ctx.source.familyBody))
-    checkAllGraphAuthoredStyles(parsed)
-    applyFlowchartLabelWrapping(parsed, ctx.renderOptions, ctx.styleFace)
-    const graph = flowchartLayoutGraph(parsed)
-    const diagramTitle = frontmatterTitle(ctx.source.frontmatter)
-    // `layout: swimlane` draws the flowchart's top-level subgraphs as lanes,
-    // as Mermaid does; the source stays a flowchart.
-    if (flowchartUsesSwimlaneLayout(ctx.source.config)) return layoutResult(layoutFlowchartLanes(graph, { ...ctx.renderOptions, ...(ctx.styleFace ? { styleFace: ctx.styleFace } : {}) }, diagramTitle))
-    return layoutResult(ctx.renderOptions.graphLayout?.viewport
-      ? layoutFlowchartViewport(graph, ctx.renderOptions, ctx.styleFace, diagramTitle)
-      : layoutGraphSync(graph, { ...ctx.renderOptions, styleFace: ctx.styleFace, ...(diagramTitle ? { diagramTitle } : {}), nodeSizes: curvedPortSizes(graph, resolveRenderStyle(ctx.renderOptions, undefined, ctx.styleFace)) }))
-  },
+  // Basalt lays the flowchart out, `layout: swimlane` lanes and viewport
+  // searches included, and draws it from the rows it was written from.
+  layout: ctx => layoutResult(basaltLayout('flowchart', ctx)),
   projectPositioned: positionedView(projectGraphPositioned),
-  lowerScene: scene(lowerGraphScene),
+  lowerScene: scene(sceneLowering<PositionedGraph>(basaltDrawing('flowchart'))),
 } satisfies BrowserSvgFamilyHooks

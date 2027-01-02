@@ -1,4 +1,4 @@
-import { Resvg } from '@resvg/resvg-js'
+import { Resvg, type ResvgRenderOptions } from '@resvg/resvg-js'
 
 export interface RenderedRaster {
   width: number
@@ -40,8 +40,8 @@ export function hexPixel(hex: string, tolerance = 16): PixelPredicate {
     Math.abs(b - bb) <= tolerance
 }
 
-export function renderSvgPixels(svg: string): RenderedRaster {
-  const rendered = new Resvg(svg, { background: '#ffffff' }).render()
+export function renderSvgPixels(svg: string, options: ResvgRenderOptions = {}): RenderedRaster {
+  const rendered = new Resvg(svg, { background: '#ffffff', ...options }).render()
   return { width: rendered.width, height: rendered.height, pixels: rendered.pixels }
 }
 

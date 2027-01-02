@@ -6,7 +6,7 @@ import { observe } from './stage-observation.ts'
 
 // argv: the fan-in fixture to render.
 const source = readFileSync(process.argv[2]!, 'utf8')
-withPerformanceExperiments(['text-spans', 'position-cache'], () => {
+withPerformanceExperiments(['text-spans', 'output-cache'], () => {
   const choices: RenderOptions[] = [{ mergeEdges: false }, {}, { mergeEdges: true }]
   const cold = choices.map(choice => observe(() => renderMermaidSVGWithReceipt(source, { ...choice, idPrefix: 'bundling-cache' })))
   assert.ok(cold.every(result => result.stages.includes('elk')))

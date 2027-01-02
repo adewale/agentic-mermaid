@@ -1,7 +1,9 @@
 import { getFrontmatterScalar, type MermaidFrontmatterMap } from '../mermaid-source.ts'
+import { spacing } from './config-value-rules.ts'
 
-/** Read a finite non-negative spacing number from a family config section. */
+/** Read a spacing number (finite, non-negative, no larger than a Scene can
+ * hold) from a family config section. */
 export function configSpacing(frontmatter: MermaidFrontmatterMap, family: string, key: string): number | undefined {
   const value = getFrontmatterScalar<number>(frontmatter, [family, key])
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+  return spacing.valid(value) ? value as number : undefined
 }

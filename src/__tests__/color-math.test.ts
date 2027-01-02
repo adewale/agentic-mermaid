@@ -28,6 +28,21 @@ describe('shared color math', () => {
     expect(ensureContrast(candidate, background, minimum, fallback)).toBe(expected)
   })
 
+  test('a contrast answer asked again is the answer to its own arguments', () => {
+    // Every spelling counts whole, however the arguments could be joined.
+    const asked: Array<[string, string, number, string | undefined, string]> = [
+      ['#aaaaaa', '#ffffff', 4.5, undefined, '#767676'],
+      ['#aaaaaa', '#ffffff', 4.5, '', '#767676'],
+      ['#aaaaaa', '#ffffff', 7, undefined, '#595959'],
+      ['a\u0000b', 'c', 3, undefined, 'a\u0000b'],
+      ['a', 'b\u0000c', 3, undefined, 'a'],
+      ['#777777', '#ffffff', 4.5, '#ffffff', '#767676'],
+    ]
+    for (let pass = 0; pass < 2; pass++) for (const [candidate, background, minimum, fallback, expected] of asked) {
+      expect(ensureContrast(candidate, background, minimum, fallback)).toBe(expected)
+    }
+  })
+
   test('parseHex ∘ toHex is the identity on channels', () => {
     fc.assert(fc.property(channel, channel, channel, (r, g, b) => {
       const [r2, g2, b2] = parseHex(toHex(r, g, b))

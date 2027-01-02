@@ -3,20 +3,18 @@
 // terminal — otherwise it blocks forever waiting for the user to paste.
 //
 // node-pty is the canonical way to verify this end-to-end. Skipped here
-// because node-pty isn't in dev-deps; the unit test mocks process.stdin.isTTY
-// directly.
+// because node-pty isn't in dev-deps; the unit test mocks tty.isatty, which
+// both guards ask.
 
-import { describe, test, expect } from 'bun:test'
+import { describe, test, expect, spyOn } from 'bun:test'
+import tty from 'node:tty'
 import { runCli } from '../cli/index.ts'
 import { captureCliAsync } from './helpers/cli-capture.ts'
 
 describe('TTY-stdin guard', () => {
   function withTty<T>(isTTY: boolean, fn: () => T): T {
-    const prev = (process.stdin as { isTTY?: boolean }).isTTY
-    Object.defineProperty(process.stdin, 'isTTY', { value: isTTY, configurable: true })
-    try { return fn() } finally {
-      Object.defineProperty(process.stdin, 'isTTY', { value: prev, configurable: true })
-    }
+    const isatty = spyOn(tty, 'isatty').mockImplementation(fd => fd === 0 ? isTTY : false)
+    try { return fn() } finally { isatty.mockRestore() }
   }
 
   function captureErr(fn: () => number | Promise<number>): { code: number; err: string } {
@@ -48,7 +46,7 @@ describe('TTY-stdin guard', () => {
   test('streaming batch + TTY stdin → exit 2 with hint', async () => {
     const r = await withTty(true, () => captureCliAsync(async () => await runCli(['batch', '--jsonl'])))
     expect(r.code).toBe(2)
-    expect(r.err).toContain('needs a file argument or piped stdin')
+    expect(r.err).toContain('needs JSONL requests piped on stdin')
     expect(r.out).toBe('')
   })
 

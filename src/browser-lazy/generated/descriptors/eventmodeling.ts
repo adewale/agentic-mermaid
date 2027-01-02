@@ -168,7 +168,6 @@ const descriptorData = Object.freeze({
   "example": "eventmodeling\ntf 01 ui CartUI\ntf 02 cmd AddItem\ntf 03 evt ItemAdded"
 } as const),
   detect: familyDetection.detectsEventmodelingFamily,
-  detectLoose: familyDetection.detectsEventmodelingFamily,
 })
 
 export default descriptorData

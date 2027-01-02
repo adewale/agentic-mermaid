@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { detectRegisteredFamilyFromFirstLine, type ExternalFamilyId, type FamilyDescriptor, getFamily, layoutMermaid, layoutMermaidWithReceipt, parseRegisteredMermaid, registerFamily, renderMermaidSVG, SCENE_VALIDATION_LIMITS, serializeMermaid, verifyMermaid } from '../agent/index.ts'
-import { ok, toFinite } from '../agent/types.ts'
+import { ok } from '../agent/types.ts'
 import { buildCapabilities, runBatchLine, runCli } from '../cli/index.ts'
 import { createTracingMermaid } from '../mcp/facade.ts'
 import { executeInSandbox } from '../mcp/sandbox.ts'
@@ -11,68 +11,10 @@ import { SDK_DECLARATION } from '../mcp/sdk-decl.ts'
 import { createExtensionIdentity } from '../shared/extension-identity.ts'
 import { detectDiagramType, type NormalizedMermaidSource } from '../mermaid-source.ts'
 import { captureCli } from './helpers/cli-capture.ts'
+import { extensionDescriptor } from './helpers/extension-descriptor.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
 
 const temp = useTempDirs()
-
-const EVIDENCE = 'src/__tests__/extension-family-public-api.test.ts'
-
-function extensionDescriptor(localId: string, header: string): FamilyDescriptor {
-  const id = `family:test/${localId}` as ExternalFamilyId
-  return {
-    contractVersion: 2,
-    identity: createExtensionIdentity({
-      id,
-      kind: 'family',
-      version: '1.0.0',
-      compatibility: { core: '^0.6.0' },
-      provenance: { owner: 'extension-public-api-test', source: 'test' },
-    }),
-    id,
-    label: `Extension ${localId}`,
-    example: `${header}\n  example payload`,
-    headers: [header],
-    aliases: [],
-    maturity: 'experimental',
-    collisionPriority: 0,
-    detect: line => line === header.toLowerCase(),
-    semanticRoles: [],
-    semanticChannels: [],
-    scenePrimitiveEvidence: [],
-    capabilityEvidence: [
-      { capability: 'detection', state: 'native', evidence: [EVIDENCE] },
-      { capability: 'source-preservation', state: 'source-preserved', evidence: [EVIDENCE] },
-      { capability: 'parse', state: 'source-preserved', evidence: [EVIDENCE] },
-      { capability: 'serialize', state: 'source-preserved', evidence: [EVIDENCE] },
-      { capability: 'mutation', state: 'diagnosed', evidence: [EVIDENCE] },
-      { capability: 'verify', state: 'native', evidence: [EVIDENCE] },
-      { capability: 'layout', state: 'native', evidence: [EVIDENCE] },
-      { capability: 'scene', state: 'absent', evidence: [EVIDENCE] },
-      { capability: 'svg', state: 'native', evidence: [EVIDENCE] },
-      { capability: 'terminal', state: 'absent', evidence: [EVIDENCE] },
-    ],
-    verify: () => [],
-    layout: () => ({ width: 120, height: 40 }),
-    projectPositioned: () => ({
-      version: 1,
-      nodes: [
-        {
-          id: 'extension-node',
-          x: toFinite(8),
-          y: toFinite(8),
-          w: toFinite(104),
-          h: toFinite(24),
-          shape: 'rectangle',
-          label: 'Extension',
-        },
-      ],
-      edges: [],
-      groups: [],
-      bounds: { w: toFinite(120), h: toFinite(40) },
-    }),
-    renderSvg: () => '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40" viewBox="0 0 120 40"><text x="8" y="24">Extension</text></svg>',
-  }
-}
 
 describe('registered family public layout and verify APIs', () => {
   test('keeps canonical, preserved, and upstream family identities under one authority', () => {
@@ -114,14 +56,6 @@ describe('registered family public layout and verify APIs', () => {
     })
     expect(detectRegisteredFamilyFromFirstLine('flowchart-elk')).toBeNull()
     unregisterStrict()
-
-    const hiddenLoose = extensionDescriptor('hidden-loose', 'hiddenLooseDiagram')
-    const unregisterLoose = registerFamily({
-      ...hiddenLoose,
-      detectLoose: line => line === 'hiddenloosediagram' || line === 'flowchart-elk',
-    })
-    expect(detectRegisteredFamilyFromFirstLine('flowchart-elk', 'loose')).toBeNull()
-    unregisterLoose()
 
     const multiFamily = extensionDescriptor('multi-upstream', 'flowchart-elk')
     expect(() =>
@@ -461,14 +395,36 @@ family payload
     }
   })
 
-  test('returns a descriptor-contract error for a throwing parse hook or non-JSON parse data on non-example sources', () => {
+  test('returns a descriptor-contract error for a throwing parse hook, a malformed result or non-JSON parse data on non-example sources', () => {
     const base = extensionDescriptor('parse-data-admission', 'parseDataAdmissionDiagram')
+    // What a hostile descriptor throws: text that reading itself throws.
+    const THROWN: Record<string, () => unknown> = {
+      plain: () => new Error('it exploded'),
+      'message-getter': () => Object.defineProperty(new Error(), 'message', { get: () => { throw new Error('message getter exploded') } }),
+      'null-prototype': () => Object.create(null),
+    }
+    // A returned result may carry accessors; a throwing one is the
+    // descriptor's fault wherever it sits, as is a malformed error list.
+    const exploding = (target: object, key: string, thrown: () => unknown): object => Object.defineProperty(target, key, { enumerable: true, get: () => { throw thrown() } })
+    const ERROR_LISTS: Record<string, unknown> = {
+      empty: [],
+      'null-entry': [null],
+      string: 'oops',
+      object: {},
+      'unprintable-message': [{ code: 'BAD', message: { toString: () => { throw new Error('toString exploded') } } }],
+    }
     const descriptor: FamilyDescriptor = {
       ...base,
       capabilityEvidence: base.capabilityEvidence.map(claim => (claim.capability === 'source-preservation' || claim.capability === 'parse' ? { ...claim, state: 'native' } : claim)),
       parse: context => {
         let data: unknown = { safe: true }
-        if (context.opaqueSource.includes('throws')) throw new Error('hook exploded')
+        const [, site, how = 'plain'] = /(hook|getter-\w+|inner-data|errors)(?::([\w-]+))?/.exec(context.opaqueSource) ?? []
+        const thrown = THROWN[how] ?? THROWN.plain!
+        if (site === 'hook') throw thrown()
+        if (site === 'errors') return { ok: false, error: ERROR_LISTS[how] } as never
+        if (site === 'getter-ok' || site === 'getter-error') return exploding(site === 'getter-ok' ? {} : { ok: false }, site.slice(7), thrown) as never
+        if (site?.startsWith('getter-')) return ok(exploding({ kind: 'extension', family: base.id, source: context.opaqueSource }, site.slice(7), thrown) as never)
+        if (site === 'inner-data') data = { nested: new Proxy({}, { ownKeys: () => { throw thrown() } }) }
         if (context.opaqueSource.includes('cycle')) {
           const cyclic: { self?: unknown } = {}
           cyclic.self = cyclic
@@ -485,25 +441,83 @@ family payload
       },
     }
     const unregister = registerFamily(descriptor)
+    const UNREADABLE = /a value whose text cannot be read/
+    const rows: Array<readonly [payload: string, problem: RegExp]> = [
+      ['hook', /parse hook threw: it exploded/],
+      ['cycle', /acyclic/i],
+      ['non-plain', /plain JSON object/i],
+      ['getter-ok', /unreadable result: it exploded/],
+      ['getter-error', /unreadable result: it exploded/],
+      ['getter-kind', /unreadable result: it exploded/],
+      ['getter-family', /unreadable result: it exploded/],
+      ['getter-data', /unreadable result: it exploded/],
+      ['inner-data', /invalid body.data: .*\$\.nested could not be read: it exploded/],
+      // Each place a reason is read, given a throw whose text cannot be read.
+      ...['message-getter', 'null-prototype'].flatMap(how => ['hook', 'getter-ok', 'getter-data', 'inner-data'].map(site => [`${site}:${how}`, UNREADABLE] as const)),
+      ...Object.keys(ERROR_LISTS).map(list => [`errors:${list}`, /returned an invalid error list/] as const),
+    ]
     try {
-      for (const [payload, problem] of [
-        ['throws', /parse hook threw: hook exploded/],
-        ['cycle', /acyclic/i],
-        ['non-plain', /plain JSON object/i],
-      ] as const) {
-        const source = `parseDataAdmissionDiagram\n  ${payload}`
-        const parsed = parseRegisteredMermaid(source)
-        expect(parsed.ok).toBe(false)
-        if (parsed.ok) continue
-        expect(parsed.error).toContainEqual(
-          expect.objectContaining({
-            code: 'FAMILY_DESCRIPTOR_CONTRACT',
-            message: expect.stringMatching(problem),
-          }),
-        )
-        // A descriptor fault is the extension's configuration, not the source.
-        expect(verifyMermaid(source).warnings).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'config', reason: expect.stringMatching(problem) })])
+      const outcome = (source: string): string => {
+        try {
+          const parsed = parseRegisteredMermaid(source)
+          const warnings = verifyMermaid(source).warnings
+          return JSON.stringify({ parse: parsed.ok ? 'ok' : parsed.error.map(error => `${error.code}: ${error.message}`), verify: warnings.map(warning => `${warning.code}/${'origin' in warning ? warning.origin : '-'}: ${'reason' in warning ? warning.reason : ''}`) })
+        } catch (error) {
+          return `threw ${error instanceof Error ? error.constructor.name : typeof error}`
+        }
       }
+      const seen = rows.map(([payload, problem]) => {
+        const result = outcome(`parseDataAdmissionDiagram\n  ${payload}`)
+        const parsed = result.startsWith('threw') ? undefined : JSON.parse(result) as { parse: string[] | 'ok'; verify: string[] }
+        // A descriptor fault is the extension's configuration, not the source.
+        const expected = parsed !== undefined && Array.isArray(parsed.parse) && parsed.parse.length === 1
+          && parsed.parse[0]!.startsWith('FAMILY_DESCRIPTOR_CONTRACT: ') && problem.test(parsed.parse[0]!)
+          && parsed.verify.length === 1 && parsed.verify[0]!.startsWith('RENDER_FAILED/config: ') && problem.test(parsed.verify[0]!)
+        return expected ? payload : `${payload} -> ${result}`
+      })
+      expect(seen).toEqual(rows.map(([payload]) => payload))
+    } finally {
+      unregister()
+    }
+  })
+
+  test('reads each field of a returned body, and each field inside its data, once and snapshots what it read', () => {
+    const base = extensionDescriptor('parse-read-once', 'parseReadOnceDiagram')
+    const reads = new Map<string, number>()
+    // Inside data, every trap counts: each listing of an object's keys, and
+    // each look at a property's value or at its descriptor.
+    const count = (name: string): void => { reads.set(name, (reads.get(name) ?? 0) + 1) }
+    const counted = <T extends object>(name: string, target: T): T => new Proxy(target, {
+      ownKeys: inner => { count(`${name} keys`); return Reflect.ownKeys(inner) },
+      get: (inner, key, receiver) => { if (typeof key === 'string') count(`${name}.${key} value`); return Reflect.get(inner, key, receiver) },
+      getOwnPropertyDescriptor: (inner, key) => { if (typeof key === 'string') count(`${name}.${key} descriptor`); return Reflect.getOwnPropertyDescriptor(inner, key) },
+    })
+    const descriptor: FamilyDescriptor = {
+      ...base,
+      capabilityEvidence: base.capabilityEvidence.map(claim => (claim.capability === 'source-preservation' || claim.capability === 'parse' ? { ...claim, state: 'native' } : claim)),
+      parse: context => {
+        reads.clear()
+        // Each read returns the next answer: a reader that looks twice sees
+        // a cycle the first look would have refused, or a different family.
+        const answers: Record<string, unknown[]> = { kind: ['extension', 'preserved'], family: [base.id, 'family:test/other'], data: [counted('data', { version: 1, nested: counted('nested', { entries: ['first'] }) }), (() => { const cyclic: { self?: unknown } = {}; cyclic.self = cyclic; return cyclic })()] }
+        const value = { source: context.opaqueSource }
+        for (const [key, answer] of Object.entries(answers)) {
+          Object.defineProperty(value, key, { enumerable: true, get: () => { const count = reads.get(key) ?? 0; reads.set(key, count + 1); return answer[Math.min(count, answer.length - 1)] } })
+        }
+        return ok(value as never)
+      },
+    }
+    const unregister = registerFamily(descriptor)
+    try {
+      const parsed = parseRegisteredMermaid('parseReadOnceDiagram\n  payload')
+      expect<unknown>(parsed.ok && parsed.value.body).toEqual({ kind: 'extension', family: base.id, source: 'parseReadOnceDiagram\n  payload', data: { version: 1, nested: { entries: ['first'] } } })
+      // Each trap at most once per field read: listing the enumerable keys
+      // looks at each descriptor once, then each value is read once.
+      expect(Object.fromEntries(reads)).toEqual({
+        kind: 1, family: 1, data: 1,
+        'data keys': 1, 'data.version descriptor': 1, 'data.version value': 1, 'data.nested descriptor': 1, 'data.nested value': 1,
+        'nested keys': 1, 'nested.entries descriptor': 1, 'nested.entries value': 1,
+      })
     } finally {
       unregister()
     }
@@ -651,8 +665,8 @@ descriptorUpgradeDiagram
       scoped: true,
     },
     {
-      name: 'leading Agentic metadata text and an encoded header',
-      source: `---\ntitle: Wrapper title\n---\n%%{init: {"themeVariables":{"primaryColor":"#c0ffee"}}}%%\n%% agentic-mermaid accDescr: ${JSON.stringify('  Exact&#10;accTitle: inside description  ')}\n&#100;etectorSnapshotDiagram\npayload {\naccTitle: Owned payload\n&amp;amp;\n}\naccTitle: Visible title`,
+      name: 'leading Agentic metadata text',
+      source: `---\ntitle: Wrapper title\n---\n%%{init: {"themeVariables":{"primaryColor":"#c0ffee"}}}%%\n%% agentic-mermaid accDescr: ${JSON.stringify('  Exact&#10;accTitle: inside description  ')}\ndetectorSnapshotDiagram\npayload {\naccTitle: Owned payload\n&amp;amp;\n}\naccTitle: Visible title`,
       scoped: true,
     },
   ].flatMap(row => (row.scoped ? ['render', 'parse'] as const : ['render', 'parse', 'detect'] as const)
@@ -719,7 +733,7 @@ descriptorUpgradeDiagram
         if (source.includes('%% agentic-mermaid accDescr:')) {
           expect(normalized[0]!.accessibility.descr).toBe(route === 'render' ? '  Exact\naccTitle: inside description  ' : '  Exact&#10;accTitle: inside description  ')
           expect(normalized[0]!.wrapperSource).toStartWith('---\ntitle: Wrapper title\n---\n')
-          if (route === 'render') expect(normalized[0]!.authoredHeader).toBe('&#100;etectorSnapshotDiagram')
+          if (route === 'render') expect(normalized[0]!.authoredHeader).toBe('detectorSnapshotDiagram')
         }
       }
     } finally {
@@ -727,19 +741,13 @@ descriptorUpgradeDiagram
     }
   })
 
-  test('capturing a parse owner neither decodes a header twice nor invents an inline statement separator', () => {
+  test('a double-encoded header is refused, not decoded, before any owner is captured', () => {
     const unregister = registerFamily(extensionDescriptor('encoded-header', 'detectorSnapshotDiagram'))
     try {
-      for (const source of ['&amp;#100;etectorSnapshotDiagram\n  payload', 'erDiagram&#32;A']) {
-        const parsed = parseRegisteredMermaid(source)
-        expect(parsed.ok).toBe(true)
-        if (!parsed.ok) throw new Error('Expected an unknown header to be preserved')
-        expect(parsed.value.kind).toBe('family:unknown')
-        expect(parsed.value.body).toMatchObject({ kind: 'preserved', source })
-        const span = parsed.value.source.spans!.preserved.source
-        expect(source.slice(span.start.offset, span.end.offset)).toBe(source)
-      }
-      expect(() => renderMermaidSVG('&amp;#100;etectorSnapshotDiagram\n  payload')).toThrow(/Unrecognized Mermaid header/)
+      const source = '&amp;#100;etectorSnapshotDiagram\n  payload'
+      const message = 'Character reference &amp; on line 1 stands where Mermaid syntax is required; write the character itself'
+      expect(parseRegisteredMermaid(source)).toEqual({ ok: false, error: [{ code: 'REFERENCE_AS_SYNTAX', message, line: 1 }] })
+      expect(() => renderMermaidSVG(source)).toThrow(message)
     } finally { unregister() }
   })
 

@@ -1,0 +1,65 @@
+import type { RouteStorage } from './model.ts'
+import { hasUnexplainedRouteBends, labelRouteRelation, nodeBodiesOverlap, onShapeOutline, routeSegmentThroughNode, rubricSegmentIsDiagonal } from '../../../layout-rubric.ts'
+import { invalidEndpointApproaches } from '../../../layout/route-geometry.ts'
+import { findRouteHitchesGeometry } from '../../../route-finishing.ts'
+import { routeBounds, routeMissesShapeBox } from '../../../shape-footprint-crossing.ts'
+import { rectangleFromSize } from '../../../shared/rectangle.ts'
+import type { Rectangle } from '../../../shared/rectangle.ts'
+import { createRouteAuditLanes } from './contract-lanes.ts'
+
+
+/** The source14 allowance counts hard VIOLATION RECORDS. This is an internal,
+ * unbounded metric, not a bounded public layout certificate. In particular,
+ * the unchanged withSoftMetrics=false recipe excludes indistinct occurrences. */
+export function routeHardRecordCount(storage: RouteStorage): number {
+  const input = (storage).lanes, geometry = input.geometry
+  const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
+  const shape = input.nodeShape
+  const nodeById = new Map(nodes.map(at => [input.nodes[at]!.source.id, at])), nodeByBox = new Map(nodes.map(at => [input.nodes[at]!.box, at]))
+  // The old predicates form x+width/y+height. If these differ from supplied
+  // slab opposite edges, retain the exact source traversal without pruning.
+  const indexed = nodes.every(at => { const row = input.nodes[at]!.box, value = shape(at); return value.x + value.width === geometry.boxes.right[row] && value.y + value.height === geometry.boxes.bottom[row] })
+  const near = (bounds: Rectangle): readonly number[] => {
+    if (!indexed) return nodes
+    const hits = new Set<number>()
+    for (const box of input.index.boxesTouching(bounds)) { const at = nodeByBox.get(box); if (at !== undefined) hits.add(at) }
+    return nodes.filter(at => hits.has(at))
+  }
+  let count = 0
+  for (const at of edges) {
+    const row = input.edges[at]!, edge = row.presentation, points = input.pathPoints(row.path), source = nodeById.get(edge.source), target = nodeById.get(edge.target)
+    if (edge.style !== 'invisible' && invalidEndpointApproaches({ points }, source === undefined ? undefined : shape(source), target === undefined ? undefined : shape(target))) count++
+    const bends = Math.max(0, points.length - 2)
+    if (bends > 0) {
+      const claim = row.presentation.routeCertificate
+      const invariant = claim === undefined ? undefined : claim['invariant']
+      if (hasUnexplainedRouteBends(bends, invariant === 'straight' ? 'straight' : undefined)) count++
+    }
+    for (let segment = 1; segment < points.length; segment++) if (rubricSegmentIsDiagonal(points[segment - 1]!, points[segment]!)) count++
+    for (const [node, point] of [[source, points[0]], [target, points.at(-1)]] as const) if (node !== undefined && (!point || !onShapeOutline(shape(node), point))) count++
+    if (edge.label && row.label !== undefined && points.length >= 2) {
+      const relation = labelRouteRelation({ source: edge.source, target: edge.target, style: edge.style, inlineStyle: edge.inlineStyle, points, labelPosition: input.point(row.label) }, row.labelBlock!, input.style)!
+      if (relation.best > relation.allow && !relation.beside) count++
+    }
+  }
+  // Exactly one record per route/node pair the route runs through, by the
+  // rubric's own rule (its end nodes included, but for their port segments).
+  // Invisible routes remain in this and every outline/diagonal/raw-bend rule.
+  for (const at of edges) {
+    const row = input.edges[at]!, edge = row.presentation, points = input.pathPoints(row.path), bounds = routeBounds(points)
+    for (const node of near(bounds)) {
+      const body = shape(node), id = input.nodes[node]!.source.id
+      if (routeMissesShapeBox(bounds, body)) continue
+      if (routeSegmentThroughNode(points, body, id === edge.source, id === edge.target) > 0) count++
+    }
+  }
+  for (const at of nodes) {
+    const a = shape(at)
+    for (const other of near(rectangleFromSize(a.x, a.y, a.width, a.height))) if (other > at && nodeBodiesOverlap(a, shape(other))) count++
+  }
+  // Fresh final-claim classes, side use and an actual write-free straightening
+  // probe; never a source-claim proof flag or the partial bounded G3 counts.
+  count += findRouteHitchesGeometry(createRouteAuditLanes(storage)).length
+
+  return count
+}

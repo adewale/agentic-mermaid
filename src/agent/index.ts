@@ -171,8 +171,6 @@ export function renderMermaidWithActions(
   input: ParsedDiagram | string,
   request: RenderMermaidActionRequest,
 ): RenderedActionArtifact {
-  const prepared = prepareRenderInput(input)
-  const source = prepared.source
   if (request.format === 'ascii' || request.format === 'unicode') {
     const meta = renderMermaidASCIIWithMeta(input, {
       ...(request.options ?? {}),
@@ -190,10 +188,16 @@ export function renderMermaidWithActions(
     }
   }
 
+  // The terminal entry admits its own input; graphical formats admit it here.
+  const prepared = prepareRenderInput(input)
+  const source = prepared.source
   const options = request.options ?? {}
   const parsed = parseMermaid(source)
   if (!parsed.ok) throw new Error(parsed.error.map(error => error.message).join('; '))
-  const diagram = typeof input === 'string' ? parsed.value : input
+  // Flowchart and State draw their admitted canonical source; their regions
+  // come from its parse too, never from the caller's object.
+  const kind = prepared.resolutionOptions.expectedFamilyId
+  const diagram = typeof input === 'string' || kind === 'flowchart' || kind === 'state' ? parsed.value : input
   const projection: { layout?: RenderedLayout } = {}
   const consumeLayout: GraphicalLayoutConsumer = {
     validate: assertFamilyLayoutProjection,

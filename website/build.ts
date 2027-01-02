@@ -4,6 +4,7 @@ import { documentationPage } from './build/documentation.ts'
 import { renderDocBlocks } from '../scripts/docs/doc-blocks.ts'
 import { escapeHtml, escapeAttr, makePreFocusable } from './build/html.ts'
 import { buildWorkerArtifacts } from './build/worker-artifacts.ts'
+import { minifyBrowserRuntime, minifyBrowserScript } from '../scripts/build/runtime-minify.ts'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, rm, unlink, writeFile } from 'node:fs/promises'
@@ -21,7 +22,7 @@ import { renderWebsiteASCII as renderMermaidASCII, renderWebsiteSVG as renderMer
 import { knownStyleDescriptors } from '../src/scene/style-registry.ts'
 import { HOSTED_FONT_RESOURCES, RESOURCE_MANIFEST, hostedFontFaceCss } from '../src/font-manifest.ts'
 import { NodeResourceResolver } from '../src/node-resource-resolver.ts'
-import { namespaceSvgIds } from '../src/renderer.ts'
+import { namespaceSvgIds } from '../src/svg-postprocess.ts'
 import { HOSTED_MCP_SERVER_NAME, HOSTED_TOOLS, SUPPORTED_PROTOCOL_VERSIONS } from '../src/mcp/hosted-server.ts'
 import { MCP_SERVER_VERSION, validateMcpToolArguments } from '../src/mcp/tool-surface.ts'
 import { LOCAL_TOOLS } from '../src/mcp/server.ts'
@@ -248,7 +249,7 @@ async function emitStylesheet() {
 
 async function emitThemeScript() {
   const [copyFeedback, theme] = await Promise.all([Bun.file(join(ROOT, 'shared', 'browser', 'copy-feedback.js')).text(), Bun.file(join(SOURCE_ASSETS, 'theme.js')).text()])
-  await emit('theme.js', copyFeedback + '\n' + theme)
+  await emit('theme.js', await minifyBrowserScript(copyFeedback + '\n' + theme) + '\n')
 }
 
 async function copyDir(srcAbs: string, destRel: string) {
@@ -319,7 +320,10 @@ async function externalizeExecutableInlineScripts(html: string) {
   const scripts = [...html.matchAll(/<script(?<attributes>\s+type="module")?>\n?([\s\S]*?)<\/script>/g)]
   for (const match of scripts) {
     const attributes = match.groups?.attributes ?? ''
-    const source = match[2]!.trim() + '\n'
+    const authored = match[2]!.trim() + '\n'
+    // Modules own their local bindings. Classic scripts retain their exact
+    // global declaration behaviour, which module compression cannot assume.
+    const source = attributes ? await minifyBrowserRuntime(authored) + '\n' : authored
     const scriptRel = `generated/inline-${sha256(source).slice(0, 12)}.js`
     await emit(scriptRel, source)
     output = output.replace(match[0], `<script${attributes} src="/${scriptRel}"></script>`)
@@ -1890,7 +1894,8 @@ await emitLazyBrowserDemo()
 // Static assets.
 await emitStylesheet()
 await emitThemeScript()
-for (const asset of ['favicon.svg', 'shader-mark.js']) await copySourceAsset(asset)
+await copySourceAsset('favicon.svg')
+await emit('shader-mark.js', await minifyBrowserScript(await Bun.file(join(SOURCE_ASSETS, 'shader-mark.js')).text()) + '\n')
 for (const asset of ['favicon.ico', 'apple-touch-icon.png', 'og-image.png']) await copyFileFrom(join(ROOT, 'public', asset), asset)
 for (const font of HOSTED_FONT_RESOURCES) {
   const verified = VERIFIED_FONT_BY_ID.get(font.identity.id)
@@ -2224,6 +2229,7 @@ Safe loop:
 - For task-critical meaning, read back facts with am describe --format facts, hosted describe format="facts", or checkMermaid.
 - Do not fabricate ValidDiagram objects. Parse first.
 - Prefer the local library, CLI, or MCP. The hosted /mcp endpoint covers the same core tools with 64KB input caps.
+- In CI checks, hooks, or scripts over many diagrams, stream one JSON request per line through one am batch --jsonl process instead of starting am once per file; check ok on every envelope.
 - For straightforward edits, prefer mutate/build over execute. Reserve execute for logic the declarative ops do not express.
 
 Hosted successful deterministic pure-tool results may be reused by a private server-side compute cache for up to 24 hours. The HTTP response itself is always \`cache-control: no-store\`; \`x-agentic-mermaid-compute-cache\` reports private reuse.

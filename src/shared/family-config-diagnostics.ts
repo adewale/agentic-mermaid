@@ -49,7 +49,8 @@ export function diagnoseFamilyConfig(
     for (const [key, rule] of Object.entries(rules)) {
       if (key in config && !rule.valid(config[key])) {
         const field = `${spec.section}.${key}`
-        diagnostics.push({ code: 'INEFFECTIVE_CONFIG', field, message: `${field} must be ${rule.expected}; the invalid value has no effect.` })
+        const effect = rule.clamp?.(config[key]) === undefined ? 'the invalid value has no effect' : 'the value is clamped to that range'
+        diagnostics.push({ code: 'INEFFECTIVE_CONFIG', field, message: `${field} must be ${rule.expected}; ${effect}.` })
       }
     }
   }

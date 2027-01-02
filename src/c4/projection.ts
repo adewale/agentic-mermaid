@@ -30,8 +30,11 @@ export function c4Direction(body: C4Body): C4Direction {
 /** Internal routing adapter only. C4Body remains the authored model. */
 export function projectC4Graph(body: C4Body, config: C4Config = resolveC4Config()): MermaidGraph {
   for (const item of [...body.elements, ...body.boundaries, ...body.relationships, ...(body.legend?.entries ?? [])]) {
-    const style = item.style
-    checkedAuthoredStyle({ ...(style.bgColor === undefined ? {} : { fill: style.bgColor }), ...(style.borderColor === undefined && style.lineColor === undefined ? {} : { stroke: style.borderColor ?? style.lineColor! }), ...(style.fontColor === undefined && style.textColor === undefined ? {} : { color: style.fontColor ?? style.textColor! }) }, `C4 ${item.id}`)
+    // A tag reaches the drawing through a visible legend, or through an
+    // element, boundary or relationship that carries it.
+    const style = item.style, applies = () => !('tag' in item) || body.legend?.visible === true
+      || (item.kind === 'relationship' ? body.relationships : [...body.elements, ...body.boundaries]).some(carrier => carrier.tags.includes(item.tag))
+    checkedAuthoredStyle({ ...(style.bgColor === undefined ? {} : { fill: style.bgColor }), ...(style.borderColor === undefined && style.lineColor === undefined ? {} : { stroke: style.borderColor ?? style.lineColor! }), ...(style.fontColor === undefined && style.textColor === undefined ? {} : { color: style.fontColor ?? style.textColor! }) }, `C4 ${item.id}`, applies)
   }
   const identities = planC4Identity(body)
   const graph: MermaidGraph = { direction: c4Direction(body), nodes: new Map(), edges: [], subgraphs: [], classDefs: new Map(), classAssignments: new Map(), nodeStyles: new Map(), linkStyles: new Map() }

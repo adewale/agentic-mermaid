@@ -1,5 +1,4 @@
 import { decodeXML } from 'entities'
-import { createSvgInspector } from './svg-inspection-cache.ts'
 import { asciiXmlNameEnd } from './shared/xml-name.ts'
 
 export interface SvgAttributeToken {
@@ -61,10 +60,8 @@ function scanStyleClose(source: string, start: number): number {
  * Final XML admission remains the authority for well-formedness; this scanner
  * only supplies exact attribute/text ranges without ever interpreting text
  * nodes as markup or CSS. */
-const inspectStartTags = createSvgInspector('start-tags', source => scanStartTags(source)!)
-
 export function scanSvgStartTags(source: string): readonly SvgStartTagToken[] {
-  return inspectStartTags(source)
+  return scanStartTags(source)!
 }
 
 /** Constructor checks need the first tag's values, not retained token objects. */
@@ -123,7 +120,7 @@ function scanStartTags(source: string, cssRanges?: SvgRange[], styleContexts?: S
         const valueEnd = source.indexOf(quote, cursor)
         if (valueEnd < 0 || valueEnd >= end - 1) break
         cursor = valueEnd
-        if (attributes) attributes.push(Object.freeze({ name, value: source.slice(valueStart, cursor), quote, nameStart, valueStart, valueEnd: cursor }))
+        if (attributes) attributes.push({ name, value: source.slice(valueStart, cursor), quote, nameStart, valueStart, valueEnd: cursor })
         else if (first && first.name === first.expectedName) first.attribute(name, source.slice(valueStart, cursor))
         else if (cssRanges && CSS_VALUE_ATTRIBUTES.has(name)) {
           const range: SvgRange = { start: valueStart, end: cursor }
@@ -133,7 +130,7 @@ function scanStartTags(source: string, cssRanges?: SvgRange[], styleContexts?: S
         cursor++
       }
     }
-    if (tags) tags.push(Object.freeze({ name, start, end, attributes: Object.freeze(attributes!), selfClosing }))
+    if (tags) tags.push({ name, start, end, attributes: attributes!, selfClosing })
     if (first) return undefined
     if (styleContexts && name === 'style' && !selfClosing) {
       const close = scanStyleClose(source, end)
@@ -145,7 +142,7 @@ function scanStartTags(source: string, cssRanges?: SvgRange[], styleContexts?: S
     }
     start = end - 1
   }
-  return tags && Object.freeze(tags)
+  return tags
 }
 
 export function svgRootStartTag(source: string): SvgStartTagToken | undefined {
@@ -225,7 +222,6 @@ export interface SvgRange {
   readonly start: number
   readonly end: number
 }
-
 
 export interface SvgCssProjection {
   readonly source: string

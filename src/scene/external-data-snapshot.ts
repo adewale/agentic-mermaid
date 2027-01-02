@@ -5,8 +5,8 @@ import { assertAdmissibleSceneDoc } from './scene-validation.ts'
 import { sceneAssertionsEnabled } from './assertions.ts'
 import { admitSceneDocumentWith } from './scene-data-snapshot.ts'
 export {
-  EXTERNAL_SCENE_INPUT_SNAPSHOT_LIMITS,
-  EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS,
+  externalSceneInputSnapshotLimits,
+  externalSceneDocumentSnapshotLimits,
   snapshotBoundedExternalData,
   recordAdmittedScene,
 } from './scene-data-snapshot.ts'

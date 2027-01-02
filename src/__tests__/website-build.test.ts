@@ -663,6 +663,17 @@ describe('Workers Static Assets website contract', () => {
     expect(existsSync(join(SITE, 'agents/workflow/index.html'))).toBe(false)
   })
 
+  // The package's Markdown is read offline and printed by the CLI, so its
+  // links to this site are absolute: each must name a page the build emits.
+  test('every site link in the package documentation names a built page', () => {
+    const shipped = (JSON.parse(readRepo('scripts/ci/publish-package-files.json')) as { files: string[] }).files.filter(file => file.endsWith('.md'))
+    const links = shipped.flatMap(file => [...Bun.markdown.html(readRepo(file)).matchAll(/ (?:href|src)="https:\/\/agentic-mermaid\.dev(\/[^"?#]*)?/g)]
+      .map(match => ({ file, path: decodeURIComponent(match[1] ?? '/').slice(1) })))
+    expect(links.length).toBeGreaterThan(0)
+    const missing = links.filter(({ path }) => !(path === '' || path.endsWith('/') ? existsSync(join(SITE, path, 'index.html')) : existsSync(join(SITE, path)) || existsSync(join(SITE, path, 'index.html'))))
+    expect(missing).toEqual([])
+  })
+
   test('served workflow skill routes to the delivered guide and channel references', () => {
     const served = read('skills/agentic-mermaid-diagram-workflow/SKILL.md')
     const links = [...served.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)]

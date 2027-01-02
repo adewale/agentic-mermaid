@@ -23,9 +23,9 @@ A **real diagram** is one a person drew: an example from the official syntax
 pages at the pinned Mermaid revision (every registered family, read by
 `eval/shared/official-fences.ts`), or a gate fixture copied from a user's issue
 or from a file in a public repository (its text names the issue's github.com
-URL, or the file's URL at a commit). There are 647 today: 537 official
-examples, 108 from issues in the Mermaid and Beautiful Mermaid fork graph and
-2 from repository files.
+URL, or the file's URL at a commit). There are 657 today: 537 official
+examples, 117 from issues in the Mermaid and Beautiful Mermaid fork graph and
+other Mermaid renderers' trackers, and 3 from repository files.
 `eval/quality/real-diagrams.ts` is the single definition that `quality:report`,
 `quality:impact` and `layout:gate` share, and `audit:ugly` renders every
 official example too. Hand-built fixtures without a source URL are robustness
@@ -381,7 +381,8 @@ render receipt: the SVG's paint certification from
 `renderMermaidSVGWithReceipt(source, { embedFontImport: false })` and the
 terminal certification of ASCII and of Unicode from
 `renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })`, each
-`.receipt.layoutCertification`, in the look given. `quality:report` lists each
+`.receipt.layoutCertification`, in the look given; reading the field asks
+for the certificate, which a render computes only when asked. `quality:report` lists each
 real diagram whose SVG, ASCII or Unicode certificate is not `passed`, with
 its status and issue codes, in a short table after the findings.
 `quality:impact` lists each change of status between the two revisions, each

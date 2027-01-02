@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { verifyMermaid } from '../agent/verify.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { estimateLayoutCost, LAYOUT_COST_THRESHOLDS, layoutCostReceipt, type RelaxedLayoutOption } from '../layout/layout-cost.ts'
 import { parseMermaid } from '../parser.ts'
 import type { PaintLayoutCertification } from '../scene/paint-certification.ts'
@@ -54,7 +55,8 @@ describe('layered layout cost estimate', () => {
     // 20 nested links on an 80-node chain: Σ (78 - 2i) = 1,180 dummy segments.
     const heavy = flowchart(nestedLinks(80, 20))
     expect(estimateLayoutCost(parseMermaid(heavy)).dummySegments).toBeGreaterThanOrEqual(LAYOUT_COST_THRESHOLDS.dummySegments)
-    const certification = renderMermaidSVGWithReceipt(heavy).receipt.layoutCertification as PaintLayoutCertification | undefined
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const certification = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(heavy)).receipt.layoutCertification as PaintLayoutCertification | undefined
     expect(certification?.layoutCost).toEqual({
       // 40 fan-out and 40 fan-in members (the 20 linked pairs) x 99 edges.
       estimate: { nodes: 80, edges: 99, layers: 80, dummySegments: 1180, maxGapEdges: 21, bundleWork: 7920 },
@@ -73,7 +75,7 @@ describe('layered layout cost estimate', () => {
     const light = flowchart(nestedLinks(80, 10))
     const estimate = estimateLayoutCost(parseMermaid(light))
     expect(estimate.dummySegments).toBe(690)
-    expect((renderMermaidSVGWithReceipt(light).receipt.layoutCertification as PaintLayoutCertification | undefined)?.layoutCost).toBeUndefined()
+    expect((withCertificationAsked('report', () => renderMermaidSVGWithReceipt(light)).receipt.layoutCertification as PaintLayoutCertification | undefined)?.layoutCost).toBeUndefined()
     expect(verifyMermaid(light).warnings.some(warning => warning.code === 'LAYOUT_LIMIT_EXCEEDED')).toBe(false)
   })
 })

@@ -22,7 +22,9 @@
 // structured bodies serialize-idempotent by construction.
 // ============================================================================
 
-import { GANTT_DURATION_RE, GANTT_TASK_TAGS, ganttDuration, type ParsedTaskMeta, readGanttStatements, renderGanttTaskMeta } from '../gantt/parser.ts'
+import { decodeCharacterReferences, writeReferenceText } from '../shared/character-references.ts'
+import { mermaidLinkTargetSpelling } from '../shared/mermaid-link-target.ts'
+import { GANTT_DURATION_RE, GANTT_TASK_TAGS, ganttClickTarget, ganttDuration, type ParsedTaskMeta, readGanttStatements, renderGanttTaskMeta } from '../gantt/parser.ts'
 import { breakLineTags } from '../multiline-utils.ts'
 import { writeMermaidComment } from '../shared/trailing-comment.ts'
 import { GANTT_ADJACENT_TASK_COLON, ganttTaskLabelNeedsShield, writeGanttTaskLabel } from '../gantt/task-text.ts'
@@ -51,7 +53,15 @@ export function ganttUnsupportedSyntaxWarnings(source: string): LayoutWarning[] 
     const written = ganttDuration(raw)
     return [{ code: 'UNSUPPORTED_SYNTAX', syntax: 'gantt_duration_spelling', line: statement.startLine, message: `The task length "${raw}" is read as \`${written}\`. Pinned Mermaid reads a length only as a number followed directly by ms, s, m, h, d, w, M or y: it ignores this one and gives the task no length. The writer writes \`${written}\`.` }]
   })
-  return labelWarnings.concat(durationWarnings, statements.flatMap((statement, index) =>
+  const clickWarnings: LayoutWarning[] = statements.flatMap(statement => {
+    if (statement.kind !== 'click' || statement.action !== 'href') return []
+    const target = ganttClickTarget(statement.rest)
+    if (target?.mermaid) return []
+    const written = target && ganttClickTargetWritten(target)
+    const reading = target ? `The link target ${target.token} is read as ${JSON.stringify(target.href)}.` : 'The quoted link target has text against its closing quote, and is read as no link.'
+    return [{ code: 'UNSUPPORTED_SYNTAX', syntax: 'gantt_click_href_spelling', line: statement.startLine, message: `${reading} Pinned Mermaid reads a Gantt \`click … href\` only with a nonempty target between double quotes, as written, followed by nothing or a \`call\`, and rejects this line. ${written ? `The writer writes \`href ${written}\`.` : 'The writer keeps the line as authored: Mermaid has no spelling for it.'}` }]
+  })
+  return labelWarnings.concat(durationWarnings, clickWarnings, statements.flatMap((statement, index) =>
     statement.kind === 'comment' && statements[index - 1]?.kind === 'task' && statements[index - 1]!.endLine === statement.startLine
       ? [{ code: 'UNSUPPORTED_SYNTAX' as const, syntax: 'gantt_inline_task_comment', line: statement.startLine, message: 'Inline task metadata comments are read as comments. Pinned Mermaid reads them into the end date; put %% comments on their own line for portability.' }]
       : statement.afterSemicolon
@@ -104,14 +114,14 @@ export function parseGanttBody(trimmedLines: string[], rawLines?: string[]): Gan
     }
     if (syntax.kind === 'title') {
       if (syntax.value.includes('%%{')) return null
-      body.title = syntax.value
+      body.title = decodeCharacterReferences(syntax.value)
       // Re-declared titles keep their statement position (last wins for the value).
       statements.push({ kind: 'title' })
       continue
     }
     if (syntax.kind === 'section') {
       if (syntax.value.includes('%%{')) return null
-      body.sections.push({ id: `section-${sIdx++}`, label: syntax.value, tasks: [] })
+      body.sections.push({ id: `section-${sIdx++}`, label: decodeCharacterReferences(syntax.value), tasks: [] })
       currentSection = body.sections.length - 1
       statements.push({ kind: 'section', ref: currentSection })
       continue
@@ -136,8 +146,9 @@ export function parseGanttBody(trimmedLines: string[], rawLines?: string[]): Gan
       continue
     }
 
-    // Any other unmodeled line rides along verbatim.
-    appendOpaqueSegment(statements, syntax.raw, ganttOpaqueBlock)
+    // Any other unmodeled line rides along verbatim; a link target in a
+    // spelling only ours reads is written in Mermaid's, where it has one.
+    appendOpaqueSegment(statements, syntax.kind === 'click' && syntax.action === 'href' ? mermaidClickLines(syntax.raw, syntax.rest) : syntax.raw, ganttOpaqueBlock)
   }
 
   return body
@@ -148,6 +159,23 @@ function canonicalTags(tags: GanttBodyTaskTag[]): GanttBodyTaskTag[] {
 }
 
 const ganttOpaqueBlock = (lines: string[]): GanttStatement => ({ kind: 'opaque-block', lines })
+
+/** A link target in Mermaid's spelling, which Mermaid and ours read as the
+ * same target, or undefined where Mermaid has none. */
+function ganttClickTargetWritten(target: NonNullable<ReturnType<typeof ganttClickTarget>>): string | undefined {
+  return mermaidLinkTargetSpelling(target.href)
+}
+
+/** A click's lines with the target in Mermaid's spelling where it has one. */
+function mermaidClickLines(raw: readonly string[], rest: string): string[] {
+  const target = ganttClickTarget(rest), written = target && ganttClickTargetWritten(target)
+  if (!target || written === undefined || written === target.token) return [...raw]
+  return raw.map(line => {
+    const keyword = /\bhref\s+/i.exec(line)
+    const at = keyword ? keyword.index + keyword[0].length : -1
+    return at >= 0 && line.startsWith(target.token, at) ? line.slice(0, at) + written + line.slice(at + target.token.length) : line
+  })
+}
 
 /** A task's end, with a length in Mermaid's spelling (`2min` is `2m`). */
 const taskEnd = (end: string): string => ganttDuration(end) ?? end
@@ -191,10 +219,10 @@ export function renderGantt(body: GanttBody): string {
       if (st.kind === 'opaque-block') {
         for (const l of st.lines) lines.push(l)
       } else if (st.kind === 'title') {
-        if (body.title !== undefined) lines.push(`  title ${body.title}`)
+        if (body.title !== undefined) lines.push(`  title ${writeReferenceText(body.title)}`)
       } else if (st.kind === 'section') {
         const s = body.sections[st.ref]
-        if (s && s.label !== undefined) lines.push(`  section ${s.label}`)
+        if (s && s.label !== undefined) lines.push(`  section ${writeReferenceText(s.label)}`)
       } else {
         const t = body.sections[st.section]?.tasks[st.ref]
         if (t) lines.push(renderTaskLine(t))
@@ -204,9 +232,9 @@ export function renderGantt(body: GanttBody): string {
   }
 
   // Synthesized path (no statements): title, then sections in order.
-  if (body.title !== undefined) lines.push(`  title ${body.title}`)
+  if (body.title !== undefined) lines.push(`  title ${writeReferenceText(body.title)}`)
   for (const s of body.sections) {
-    if (s.label !== undefined) lines.push(`  section ${s.label}`)
+    if (s.label !== undefined) lines.push(`  section ${writeReferenceText(s.label)}`)
     for (const t of s.tasks) lines.push(renderTaskLine(t))
   }
   return lines.join('\n') + '\n'
@@ -254,9 +282,11 @@ function validateTask(task: GanttBodyTask): MutationError | null {
   if (task.taskId !== undefined && !TASK_ID_RE.test(task.taskId)) {
     return { code: 'INVALID_OP', message: `Gantt task id "${task.taskId}" must match ${TASK_ID_RE}` }
   }
+  // Mermaid reads task data as `:[^#\n;]+`, split at commas: a date may hold
+  // a colon (`17:49` under `dateFormat HH:mm`), never what ends or splits it.
   for (const field of [task.start, task.end]) {
-    if (field !== undefined && /[,:#\r\n]/.test(field)) {
-      return { code: 'INVALID_OP', message: 'Gantt task dates must not contain "," ":" "#" or newlines' }
+    if (field !== undefined && /[,#;\r\n]|%%/.test(field)) {
+      return { code: 'INVALID_OP', message: 'Gantt task dates must not contain "," "#" ";" "%%" or newlines' }
     }
   }
   if (!task.end) return { code: 'INVALID_OP', message: 'Gantt task end (date, duration, or "until id") is required' }

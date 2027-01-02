@@ -16,8 +16,9 @@ import { planC4Identity } from '../c4/identity.ts'
 import { tryParseCssColor, toHex } from '../shared/color-math.ts'
 import { c4LegendEntries } from '../c4/legend.ts'
 import { visualWidth } from './width.ts'
-import { assertC4DiagramWork } from '../shared/diagram-limits.ts'
+import { assertC4DiagramWork } from '../shared/family-work-limits.ts'
 import { observeWork } from '../performance-observations.ts'
+import { graphMarkerInk } from '../shared/edge-ink.ts'
 
 /** Directly drawn cell-space C4 cards and compound frames. Neither coordinates nor
  * text lines are reconstructed from a pixel drawing or serialized SVG. */
@@ -114,7 +115,9 @@ export function renderC4Terminal(body: C4Body, config: AsciiConfig, colorMode?: 
     if (item.style.lineStyle === 'dotted') { if (!paintTerminalRoute(doc, route.path, edgeOwner, ascii, 'dotted')) throw new Error(`Allocated C4 route ${item.id} conflicts with admitted geometry`) }
     else paintBoxRoute(doc, route, edgeOwner, ascii, item.style.lineStyle === 'dashed')
     for (const [end, port, enabled] of [['start', route.source, item.bidirectional], ['end', route.target, true]] as const) {
-      const marker: TerminalMarker | undefined = enabled ? { shape: 'arrow', direction: ({ T: 'B', R: 'L', B: 'T', L: 'R' } as const)[port.side], ascii } : undefined
+      // Its arrowheads take the relationship's line colour, else the style's
+      // or the theme's arrow colour, and are drawn where that paints.
+      const marker: TerminalMarker | undefined = enabled && graphMarkerInk(config.edgeStroke, item.style.lineColor) ? { shape: 'arrow', direction: ({ T: 'B', R: 'L', B: 'T', L: 'R' } as const)[port.side], ascii } : undefined
       doc.expectMarkers(edgeOwner, end, marker ? [marker] : [])
       if (marker) doc.marker(port.x, port.y, marker, { owner: edgeOwner, role: 'arrow', color: color(item.style.lineColor) })
       else joins.push({ owner: edgeOwner, port })

@@ -41,8 +41,8 @@ matter because they change where the fix belongs.
 
 | Claim | Verdict | Evidence |
 |---|---|---|
-| "edge-point orthogonalization after ELK" exists | TRUE | `orthogonalizeEdgePoints()` `src/layout-engine.ts` — but it only fires for cross-hierarchy SEPARATE-mode edges |
-| "layer-node snapping after ELK has already routed" | TRUE | `alignLayerNodes()` `src/layout-engine.ts` — adjusts only first/last edge points after moving nodes |
+| "edge-point orthogonalization after ELK" exists | TRUE | `orthogonalizeEdgePoints()` `src/layout/passes/orthogonalize.ts` — but it only fires for cross-hierarchy SEPARATE-mode edges |
+| "layer-node snapping after ELK has already routed" | TRUE | `alignRouteLayers()` `src/basalt/graph/route/align.ts` (over `alignLayerGeometry`) — adjusts only first/last edge points after moving nodes |
 | "shape clipping after routing" | TRUE | `src/shape-clipping.ts`; non-rectangular flowchart outlines come from the same `src/shape-outline.ts` authority as rendering and clipping runs after bundling |
 | "branch bundling after route extraction" | TRUE | `bundleEdgePaths()` (SVG) and `src/ascii/edge-bundling.ts` (ASCII); bundled paths are fully rebuilt, so they are never stale |
 | "ASCII path re-selection and label-line guessing" | TRUE | `src/ascii/edge-routing.ts`; FIFO tie-breaking already deterministic (`pathfinder.ts` `seq` field) |
@@ -450,7 +450,7 @@ capacities) and Visio connection points with static vs dynamic glue:
   certificate pass.
 
 State diagrams inherit all graph certificates through their projected graphs
-(`stateBodyToGraph` → `layoutGraphSync`). Non-graph families expose
+(`stateBodyToGraph` → Basalt's graph layout, `src/basalt/flowchart-state-layout.ts`). Non-graph families expose
 family-specific certificates only when they own a final-geometry model:
 architecture debug layouts now emit `family-layout` / `side-anchored`
 endpoint-side certificates after the architecture reroute, while class and ER
@@ -458,8 +458,8 @@ debug layouts emit `family-layout` / `orthogonal-box` certificates for
 relationship endpoints anchored on class/entity boxes. Default layout JSON
 remains certificate-free.
 
-Class and ER still render through their own ELK engines (`src/class/layout.ts`,
-`src/er/layout.ts` call `elkLayoutSync` directly), so they do not participate
+Class and ER place through their own calls into the direct ELK kernel (Basalt's
+`src/basalt/families/class` and `src/basalt/families/er`), so they do not participate
 in the graph route straightener or port ranking. This is deliberate: class and
 ER boxes carry compartment/attribute-row geometry and cardinality endpoint
 semantics that the generic flowchart graph pass does not model. Projecting them
@@ -606,7 +606,7 @@ where two side-spans overlap) is a *placement* defect, not a routing
 choice: ELK's BALANCED node placement averages competing pulls and
 aligns the node with neither neighbor, and no routing-side repair can
 reach "straight AND port-exact" from there. `alignPortLanes`
-(`src/layout-engine.ts`, after `alignLayerNodes`, before bundling)
+(`src/basalt/graph/route/ports.ts`, after layer alignment, before bundling)
 slides ONE endpoint node along the cross axis so the two midpoint ports
 share a lane — the port-aware coordinate assignment of Rüegg et
 al. (GD'15), applied as a targeted post-pass. ELK option alternatives
@@ -668,7 +668,7 @@ PORT_EXACT too: their N/S flats take spans, their E/W ports sit at the
 TRUE side midpoints — the slant midpoint or the flag point, with the
 cross coordinate still on the node centerline so every port-lane
 mechanism composes unchanged. shapePorts is the single source of port
-truth (tightenOuterFeedback and tryVertexHook now consume it instead of
+truth (tightenOuterFeedbackGeometry and tryVertexHook now consume it instead of
 raw bbox math — byte-identical for all previously supported shapes);
 clipping uses a generic convex-polygon clipper, and the rubric carries
 exact polygon outline oracles and footprints for all five.
@@ -831,8 +831,9 @@ defect class found by a counterexample, now pinned:
   internal exceptions on rare dense multigraphs (issue #34 pins a
   3-node/9-edge cyclic trigger: tier 0 throws `Invalid hitboxes for
   scanline constraint calculation`, tier 1 succeeds with feedback routing
-  disabled). `layoutGraphSync` retries through progressively plainer option
-  sets; the route pass repairs whatever the survivor produces.
+  disabled). The old layout (`layoutGraphSync`, deleted by decision 78)
+  retried through progressively plainer option sets; the route pass repairs
+  whatever the survivor produces.
   Crash-freedom is part of the renderer's contract.
 
 ## 7. Validation: the ROUTE_* tripwires (issue #25 Phase 1, complete)
@@ -913,8 +914,8 @@ it introduces is repaired or explained by the certifying pass rather than
 shipped.
 
 The diagram above is the conceptual sketch. The **authoritative** post-ELK pass
-order is the `LAYOUT_PIPELINE` manifest in `src/layout-engine.ts` (reified per the
-layout-pass-pipeline design doc); each entry carries its own one-line `doc`.
+order is `runRouteGraphStages` in `src/basalt/graph/route/pipeline.ts`, which
+replaced the old layout's `LAYOUT_PIPELINE` manifest (decision 78).
 
 ### Geometry reuse and verification
 
@@ -934,12 +935,10 @@ layout-pass-pipeline design doc); each entry carries its own one-line `doc`.
   rechecks the seated axes before considering other ports, since centring one
   lane can consume its neighbour's clearance. Mixed ranks and unsupported or
   failed plans use the general passes.
-* **Alternatives within one layout.** The layered backend can reuse complete
-  ordered rank assignments in unchanged scopes (including compound children)
-  and deterministic, unsplit slot plans in equal routing gaps. Bounded tables
-  hold indices and slot numbers only. Each attempt binds its own nodes and
-  emits its own routes. The tables expire with the candidate search. This
-  does not provide incremental layout across document edits.
+* **Alternatives within one layout.** Candidates share no layering or slot
+  work: each attempt orders its own ranks, plans its own slots, binds its own
+  nodes and emits its own routes (decision 88). This does not provide
+  incremental layout across document edits.
 * **Intermediate scores.** Terminal orders are compared on private route
   copies before publishing the winner. Pass budgets retain crossing totals
   for unchanged routes and count touched pairs before and after sparse edits.

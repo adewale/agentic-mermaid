@@ -107,7 +107,10 @@ directions:
   measurements produce an explicit quality warning.
 
 The pass runner enforces declared before/after metric budgets in production,
-including conditional allowances. Ordering, budgets and post-freeze contracts
+including conditional allowances. A pass that exceeds one is undone and the
+render keeps the geometry the pass started from, in tests as in the product; it is
+observable as a `layout-pass` fallback
+(`src/performance-observations.ts`), which no real diagram reports. Ordering, budgets and post-freeze contracts
 always apply; there is no audit flag that disables them. A duplicate-lane proposal may introduce at
 most one crossing per actual shared duplicate route pair it separates; unrelated
 bucket improvements cannot pay for that proposal. Preferred endpoint spacing or

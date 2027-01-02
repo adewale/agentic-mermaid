@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import fc from 'fast-check'
 import { collectSamples } from '../../eval/layout-compare/run.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { ARCHITECTURE_DEFAULT_NODE_SPACING, ARCHITECTURE_GROUP_ICON_TITLE_OFFSET, DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
-import { layoutArchitectureDiagram } from '../architecture/layout.ts'
+import { layoutArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 import { architectureToMermaidGraph, parseArchitectureDiagram } from '../architecture/parser.ts'
-import { convertToElkFormat } from '../layout-engine.ts'
+import { prepareGraphPlacement } from '../basalt/graph/place/setup.ts'
+import { elkPlacementTarget } from '../basalt/graph/place/target.ts'
 import { preprocessMermaidSource } from '../mermaid-source.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
@@ -19,7 +21,7 @@ function parse(source: string) {
 }
 
 function layout(source: string) {
-  return layoutArchitectureDiagram(parse(source))
+  return layoutArchitectureOnBasalt(parse(source))
 }
 
 function pointToSegmentDistance(
@@ -133,7 +135,7 @@ function boxesOverlap(
     && a.y < b.y + b.height - 0.001 && b.y < a.y + a.height - 0.001
 }
 
-describe('layoutArchitectureDiagram', () => {
+describe('layoutArchitectureOnBasalt', () => {
   it.each(raynerGroups)('keeps the original Rayner $id groups separate without losing row alignment or ports', ({ source, style }) => {
     let svg = ''
     expect(() => { svg = renderMermaidSVG(source, { style }) }).not.toThrow()
@@ -434,7 +436,7 @@ describe('layoutArchitectureDiagram', () => {
       service api[API] in app
       api:R --> L:worker`)
     const graph = architectureToMermaidGraph(diagram)
-    const elk = convertToElkFormat(graph, { preserveSubgraphChildOrder: true })
+    const elk = prepareGraphPlacement(graph, { preserveSubgraphChildOrder: true }, elkPlacementTarget).elkGraph
     const app = elk.children?.find((child) => child.id === 'app')
 
     expect(app?.children?.map((child) => child.id)).toEqual(['worker', 'api'])
@@ -584,7 +586,8 @@ describe('layoutArchitectureDiagram', () => {
   // between them: overlap-audit cases 41 and 21 painted the label over a card
   // and over an arrowhead, so paint certification could not pass.
   it.each([21, 41])('seats overlap-audit case %i\'s labels clear of cards and arrowheads', index => {
-    const { receipt } = renderMermaidSVGWithReceipt(gen.architecture!(index))
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const { receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(gen.architecture!(index)))
     expect(receipt.layoutCertification?.status).toBe('passed')
   })
 
@@ -725,7 +728,7 @@ describe('layoutArchitectureDiagram', () => {
 it('crosses ELK item-side shafts over their own ancestor header beside the title in final SVG', () => {
   const source = 'architecture-beta\ngroup g(cloud)[Group]\nservice a(server)[A] in g\nservice b(server)[B]\na:T --> B:b'
   const options = { graphLayout: {} }
-  const positioned = layoutArchitectureDiagram(parse(source), options)
+  const positioned = layoutArchitectureOnBasalt(parse(source), options)
   const group = positioned.groups[0]!, edge = positioned.edges[0]!
   // 116 - 12 (clearance) - 37.69453125 ("Group" at Inter advances) - 36 (icon offset).
   expect(group.x).toBeCloseTo(30.30546875, 9)

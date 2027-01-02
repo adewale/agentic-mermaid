@@ -160,7 +160,6 @@ const descriptorData = Object.freeze({
   "example": "railroad-beta\nentry = sequence(terminal(\"start\"), optional(nonterminal(\"item\")));"
 } as const),
   detect: familyDetection.detectsRailroadFamily,
-  detectLoose: familyDetection.detectsRailroadFamily,
 })
 
 export default descriptorData

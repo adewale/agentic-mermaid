@@ -141,7 +141,6 @@ const descriptorData = Object.freeze({
   "example": "cynefin-beta\ncomplex\n  \"Explore\"\nclear\n  \"Operate\"\ncomplex --> clear: \"Learn\""
 } as const),
   detect: familyDetection.detectsCynefinFamily,
-  detectLoose: familyDetection.detectsCynefinFamily,
 })
 
 export default descriptorData

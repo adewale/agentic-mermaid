@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { renderMermaidPNGInBrowserWithReceipt } from '../browser-png.ts'
 import { createMermaidBrowserPNGRenderer } from '../browser-png.ts'
 import { verifyNoExternalRefs } from '../output-security.ts'
 import { PNG_ARTIFACT_BACKGROUND_UNRESOLVED } from '../png-contract.ts'
 import { renderPngGraphicalProjection } from '../png-graphical.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
+import '../scene/backend-conformance-kit.ts'
 import { pngFixture } from './helpers/png-fixture.ts'
 
 const ONE_PIXEL_PNG = pngFixture(1, 1)
@@ -35,11 +37,12 @@ describe('canonical browser PNG adapter', () => {
       },
     )
     expect(artifact.receipt.output).toBe('png')
-    expect(artifact.receipt).toEqual(renderPngGraphicalProjection(
+    // The certificate is read, so the render asks for it (plan decision 45).
+    expect(artifact.receipt).toEqual(withCertificationAsked('report', () => renderPngGraphicalProjection(
       'flowchart LR\n  A --> B',
       { security: 'strict', padding: 19 },
       { scale: 3, background: '#fefefe', fitTo: { width: 640 } },
-    ).receipt)
+    )).receipt)
     expect(artifact.diagnostics).toEqual([{ code: 'EDITOR_FONT_FETCH_FAILED', message: 'font unavailable' }])
     expect(artifact.colorProfile.profile).toBe('srgb')
     expect(artifact.colorProfile.cICP).toEqual([1, 13, 0, 1])

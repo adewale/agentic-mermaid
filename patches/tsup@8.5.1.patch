@@ -1,0 +1,22 @@
+diff --git a/dist/rollup.js b/dist/rollup.js
+index e128b61b9558318b9f86dc11d72c31f09a8eb7db..49441a6523d9780101c3afa12cd31e921b567ac9 100644
+--- a/dist/rollup.js
++++ b/dist/rollup.js
+@@ -4907,6 +4907,7 @@ var require_rollup_plugin_dts = _chunkTWFEYLU4js.__commonJS.call(void 0, {
+         }
+         logCache("tsconfig", config);
+         const configContents = ts2.parseJsonConfigFileContent(config, ts2.sys, dirName);
++        configContents.dirName = dirName;
+         if (overrideConfigPath) {
+           cacheConfig([overrideConfigPath, overrideConfigPath], configContents);
+         } else {
+@@ -4915,7 +4916,8 @@ var require_rollup_plugin_dts = _chunkTWFEYLU4js.__commonJS.call(void 0, {
+       } else {
+         logCache("HIT", cacheKey);
+       }
+-      const { fileNames, options, errors } = configByPath.get(cacheKey);
++      const { fileNames, options, errors, dirName: cachedDirName } = configByPath.get(cacheKey);
++      dirName = cachedDirName;
+       dtsFiles = fileNames.filter((name) => DTS_EXTENSIONS.test(name));
+       if (errors.length) {
+         console.error(ts2.formatDiagnostics(errors, formatHost));

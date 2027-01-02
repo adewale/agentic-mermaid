@@ -11,7 +11,9 @@
 //            WORD (like an attribute's COMMENT) may run across lines;
 //            ENTITY_NAME may not. Ours reads a label or a name that does as
 //            one line, each line break as `<br>`, and verify reports a name.
-//   entity   `#name;` / `#123;` codes (src/shared/mermaid-entities.ts).
+//   entity   `#name;` / `#123;` codes (src/shared/mermaid-entities.ts), and
+//            character references (`&amp;`, `&#65;`), which are content
+//            (owner decision 110): each shows its character once.
 //   display  `<br>` and markdown emphasis (upstream renders ER labels as
 //            markdown), read from the text as written, before its entity
 //            codes: an entity never forms emphasis or a line break.
@@ -24,8 +26,9 @@
 import { breakLineTags, normalizeBrTags } from '../multiline-utils.ts'
 import { encodeMermaidEntities, encodeMermaidAuthoredEntities } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities, type EntityRefusal } from '../shared/mermaid-entity-display.ts'
+import { lineBreakReferencesAs, readReferenceToken, REFERENCE_TOKEN_RE, writeControlReferences } from '../shared/character-references.ts'
 import { syntaxError } from '../shared/syntax-error.ts'
-import { prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens, resolveLabelContent, type LabelContent } from '../shared/display-text.ts'
+import { freezeDisplayPlan, prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens, resolveLabelContent, type LabelContent } from '../shared/display-text.ts'
 
 const ER_ENTITY_REFUSAL: EntityRefusal = { subject: 'ER text entity', example: 'A["I #9829; ER"]' }
 
@@ -92,9 +95,15 @@ export function readErRelationLabel(raw: string, report?: ErQuotedTextReport): s
   })
 }
 
-/** The semantic text of ER text as written: its entity codes read. */
+/** A character reference or an entity code: one display token. */
+const ER_CODE_RE = new RegExp(`${REFERENCE_TOKEN_RE.source}|#\\w+;`, 'g')
+
+const readErCode = (token: string): string => token.startsWith('#') ? decodeMermaidEntities(token, ER_ENTITY_REFUSAL) : readReferenceToken(token, true)
+
+/** The semantic text of ER text as written: its entity codes and character
+ * references read, each once (a reference as referenceText reads it). */
 export function decodeErText(text: string): string {
-  return decodeMermaidEntities(text, ER_ENTITY_REFUSAL)
+  return text.replace(ER_CODE_RE, readErCode)
 }
 
 /**
@@ -111,16 +120,17 @@ function normalizedErText(text: string): string {
 }
 
 export function erDisplayText(text: string): string {
-  return decodeErText(normalizedErText(text))
+  return decodeErText(normalizedErText(lineBreakReferencesAs(text, '<br>')))
 }
 
 /** Retain entity provenance only where the authored spelling has a second
  * reading. Formatting is parsed before codes expand into literal runs. */
 export function erTextContent(authored: string, value: string, literal = false): LabelContent | undefined {
-  if (!/#\w+;/.test(authored)) return undefined
-  const normalized = literal ? normalizeBrTags(authored) : normalizedErText(authored)
-  const prepared = replaceDisplayTextTokens(prepareDisplayText(normalized, literal ? 'literal' : 'formatted'), /#\w+;/g, decodeErText)
-  return { value, prepared, authored }
+  if (!/#\w+;|&/.test(authored)) return undefined
+  const marked = lineBreakReferencesAs(authored, '<br>')
+  const normalized = literal ? normalizeBrTags(marked) : normalizedErText(marked)
+  const prepared = replaceDisplayTextTokens(prepareDisplayText(normalized, literal ? 'literal' : 'formatted'), ER_CODE_RE, readErCode)
+  return { value, prepared: freezeDisplayPlan(prepared), authored }
 }
 
 export function erTextLabel(authored: string, display = false): { label: string; labelContent?: LabelContent } {
@@ -139,7 +149,7 @@ export function erCommentText(comment: string, content?: LabelContent): string {
 function writeErText(text: string, reserved: string, content?: LabelContent): string {
   return content?.value === text && content.authored !== undefined
     ? encodeMermaidAuthoredEntities(content.authored, reserved)
-    : encodeMermaidEntities(text, reserved)
+    : writeControlReferences(encodeMermaidEntities(text, reserved, true))
 }
 
 /** Write text as a quoted ER name (an alias). */

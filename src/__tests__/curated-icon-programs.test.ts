@@ -1,0 +1,146 @@
+import { expect, test } from 'bun:test'
+import { iconPathLiteral } from '../shared/curated-icon-programs.ts'
+import { resolveMindmapIcon, resolveMindmapIconArtwork } from '../mindmap/icons.ts'
+import { architectureIconManifest, resolveArchitectureIcon } from '../architecture/icons.ts'
+import { createPathBoundsRead, geometryBounds, visitTypedPathSegments } from '../scene/bounds.ts'
+
+test('existing registry literals and their owned numeric commands retain source envelopes and character work', () => {
+  const names = ['book', 'skull', ...architectureIconManifest().map(icon => icon.canonicalName)]
+  for (const name of names) {
+    const artwork = resolveMindmapIconArtwork(name)!
+    expect(artwork.programs.map(iconPathLiteral)).toEqual([...artwork.glyph.paths])
+    expect(resolveMindmapIconArtwork(name)!.programs.every((program, index) => program === artwork.programs[index])).toBe(true)
+  }
+  for (const icon of architectureIconManifest()) expect(resolveMindmapIconArtwork(icon.canonicalName)!.glyph.paths).toEqual([icon.path])
+  const paths = names.flatMap(name => resolveMindmapIconArtwork(name)!.programs)
+  for (const program of paths) {
+    const literal = iconPathLiteral(program), reader = createPathBoundsRead()
+    for (const event of program.events) expect(reader.command(event.command, event.args)).toBe(true)
+    expect(reader.bounds).toEqual(geometryBounds({ kind: 'path', d: literal }))
+    let sourceWork = 0
+    expect(visitTypedPathSegments(literal, () => true, () => { sourceWork++; return true })).toBe(true)
+    expect(program.events.reduce((count, event) => count + event.literal.length, program.tail.length)).toBe(sourceWork)
+    expect(Object.isFrozen(program)).toBe(true)
+    expect(program.events.every(event => Object.isFrozen(event) && Object.isFrozen(event.args))).toBe(true)
+  }
+  expect(resolveMindmapIcon('fa fa-book')?.paths).toEqual([
+    'M3 5.5C6 4.5 9 4.8 12 6V20C9 18.8 6 18.5 3 19.5Z',
+    'M21 5.5C18 4.5 15 4.8 12 6V20C15 18.8 18 18.5 21 19.5Z',
+  ])
+  expect(resolveMindmapIcon('book-open')?.paths).toBe(resolveMindmapIcon('book')?.paths)
+  expect(resolveMindmapIcon('skull-outline')?.paths).toBe(resolveMindmapIcon('skull')?.paths)
+  expect(resolveArchitectureIcon('logos:aws')?.canonicalName).toBe('mdi:cloud')
+  expect(resolveMindmapIcon('fa:user')).toBeNull()
+})
+
+import { nodePaintProgram, paintNode, type NodePaintFactories } from '../basalt/paint/nodes.ts'
+import type { BasaltMarks } from '../basalt/paint/marks.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
+import { resolveRenderStyle } from '../styles.ts'
+import { writtenMarks } from '../scene/marks.ts'
+import type { GraphKnownIconArtworkRecipe, GraphKnownIconNodeFactory } from '../scene/drawing.ts'
+import type { SceneNode } from '../scene/ir.ts'
+import { semanticChildId } from '../scene/identity.ts'
+import { escapeAttr } from '../multiline-utils.ts'
+
+import { collectNodePathLiteral } from '../scene/node-path-literals.ts'
+import { visitSemanticPathRefs } from '../basalt/svg/semantic-path.ts'
+const semanticPathData = (program: Parameters<typeof visitSemanticPathRefs<{ x: number; y: number }>>[0]): string => collectNodePathLiteral(write => visitSemanticPathRefs(program, point => point, String, write))
+const sourcePathShape: GraphKnownIconNodeFactory<SceneNode, number>['path'] = (marks, _reference, fields) => {
+  const program = fields.geometry
+  return marks.shape({ ...fields, geometry: program.kind === 'document-stack-paths' ? { kind: 'compound', children: program.sheets.map(sheet => ({ kind: 'path' as const, d: semanticPathData(sheet) })) } : { kind: 'path', d: semanticPathData(program) } })
+}
+
+test('actual known-icon source producer preserves body, artwork pose, child identities and label order', () => {
+  const style = resolveRenderStyle({}), colors = { bg: '#fff', fg: '#111' }
+  for (const [icon, form] of [['fa fa-book', 'circle'], ['book-open', 'rounded'], ['skull-outline', 'square'], ['mdi:cloud', 'square'], ['logos:aws-lambda', 'circle']] as const) {
+    const graph = graphLayout(`flowchart LR\nA[Start] --> B@{ icon: "${icon}", form: "${form}", label: "Read the docs" }`).layout.positioned, node = graph.nodes.find(node => node.id === 'B')!
+    let actual: GraphKnownIconArtworkRecipe | undefined
+    const factory: GraphKnownIconNodeFactory<SceneNode, number> = {
+      frame: () => node,
+      body: (marks, _reference, fields) => marks.shape(fields), path: sourcePathShape,
+      artwork(marks, _reference, recipe, source, groupSource) {
+        actual = recipe
+        const open = `<g class="flowchart-icon" data-icon="${escapeAttr(recipe.icon)}" transform="translate(${recipe.x} ${recipe.y}) scale(${recipe.scale})">`
+        const drawn = source<SceneNode, string>({
+          shape(fields) { return marks.shape({ ...fields, geometry: { kind: 'path', d: iconPathLiteral(fields.geometry.d) } }) },
+          group(fields) { return marks.group(fields) },
+        }, open, '</g>')
+        if (drawn.kind !== 'group') throw new Error('Missing actual artwork group')
+        const normalized: Record<PropertyKey, unknown> = {}
+        groupSource(drawn.open, drawn.close, drawn.children, (key, value) => { normalized[key] = value })
+        expect<unknown>(normalized).toEqual(drawn)
+        return drawn
+      },
+    }
+    expect(nodePaintProgram(node)).toBe('known-icon')
+    // The node group is the recipe Basalt hands the writer.
+    const marks = { ...writtenMarks, graphNodeGroup: (recipe: unknown) => recipe } as unknown as BasaltMarks<SceneNode>
+    paintNode(marks, { knownIcons: factory } as unknown as NodePaintFactories<SceneNode>, 0, node, style, colors, true)
+    if (!actual) throw new Error('Artwork producer was not called')
+    const source = resolveMindmapIconArtwork(icon)!
+    expect(actual.programs).toEqual(source.programs)
+    expect(actual.children).toEqual(source.programs.map((_path, index) => ({ id: semanticChildId(`node:${node.id}:icon`, 'path', index), role: 'icon' })))
+  }
+  const unknown = graphLayout('flowchart TD\nA@{ icon: "fa:user", form: "square", label: "Unregistered" }').layout.positioned.nodes[0]!
+  expect(nodePaintProgram(unknown)).toBe('unknown-icon')
+})
+
+import { paintRecords, renderOnBasalt } from './helpers/basalt-public.ts'
+import { paintPathRings } from '../scene/paint-certification.ts'
+import type { TypedPathSegment } from '../scene/bounds.ts'
+
+/** The path reads of a drawing's icon glyphs, in paint order. */
+const glyphPaths = (output: Parameters<typeof paintRecords>[0]) => paintRecords(output).flatMap(({ primitive, read }) => {
+  if (primitive.ancestors.at(-1)?.role !== 'icon' || read.kind !== 'shape' || read.geometry.kind !== 'path') return []
+  const path = read.geometry.path()
+  return path.kind === 'owned' ? [path] : []
+})
+
+test('known artwork in actual final SVG retains literal paths, source viewport and original bounded path reads', () => {
+  const names = ['book', 'book-open', 'skull', 'skull-outline', ...architectureIconManifest().map(icon => icon.canonicalName), 'logos:aws-lambda']
+  for (const name of names) {
+    const source = `flowchart LR\nA[Start] --> B@{ icon: "${name}", form: "circle", label: "Read the docs" }`
+    const output = renderOnBasalt(source).output
+    const glyphs = glyphPaths(output)
+    const programs = resolveMindmapIconArtwork(name)!.programs
+    expect(glyphs.length).toBe(programs.length)
+    for (const [at, read] of glyphs.entries()) {
+      const d = read.signature
+      expect(d).toBe(iconPathLiteral(programs[at]!))
+      expect(output.svg).toContain(` d="${d}"`)
+      expect(read.moveCount).toBe((d.match(/[Mm]/g) ?? []).length)
+      for (const limit of [0, 1, Math.floor(d.length / 2), d.length - 1, d.length, d.length + 1]) {
+        for (const stop of [false, true]) {
+          const run = (owned: boolean) => {
+            let operations = 0
+            const parts: TypedPathSegment[] = [], work = () => ++operations <= limit
+            const visit = (part: TypedPathSegment) => { parts.push(part); return !stop }
+            return { complete: owned ? read.segments(visit, work) : visitTypedPathSegments(d, visit, work), parts, operations }
+          }
+          expect(run(true)).toEqual(run(false))
+        }
+        for (const refine of [false, true]) {
+          const run = (owned: boolean) => { let operations = 0; const result = paintPathRings(owned ? read : { kind: 'legacy', d }, () => ++operations <= limit, () => refine); return { result, operations } }
+          expect(run(true)).toEqual(run(false))
+        }
+      }
+
+    }
+    expect(output.svg.match(/<g class="flowchart-icon"/g)).toHaveLength(1)
+    expect(output.svg).toContain(`data-icon="${name}"`)
+    expect(Object.isFrozen(programs[0]!.events)).toBe(true)
+  }
+  const source = 'flowchart TD\nA@{ icon: "fa:user", form: "square", label: "Unknown fallback" }'
+  expect(glyphPaths(renderOnBasalt(source).output)).toEqual([])
+})
+
+test('known media under grouped, top-label and transformed text keeps its escaped icon identity and glyphs', () => {
+  for (const form of ['square', 'rounded', 'circle']) for (const pos of ['t', 'b']) {
+    const source = `---\ntitle: Original icon title\n---\nflowchart TD\nsubgraph P[Actual grouped artwork]\nA@{ icon: "fa&<book fa-book", form: "${form}", label: "Read<br/>Actual docs", pos: "${pos}", h: 72 }\nend\nA --> B[Done]`
+    const options = { style: { roles: { node: { textTransform: 'uppercase' as const, fontSize: 17 }, group: { cornerRadius: 7 } } } }
+    const output = renderOnBasalt(source, options).output
+    expect(output.svg).toContain('data-icon="fa&amp;&lt;book fa-book"')
+    expect(glyphPaths(output)).toHaveLength(2)
+  }
+})

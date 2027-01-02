@@ -186,7 +186,10 @@ a class named by each `Class : member` line, an entity block opened twice) is
 traced to every line it is read from: a change is spliced into each line that
 spells it (for a value the parser takes from one declaration, that line), a
 removal takes every line that declares nothing else, and a new member of a
-block written as separate lines is spelled like its authored siblings. A
+block written as separate lines is spelled like its authored siblings, or,
+where their form cannot carry it (a colon or `;` in Class `Name : member`
+text, which Mermaid 12.2.0 rejects), written in the block reopened around it
+(`class Name {` … `}`). A
 statement kept in its authored spacing (a fragment message written
 `A ->> B: ping`) is edited through its canonical reading, so only the changed
 text changes. A canonical difference too long for the line table is compared

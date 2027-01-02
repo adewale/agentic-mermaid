@@ -9,12 +9,15 @@
 // regression cannot certify itself healthy.
 // ============================================================================
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
+import type { PositionedEdge } from '../types.ts'
 import { parseMermaid } from '../parser.ts'
-import { assessLayout, countParallelRouteOverlaps, portEndpointRate, hardViolations, onShapeOutline, measureRouteReadability } from '../layout-rubric.ts'
+import { assessLayout, countParallelRouteOverlaps, nodeBodyInsideGroup, portEndpointRate, hardViolations, onShapeOutline, measureRouteReadability } from '../layout-rubric.ts'
 import { routeClearanceFindings, type ClearanceBox } from '../route-clearance.ts'
 import { routeBounds, routeMissesShapeBox, segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { measureQuality } from '../agent/quality.ts'
@@ -31,6 +34,21 @@ it('port scoring includes the four text-box fallbacks and keeps both endpoints o
   const edges = [{ ...loop, points }, { ...loop, points: [{ x: 50, y: 50 }, { x: 10, y: 35 }] }]
   expect(portEndpointRate({ nodes: [node], edges })).toBe(1)
   expect(portEndpointRate({ nodes: [node], edges })).toBe(0.75)
+})
+
+it('port sampling honors source and target route changes before either endpoint is scored', () => {
+  const node = { id: 'A', label: 'A', shape: 'rectangle' as const, semanticShape: 'text', x: 10, y: 20, width: 80, height: 30 }
+  const loop = parseMermaid('flowchart LR\nA-->A').edges[0]!, missing = { x: 1000, y: 1000 }, last = { x: 90, y: 35 }
+  let current = [missing, missing]
+  const first = { get x(): number { current[1] = missing; return 50 }, y: 20 }
+  const edge = { ...loop,
+    get source(): string { current = [first, missing]; return 'A' },
+    get target(): string { current = [missing, last]; return 'A' },
+    get points() { return current },
+  }
+  // Both valid points are observable only in the original source→first→target
+  // →last order, and the first point invalidates a deferred target sample.
+  expect(portEndpointRate({ nodes: [node], edges: [edge] })).toBe(1)
 })
 
 // Facet ports belong to a diamond drawn across its box; an hourglass on a
@@ -80,6 +98,12 @@ it('peer topology preserves direction and cycles across reused traversal storage
 // node I's top border reads as E->I (mermaid-4458), and Cluster->Y arriving
 // through a 0.8px shaft lies its arrowhead along Log's border
 // (zombie-mermaid-2110). Clearance is measured from final geometry.
+it('a peer group holds a node body that overhangs it by up to half a pixel', () => {
+  const group = { x: 10, y: 10, width: 20, height: 20 }
+  expect(nodeBodyInsideGroup({ x: 9.5, y: 9.5, width: 21, height: 21 }, group)).toBe(true)
+  expect(nodeBodyInsideGroup({ x: 9.499, y: 9.5, width: 21, height: 21 }, group)).toBe(false)
+})
+
 describe('route clearance from borders, faces and corners', () => {
   // A at the left, B at the right, I between them; G frames I.
   const boxes: ClearanceBox[] = [
@@ -118,7 +142,6 @@ describe('route clearance from borders, faces and corners', () => {
 import { EDGE_FORMS, renderEdgeLine } from './helpers/edge-vocabulary.ts'
 import { complicatedFixtures, simpleFixtures } from '../../eval/visual-rubric/fixtures.ts'
 import { scoreFixture } from '../../eval/visual-rubric/run.ts'
-import { resolveStyleStackWithFace } from '../scene/style-registry.ts'
 
 describe('visual rubric — simple battery (every pattern x direction x shape)', () => {
   for (const fixture of simpleFixtures()) {
@@ -141,16 +164,16 @@ describe('visual rubric — complicated set', () => {
 describe('rubric ratchets — the MFA regression scores stay at least this good', () => {
   it('checks retained styled label geometry rather than default font metrics', () => {
     const graph = parseMermaid('flowchart LR\nA -- first --> B\nB -- second --> A')
-    const styleFace = resolveStyleStackWithFace({ roles: { edge: { fontSize: 24 } } }).face
-    const positioned = layoutGraphSync(graph, { styleFace })
+    const positioned = graphLayout('flowchart LR\nA -- first --> B\nB -- second --> A', { style: { roles: { edge: { fontSize: 24 } } } }).layout.positioned
     expect(positioned.edges.find(edge => edge.source === 'B')?.labelBlock?.height).toBeCloseTo(31.2)
     expect(assessLayout(graph, positioned).metrics.labelOffRoute).toBe(0)
   })
 
   it('mfa-login: zero crossings, every edge port-anchored or explained', () => {
     const fixture = complicatedFixtures().find(f => f.id === 'mfa-login')!
-    const graph = parseMermaid(fixture.source)
-    const positioned = layoutGraphSync(graph)
+    const source = fixture.source
+    const graph = parseMermaid(source)
+    const positioned = graphLayout(source).layout.positioned
     expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
     expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
     const result = assessLayout(graph, positioned)
@@ -163,8 +186,9 @@ describe('rubric ratchets — the MFA regression scores stay at least this good'
 
 describe('rubric ratchets — endpoint outline regressions', () => {
   it('keeps crossings ahead of preferred duplicate endpoint spacing in mixed parallel feedback routes', () => {
-    const graph = parseMermaid('flowchart LR\nN0((n0))\nN1[\\n1/]\nN2[[n2]]\nN2 -- go --> N1\nN2 -- go --> N1\nN2 --> N1\nN1 --> N2\nN0 --> N1\nN2 --> N1\nN1 --> N2')
-    const positioned = layoutGraphSync(graph)
+    const source = 'flowchart LR\nN0((n0))\nN1[\\n1/]\nN2[[n2]]\nN2 -- go --> N1\nN2 -- go --> N1\nN2 --> N1\nN1 --> N2\nN0 --> N1\nN2 --> N1\nN1 --> N2'
+    const graph = parseMermaid(source)
+    const positioned = graphLayout(source).layout.positioned
     expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
     expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
     // The previous lane rewrite bought >11px spacing with six crossings.
@@ -179,7 +203,7 @@ describe('rubric ratchets — endpoint outline regressions', () => {
     expect(distance(pair[0]!.points.at(-1)!, pair[1]!.points.at(-1)!)).toBeGreaterThan(0)
   })
   it('duplicate detours re-anchor source and target endpoints onto shape outlines', () => {
-    const graph = parseMermaid(`flowchart LR
+    const source = `flowchart LR
   N0[n0]
   N1[n1]
   N2[n2]
@@ -189,8 +213,9 @@ describe('rubric ratchets — endpoint outline regressions', () => {
   N0 -- go --> N4
   N2 --> N3
   N2 --> N3
-  N4 --> N3`)
-    const positioned = layoutGraphSync(graph)
+  N4 --> N3`
+    const graph = parseMermaid(source)
+    const positioned = graphLayout(source).layout.positioned
     expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
     expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
     const result = assessLayout(graph, positioned)
@@ -206,8 +231,9 @@ describe('rubric ratchets — endpoint outline regressions', () => {
     expect(onShapeOutline(node, { x: 27, y: 20 })).toBe(true)
     expect(onShapeOutline(node, { x: 40, y: 20 })).toBe(false)
 
-    const graph = parseMermaid('flowchart LR\n  A[Source] --> B@{ shape: sm-circ, label: "" }')
-    expect(assessLayout(graph, layoutGraphSync(graph)).metrics.offOutlineEndpoints).toBe(0)
+    const source = 'flowchart LR\n  A[Source] --> B@{ shape: sm-circ, label: "" }'
+    const graph = parseMermaid(source)
+    expect(assessLayout(graph, graphLayout(source).layout.positioned).metrics.offOutlineEndpoints).toBe(0)
   })
 
   it('distinguishes circular paint, crossed ellipses, and State choice/history outlines', () => {
@@ -233,19 +259,21 @@ describe('rubric ratchets — endpoint outline regressions', () => {
     expect(onShapeOutline(node, { x: 18, y: 10 })).toBe(true)
     expect(onShapeOutline(node, { x: 20, y: 10 })).toBe(false)
 
-    const graph = parseMermaid('stateDiagram-v2\n  direction LR\n  [*] --> Ready\n  Ready --> [*]')
-    expect(assessLayout(graph, layoutGraphSync(graph)).metrics.offOutlineEndpoints).toBe(0)
+    const source = 'stateDiagram-v2\n  direction LR\n  [*] --> Ready\n  Ready --> [*]'
+    const graph = parseMermaid(source)
+    expect(assessLayout(graph, graphLayout(source).layout.positioned).metrics.offOutlineEndpoints).toBe(0)
   })
 })
 
 describe('visual rubric — peer barycenter ratchets', () => {
   it('tracks same-layer peer fan-out centering as a visual metric', () => {
-    const graph = parseMermaid(`flowchart TD
+    const source = `flowchart TD
       Dispatcher --> Email[Email Worker]
       Dispatcher --> SMS[SMS Worker]
       Dispatcher --> Push[Push Worker]
-      Dispatcher --> Webhook[Webhook Worker]`)
-    const positioned = layoutGraphSync(graph)
+      Dispatcher --> Webhook[Webhook Worker]`
+    const graph = parseMermaid(source)
+    const positioned = graphLayout(source).layout.positioned
     expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
     expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
     const result = assessLayout(graph, positioned)
@@ -253,14 +281,15 @@ describe('visual rubric — peer barycenter ratchets', () => {
   })
 
   it('tracks non-terminal peer fan-in/fan-out centering as a visual metric', () => {
-    const graph = parseMermaid(`flowchart TD
+    const source = `flowchart TD
       A[A] --> C[C]
       B[B] --> C
       C --> D[D]
       C --> E[E]
       D --> F[F]
-      E --> F`)
-    const positioned = layoutGraphSync(graph)
+      E --> F`
+    const graph = parseMermaid(source)
+    const positioned = graphLayout(source).layout.positioned
     expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
     expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
     const result = assessLayout(graph, positioned)
@@ -385,7 +414,7 @@ describe('issue #37 — authored edge syntax retains its styles and markers', ()
   it('every sampled edge form parses to its declared style and markers (not silently collapsed)', () => {
     for (const form of EDGE_FORMS) {
       const source = `flowchart LR\n  A[a]\n  B[b]\n  ${renderEdgeLine('A', 'B', form)}`
-      const positioned = layoutGraphSync(parseMermaid(source))
+      const positioned = graphLayout(source).layout.positioned
       expect({ form: form.name, edges: positioned.edges.length }).toEqual({ form: form.name, edges: 1 })
       const e = positioned.edges[0]!
       expect({ form: form.name, style: e.style }).toEqual({ form: form.name, style: form.style })
@@ -426,7 +455,7 @@ describe('property: ports and outlines (mathematical oracles over random diagram
     fc.assert(
       fc.property(randomFlowchartWideEdges, source => {
         const graph = parseMermaid(source)
-        const positioned = layoutGraphSync(graph)
+        const positioned = graphLayout(source).layout.positioned
         expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
         expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
         const nodeMap = new Map(positioned.nodes.map(n => [n.id, n]))
@@ -467,7 +496,7 @@ describe('property: ports and outlines (mathematical oracles over random diagram
     fc.assert(
       fc.property(randomFlowchartWideEdges, source => {
         const graph = parseMermaid(source)
-        const positioned = layoutGraphSync(graph)
+        const positioned = graphLayout(source).layout.positioned
         expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
         expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
         expect({ source, hard: hardViolations(assessLayout(graph, positioned)) }).toEqual({ source, hard: [] })
@@ -481,10 +510,10 @@ describe('property: ports and outlines (mathematical oracles over random diagram
   // count findings on this exact corpus, not on arbitrary new samples, so
   // finder controls must not change its seed or cardinality. The universal
   // hard-metric properties above do honor finder controls.
-  let ratchetSample: ReturnType<typeof layoutGraphSync>['edges'][] | undefined
+  let ratchetSample: PositionedEdge[][] | undefined
   const ratchetEdges = () => (ratchetSample ??= fc.sample(randomFlowchart, { numRuns: 300, seed: 4242 })
     .map(source => {
-      const graph = parseMermaid(source), positioned = layoutGraphSync(graph)
+      const graph = parseMermaid(source), positioned = graphLayout(source).layout.positioned
       expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
       expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
       return positioned.edges
@@ -569,8 +598,9 @@ describe('property: ports and outlines (mathematical oracles over random diagram
 // a repeated pair rather than the first `A->B`.
 describe('rubric violations name edges by their operation ids', () => {
   it('targets the second of two parallel edges and an authored edge id', () => {
-    const graph = parseMermaid('flowchart LR\n  A --> B\n  A --> B\n  A e1@--> C')
-    const positioned = structuredClone(layoutGraphSync(graph))
+    const source = 'flowchart LR\n  A --> B\n  A --> B\n  A e1@--> C'
+    const graph = parseMermaid(source)
+    const positioned = structuredClone(graphLayout(source).layout.positioned)
     for (const edge of positioned.edges) {
       if (edge.edgeIndex === 0) continue
       const a = edge.points[0]!, b = edge.points.at(-1)!
@@ -578,5 +608,45 @@ describe('rubric violations name edges by their operation ids', () => {
     }
     const diagonals = hardViolations(assessLayout(graph, positioned)).filter(violation => violation.metric === 'diagonalSegments')
     expect([...new Set(diagonals.flatMap(violation => violation.targets))].sort()).toEqual(['A->B#1', 'e1'])
+  })
+})
+
+// A route's own end nodes are obstacles too, but for the segment that meets
+// the node's face at its port: any other part of the route inside its own
+// source or target runs behind it, which no reader can follow.
+describe('a route behind its own end node', () => {
+  const fixture = (name: string) => readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')
+  const throughOwnEnd = (source: string, points?: Array<{ x: number; y: number }>): string[] => {
+    const graph = parseMermaid(source)
+    const positioned = structuredClone(graphLayout(source).layout.positioned)
+    if (points) positioned.edges[0]!.points = points
+    return assessLayout(graph, positioned).violations.filter(violation => violation.metric === 'edgeThroughNode').map(violation => violation.detail)
+      .filter(detail => { const [route, , , , node] = detail.split(' '); return route!.split('->').includes(node!) })
+  }
+  // A is the box (40,40)-(100,76.9); B the stadium (148,40)-(267.8,76.9).
+  const SIMPLE = 'flowchart LR\n  A --> B([Stadium end])'
+  const ROWS: Array<[name: string, source: string, points: Array<{ x: number; y: number }> | undefined, expected: string[]]> = [
+    ['turning back behind its source', SIMPLE, [{ x: 100, y: 58.453125 }, { x: 110, y: 58.453125 }, { x: 110, y: 66 }, { x: 30, y: 66 }, { x: 30, y: 100 }, { x: 208, y: 100 }, { x: 208, y: 76.90625 }], ['A->B segment 3 through A']],
+    ['running behind its target before its port', SIMPLE, [{ x: 100, y: 58.453125 }, { x: 120, y: 58.453125 }, { x: 120, y: 100 }, { x: 290, y: 100 }, { x: 290, y: 70 }, { x: 140, y: 70 }, { x: 140, y: 58.453125 }, { x: 148, y: 58.453125 }], ['A->B segment 5 through B']],
+    ['ending on a stadium\'s rounded outline', SIMPLE, [{ x: 100, y: 58.453125 }, { x: 120, y: 58.453125 }, { x: 120, y: 100 }, { x: 262.39, y: 100 }, { x: 262.39, y: 71.5 }], []],
+    // A fixed-size symbol's ends attach to the symbol, not to the label room
+    // beside it: a loop in the room its label leaves empty is clean, a route
+    // across the symbol is not. A is the bolt's box (40,40)-(146.6,76); the
+    // symbol sits in its middle.
+    ['a loop beside its own symbol', 'flowchart TD\n  B@{ shape: bolt, label: "Node" }\n  B --> B', undefined, []],
+    ['a route across its own symbol', 'flowchart TD\n  A@{ shape: bolt, label: "Node" } --> B', [{ x: 93.3125, y: 67.71 }, { x: 93.3125, y: 90 }, { x: 30, y: 90 }, { x: 30, y: 58 }, { x: 150, y: 58 }, { x: 150, y: 110 }, { x: 93.3125, y: 110 }, { x: 93.3125, y: 124 }], ['A->B segment 4 through A']],
+    // Generated with #636: N4->M0_0 leaves N4's right side, turns back 7px
+    // lower and passes behind the whole box to the left.
+    ['the generated N4->M0_0 example', 'flowchart LR\nsubgraph G0\ndirection TB\nM0_0 --> M0_1\nM0_1 --> M0_2\nend\nM0_1 --> N4\nN4 --> N0\nN2 --> N0\nN3 --> N0\nN4 --> N3\nN4 --> M0_0', undefined, ['N4->M0_0 segment 3 through N4']],
+    // Real: E->H leaves the diamond's lower-right facet, steps down and turns
+    // back under the diamond, out past its bottom corner.
+    ['beautiful-mermaid#25, a route under its own diamond', fixture('beautiful-mermaid-25.mmd'), undefined, ['E->H segment 2 through E']],
+    // Real stadium nodes whose routes end on the rounded outline stay clean.
+    ['mermaid#5876, a self-loop on a stadium', fixture('mermaid-5876.mmd'), undefined, []],
+    ['mermaid#6049, a self-loop on a stadium', fixture('mermaid-6049.mmd'), undefined, []],
+    ['xmiksay/mermaid#397, routes leaving a stadium\'s rounded end', fixture('xmiksay-mermaid-397.mmd'), undefined, []],
+  ]
+  for (const [name, source, points, expected] of ROWS) it(name, () => {
+    expect(throughOwnEnd(source, points)).toEqual(expected)
   })
 })

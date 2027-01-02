@@ -2,30 +2,35 @@ import { expect, test } from 'bun:test'
 import * as marks from '../scene/marks.ts'
 import { readFileSync } from 'node:fs'
 import { connectorMarkerPaintRegions, nodePaintBounds } from '../scene/bounds.ts'
-import { certifyDirectPaint, certifyScenePaint, prepareMarkerPolygonInk, compareMarkerStrokeInk } from '../scene/paint-certification.ts'
+import { certificationWithoutEmissionCharge, certifyDirectPaint, certifyScenePaint, leaveUnverified, prepareMarkerPolygonInk, compareMarkerStrokeInk } from '../scene/paint-certification.ts'
 import type { Geometry, MarkPaint, SceneDoc, SceneNode, SceneTransform, MarkerDescriptor } from '../scene/ir.ts'
 import { preparePixelText, transferRetainedPixelText } from '../shared/prepared-text.ts'
 import { admitFamilyScene } from '../scene/admission.ts'
-import { createDirectPaintEmission } from '../scene/direct-paint-emission.ts'
+import { createDirectPaintEmission, directEmissionWorkOf } from '../scene/direct-paint-emission.ts'
 import { getFamily, knownBuiltinFamilies } from '../agent/families.ts'
 import { layoutMermaidWithReceipt, verifyMermaid } from '../agent/core.ts'
 import { renderMermaidSVGWithReceipt, renderMermaidASCIIWithReceipt } from '../index.ts'
 import { lowerPositionedFamilyScene, renderedSvgDigest } from '../graphical-render.ts'
-import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
+import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { positionResolvedFamily } from '../positioning.ts'
 import { inspectScenePrimitives, scenePrimitiveSource, inspectDirectPaintGeometry, inspectSketchedScenePaintGeometry } from '../scene/inspection.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { serializeMarkerResource, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
-import type { DrawingFactory, DrawingProducer } from '../scene/drawing.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { directDrawingOf, type DrawingFactory, type DrawingProducer } from '../scene/drawing.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { replaceFamilyForTest } from '../agent/families.ts'
+import '../basalt/graph-kit.ts'
+import { basaltFamily, installBasaltFamily } from '../basalt/families/installed.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
+import type { RenderOptions } from '../types.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
 import type { PositionedIshikawa } from '../ishikawa/types.ts'
 import { classMarkerResources } from '../class/relationship-paint.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
+import { useTestChildren } from './helpers/test-child.ts'
 import { rectangleFromEdges } from '../shared/rectangle.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { join } from 'node:path'
@@ -38,6 +43,24 @@ const label = () => {
   return marks.text({ id: 'text', role: 'label', text: 'Read', block, x: 20, y: 30, fontSize: 12, anchor: 'start', paint: { fill: '#111' } })
 }
 const surface = (fill = '#fff') => marks.shape({ id: 'cover', role: 'node', geometry: { kind: 'rect', x: 10, y: 10, width: 80, height: 60 }, paint: { fill } })
+
+test('an emitted viewport cannot be repaired again to hide clipped paint', () => {
+  const node = marks.shape({ id: 'outside', role: 'node', geometry: { kind: 'rect', x: 95, y: 20, width: 20, height: 20 }, paint: { fill: '#111' } })
+  const document = scene([node]), inspection = inspectDirectPaintGeometry(document, [{ node }])
+  const planned = certifyDirectPaint(document, inspection)
+  expect(planned).toMatchObject({ status: 'passed', repairs: ['expand-viewport'] })
+  const written = certifyDirectPaint(document, inspection, undefined, { emittedViewport: { expanded: false, viewport: { x: 0, y: 0, width: 100, height: 80 } } })
+  expect(written).toMatchObject({ status: 'failed', attempts: 1, repairs: [], viewport: { x: 0, y: 0, width: 100, height: 80 } })
+  expect(written.issues).toContainEqual({ code: 'UNMEASURED_PAINT', id: 'outside', message: 'Final viewport does not contain retained paint' })
+})
+
+test('paint certification retains an already emitted nonzero viewport', () => {
+  const node = marks.shape({ id: 'inside', role: 'node', geometry: { kind: 'rect', x: -5, y: -5, width: 110, height: 90 }, paint: { fill: '#111' } })
+  const document = scene([node]), inspection = inspectDirectPaintGeometry(document, [{ node }])
+  const viewport = { x: -20, y: -10, width: 160, height: 120 }
+  const written = certifyDirectPaint(document, inspection, undefined, { emittedViewport: { expanded: true, viewport } })
+  expect(written).toMatchObject({ status: 'passed', attempts: 2, repairs: ['expand-viewport'], viewport })
+})
 
 test.each(['close', 'join'] as const)('group %s cannot emit uninspected covering artwork', field => {
   const colors = { bg: '#fff', fg: '#111' }, artwork = '<rect x="10" y="10" width="80" height="60" fill="#fff"/>'
@@ -133,20 +156,32 @@ const DIRECT_DRAWING_CONTEXTS: ReadonlyArray<readonly [string, string, Record<st
   ['architecture visual paint', 'architecture-beta\n  group app(cloud)[App]\n  service api(server)[API] in app\n  service db(database)[DB] in app\n  junction j in app\n  api:R --> L:db', { architecture: { visual: { groupSurface: '#ffeeee', groupBorder: '#aa0000', serviceSurface: '#eeeeff', edgeStroke: '#333333', edgeText: '#222222' } } }],
 ]
 
-test('public cold direct drawing certifies every built-in family and the document context it emits', () => {
+// Flowchart, State, Agentflow and Swimlane are drawn by Basalt's writer, which
+// makes no direct drawing.
+test('a cold public render draws every built-in family once, with its own producer, and certifies the document context it emits', () => {
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
   const probe = paintTemp.file('direct-drawing-contexts.ts', `
     import {renderMermaidSVGWithReceipt} from ${entry('../index.ts')};
     import {layoutMermaidWithReceipt} from ${entry('../agent/core.ts')};
     import {getFamily, knownBuiltinFamilies} from ${entry('../agent/families.ts')};
     import {withPerformanceObserver} from ${entry('../performance-observations.ts')};
+    import {withCertificationAsked} from ${entry('../shared/certification-ask.ts')};
+    import {stagedGraphicalRenderer, withStagedGraphicalRenderer} from ${entry('../render-options-snapshot.ts')};
+    let drawn = [];
+    const writer = stagedGraphicalRenderer();
+    const recorded = (request, diagnostics) => {
+      const written = writer(request, diagnostics);
+      if (written) drawn.push('basalt writer');
+      return written;
+    };
     const rows = [...knownBuiltinFamilies().map(family => [family, getFamily(family).example]), ...${JSON.stringify(DIRECT_DRAWING_CONTEXTS)}];
     const proof = certification => ({status: certification?.status, issues: (certification?.issues ?? []).map(issue => issue.code + ': ' + issue.message)});
     console.log(JSON.stringify(rows.map(([name, source, options = {}]) => {
-      const events = [];
-      const svg = withPerformanceObserver(event => events.push(event), () => renderMermaidSVGWithReceipt(source, options)).receipt.layoutCertification;
-      const drawing = events.filter(event => event.kind === 'cache' && event.owner === 'direct-drawing').map(event => event.outcome);
-      return {name, drawing, svg: proof(svg), layout: proof(layoutMermaidWithReceipt(source, options).receipt.layoutCertification)};
+      drawn = [];
+      const observe = event => { if (event.kind === 'cache' && event.owner === 'direct-drawing') drawn.push('direct drawing ' + event.outcome) };
+      const render = () => withCertificationAsked('refuse', () => renderMermaidSVGWithReceipt(source, options));
+      const svg = withPerformanceObserver(observe, () => withStagedGraphicalRenderer(recorded, render)).receipt.layoutCertification;
+      return {name, drawn, svg: proof(svg), layout: proof(withCertificationAsked('refuse', () => layoutMermaidWithReceipt(source, options)).receipt.layoutCertification)};
     })));
   `)
   const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
@@ -154,9 +189,32 @@ test('public cold direct drawing certifies every built-in family and the documen
   const rows: Array<{ name: string }> = JSON.parse(new TextDecoder().decode(result.stdout))
   expect(rows.map(row => row.name)).toEqual([...knownBuiltinFamilies(), ...DIRECT_DRAWING_CONTEXTS.map(([name]) => name)])
   const passed = { status: 'passed', issues: [] }
-  // One list names every row whose direct drawing or proof differs.
-  expect(rows.filter(row => !Bun.deepEquals(row, { name: row.name, drawing: ['miss'], svg: passed, layout: passed }))).toEqual([])
+  const producer = (name: string) => ['flowchart', 'state', 'agentflow', 'swimlane'].includes(name) ? 'basalt writer' : 'direct drawing miss'
+  // One list names every row whose producer or proof differs.
+  expect(rows.filter(row => !Bun.deepEquals(row, { name: row.name, drawn: [producer(row.name)], svg: passed, layout: passed }))).toEqual([])
 }, 30000)
+
+// A built-in drawing's certificate trusts its marker definitions: they are
+// written from the descriptors its connectors name. Drawn as a borrowed
+// producer's, the same drawing has them read back and compared.
+const MARKER_SOURCES: ReadonlyArray<readonly [string, string]> = [
+  ...knownBuiltinFamilies().map(family => [family, getFamily(family)!.example] as const),
+  ['flowchart kinds and colors', 'flowchart LR\nA x--x B\nB o--o C\nC <--> A\nA ==> C\nlinkStyle 0 stroke:#ff0000,stroke-width:3px\nlinkStyle 1 stroke:rgb(10 20 30)'],
+  ['state notes', 'stateDiagram-v2\n[*] --> A\nA --> B\nB --> [*]\nnote right of A : Note'],
+  ['class relations', 'classDiagram\nA <|-- B\nA *-- C\nA o-- D\nA --> E\nA ..|> F\nA ..> G\nA --() H'],
+  ['sequence arrows', 'sequenceDiagram\nautonumber\nA->>B: one\nB-->>A: two\nA-xB: three\nA-)B: four\nA<<->>B: five'],
+  ['block arrows', 'block\ncolumns 3\na space b\na --> b\nb x--x a'],
+]
+test.each(MARKER_SOURCES)('the %s drawing defines each marker its connectors name, as named', (_name, source) => {
+  for (const options of [{}, { idPrefix: 'own-', style: { roles: { edge: { lineWidth: 3, bendRadius: 12 } } }, line: '#ff0000' }] satisfies RenderOptions[]) {
+    const request = resolveRenderRequestForExecution(source, { ...options, embedFontImport: false }, 'svg')
+    const { family } = resolvedRenderExecutionPlanOf(request)
+    const drawing = drawDirect(directDrawingOf(family.lowerScene)!, {
+      positioned: positionResolvedFamily(family.id, request).positioned, colors: request.appearance.colors, resolved: resolvedFamilyRenderContextOf(request),
+    }, family.id, request.appearance.style)
+    expect(directEmissionWorkOf(drawing.paint)).toMatchObject({ exhausted: false, uncertain: false })
+  }
+})
 
 test('the public ER custody boundary selects immutable Scene proof before direct-drawing capture', () => {
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
@@ -167,6 +225,7 @@ test('the public ER custody boundary selects immutable Scene proof before direct
     import {positionResolvedFamily} from ${entry('../positioning.ts')}
     import {renderPositionedMermaidSVG} from ${entry('../graphical-render.ts')}
     import {assertScenesOf} from ${entry('../scene/assertions.ts')}
+    import {withCertificationAsked} from ${entry('../shared/certification-ask.ts')}
     const rows=[];
     for(const count of [256,257]) {
       const source='erDiagram\\nN0 ||--|| N1 : owns\\n'+Array.from({length:count},(_,i)=>'N'+i).join('\\n');
@@ -174,22 +233,22 @@ test('the public ER custody boundary selects immutable Scene proof before direct
       let previous;
       for(const phase of ['cold','warm']) {
         const events=[];
-        const rendered=withPerformanceObserver(e=>events.push(e),()=>renderMermaidSVGWithReceipt(source,options));
+        const rendered=withCertificationAsked('refuse',()=>withPerformanceObserver(e=>events.push(e),()=>renderMermaidSVGWithReceipt(source,options)));
         rows.push({count,phase,sameSvg:previous===undefined||previous===rendered.svg,proof:rendered.receipt.layoutCertification,
           entities:(rendered.svg.match(/class="entity"/g)||[]).length,
           preflight:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='bypass'&&e.reason==='paint-proof-capacity'),
           directAttempt:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='miss'),
-          directReuse:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='hit'&&e.detail==='positioned-owner')});
+          outputHit:events.some(e=>e.kind==='cache'&&e.owner==='graphical-output'&&e.outcome==='hit')});
         previous=rendered.svg;
       }
       const request=resolveRenderRequestForExecution(source,options,'svg');
       assertScenesOf(request);
-      const scene=renderPositionedMermaidSVG(request,positionResolvedFamily('er',request),[]);
+      const scene=withCertificationAsked('refuse',()=>renderPositionedMermaidSVG(request,positionResolvedFamily('er',request),[]));
       rows.push({count,phase:'scene',sameSvg:previous===scene.svg,proof:scene.layoutCertification});
     }
     console.log(JSON.stringify(rows));
   `)
-  const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' }, stdout: 'pipe', stderr: 'pipe' })
+  const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
   expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
   const rows = JSON.parse(new TextDecoder().decode(result.stdout))
   expect(rows).toHaveLength(6)
@@ -203,9 +262,10 @@ test('the public ER custody boundary selects immutable Scene proof before direct
     expect(row.proof.checks.operations).toBeLessThanOrEqual(400000)
     if (row.phase !== 'scene') {
       expect(row.entities).toBe(row.count)
-      expect(row.preflight).toBe(row.count > 256)
+      // A warm request is answered by the output cache, before any drawing.
+      expect(row.preflight).toBe(row.count > 256 && row.phase === 'cold')
       expect(row.directAttempt).toBe(row.count <= 256 && row.phase === 'cold')
-      expect(row.directReuse).toBe(row.count <= 256 && row.phase === 'warm')
+      expect(row.outputHit).toBe(row.phase === 'warm')
     }
   }
 }, 15000)
@@ -289,14 +349,15 @@ test.each([
   ['a thick arrow whose end has a long binary tail', 'flowchart LR\n   A == text ==> B'],
   ['arrows meeting a cylinder side whose far edge is a written sum', readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd', import.meta.url), 'utf8')],
 ] as const)('%s certifies against the coordinates it writes', (_name, source) => {
-  const result = renderMermaidSVGWithReceipt(source, { embedFontImport: false })
+  // The certificate is read, so the render asks for it (plan decision 45).
+  const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { embedFontImport: false }))
   expect(result.receipt.layoutCertification?.status).toBe('passed')
   const request = resolveRenderRequestForExecution(source, { embedFontImport: false }, 'svg')
   let checked = 0
   for (const primitive of inspectScenePrimitives(lowerPositionedFamilyScene(request, positionResolvedFamily('flowchart', request))).primitives) {
     const node = scenePrimitiveSource(primitive)
     if (node?.kind !== 'connector' || node.route.geometry.kind !== 'polyline') continue
-    const element = result.svg.match(new RegExp(`<polyline [^>]*points="([^"]+)"[^>]*data-id="${node.id.replace(/[>]/g, '&gt;')}"`))
+    const element = result.svg.match(new RegExp(`<polyline [^>]*points="([^"]+)"[^>]*data-id="${(node.identity?.id ?? node.id).replace(/[>]/g, '&gt;')}"`))
     expect(element).not.toBeNull()
     expect(node.route.geometry.points.map(point => `${point.x},${point.y}`).join(' ')).toBe(element![1]!)
     checked++
@@ -314,7 +375,7 @@ test.each([
   ['a translucent tab', 'rgba(255,255,255,0.4)'],
 ] as const)('a fragment title over lifelines with %s (fill %s) is legible', (_name, fill) => {
   const source = 'sequenceDiagram\n  participant A\n  participant B\n  participant C\n  loop a long loop title that spans every lifeline\n  A->>C: tick\n  end'
-  const proof = renderMermaidSVGWithReceipt(source, { embedFontImport: false, ...(fill ? { style: { roles: { group: { headerFillColor: fill } } } } : {}) }).receipt.layoutCertification!
+  const proof = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { embedFontImport: false, ...(fill ? { style: { roles: { group: { headerFillColor: fill } } } } : {}) })).receipt.layoutCertification!
   expect({ status: proof.status, issues: proof.issues }).toEqual({ status: 'passed', issues: [] })
 })
 
@@ -400,22 +461,22 @@ test.each(['plain', 'transformed', 'cancelled'] as const)('the added axial marke
 
 test('public ELK thick-arrow and borderless-state markers retain clipping and actual meaning', () => {
   for (const source of ['flowchart LR\nA ==> B', 'stateDiagram-v2\nstate fork_state <<fork>>\n[*] --> fork_state\nfork_state --> State2\nfork_state --> State3\nstate join_state <<join>>\nState2 --> join_state\nState3 --> join_state\njoin_state --> State4\nState4 --> [*]']) {
-    const result = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
+    const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {} }))
     expect(result.receipt.layoutCertification?.status).toBe('passed')
     expect(result.svg).toContain('marker-end="url(#arrowhead)"')
     expect(result.svg).toContain('refX="8"')
     expect(result.svg).not.toContain('overflow="visible"')
     if (source.startsWith('flowchart')) {
-      expect(result.svg).toContain('data-id="edge:A-&gt;B#0"')
+      expect(result.svg).toContain('data-id="A-&gt;B"')
       expect(result.svg).toContain('stroke-width="2"')
     } else {
-      expect(result.svg).toContain('data-id="edge:_start-&gt;fork_state#0"')
-      expect(result.svg).toContain('data-id="edge:State3-&gt;join_state#0"')
+      expect(result.svg).toContain('data-id="_start-&gt;fork_state"')
+      expect(result.svg).toContain('data-id="State3-&gt;join_state"')
       const join = result.svg.match(/<rect\b[^>]*data-id="node-shape:join_state"[^>]*>/)![0]
       const top = Number(join.match(/\by="([^"]+)"/)![1])
       expect(join).toContain('stroke="none"')
       for (const from of ['State2', 'State3']) {
-        const edge = result.svg.match(new RegExp(`<polyline\\b[^>]*data-id="edge:${from}-&gt;join_state#0"[^>]*>`))![0]
+        const edge = result.svg.match(new RegExp(`<polyline\\b[^>]*data-id="${from}-&gt;join_state"[^>]*>`))![0]
         const points = edge.match(/\bpoints="([^"]+)"/)![1]!.split(' ').map(point => point.split(',').map(Number))
         expect(points.at(-1)![1]).toBe(top)
         expect(points.at(-2)![0]).toBe(points.at(-1)![0]!)
@@ -478,7 +539,7 @@ test.each([1, 2, 4, 6, 8, 10].flatMap(width => ([
   ['circle end', `flowchart LR\n  A --o B\n  style B stroke-width:${width}px`, width <= 1],
   ['circle start', `flowchart LR\n  A o--o B\n  style A stroke-width:${width}px`, width <= 1],
 ] as const satisfies readonly (readonly [string, string, boolean])[]).map(([name, source, visible]) => [name, width, source, visible] as const)))('a %s against a %ipx border is proved only while the border hides less than its line', (_, _width, source, visible) => {
-  const certificate = renderMermaidSVGWithReceipt(source, { embedFontImport: false }).receipt.layoutCertification
+  const certificate = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { embedFontImport: false })).receipt.layoutCertification
   if (visible) expect(certificate?.status).toBe('passed')
   else expect(certificate?.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', message: expect.stringContaining('endpoint marker') }))
 })
@@ -528,11 +589,13 @@ const realPaintSource = (id: string) => REAL_PAINT_SOURCES.get(id) ?? readFileSy
 test.each([
   ...['flowchart:flowchart.md#89', 'flowchart:flowchart.md#90', 'flowchart:flowchart.md#91', 'flowchart:flowchart.md#106', 'flowchart:flowchart.md#107',
     'c4:c4.md#0', 'c4:c4.md#1', 'c4:c4.md#2', 'timeline:timeline.md#5', 'wardley:wardley.md#8', 'wardley:wardley.md#18',
-    'usecase:usecase.md#11', 'usecase:usecase.md#13', 'usecase:usecase.md#14', 'agentflow:agentflow.md#4'].map(id => [`official/${id}`, 'passed'] as const),
-  ...['mermaid-7492.mmd', 'mermaid-v13-1177.mmd', 'mermaid-v13-674-agentflow-markers.mmd', 'mermaid-v13-674-flowchart-markers.mmd', 'xmiksay-mermaid-396-c4.mmd',
-    'mermaid-3856.mmd', 'pele-3-grouped-fan-in.mmd'].map(id => [id, 'passed'] as const),
-] as const)('real diagram %s certifies its actual paint as %s', (id, status) => {
-  expect(renderMermaidSVGWithReceipt(realPaintSource(id), { embedFontImport: false }).receipt.layoutCertification?.status).toBe(status)
+    'usecase:usecase.md#11', 'usecase:usecase.md#13', 'usecase:usecase.md#14', 'agentflow:agentflow.md#4'].map(id => `official/${id}`),
+  ...['mermaid-7492.mmd', 'mermaid-v13-1177.mmd', 'mermaid-v13-674-agentflow-markers.mmd', 'mermaid-v13-674-flowchart-markers.mmd',
+    'mermaid-3856.mmd', 'pele-3-grouped-fan-in.mmd', 'xmiksay-mermaid-396-c4.mmd'],
+])('real diagram %s certifies its actual paint', id => {
+  const proof = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(realPaintSource(id), { embedFontImport: false })).receipt.layoutCertification!
+  expect(proof.status).toBe('passed')
+  expect(proof.issues).toEqual([])
 })
 
 test('final paint order catches fully hidden text, including artwork with the same owner', () => {
@@ -657,9 +720,51 @@ test('missing preparation, opaque content and conditional output remain unverifi
   expect(certifyScenePaint(scene([label()]), undefined, { outputSupported: false }).status).toBe('unverified')
 })
 
+// Text drawn without a fitted advance (viewer-shaped, non-ASCII) is
+// measured only inside the ink domain of the bundled face it is set in. Inter
+// adds the symbols it draws inside layout's reserve; a wider one stays out:
+// 60 U+2194 are wider than their node, which nothing else checks.
+const unfittedTextChild = useTestChildren(30_000)
+test('both drawings certify text drawn without a fitted advance only when its ink was measured', async () => {
+  const node = (label: string) => `flowchart LR\nA["${label}"] --> B[x]`
+  const cases = [
+    [node('↔'.repeat(60)), {}, 'node-label:A', "U+2194 '↔'"],
+    [node('5 ‰'), {}, 'node-label:A', "U+2030 '‰'"],
+    [node('🚀 launch'), {}, 'node-label:A', "U+1F680 '🚀'"],
+    [node('连接所有行并返回'), {}, 'node-label:A', "U+8FDE '连'"],
+    [node('Café'), { font: 'Comic Sans MS' }, 'node-label:A', 'Comic Sans MS, not a bundled face'],
+    [node('a — b'), { font: 'Arial' }, 'node-label:A', 'Arial, not a bundled face'],
+    [node('a — b'), { font: 'EB Garamond' }, 'node-label:A', "U+2014 '—'"],
+    // The page's mono class draws class members, whatever the document font.
+    ['classDiagram\nclass A {\n +a — b\n}', {}, 'member:A:— b', "U+2014 '—'"],
+    [node('Hello World'), {}, undefined, undefined],
+    [node('Café Ångström přímo'), {}, undefined, undefined],
+    [node('Café'), { font: 'EB Garamond' }, undefined, undefined],
+    [node('—'.repeat(60)), {}, undefined, undefined],
+    [node('This ❤ Unicode → Δ ≥ ∞'), {}, undefined, undefined],
+  ] as const
+  const child = await unfittedTextChild(process.execPath, [join(import.meta.dir, 'children', 'paint', 'unfitted-text-certification.ts'), JSON.stringify(cases.map(([source, options]) => [source, options]))],
+    { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '0' } })
+  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
+  const results = JSON.parse(child.stdout) as Array<Record<'scene' | 'basalt', { svg: string; status: string; strict: string; issues: Array<{ code: string; id?: string; message: string }> }>>
+  for (const [at, [source, , id, reason]] of cases.entries()) {
+    const { scene, basalt } = results[at]!
+    expect(basalt.svg, source).toBe(scene.svg)
+    for (const proof of [scene, basalt]) {
+      expect(proof.status, source).toBe(id ? 'unverified' : 'passed')
+      expect(proof.issues.map(issue => issue.code), source).toEqual(id ? ['OUTPUT_SCOPE'] : [])
+      expect(proof.strict, source).toBe(id ? 'refused' : 'accepted')
+    }
+    if (id) expect(scene.issues[0], source).toMatchObject({ id, message: expect.stringContaining(reason) })
+  }
+}, 60_000)
+
 test('built-in families expose request-bound graphical, verification, layout and quality proof', () => {
-  for (const family of knownBuiltinFamilies()) {
-    const source = getFamily(family)!.example
+  const rows: Array<readonly [string, string]> = knownBuiltinFamilies().map(family => [family, getFamily(family)!.example])
+  // A flow value is data, not a length: the trusted default render, strict
+  // render and verify all draw a Sankey flow above the Scene extent (R9-1).
+  rows.push(['sankey above the Scene extent', 'sankey-beta\nSolar,Grid,2500000\nGrid,Homes,2000000'])
+  for (const [family, source] of rows) {
     const renderOptions = { layoutSafety: 'strict' as const }
     const expectedStatus = 'passed'
     const rendered = renderMermaidSVGWithReceipt(source, renderOptions)
@@ -679,10 +784,10 @@ test('built-in families expose request-bound graphical, verification, layout and
   }
 })
 
-test('strict layout safety rejects unverified graphical states and certifies every built-in terminal family', () => {
+test('strict layout safety rejects unverified graphical states, naming the status, and certifies every built-in terminal family', () => {
   const source = 'pie\n"A": 4\n"B": 6'
-  expect(renderMermaidSVGWithReceipt(source, { interactive: true }).receipt.layoutCertification?.status).toBe('unverified')
-  expect(() => renderMermaidSVGWithReceipt(source, { interactive: true, layoutSafety: 'strict' })).toThrow('Final paint certification failed')
+  expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { interactive: true })).receipt.layoutCertification?.status).toBe('unverified')
+  expect(() => renderMermaidSVGWithReceipt(source, { interactive: true, layoutSafety: 'strict' })).toThrow(/^Final paint certification unverified: /)
   for (const family of knownBuiltinFamilies()) expect(renderMermaidASCIIWithReceipt(getFamily(family)!.example, { layoutSafety: 'strict' }).receipt.layoutCertification?.status, family).toBe('passed')
 })
 
@@ -690,11 +795,11 @@ test('palette and crisp role styling retain direct-drawing proof while shadows r
   const source = 'flowchart LR\nA[Visible]-->B[Read]'
   const proof = renderMermaidSVGWithReceipt(source, { style: 'paper', layoutSafety: 'strict' }).receipt.layoutCertification
   expect(proof?.status).toBe('passed')
-  expect(renderMermaidSVGWithReceipt(source, { shadow: true }).receipt.layoutCertification?.status).toBe('unverified')
+  expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { shadow: true })).receipt.layoutCertification?.status).toBe('unverified')
 })
 
 test('Sankey thick cubic ribbons retain compact direct paint bounds', () => {
-  const rendered = renderMermaidSVGWithReceipt('sankey-beta\nA,B,100\nB,C,50\nB,D,50')
+  const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt('sankey-beta\nA,B,100\nB,C,50\nB,D,50'))
   const proof = rendered.receipt.layoutCertification!
   expect(proof.status).toBe('passed')
   if (proof.unit === 'px') {
@@ -706,8 +811,11 @@ test('Sankey thick cubic ribbons retain compact direct paint bounds', () => {
 
 // Issue A7: report layout safety draws a failed paint proof whose paint stays
 // in the viewport, and verify names the failed check; strict safety refuses.
-test('the production render boundary reports newly occluded text and verify fails naming it', () => {
+// So on every built-in backend: the default, rough (hand-drawn) and hybrid
+// (freehand) ones (plan decision 104(1), review R77-2).
+test.each([[undefined], ['hand-drawn'], ['freehand']] as const)('the production render boundary reports newly occluded text and verify fails naming it, style %p', style => {
   const family = getFamily('flowchart')!
+  const options = style ? { style } : {}
   let lowerings = 0
   const restore = replaceFamilyForTest('flowchart', { ...family, lowerScene(context) {
     lowerings++
@@ -716,15 +824,15 @@ test('the production render boundary reports newly occluded text and verify fail
     return { ...original, parts: [...original.parts.slice(0, -1), cover, original.parts.at(-1)!] }
   } })
   try {
-    const source = 'flowchart LR\nA[Visible] --> B[Read]'
-    const rendered = renderMermaidSVGWithReceipt(source)
+    const source = `flowchart LR\nA[Visible] --> B[Read]\n%% ${style}`
+    const rendered = withCertificationAsked('refuse', () => renderMermaidSVGWithReceipt(source, options))
     expect(rendered.svg).toContain('Visible')
     expect(rendered.receipt.layoutCertification?.status).toBe('failed')
-    const verification = verifyMermaid(source)
+    const verification = verifyMermaid(source, { renderOptions: options })
     expect(verification.ok).toBe(false)
     expect(verification.layoutCertification?.status).toBe('failed')
     expect(verification.warnings).toContainEqual(expect.objectContaining({ code: 'LAYOUT_UNCERTIFIED', violation: 'TEXT_OCCLUDED', targets: expect.arrayContaining(['late-cover']) }))
-    expect(() => renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })).toThrow('Final paint certification failed')
+    expect(() => renderMermaidSVGWithReceipt(source, { ...options, layoutSafety: 'strict' })).toThrow('Final paint certification failed')
     expect(lowerings).toBe(3)
   } finally { restore() }
 })
@@ -740,9 +848,21 @@ test('inline connector text participates in actual final paint order and prepare
   expect(certifyScenePaint(scene([surface(), edge])).status).toBe('passed')
 })
 
+test('a scene finding names a connector and its unnamed inline label by the data-ids the SVG writes', () => {
+  const block = preparePixelText('Read', { fontSize: 12, fontWeight: 400 })
+  const edge = marks.connector({ id: 'relationship', identity: { id: 'R' }, role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 5, y1: 40, x2: 95, y2: 40 }, paint: { stroke: '#111' }, labels: [{ text: 'Read', block, anchor: { x: 20, y: 30 }, paint: { fill: '#111' }, fontSize: 12, fontWeight: 400, textAnchor: 'start', visual: { kind: 'inline' } }] })
+  const written = [...sceneNodeSerialization(edge).matchAll(/ data-id="([^"]*)"/g)].map(match => match[1])
+  expect(written).toEqual(['R', 'relationship-label-1'])
+  // The later card hides the label and lies across the line.
+  const issues = certifyScenePaint(scene([edge, surface()])).issues
+  expect(issues).toContainEqual(expect.objectContaining({ code: 'TEXT_OCCLUDED', id: 'relationship-label-1', by: 'cover' }))
+  expect(issues).toContainEqual(expect.objectContaining({ id: 'R', by: 'cover' }))
+  expect(issues.flatMap(issue => [issue.id, issue.by]).filter(id => id?.startsWith('relationship'))).toEqual(['relationship-label-1'])
+})
+
 
 test.each(['transparent', 'rgba(0,0,0,0)', '#00000000'])('invisible %s direct outlines preserve the final viewport', stroke => {
-  const rendered = renderMermaidSVGWithReceipt(`flowchart LR\nA[Visible]\nstyle A stroke:${stroke},stroke-width:1000px`)
+  const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(`flowchart LR\nA[Visible]\nstyle A stroke:${stroke},stroke-width:1000px`))
   const proof = rendered.receipt.layoutCertification!
   expect(proof.status).toBe('passed')
   if (proof.unit === 'px') {
@@ -1171,7 +1291,7 @@ test('concurrent State labels retain visible own and neighboring endpoint marker
         ScrollLockOff --> ScrollLockOn : EvScrollLockPressed
         ScrollLockOn --> ScrollLockOff : EvScrollLockPressed
     }`
-  const rendered = renderMermaidSVGWithReceipt(source)
+  const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source))
   expect(rendered.receipt.layoutCertification?.status).toBe('passed')
   expect(rendered.receipt.layoutCertification?.issues).toEqual([])
   expect(() => renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })).not.toThrow()
@@ -1331,6 +1451,28 @@ test('shaft checks use composed final transforms and preserve only incident card
   expect(certifyScenePaint(scene([edge, ownCard])).status).toBe('passed')
 })
 
+// Plan decision 106(3): a direct drawing's emission charges the allowance
+// before its check begins (decision 17). The same check on the same paint
+// records, started from nothing, counts only its own work, so the certificate
+// without the charge is the uncharged check's. A certificate made from it
+// keeps the record; a check that ran out of its allowance keeps none.
+test('a certificate without its emission charge is the same check started from nothing', () => {
+  const context = { positioned: { width: 100, height: 80 }, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } }
+  const producer: DrawingProducer = factory => ({ ...scene([]), parts: [factory.shape({ id: 'card', role: 'node', owner: { id: 'card', role: 'node' }, geometry: { kind: 'rect', x: 10, y: 10, width: 80, height: 60 }, paint: { fill: '#fff', stroke: '#111' } })] })
+  const drawing = drawDirect(producer, context, 'flowchart', undefined, true)
+  const charged = certifyDirectPaint(drawing.header, drawing.paint), uncharged = certifyScenePaint(producer(marks, context))
+  expect(charged.checks.operations).toBeGreaterThan(uncharged.checks.operations)
+  expect(certificationWithoutEmissionCharge(charged)).toEqual(uncharged)
+  expect(certificationWithoutEmissionCharge(uncharged)).toBe(uncharged)
+  const derived = leaveUnverified(charged, [{ code: 'OUTPUT_SCOPE', message: 'derived' }])
+  expect(certificationWithoutEmissionCharge(derived)).toEqual(leaveUnverified(uncharged, [{ code: 'OUTPUT_SCOPE', message: 'derived' }]))
+  const d = `M5 5${' L95 5 L5 5'.repeat(35_000)}`
+  const edge = marks.connector({ id: 'long-route', role: 'edge', lineStyle: 'solid', geometry: { kind: 'path', d, points: [{ x: 5, y: 5 }, { x: 95, y: 5 }, { x: 5, y: 5 }] }, paint: { stroke: '#111' }, endpoints: { from: 'A', to: 'B' } })
+  const spent = certifyScenePaint(scene([edge, surface()]))
+  expect(spent.issues).toContainEqual(expect.objectContaining({ code: 'CHECK_BUDGET' }))
+  expect(certificationWithoutEmissionCharge(spent)).toBeUndefined()
+})
+
 test('typed shaft parsing shares the finite final-check work budget', () => {
   const d = `M5 5${' L95 5 L5 5'.repeat(35_000)}`
   const edge = marks.connector({ id: 'long-route', role: 'edge', lineStyle: 'solid', geometry: { kind: 'path', d, points: [{ x: 5, y: 5 }, { x: 95, y: 5 }, { x: 5, y: 5 }] }, paint: { stroke: '#111' }, endpoints: { from: 'A', to: 'B' } })
@@ -1411,31 +1553,42 @@ test('typed group endpoints do not exempt a same-named entity; ambiguous legacy 
 })
 
 test('final ER certification rejects a group route corrupted through a same-named sibling entity after layout', () => {
-  const source = 'erDiagram\nsubgraph p\nsubgraph q\nX\nend\nq\nend\np ||--|| q : contains'
+  // Source cannot give a card a subgraph's id, so the layout below does: the
+  // certificate must not take that card for the route's own end.
+  const source = 'erDiagram\nsubgraph p\nsubgraph q\nX\nend\nY\nend\np ||--|| q : contains'
   const family = getFamily('er')!
+  const throughCard = (positioned: PositionedErDiagram) => {
+    const card = positioned.entities.find(entity => entity.id === 'q')!, points = positioned.relationships[0]!.points
+    const first = points[0]!, last = points.at(-1)!
+    const cy = card.y + card.height / 2, left = card.x - 10, right = card.x + card.width + 10
+    return [first, { x: first.x, y: first.y - 20 }, { x: left, y: first.y - 20 }, { x: left, y: cy }, { x: right, y: cy }, { x: right, y: last.y + 20 }, { x: last.x, y: last.y + 20 }, last]
+  }
   const restore = replaceFamilyForTest('er', { ...family, lowerScene(context) {
     const value = context.positioned
     const positioned = ('positioned' in value ? value.positioned : value) as PositionedErDiagram
-    const card = positioned.entities.find(entity => entity.id === 'q')!
-    const relationship = positioned.relationships[0]!
-    const first = relationship.points[0]!, last = relationship.points.at(-1)!
-    const cy = card.y + card.height / 2, left = card.x - 10, right = card.x + card.width + 10
-    relationship.points = [first, { x: first.x, y: first.y - 20 }, { x: left, y: first.y - 20 }, { x: left, y: cy }, { x: right, y: cy }, { x: right, y: last.y + 20 }, { x: last.x, y: last.y + 20 }, last]
+    const { points } = positioned.relationships[0]!
     const lowered = family.lowerScene!(context)
     const primitive = inspectScenePrimitives(lowered).primitives.find(primitive => primitive.role === 'relationship')!
     const connector = scenePrimitiveSource(primitive)!
     if (connector.kind !== 'connector') throw new Error('Expected the built-in ER relationship')
     // The drawn connector holds its route as written.
     const written = (point: { x: number; y: number }) => ({ x: Number(formatSvgNumber(point.x)), y: Number(formatSvgNumber(point.y)) })
-    expect(connector.endpoints).toMatchObject({ from: 'p', to: 'q', start: { point: written(first), owner: { id: 'p', role: 'group' } }, end: { point: written(last), owner: { id: 'q', role: 'group' } } })
+    expect(connector.endpoints).toMatchObject({ from: 'p', to: 'q', start: { point: written(points[0]!), owner: { id: 'p', role: 'group' } }, end: { point: written(points.at(-1)!), owner: { id: 'q', role: 'group' } } })
     return lowered
+  } })
+  const installed = basaltFamily<PositionedErDiagram>('er')
+  installBasaltFamily<PositionedErDiagram>('er', { ...installed, layout(context) {
+    const positioned = installed.layout(context)
+    positioned.entities.find(entity => entity.id === 'Y')!.id = 'q'
+    positioned.relationships[0]!.points = throughCard(positioned)
+    return positioned
   } })
   try {
     expect(() => renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })).toThrow('Final connector shaft crosses')
     const verified = verifyMermaid(source)
     expect(verified.layoutCertification?.status).toBe('failed')
     expect(verified.layoutCertification?.issues).toContainEqual(expect.objectContaining({ code: 'CONNECTOR_CARD_CROSSING', by: expect.stringContaining('q') }))
-  } finally { restore() }
+  } finally { installBasaltFamily('er', installed); restore() }
 })
 
 test.each(['solid', 'dashed'] as const)('an open two-point %s polyline has the same join-free clearance as a line', lineStyle => {
@@ -1479,7 +1632,7 @@ test.each([
 })
 
 test('a Venn diagram with solid authored fills declares its sets and regions overlap', () => {
-  const issues = renderMermaidSVGWithReceipt('venn-beta\nset A:20\nset B:12\nunion A,B:3\nstyle A,B fill:#00ff00, fill-opacity:1', { layoutSafety: 'report' }).receipt.layoutCertification?.issues ?? []
+  const issues = withCertificationAsked('report', () => renderMermaidSVGWithReceipt('venn-beta\nset A:20\nset B:12\nunion A,B:3\nstyle A,B fill:#00ff00, fill-opacity:1', { layoutSafety: 'report' })).receipt.layoutCertification?.issues ?? []
   expect(issues.filter(issue => 'id' in issue && String(issue.id).startsWith('circle:'))).toEqual([])
 })
 
@@ -1596,10 +1749,15 @@ test('a downscaled non-scaling two-point polyline still reports actual stroke/ca
   expect(certifyScenePaint(scene([edge, card]))).toMatchObject({ status: 'unverified', issues: [expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', id: 'scaled-polyline', by: 'C' })] })
 })
 
+// Its emoji names are drawn without a fitted advance, so strict safety would
+// refuse it: the proof holds every clearance check and names only that text.
 test('the retained Class clearance witness certifies with the sole ELK backend', () => {
   const { source } = JSON.parse(readFileSync(new URL('./fixtures/class-clearance-witness.json', import.meta.url), 'utf8')) as { source: string }
-  const rendered = renderMermaidSVGWithReceipt(source, { class: { hierarchicalNamespaces: true }, graphLayout: {}, layoutSafety: 'strict', idPrefix: 'class-clearance-' })
-  expect(rendered.receipt.layoutCertification?.status).toBe('passed')
+  const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { class: { hierarchicalNamespaces: true }, graphLayout: {}, idPrefix: 'class-clearance-' }))
+  const proof = rendered.receipt.layoutCertification!
+  expect(proof).toMatchObject({ status: 'unverified', issues: [{ code: 'OUTPUT_SCOPE', message: expect.stringContaining("U+1F469 '👩'") }] })
+  expect(proof.issues).toHaveLength(1)
+  expect(Object.hasOwn(proof, 'geometry')).toBe(false)
   expect(rendered.receipt.layoutDecisions).toContainEqual(expect.objectContaining({ requested: 'elk', selected: 'elk' }))
 })
 
@@ -2106,6 +2264,30 @@ test.each((['covered', 'separate', 'aabb-corner', 'coincident', 'rounded-tangent
   }
 })
 
+// One connector paints its start marker, then its end marker: on a short
+// connector the end marker's fill can cover the start marker's stroke
+// (official/class:classDiagram.md#14 at line width 2.6).
+test.each([
+  ['covers the start marker', 21, '#fff', 'failed', 'MARKER_OCCLUDED'],
+  ['stands apart', 40, '#fff', 'passed', undefined],
+  ['merges in one colour', 21, '#111', 'unverified', 'POTENTIAL_OCCLUSION'],
+] as const)('an end marker over its own connector\'s start marker: %s', (_, length, fill, status, code) => {
+  const marker: MarkerDescriptor = { id: 'arrow-resource', shape: 'arrow', units: 'userSpaceOnUse', orient: 'auto-start-reverse', overflow: 'visible',
+    size: { width: 12, height: 10 }, ref: { x: 12, y: 5 }, geometry: { kind: 'polygon', points: [{ x: 0, y: 0 }, { x: 12, y: 5 }, { x: 0, y: 10 }] },
+    paint: { fill, stroke: '#111', strokeWidth: '1.5' } }
+  const context = { positioned: { width: 100, height: 80 }, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } }
+  const producer: DrawingProducer = factory => ({ ...scene([]), parts: [
+    factory.documentOpen({ id: 'root', width: 100, height: 80, colors: context.colors, transparent: false, font: 'Inter', hasMonoFont: false }, '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80">'),
+    factory.definitions({ id: 'resources' }, `<defs>${serializeMarkerResource(marker)}</defs>`),
+    factory.connector({ id: 'relation', role: 'edge', lineStyle: 'solid', endpoints: { from: 'A', to: 'B' }, geometry: { kind: 'line', x1: 20, y1: 40, x2: 20 + length, y2: 40 }, paint: { stroke: '#111', strokeWidth: '1' }, markers: { start: marker, end: marker } }),
+    factory.documentClose(),
+  ] })
+  const drawing = drawDirect(producer, context, 'flowchart')
+  for (const proof of [certifyScenePaint(producer(marks, context)), certifyDirectPaint(drawing.header, drawing.paint)]) {
+    expect({ status: proof.status, issues: proof.issues.map(issue => [issue.code, issue.id, issue.by]) }).toEqual({ status, issues: code ? [[code, 'relation', 'relation']] : [] })
+  }
+})
+
 test.each(['covered-white', 'covered-same-black', 'separate', 'unknown-fill'] as const)('filled-only marker visibility retains uncertainty for %s', mode => {
   const black: MarkerDescriptor = { id: 'small-filled-marker', shape: 'diamond', units: 'userSpaceOnUse', orient: 'auto-start-reverse',
     size: { width: 14, height: 12 }, viewBox: { x: 0, y: 0, width: 14, height: 12 }, ref: { x: 13, y: 6 },
@@ -2326,7 +2508,7 @@ test.each(['clear', 'hidden-overlap', 'unknown-view', 'aspect-mismatch', 'round-
 
 test.each(['LR', 'RL'] as const)('ELK cyclic15 uses the serialized terminal pose for shared markers in %s', direction => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-15.mmd', import.meta.url), 'utf8').replace(/^flowchart LR/, `flowchart ${direction}`)
-  const result = renderMermaidSVGWithReceipt(source, { graphLayout: {}, security: 'strict', embedFontImport: false })
+  const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {}, security: 'strict', embedFontImport: false }))
   expect(result.receipt.layoutCertification?.status).toBe('passed')
   expect(result.receipt.layoutCertification?.issues).toEqual([])
   expect(result.svg.match(/data-role="edge"/g)).toHaveLength(31)
@@ -2400,6 +2582,37 @@ test('a fixed canvas leaves sketched paint past its edge unverified instead of r
 })
 
 test.each(['hand-drawn', 'freehand', 'watercolor', 'chalkboard'])('a %s render is certified from the ink it draws', look => {
-  const proof = renderMermaidSVGWithReceipt('flowchart LR\nA[Start] --- B[End]', { embedFontImport: false, style: [look] }).receipt.layoutCertification!
+  const proof = withCertificationAsked('report', () => renderMermaidSVGWithReceipt('flowchart LR\nA[Start] --- B[End]', { embedFontImport: false, style: [look] })).receipt.layoutCertification!
   expect(proof).toMatchObject({ status: 'passed', issues: [] })
 })
+
+// A built-in direct drawing is kept as built, so it pays for the records
+// capture keeps and not for a field-by-field copy (owner decision 17), nor for
+// reading its marker definitions back, which made 2,000 messages too many. The
+// rest of the 400,000-operation allowance belongs to the paint checks: a
+// large document still completes them, and a huge one is still refused. The
+// unit-test preload selects the Scene path, so the public render runs in a child.
+test('a large direct drawing completes its paint checks and a huge one exhausts the work allowance', () => {
+  const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
+  const probe = paintTemp.file('direct-work-allowance.ts', `
+    import {renderMermaidSVGWithReceipt} from ${entry('../index.ts')}
+    const sources = {
+      sequence: count => 'sequenceDiagram\\n  participant A\\n  participant B\\n' + Array.from({length: count}, (_, index) => '  A->>B: message ' + index + '\\n').join(''),
+      mindmap: count => 'mindmap\\n  root((r))\\n' + Array.from({length: count}, (_, index) => '    n' + index + '\\n').join(''),
+    }
+    console.log(JSON.stringify([['sequence', 600], ['sequence', 2000], ['sequence', 5500], ['mindmap', 500], ['mindmap', 1000]].map(([family, count]) => {
+      const proof = renderMermaidSVGWithReceipt(sources[family](count)).receipt.layoutCertification
+      return {family, count, status: proof.status, issues: [...new Set(proof.issues.map(issue => issue.code))], withinAllowance: proof.checks.operations <= proof.checks.maxOperations}
+    })))
+  `)
+  const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
+  expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
+  const rows = JSON.parse(new TextDecoder().decode(result.stdout))
+  expect(rows).toEqual([
+    { family: 'sequence', count: 600, status: 'passed', issues: [], withinAllowance: true },
+    { family: 'sequence', count: 2000, status: 'passed', issues: [], withinAllowance: true },
+    { family: 'sequence', count: 5500, status: 'unverified', issues: expect.arrayContaining(['CHECK_BUDGET']), withinAllowance: true },
+    { family: 'mindmap', count: 500, status: 'passed', issues: [], withinAllowance: true },
+    { family: 'mindmap', count: 1000, status: 'unverified', issues: expect.arrayContaining(['CHECK_BUDGET']), withinAllowance: true },
+  ])
+}, 60000)

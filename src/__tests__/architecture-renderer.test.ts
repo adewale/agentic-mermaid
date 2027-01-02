@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test'
 import type { DiagramColors } from '../theme.ts'
-import { lowerArchitectureScene, renderArchitectureSvg } from '../architecture/renderer.ts'
+import { ARCHITECTURE_SVG_HOOKS } from '../svg-family-hooks/architecture.ts'
+import { DefaultBackend } from '../scene/backend.ts'
+import type { RenderContext } from '../types.ts'
 import { DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
 import { renderMermaidSVG } from '../index.ts'
@@ -75,9 +77,11 @@ function makeDiagram(overrides: Partial<PositionedArchitectureDiagram> = {}): Po
   }
 }
 
+const renderArchitectureSvg = (ctx: RenderContext<PositionedArchitectureDiagram>): string => DefaultBackend.render(ARCHITECTURE_SVG_HOOKS.lowerScene(ctx), { seed: 0 })
+
 describe('renderArchitectureSvg', () => {
   it('places the visible start and end tips at their service attachment points', () => {
-    const scene = lowerArchitectureScene({ positioned: makeDiagram(), colors: lightColors, resolved: { renderOptions: {} } })
+    const scene = ARCHITECTURE_SVG_HOOKS.lowerScene({ positioned: makeDiagram(), colors: lightColors, resolved: { renderOptions: {} } })
     const definitions = scene.parts.find(part => part.id === 'defs')
     if (definitions?.kind !== 'document') throw new Error('missing architecture definitions')
     const markers = definitions.markerResources

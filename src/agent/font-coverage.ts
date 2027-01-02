@@ -17,6 +17,7 @@ import {
   type FallbackCandidate,
   type UncoveredScript,
 } from './font-coverage-core.ts'
+import { WeightedLru } from '../experimental/weighted-lru.ts'
 import type { PngSystemFontPolicy } from '../png-contract.ts'
 
 /** The file this module's code was loaded from. */
@@ -108,8 +109,10 @@ interface CachedFontFile {
 }
 
 // Coverage is cached as compact scalar ranges keyed by file identity, so
-// repeated renders neither re-read font files nor retain their bytes.
-const fontFileCoverage = new Map<string, CachedFontFile>()
+// repeated renders neither re-read font files nor retain their bytes. A render
+// that needs a system font reads every installed one, so the bound holds a
+// large installation whole; a process given ever new files drops the oldest.
+const fontFileCoverage = new WeightedLru<string, CachedFontFile>(4096, 16 * 1024 * 1024)
 
 /** A font file's absolute path and version, and its faces' coverage at that version. */
 function fontFile(relativeOrAbsolute: string): CachedFontFile {
@@ -119,8 +122,9 @@ function fontFile(relativeOrAbsolute: string): CachedFontFile {
     const version = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`
     const cached = fontFileCoverage.get(path)
     if (cached?.version === version) return cached
-    const file = { path, version, faces: Object.freeze(parseCompactCoverageFaces(readCoverageRegions(path))) }
-    fontFileCoverage.set(path, file)
+    const faces = parseCompactCoverageFaces(readCoverageRegions(path))
+    const file = { path, version, faces }
+    fontFileCoverage.set(path, file, faces.reduce((bytes, face) => bytes + face.retainedBytes, 1024 + path.length * 2))
     return file
   } catch {
     return { path, version: 'missing', faces: [] }

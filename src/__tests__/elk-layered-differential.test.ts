@@ -2,9 +2,9 @@ import { expect, test } from 'bun:test'
 import { elkLayoutSync } from '../elk-instance.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { countEdgeCrossings } from '../layout-rubric.ts'
-import { parseMermaid } from '../parser.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
+import { graphLayout } from './helpers/placed-routes.ts'
 
 // Graphs whose free children (every incoming edge from one parent) ELK
 // draws off their siblings' rank: mermaid#6138's shape, where layering
@@ -431,7 +431,6 @@ test('the ELK solver matches supported elkjs layouts exactly and refuses unsuppo
 })
 
 test('the agentic free-child options keep a parent\'s free children on one rank', () => {
-  const reuse = { ranks: new Map(), slots: new Map() }
   for (const [option, graph, siblings] of [
     ['agentic.layered.layering.freeChildBesideParent', freeChildren, [['G', 'G1', 'I', 'I1']]],
     ['agentic.layered.layering.freeChildBesideParent', hubLeaf, [['L', 'C']]],
@@ -441,8 +440,7 @@ test('the agentic free-child options keep a parent\'s free children on one rank'
     ['agentic.layered.compaction.lockFreeChildren', leafChain, [['B', 'C'], ['E', 'F'], ['H', 'I']]],
     ['agentic.layered.compaction.lockFreeChildren', labelled(leafChain), [['B', 'C'], ['E', 'F'], ['H', 'I']]],
   ] as const) {
-    elkLayoutSync(graph({}), reuse)
-    const placed = Object.fromEntries((elkLayoutSync(graph({ [option]: 'true' }), reuse).children ?? []).map(node => [node.id, node.y]))
+    const placed = Object.fromEntries((elkLayoutSync(graph({ [option]: 'true' })).children ?? []).map(node => [node.id, node.y]))
     for (const ids of siblings) expect(new Set(ids.map(id => placed[id])).size).toBe(1)
   }
 })
@@ -455,7 +453,7 @@ test('the agentic free-child options keep a parent\'s free children on one rank'
 // whole diagram (1 -> 7 crossings). beautiful-mermaid#25: E's captioned
 // children F and H stay on one rank.
 test('free-sibling compaction moves only the siblings and their descendants', () => {
-  const fixture = (name: string) => layoutGraphSync(parseMermaid(readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')))
+  const fixture = (name: string) => graphLayout(readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')).layout.positioned
   expect(countEdgeCrossings(fixture('mermaid-rs-renderer-29').edges)).toBeLessThanOrEqual(1)
   const tree = fixture('beautiful-mermaid-25'), top = (id: string) => tree.nodes.find(node => node.id === id)!.y
   expect([top('F') === top('H'), top('I') === top('K')]).toEqual([true, true])

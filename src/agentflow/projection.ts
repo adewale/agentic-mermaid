@@ -1,4 +1,5 @@
 import type { MermaidGraph, MermaidSubgraph, NodeShape } from '../types.ts'
+import { parseAgentflow } from './parser.ts'
 import type { AgentflowBody, AgentflowRole } from './types.ts'
 
 const shapes: Record<AgentflowRole, NodeShape> = { task: 'rounded', tool: 'subroutine', action: 'hexagon', input: 'lean-r', refdoc: 'rectangle', decision: 'diamond', connector: 'service' }
@@ -19,7 +20,7 @@ export function projectAgentflowGraph(body: AgentflowBody): MermaidGraph {
     if (body.metadata.get(group.id)?.view === 'collapsed') {
       group.nodeIds.forEach(id => { hidden.add(id); owner.set(id, group.id) })
       group.children.forEach(child => hide(child, group.id))
-      graph.nodes.set(group.id, { id: group.id, label: group.label, labelContent: group.labelContent, shape: 'subroutine' })
+      graph.nodes.set(group.id, { id: group.id, label: group.label, labelContent: group.labelContent, shape: 'subroutine', noDefaultClass: true })
       return []
     }
     const collapsed = group.children.filter(child => body.metadata.get(child.id)?.view === 'collapsed')
@@ -55,4 +56,11 @@ export function projectAgentflowGraph(body: AgentflowBody): MermaidGraph {
   graph.linkStyles = remapIndices(graph.linkStyles)
   if (graph.linkCurves) graph.linkCurves = remapIndices(graph.linkCurves)
   return graph
+}
+
+/** The parse the Agentflow drawing does of the render view when no owned
+ * parse model is kept (the owned model is this parse, kept), which verify's
+ * LINK_NOT_DRAWN and the actions sidecar also read. */
+export function parseAgentflowDrawing(source: { readonly familyBody: string; readonly authoredFamilyBody?: string }): MermaidGraph {
+  return projectAgentflowGraph(parseAgentflow(source.authoredFamilyBody ?? source.familyBody, false))
 }

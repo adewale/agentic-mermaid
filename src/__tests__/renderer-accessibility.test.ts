@@ -490,7 +490,7 @@ test('Agentic metadata owns preprocessing, while moved ordinary comments remain 
       }
     }
   }
-  for (const header of ['mindmap', 'mindm&#97;p']) for (const field of ['accTitle', 'accDescr']) {
+  for (const header of ['mindmap']) for (const field of ['accTitle', 'accDescr']) {
     const text = `agentic-mermaid ${field}: "Ordinary comment"`
     const parsed = parseMermaid(`${header}\n root((Start\n%% ${text}\nEnd))`)
     if (!parsed.ok) throw new Error('Expected multiline shaped node')

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import fc from 'fast-check'
 import { describeMermaidFacts } from '../agent/facts.ts'
@@ -353,7 +354,8 @@ describe('Mindmap full-family citizenship', () => {
   test.each(Object.keys(SHAPES) as Array<keyof typeof SHAPES>)('%s outlines hold their labels, and branches end on them', shape => {
     const labels = ['C', 'A much longer label that wraps onto a second line', 'Two<br/>lines', 'Three<br/>short<br/>lines']
     const source = ['mindmap', '  root((R))', ...labels.map((label, i) => `    n${i}${SHAPES[shape](label)}`), `    n9${SHAPES[shape]('Icon')}`, '      ::icon(fa fa-book)', `      n10${SHAPES[shape]('Leaf')}`].join('\n')
-    const { svg, receipt } = renderMermaidSVGWithReceipt(source)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source))
     expect(receipt.layoutCertification?.status).toBe('passed')
     const { nodes, branches, cubicOutline } = readMindmapInk(svg)
     const findings: string[] = []
@@ -414,7 +416,7 @@ describe('Mindmap full-family citizenship', () => {
   // well clear. A proof against the box alone left it unverified.
   test('a branch passing the empty corner of a round node keeps a passed certificate', () => {
     const source = ['mindmap', '  root(Go)', '      n4(Plan<br/>Go)', '          n7)Three<br/>short<br/>lines(', '          n8{{A much longer label that wraps onto a second line}}', '          n10((A much longer label that wraps onto a second line))', '          n12))Go(('].join('\n')
-    expect(renderMermaidSVGWithReceipt(source).receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
+    expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source)).receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
   })
 
   // A branch's ink, read from its rendered path and stroke, never meets the
@@ -458,7 +460,7 @@ describe('Mindmap full-family citizenship', () => {
     fc.assert(
       fc.property(mapArb, map => {
         const source = sourceOf(map)
-        const { svg, receipt } = renderMermaidSVGWithReceipt(source)
+        const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source))
         const { nodes } = readMindmapInk(svg)
         const extent = new Map([...nodes].map(([id, n]) => [id, { x0: Math.min(...n.edge.map(p => p.x)), x1: Math.max(...n.edge.map(p => p.x)), y0: Math.min(...n.edge.map(p => p.y)), y1: Math.max(...n.edge.map(p => p.y)) }]))
         const near = (id: string, p: P, reach: number) => { const e = extent.get(id)!; return p.x >= e.x0 - reach && p.x <= e.x1 + reach && p.y >= e.y0 - reach && p.y <= e.y1 + reach }
@@ -983,7 +985,7 @@ describe('GitGraph full-family citizenship', () => {
   // out from under a label (#9's dotted line under MERGE).
   test.each([['#9', 1], ['#11', 2], ['#27', 2], ['#28', 2]] as const)('official gitgraph.md%s: turned-back commit labels keep the render paint-certified', (id, turnedBack) => {
     const source = officialDiagrams().find(d => d.id === `official/gitgraph:gitgraph.md${id}`)!.source
-    const rendered = renderMermaidSVGWithReceipt(source)
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source))
     expect(rendered.svg.match(/class="git-commit-label-background"[^>]*transform="rotate\(-45 /g)).toHaveLength(turnedBack)
     expect(rendered.receipt.layoutCertification?.issues).toEqual([])
   })
@@ -992,7 +994,7 @@ describe('GitGraph full-family citizenship', () => {
   // background, so the tab still hides the cherry-pick line under MERGE.
   test.each(['rgba(255,255,255,0.3)', 'transparent'])('a commit label background of %s still covers the lines under its label', fill => {
     const source = officialDiagrams().find(d => d.id === 'official/gitgraph:gitgraph.md#9')!.source
-    const rendered = renderMermaidSVGWithReceipt(`%%{init: {'themeVariables': {'commitLabelBackground': '${fill}'}}}%%\n${source}`)
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(`%%{init: {'themeVariables': {'commitLabelBackground': '${fill}'}}}%%\n${source}`))
     expect(rendered.receipt.layoutCertification?.issues).toEqual([])
   })
 

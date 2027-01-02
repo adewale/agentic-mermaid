@@ -348,7 +348,6 @@ const descriptorData = Object.freeze({
   "example": "sequenceDiagram\n  participant U as User\n  participant S as Server\n  U->>S: request\n  S-->>U: response"
 } as const),
   detect: familyDetection.detectsSequenceFamily,
-  detectLoose: familyDetection.detectsSequenceFamilyLoose,
 })
 
 export default descriptorData

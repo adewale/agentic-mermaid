@@ -2,14 +2,29 @@ import type { EditorRasterResponse, EditorWorkerArtifact, PreviewWorkerRequest, 
 import type { BrowserPngRasterResult } from './browser-png.ts'
 import { detectBuiltinFamilyFromFirstLine, installBuiltinMutationHooks } from './agent/family-registry.ts'
 import { normalizeMermaidRenderSource } from './mermaid-source.ts'
-import { captureRenderOptions, capturedRenderBackend } from './render-contract.ts'
+import { admitRenderOptions, captureRenderOptions, capturedRenderBackend } from './render-contract.ts'
 import { sharedRenderOptionsOf } from './shared-render-options.ts'
 import { deferredDependency } from './layout/certification-error.ts'
 import { VERIFIED_FAMILY_LOADERS } from './browser-lazy/generated/verified-loaders.ts'
+import { receiptWithoutCertification } from './shared/receipt-certification.ts'
+import type { RenderRequestReceipt } from './render-contract.ts'
 
 const host = globalThis as unknown as { onmessage: (event: MessageEvent<PreviewWorkerRequest | EditorRasterResponse>) => void; postMessage: (response: PreviewWorkerResponse, transfer?: Transferable[]) => void }
 let busy = false
 let raster: { id: number; resolve: (result: BrowserPngRasterResult) => void; reject: (error: Error) => void } | undefined
+
+const BASALT_FAMILY_LOADERS: { readonly [family: string]: (() => Promise<unknown>) | undefined } = {
+  flowchart: () => import('./basalt/flowchart-state.ts'),
+  state: () => import('./basalt/flowchart-state.ts'),
+  agentflow: () => import('./basalt/families/agentflow/install.ts'),
+  architecture: () => import('./basalt/families/architecture/install.ts'),
+  block: () => import('./basalt/families/block/install.ts'),
+  c4: () => import('./basalt/families/c4/install.ts'),
+  class: () => import('./basalt/families/class/install.ts'),
+  er: () => import('./basalt/families/er/install.ts'),
+  swimlane: () => import('./basalt/families/swimlane/install.ts'),
+  usecase: () => import('./basalt/families/usecase/install.ts'),
+}
 
 class DependencyLoadError extends Error {
   constructor(cause: unknown) {
@@ -24,9 +39,15 @@ async function loadDependency<T>(load: () => Promise<T>): Promise<T> {
 
 async function execute(request: PreviewWorkerRequest): Promise<EditorWorkerArtifact> {
   const { source, options } = request
-  const family = detectBuiltinFamilyFromFirstLine(normalizeMermaidRenderSource(source, options.mermaidConfig ?? {}).firstLine)
+  // The render's own admission, read once: the family is found under the
+  // config the render draws with.
+  const graphicalOptions = admitRenderOptions(request.operation === 'ascii' || request.operation === 'unicode' ? sharedRenderOptionsOf(options) : options)
+  const family = detectBuiltinFamilyFromFirstLine(normalizeMermaidRenderSource(source, graphicalOptions.mermaidConfig).firstLine)
   if (family) await loadDependency(VERIFIED_FAMILY_LOADERS[family])
-  const graphicalOptions = request.operation === 'ascii' || request.operation === 'unicode' ? sharedRenderOptionsOf(options) : options
+  // The worker renders synchronously, so it installs the family's Basalt
+  // before the first render rather than when a later mutation happens to load
+  // the family registry.
+  if (family && Object.hasOwn(BASALT_FAMILY_LOADERS, family)) await loadDependency(BASALT_FAMILY_LOADERS[family]!)
   if (capturedRenderBackend(captureRenderOptions(graphicalOptions)) !== 'default') await loadDependency(() => import('./scene/builtin-backends.ts'))
   const loaded = new Set<() => Promise<void>>()
   for (;;) {
@@ -38,6 +59,15 @@ async function execute(request: PreviewWorkerRequest): Promise<EditorWorkerArtif
       await loadDependency(deferred.load)
     }
   }
+}
+
+/** Posting a receipt copies it, and copying reads its lazy certificate, which
+ * draws a PNG's diagram again to certify it (decision 45). Like the CLI and
+ * MCP, the worker posts a PNG receipt's certificate only when asked for one.
+ * Text receipts keep theirs: the editor's text contract includes it, and a
+ * terminal certificate reads the kept cells without drawing again. */
+function withPostedReceipt<A extends { readonly receipt: RenderRequestReceipt }>(artifact: A, options: { readonly certify?: boolean }): A {
+  return options.certify === true ? artifact : { ...artifact, receipt: receiptWithoutCertification(artifact.receipt) as RenderRequestReceipt }
 }
 
 async function executeLoaded(request: PreviewWorkerRequest): Promise<EditorWorkerArtifact> {
@@ -63,11 +93,11 @@ async function executeLoaded(request: PreviewWorkerRequest): Promise<EditorWorke
     }
     case 'png': {
       const { renderMermaidPNGInBrowserWithReceipt } = await loadDependency(() => import('./browser-png.ts'))
-      return renderMermaidPNGInBrowserWithReceipt(source, options, request.output, (svg, context) => new Promise((resolve, reject) => {
+      return withPostedReceipt(await renderMermaidPNGInBrowserWithReceipt(source, options, request.output, (svg, context) => new Promise((resolve, reject) => {
         raster = { id: request.id, resolve, reject }
-        try { host.postMessage({ id: request.id, kind: 'rasterize', svg, context }) }
+        try { host.postMessage({ id: request.id, kind: 'rasterize', svg, context: withPostedReceipt(context, options) }) }
         catch (error) { raster = undefined; reject(error) }
-      }))
+      })), options)
     }
     default: throw new Error('Unknown background operation')
   }

@@ -41,7 +41,8 @@ import {
   type McpServerSurface,
 } from './tool-surface.ts'
 import { SDK_CORE_DECLARATION, createDescribeSdkTool, describeSdkPayload } from './sdk-discovery.ts'
-import { mcpRenderReceipt } from './receipt-summary.ts'
+import { mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
+import { drawnLayoutWarnings } from '../agent/uncertified-layout.ts'
 import { isDescribeFormat } from '../agent/describe.ts'
 import type { ExecuteResult } from './sandbox.ts'
 import type { PngRasterResult } from '../shared/png-font-warnings.ts'
@@ -285,13 +286,14 @@ function normalizedHostedPngRequest(args: Record<string, unknown>): NormalizedHo
 }
 
 /** Result-shape arguments change the response but not the render. Their
- * defaults (receipt summary, image delivery) add nothing, so an explicit
- * default shares the default call's cache identity; the cache version is the
- * deploy, so no entry from an earlier default survives a release. */
+ * defaults (receipt summary, image delivery, no certificate) add nothing, so an
+ * explicit default shares the default call's cache identity; the cache version
+ * is the deploy, so no entry from an earlier default survives a release. */
 function resultShapeKey(args: Record<string, unknown>): Record<string, unknown> {
   return {
     ...(args.receipt === 'full' ? { receipt: 'full' } : {}),
     ...(args.output === 'base64' ? { delivery: 'base64' } : {}),
+    ...(args.certify === true ? { certify: true } : {}),
   }
 }
 
@@ -444,15 +446,21 @@ async function handleRenderPng(id: number | string | null, args: Record<string, 
   try {
     const normalized = normalizedHostedPngRequest(args)
     const runTool = context.runTool
-    const project: HostedPngProjector | undefined = runTool && (async (projectSource, renderOptions, outputOptions) => {
-      const payload = await runTool({ name: 'png_projection', source: projectSource, renderOptions, outputOptions }, HOSTED_TOOL_CPU_MS)
+    // With certify: true the projection renders asking (plan decision 45), in
+    // the isolate or inline, so reading its certificate draws nothing again.
+    const certify = args.certify === true
+    const run = runTool ?? (certify ? async (request: HostedToolRequest) => runHostedTool(request) : undefined)
+    const project: HostedPngProjector | undefined = run && (async (projectSource, renderOptions, outputOptions) => {
+      const payload = await run({ name: 'png_projection', source: projectSource, renderOptions, outputOptions, ...certify ? { certify } : {} }, HOSTED_TOOL_CPU_MS)
       if (!payload.ok) throw new HostedToolFailure(payload)
       return (payload as unknown as HostedPngProjectionPayload).projection
     })
-    const result = await context.renderPng(source, {
+    // A host that projects without the projector does so before its first
+    // await, inside this ask.
+    const result = await withMcpCertification(args, () => context.renderPng!(source, {
       ...normalized.render,
       ...normalized.output,
-    }, project)
+    }, project))
     if (!(result.png instanceof Uint8Array)) throw new TypeError('hosted PNG rasterizer must return Uint8Array bytes')
     if (result.png.byteLength > MAX_HOSTED_PNG_BYTES) {
       return toolResult(id, { ok: false as const, error: {
@@ -460,7 +468,7 @@ async function handleRenderPng(id: number | string | null, args: Record<string, 
         message: `hosted PNG output exceeds the ${MAX_HOSTED_PNG_BYTES}-byte response cap; ${LOCAL_FALLBACK_HINT}`,
       } }, true)
     }
-    const warnings = [...renderConfigWarningsForMermaid(source, normalized.render), ...result.warnings]
+    const warnings = [...renderConfigWarningsForMermaid(source, normalized.render), ...result.warnings, ...drawnLayoutWarnings(result.receipt)]
       .filter((warning, index, all) => all.findIndex(candidate => JSON.stringify(candidate) === JSON.stringify(warning)) === index)
     const receipt = mcpRenderReceipt(result.receipt, args)
     if (args.output !== 'base64') return mcpPngImageResult(id, result.png, base64Encode(result.png), { receipt, runtime: result.runtime, warnings })

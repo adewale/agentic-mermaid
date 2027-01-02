@@ -1,8 +1,14 @@
 import { rectangleFromSize } from '../shared/rectangle.ts'
+import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
+import { certificationAsked, withCertificationAsked } from '../shared/certification-ask.ts'
+import { captureRenderScope } from '../shared/render-scope.ts'
+import { observeWork } from '../performance-observations.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { frameContains, RENDERED_ROUNDING } from '../shared/frame-containment.ts'
-import { positionedPaintCertification } from '../scene/positioned.ts'
+import { positionedPaintCertification, retainedLayoutCertificate, validatePositionedDrawing } from '../scene/positioned.ts'
+import { lateCertificateRead } from '../shared/late-certificate.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
-import { PaintLayoutCertificationError, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
+import { PaintLayoutCertificationError, retainRenderedPaintCertification, type PaintLayoutCertification } from '../scene/paint-certification.ts'
 // ============================================================================
 // Canonical positioned-artifact → RenderedLayout projections.
 //
@@ -42,9 +48,13 @@ import { PaintLayoutCertificationError, retainRenderedPaintCertification } from 
 import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts'
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
 import { AuthoredStyleColorError } from '../shared/style-props.ts'
+import { withUnusedStyleObserver } from '../shared/authored-style-paint.ts'
+import type { ConfigDiagnostic } from '../types.ts'
+import { SceneValidationError } from '../scene/scene-validation-core.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { positionResolvedFamilyForProjection, retainedFamilyProjection } from '../positioning.ts'
-import { clonePositioned, isRetainedPositionedSnapshot, sharesPositioned } from '../experimental/position-cache.ts'
+import { positionResolvedFamily, retainedFamilyProjection } from '../positioning.ts'
+import { cachedLayoutOutput, layoutOutputKey, outputEvidence, retainLayoutOutput, verifyKeeping, type LayoutOutput } from '../output-cache.ts'
+import { stagedGraphLayout } from '../basalt/scene/selection.ts'
 import type { RenderOutput, ResolvedRenderRequest } from '../render-contract.ts'
 import { RenderConfigError, resolvedRenderExecutionPlanOf, resolveRenderRequest } from '../render-contract.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
@@ -80,6 +90,10 @@ export interface ProjectedFamilyArtifact {
   positioned: PositionedDiagram
   /** Family-neutral descriptor projection, stamped with the built-in id. */
   rendered: RenderedLayout
+  /** Values the layout read and cannot use, in authored styles that apply to
+   *  nothing drawn. Only the layout's own read counts: writing a parsed diagram
+   *  back to source also reads it, to place comments. */
+  unusedStyles: readonly ConfigDiagnostic[]
 }
 
 /** Projection controls plus the shared render options consumed by SVG/PNG. */
@@ -108,7 +122,7 @@ export class FamilyLayoutError extends Error {
 }
 
 /** Project one already-resolved request without re-reading raw public options. */
-export function positionResolvedFamilyArtifact(d: ParsedDiagram, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): ProjectedFamilyArtifact | null {
+export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): ProjectedFamilyArtifact | null {
   const executionPlan = resolvedRenderExecutionPlanOf(request)
   const descriptor = executionPlan.family
   if (descriptor.id !== d.kind) {
@@ -116,10 +130,15 @@ export function positionResolvedFamilyArtifact(d: ParsedDiagram, request: Resolv
   }
   if (!descriptor.layout || !descriptor.projectPositioned) return null
   if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || d.kind.startsWith('family:'))) throw new FamilyLayoutError(d.kind, 'projectPositioned', new RenderConfigError('Strict layout safety requires built-in Scene evidence'))
+  const unusedStyles: ConfigDiagnostic[] = []
   let result: FamilyLayoutResult
   try {
-    result = positionResolvedFamilyForProjection(d.kind, request, options)
+    result = withUnusedStyleObserver(finding => unusedStyles.push(finding), () => positionResolvedFamily(d.kind, request, request.source, options))
   } catch (error) {
+    // A work budget is the host's refusal, not a hook fault: unwrapped, it
+    // keeps verify's reason equal to the SVG call's message (review R84-3).
+    // The layout call unwraps every hook error itself.
+    if (error instanceof DiagramWorkLimitError) throw error
     throw new FamilyLayoutError(d.kind, 'layout', error)
   }
   let view: FamilyPositionedView
@@ -131,12 +150,81 @@ export function positionResolvedFamilyArtifact(d: ParsedDiagram, request: Resolv
   }
   const rendered = stampFamilyKind(d.kind, view)
   if (descriptor.lowerScene && !d.kind.startsWith('family:')) {
-    const certification = positionedPaintCertification(request, result)
-    if (request.renderOptions.layoutSafety === 'strict' && certification.status !== 'passed') throw new PaintLayoutCertificationError(certification)
-    retainRenderedPaintCertification(rendered, certification)
-    if (options.debug) rendered.paintCertification = certification
+    // Computed for a caller who asks (verify, strict, debug); otherwise on the
+    // first read of the layout's certificate (plan decision 45). The drawing
+    // is validated on every call either way.
+    if (certificationAsked(request) || options.debug) {
+      const certification = positionedPaintCertification(request, result)
+      if (request.renderOptions.layoutSafety === 'strict' && certification.status !== 'passed') throw new PaintLayoutCertificationError(certification)
+      retainRenderedPaintCertification(rendered, certification)
+      if (options.debug) rendered.paintCertification = certification
+    } else {
+      // A read draws the positioned layout again, asking, without laying it
+      // out, within the byte bound (plan decision 98), else lays the request
+      // out again; the drawing itself is not kept, as the caller may keep the
+      // layout (review R26-3).
+      const certify = retainedLayoutCertificate(request, result, validatePositionedDrawing(request, result))
+      retainRenderedPaintCertification(rendered, certify ? lateCertificateRead(certify) : lateLayoutCertificate(d.kind, request, options))
+    }
   }
-  return { request, layoutResult: result, positioned: result.positioned, rendered }
+  return { request, layoutResult: result, positioned: result.positioned, rendered, unusedStyles }
+}
+
+/** Layout JSON's answer for one resolved request: the answer the output
+ * cache holds for the same inputs (an earlier layout JSON or verify of them),
+ * or the request positioned and its answer kept there. A cached answer's
+ * certificate is read late, as an uncached one's is. A request that asks for
+ * its certificate takes a cached answer only if it holds a certificate with a
+ * complete proof, which only verify keeps, and keeps nothing itself, so a
+ * strict request, which always asks and which verify keeps nothing for, is
+ * always positioned, as a debug projection is (plan decision 113(6)). */
+export function finishedFamilyLayout(d: Pick<ParsedDiagram, 'kind'>, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): LayoutOutput | null {
+  const key = options.debug ? undefined : finishedLayoutKey(d.kind, request), asked = certificationAsked(request)
+  const cached = key === undefined ? undefined : cachedLayoutOutput(key, asked)
+  if (cached) {
+    if (!d.kind.startsWith('family:') && resolvedRenderExecutionPlanOf(request).family.lowerScene) retainRenderedPaintCertification(cached.layout, cached.layoutCertification ?? lateLayoutCertificate(d.kind, request, options))
+    return cached
+  }
+  const artifact = positionResolvedFamilyArtifact(d, request, options)
+  return artifact && keepFinishedLayout(artifact, asked ? undefined : key)
+}
+
+/** Keep verify's layout as the answer a layout JSON request with the same
+ * inputs would compute: the key holds the resolved inputs, never the output
+ * or verify's Scene checks, and the projection is the one a layout request
+ * makes. Verify's certificate `certification` is kept with it: verify drew
+ * the layout as a layout's certificate draws it, with the same paint backend,
+ * sketch looks included (plan decision 104(2), owner decision 108(4)). */
+export function retainVerifiedLayout(artifact: ProjectedFamilyArtifact, certification: PaintLayoutCertification | undefined): void {
+  if (!verifyKeeping().layout) return
+  keepFinishedLayout(artifact, finishedLayoutKey(artifact.rendered.kind, artifact.request), certification)
+}
+
+/** The cache key of a family's layout JSON on the positioned pipeline, when
+ * the family has a public layout. */
+function finishedLayoutKey(kind: ParsedDiagram['kind'], request: ResolvedRenderRequest): string | undefined {
+  const descriptor = resolvedRenderExecutionPlanOf(request).family
+  return descriptor.id === kind && descriptor.layout && descriptor.projectPositioned ? layoutOutputKey(request, [stagedGraphLayout()]) : undefined
+}
+
+/** The one layout JSON store: the answer and its evidence, kept under `key`. */
+function keepFinishedLayout(artifact: ProjectedFamilyArtifact, key: string | undefined, layoutCertification?: PaintLayoutCertification): LayoutOutput {
+  const output: LayoutOutput = { layout: artifact.rendered, ...outputEvidence(artifact.request, artifact.layoutResult.uncertifiedLayout) }
+  if (key !== undefined) retainLayoutOutput(key, layoutCertification ? { ...output, layoutCertification } : output)
+  return output
+}
+
+/** A layout's certificate read late: the request laid out again under the
+ * ask (review R26-3), with request-local caches as the layout had, so the
+ * relayout fills no process-wide cache. Its own function, so the closure
+ * holds only these arguments and not the layout result its caller's other
+ * closures capture. */
+function lateLayoutCertificate(kind: ParsedDiagram['kind'], request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions): () => PaintLayoutCertification {
+  const scope = captureRenderScope()
+  return () => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
+    observeWork('certificate-rerender', 1)
+    return positionedPaintCertification(request, positionResolvedFamily(kind, request, request.source, options))
+  })))
 }
 
 /** Reject unsupported action projection before any drawing hook can run. */
@@ -146,19 +234,17 @@ export function assertFamilyLayoutProjection(request: ResolvedRenderRequest): vo
   if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || descriptor.id.startsWith('family:'))) throw new FamilyLayoutError(descriptor.id, 'projectPositioned', new RenderConfigError('Strict layout safety requires built-in Scene evidence'))
 }
 
-/** Project the exact render result without another request or layout. Borrowed
- * cache geometry stays private even when a projector returns mutable views. */
+/** Project the exact render result without another request or layout. */
 export function projectResolvedFamilyLayout(request: ResolvedRenderRequest, result: FamilyLayoutResult, options: FamilyPositionedProjectionOptions = {}): RenderedLayout | null {
   const plan = resolvedRenderExecutionPlanOf(request)
   const descriptor = plan.family
   if (!descriptor.projectPositioned) return null
   assertFamilyLayoutProjection(request)
   const retained = retainedFamilyProjection(result)
-  if (retained) return stampFamilyKind(descriptor.id, isRetainedPositionedSnapshot(result) ? clonePositioned(retained) : retained)
-  const snapshot = isRetainedPositionedSnapshot(result) && !sharesPositioned(result) ? clonePositioned(result) : result
+  if (retained) return stampFamilyKind(descriptor.id, retained)
   try {
     const view = withTextMeasurementExecution(plan.textMeasurement, () =>
-      descriptor.projectPositioned!({ positioned: snapshot.positioned, options }))
+      descriptor.projectPositioned!({ positioned: result.positioned, options }))
     return stampFamilyKind(descriptor.id, view)
   } catch (error) {
     throw new FamilyLayoutError(descriptor.id, 'projectPositioned', error)
@@ -266,7 +352,7 @@ export function layoutFamilyToRendered(d: ParsedDiagram, options: PositionFamily
 }
 
 /** Facade for adapters that already own a canonical request receipt. */
-export function layoutResolvedFamilyToRendered(d: ParsedDiagram, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): RenderedLayout | null {
+export function layoutResolvedFamilyToRendered(d: Pick<ParsedDiagram, 'kind'>, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): RenderedLayout | null {
   return positionResolvedFamilyArtifact(d, request, options)?.rendered ?? null
 }
 
@@ -290,7 +376,8 @@ export function ganttScheduleWarning(d: ValidDiagram): LayoutWarning | null {
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     if (message.startsWith('GANTT_EMPTY')) return { code: 'EMPTY_DIAGRAM' }
-    return e instanceof AuthoredStyleColorError
+    // A refused todayMarker style value is the author's.
+    return e instanceof AuthoredStyleColorError || e instanceof SceneValidationError
       ? { code: 'RENDER_FAILED', reason: message, origin: 'source' }
       : { code: 'UNRESOLVABLE_SCHEDULE', reason: message }
   }

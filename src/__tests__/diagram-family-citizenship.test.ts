@@ -11,7 +11,7 @@ import { renderMermaidPNG } from '../agent/png.ts'
 import { countStructuralElements } from '../agent/structural-count.ts'
 import type { DiagramKind } from '../agent/types.ts'
 import { MUTATION_OPS_BY_FAMILY } from '../cli/index.ts'
-import { clearElkLayoutCache } from '../elk-instance.ts'
+import { withPerformanceExperiments } from '../experimental-performance.ts'
 import type { RenderOptions } from '../types.ts'
 import { FAMILY_COUNT_FIXTURES } from './helpers/family-count-fixtures.ts'
 import { FAMILY_CONFORMANCE_PROFILES, type FamilyCitizenshipWitness } from './helpers/family-conformance-profiles.ts'
@@ -42,8 +42,7 @@ function assertCitizen(family: DiagramKind, source: string, options: RenderOptio
   expect(ascii.trim(), `${family}: ASCII output`).not.toBe('')
   const unicode = renderMermaidASCII(source, { ...options, useAscii: false, colorMode: 'none' })
   expect(unicode.trim(), `${family}: Unicode output`).not.toBe('')
-  clearElkLayoutCache()
-  expect(renderMermaidSVG(source, options), `${family}: uncached SVG determinism`).toBe(svg)
+  expect(withPerformanceExperiments(['text-spans'], () => renderMermaidSVG(source, options)), `${family}: uncached SVG determinism`).toBe(svg)
   const layout = layoutMermaid(diagram, { ...options, regions: true })
   const regions = layout.regions ?? []
   const canvas = regions.find(region => region.kind === 'canvas')?.bounds
@@ -52,7 +51,6 @@ function assertCitizen(family: DiagramKind, source: string, options: RenderOptio
   expect(nodes.length, `${family}: node regions`).toBeGreaterThan(0)
   const outside = nodes.filter(({ bounds }) => !canvas || bounds.x < canvas.x || bounds.y < canvas.y || bounds.x + bounds.w > canvas.x + canvas.w || bounds.y + bounds.h > canvas.y + canvas.h)
   expect(outside.map(region => region.id), `${family}: regions inside canvas`).toEqual([])
-  clearElkLayoutCache()
   expect(layoutMermaid(diagram, { ...options, regions: true }).regions, `${family}: uncached region determinism`).toEqual(regions)
   return { diagram, reparsed: reparsed.value, layout, svg, ascii, unicode }
 }

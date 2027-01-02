@@ -2,6 +2,7 @@
 // backends here so direct native/browser/hosted imports do not depend on the
 // complete library entry having run first. SVG-only entries stay independent.
 import './scene/builtin-backends.ts'
+import { mapReceiptCertification } from './shared/receipt-certification.ts'
 import { executeGraphicalRequest, type GraphicalSvgArtifact, type GraphicalLayoutConsumer } from './graphical-render.ts'
 import type { RenderOptions } from './types.ts'
 import type { RenderExecutionResolutionOptions, RenderRequestReceipt } from './render-contract.ts'
@@ -64,10 +65,9 @@ function renderResolvedPngGraphicalProjection(
     // own scale decides whether this artifact's proof still does.
     get receipt() {
       if (receipt) return receipt
-      const base = graphical.receipt, certification = base.layoutCertification
-      return receipt = certification && 'minimumDeviceScale' in certification
-        ? Object.freeze({ ...base, layoutCertification: paintCertificationAtDeviceScale(certification, deviceScale) })
-        : base
+      // Still read only when asked for (plan decision 45).
+      return receipt = mapReceiptCertification(graphical.receipt, (certification: NonNullable<RenderRequestReceipt['layoutCertification']>) =>
+        'minimumDeviceScale' in certification ? paintCertificationAtDeviceScale(certification, deviceScale) : certification)
     },
     outputPolicy,
     rasterBackground,

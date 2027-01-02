@@ -1,14 +1,13 @@
 import { discretionaryBreakKind, stripDiscretionaryBreaks } from './discretionary-breaks.ts'
 import { asciiAdvanceSpans } from '../experimental/ascii-advances.ts'
 import { performanceExperimentEnabled } from '../experimental-performance.ts'
-import { WeightedLru } from '../experimental/weighted-lru.ts'
+import { RequestLocalMap } from './request-local.ts'
 import type { LabelDisplay } from '../multiline-utils.ts'
 import type { TextTransform } from '../types.ts'
 import { LINE_HEIGHT_RATIO, measureFittedTextWidth, measureTextWidth, measureSystemFontSafeTextWidth, measureMonospaceTextWidth, getCharWidth, isKnownMonospaceFontFamily } from '../text-metrics.ts'
 import { EMOJI_SEQUENCE_JOINER, graphemes, isEmojiSequenceCluster } from './graphemes.ts'
 import { serializeStyledSegment } from './inline-format.ts'
-import { isImmutableDisplayTextPart, prepareDisplayText, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from './display-text.ts'
-import { createImmutableParts } from './immutable-parts.ts'
+import { isRetainedDisplayPlan, filterDiscretionaryDisplayClusters, prepareDisplayText, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from './display-text-reading.ts'
 import { customTextMeasurementActive, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 
 export interface PixelTextOptions {
@@ -56,7 +55,7 @@ export interface PixelTextBlock {
   readonly unit: 'px'
   readonly prepared: PreparedDisplayText
   readonly text: string
-  readonly lines: string[]
+  readonly lines: readonly string[]
   readonly lineBlocks: readonly PixelTextLine[]
   readonly breaks: readonly TextBreak[]
   readonly width: number
@@ -72,11 +71,39 @@ export interface PixelTextBlock {
 
 // This evidence belongs to actual preparation, not to a caller-supplied copy
 // of the metrics. Scene admission carries it across its own immutable snapshot.
-const pixelBlocks = new WeightedLru<string, PixelTextBlock>(256, 8 * 1024 * 1024)
+const pixelBlocks = new RequestLocalMap<string, PixelTextBlock>()
 const preparedBlocks = new WeakSet<object>()
-// Only constructor-owned immutable data, never the transferable measurement brand.
-const immutablePixelParts = createImmutableParts(isImmutableDisplayTextPart)
-export function isImmutablePixelTextPart(value: object): boolean { return immutablePixelParts.has(value) }
+// Execution provenance is narrower than retention. Exported brand transfer
+// must not authorize a different genuine block measured by a host profile.
+const defaultMeasuredBlocks = new WeakSet<object>()
+export function hasDefaultPixelTextMeasurement(value: object): boolean { return defaultMeasuredBlocks.has(value) }
+// The finished blocks built here, never the transferable measurement brand.
+const builtBlocks = new WeakSet<object>()
+/** Whether a value is a finished block or display plan built by our own
+ * constructors, which our own stages may share instead of copying: their types
+ * are readonly and none writes to one. It is frozen only once it has left our
+ * code, so a boundary checks that too. A line or run inside one answers false. */
+export function isImmutablePixelTextPart(value: object): boolean { return builtBlocks.has(value) || isRetainedDisplayPlan(value) }
+/** Freeze the prepared text a value holds, and nothing else of the value. For a
+ * result of ours that goes to a host as our own stages use it. */
+export function freezePreparedText<T>(value: T): T {
+  const seen = new Set<unknown>(), text = new Set<unknown>()
+  const visit = (item: unknown, inText: boolean): void => {
+    if (item === null || typeof item !== 'object') return
+    const isText = inText || 'lineStarts' in item || 'lineBlocks' in item
+    // A record can hold a block's lines before the block that owns them, so
+    // text is followed again when it is reached as text.
+    const visited = isText ? text : seen
+    if (visited.has(item)) return
+    visited.add(item)
+    // A deferred field stays unread: only own data values are visited.
+    if (item instanceof Map) for (const child of item.values()) visit(child, isText)
+    else for (const { value: child } of Object.values(Object.getOwnPropertyDescriptors(item))) visit(child, isText)
+    if (isText) Object.freeze(item)
+  }
+  visit(value, false)
+  return value
+}
 export function isRetainedPixelText(value: object): boolean { return preparedBlocks.has(value) }
 export function transferRetainedPixelText(source: object, snapshot: object): void {
   if (preparedBlocks.has(source)) preparedBlocks.add(snapshot)
@@ -92,7 +119,7 @@ function coalesce(runs: readonly DisplayRun[]): DisplayRun[] {
   for (const input of runs.flatMap(run => (run as WrapGlyph).fragments ?? run)) {
     const text = stripDiscretionaryBreaks(input.text)
     if (!text) continue
-    const run = text === input.text ? input : { ...input, text, ...(input.clusters ? { clusters: input.clusters.filter(cluster => !discretionaryBreakKind(cluster.text)) } : {}) }
+    const run = text === input.text ? input : { ...input, text, ...(input.clusters ? { clusters: filterDiscretionaryDisplayClusters(input.clusters) } : {}) }
     if (prior && sameStyle(prior, run)) {
       // Only the newly copied accumulator is mutable; input runs stay retained.
       prior.text += run.text
@@ -105,6 +132,12 @@ function coalesce(runs: readonly DisplayRun[]): DisplayRun[] {
   }
   return result
 }
+
+/** Width, in em, layout reserves for each glyph outside printable ASCII, whose
+ * face it cannot know. Certificates rely on it: a symbol counts as measured
+ * only because Inter draws it no wider than this (src/inter-symbols.ts), so a
+ * new value needs scripts/build/generate-inter-symbols.py run again. */
+export const NON_ASCII_RESERVE_EM = 1.2
 
 function advance(runs: readonly DisplayRun[], options: PixelTextOptions): number {
   if (runs.length === 0) return 0
@@ -128,9 +161,9 @@ function advance(runs: readonly DisplayRun[], options: PixelTextOptions): number
     // and colour emoji fonts draw it. Zero-width marks stay attached to their
     // base. ASCII sharing this shaping run uses safe metrics.
     const glyphs = (text: string) => EMOJI_SEQUENCE_JOINER.test(text) ? graphemes(text).flatMap(cluster => isEmojiSequenceCluster(cluster) ? [cluster] : [...cluster]) : [...text]
-    const naturalWidth = withTextMeasurementExecution(undefined, () => grouped.reduce((sum, run) => sum + glyphs(run.text).reduce((line, glyph) => line + (isEmojiSequenceCluster(glyph) ? options.fontSize * 1.2 : getCharWidth(glyph) === 0 ? 0 : /[^\x20-\x7e]/u.test(glyph) ? options.fontSize * 1.2 : measureSystemFontSafeTextWidth(glyph, options.fontSize, run.bold ? Math.max(700, options.fontWeight) : options.fontWeight)), 0), 0))
+    const naturalWidth = withTextMeasurementExecution(undefined, () => grouped.reduce((sum, run) => sum + glyphs(run.text).reduce((line, glyph) => line + (isEmojiSequenceCluster(glyph) ? options.fontSize * NON_ASCII_RESERVE_EM : getCharWidth(glyph) === 0 ? 0 : /[^\x20-\x7e]/u.test(glyph) ? options.fontSize * NON_ASCII_RESERVE_EM : measureSystemFontSafeTextWidth(glyph, options.fontSize, run.bold ? Math.max(700, options.fontWeight) : options.fontWeight)), 0), 0))
     const orphanMarks = graphemes(text).filter(cluster => /\p{M}/u.test(cluster) && [...cluster].every(char => getCharWidth(char) === 0)).length
-    return Math.max(width, naturalWidth + orphanMarks * options.fontSize * 1.2) + Math.max(0, glyphs(text).length - 1) * Math.abs(options.letterSpacing ?? 0)
+    return Math.max(width, naturalWidth + orphanMarks * options.fontSize * NON_ASCII_RESERVE_EM) + Math.max(0, glyphs(text).length - 1) * Math.abs(options.letterSpacing ?? 0)
   }
   if ((options.letterSpacing ?? 0) < 0) return trackedBounds(grouped, options).width
   const letterSpacing = options.letterSpacing ?? 0
@@ -155,12 +188,12 @@ function trackingLayout(runs: readonly DisplayRun[], options: PixelTextOptions):
     const run = runs[cluster.runIndex]!, next = clusters[index + 1]
     const lastInStyle = !next || !sameStyle(run, runs[next.runIndex]!)
     const width = trackedGlyphWidth(cluster.text, run, lastInStyle, options)
-    const fragment = immutablePixelParts.freeze({ ...cluster, x, width, glyphWidth: glyphWidth(cluster.text, run, width, options) })
+    const fragment = { ...cluster, x, width, glyphWidth: glyphWidth(cluster.text, run, width, options) }
     min = Math.min(min, x); max = Math.max(max, x + width)
     x += width + (options.letterSpacing ?? 0)
     return fragment
   })
-  return { width: max - min, originX: -min, fragments: immutablePixelParts.freeze(fragments) }
+  return { width: max - min, originX: -min, fragments }
 }
 
 /** Fit each style run itself: fitting a parent containing style descendants is
@@ -176,11 +209,11 @@ function styledRunLayout(runs: readonly DisplayRun[], options: PixelTextOptions)
   let x = 0
   const fragments = groups.map(({ runIndex, text }) => {
     const width = advance([{ ...runs[runIndex]!, text }], options)
-    const fragment = immutablePixelParts.freeze({ runIndex, text, x, width, glyphWidth: glyphWidth(text, runs[runIndex], width, options) })
+    const fragment = { runIndex, text, x, width, glyphWidth: glyphWidth(text, runs[runIndex], width, options) }
     x += width
     return fragment
   })
-  return { width: x, originX: 0, fragments: immutablePixelParts.freeze(fragments) }
+  return { width: x, originX: 0, fragments }
 }
 
 function trackedGlyphWidth(text: string, run: DisplayRun, lastInStyle: boolean, options: PixelTextOptions): number {
@@ -237,6 +270,7 @@ function hyphenRun(glyph: WrapGlyph): DisplayRun {
 /** Prepared text is the layout authority. Soft breaks retain every authored
  * space, and inserted hyphens have an explicit provenance record. */
 export function preparePixelText(source: DisplayTextInput, options: PixelTextOptions): PixelTextBlock {
+  const defaultMeasurement = !customTextMeasurementActive()
   if (performanceExperimentEnabled('text-spans')) options = {
     display: options.display, transform: options.transform, fontSize: options.fontSize, fontWeight: options.fontWeight,
     letterSpacing: options.letterSpacing, maxWidth: options.maxWidth, safeFont: options.safeFont, monospace: options.monospace, fontFamily: options.fontFamily,
@@ -338,21 +372,20 @@ export function preparePixelText(source: DisplayTextInput, options: PixelTextOpt
   const lineHeight = options.fontSize * Math.max(LINE_HEIGHT_RATIO, /[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(visible) ? 2.4 : 0, maxMarks ? LINE_HEIGHT_RATIO + maxMarks * 0.6 : 0)
   const lineBlocks = broken.map((runs, i) => {
     const text = runs.map(run => prepared.display === 'literal' ? run.text : serializeStyledSegment(run)).join('')
-    runs.forEach(immutablePixelParts.freeze)
     const ascii = !/[^\x20-\x7e]/u.test(text)
     const styled = runs.some(run => run.bold || run.italic || run.underline || run.strikethrough)
     const allocation = ascii ? (options.letterSpacing ?? 0) !== 0 ? trackingLayout(runs, options) : styled ? styledRunLayout(runs, options) : undefined : undefined
     const width = allocation?.width ?? advance(runs, options)
     const fitted = ascii && !allocation && runs.length ? { glyphWidth: glyphWidth(runs.map(run => run.text).join(''), undefined, width, options) } : {}
-    return immutablePixelParts.freeze({ runs: immutablePixelParts.freeze(runs), text, width, ...fitted, baseline: i * lineHeight + options.fontSize * 0.35, originX: allocation?.originX ?? 0, ...(allocation ? { fragments: allocation.fragments } : {}) })
+    return { runs, text, width, ...fitted, baseline: i * lineHeight + options.fontSize * 0.35, originX: allocation?.originX ?? 0, ...(allocation ? { fragments: allocation.fragments } : {}) }
   })
   const lines = lineBlocks.map(line => line.text)
-  immutablePixelParts.freeze(lines)
-  breaks.forEach(immutablePixelParts.freeze)
   const width = lineBlocks.reduce((max, line) => Math.max(max, line.width), 0)
-  const block: PixelTextBlock = immutablePixelParts.freeze({ unit: 'px', prepared, text: lines.join('\n'), lines, lineBlocks: immutablePixelParts.freeze(lineBlocks), breaks: immutablePixelParts.freeze(breaks), width, height: lines.length * lineHeight, lineHeight, fontSize: options.fontSize, fontWeight: options.fontWeight, letterSpacing: options.letterSpacing ?? 0, monospace: options.monospace ?? false, safeFont: options.safeFont ?? false, ...(options.fontFamily ? { fontFamily: options.fontFamily } : {}) })
+  const block: PixelTextBlock = { unit: 'px', prepared, text: lines.join('\n'), lines, lineBlocks, breaks, width, height: lines.length * lineHeight, lineHeight, fontSize: options.fontSize, fontWeight: options.fontWeight, letterSpacing: options.letterSpacing ?? 0, monospace: options.monospace ?? false, safeFont: options.safeFont ?? false, ...(options.fontFamily ? { fontFamily: options.fontFamily } : {}) }
+  builtBlocks.add(block)
   preparedBlocks.add(block)
-  if (cacheKey !== undefined) pixelBlocks.set(cacheKey, block, cacheKey.length * 2 + block.prepared.source.length * 128 + block.lines.length * 256 + 512)
+  if (defaultMeasurement) defaultMeasuredBlocks.add(block)
+  if (cacheKey !== undefined) pixelBlocks.set(cacheKey, block)
   return block
 }
 
@@ -362,9 +395,11 @@ export function pixelTextLine(block: PixelTextBlock | undefined, index: number):
   if (!block || !line) return undefined
   if (!isRetainedPixelText(block)) throw new TypeError('Pixel line projection requires retained preparation')
   const lines = [line.text]
-  immutablePixelParts.freeze(lines)
-  const projected: PixelTextBlock = immutablePixelParts.freeze({ ...block, text: line.text, lines, lineBlocks: immutablePixelParts.freeze([immutablePixelParts.freeze({ ...line, baseline: block.fontSize * 0.35 })]), breaks: immutablePixelParts.freeze([]), width: line.width, height: block.lineHeight })
+  const projected: PixelTextBlock = { ...block, text: line.text, lines, lineBlocks: [{ ...line, baseline: block.fontSize * 0.35 }], breaks: [], width: line.width, height: block.lineHeight }
+  // A line of an admitted copy keeps that copy's parts, which are not ours.
+  if (builtBlocks.has(block)) builtBlocks.add(projected)
   preparedBlocks.add(projected)
+  if (defaultMeasuredBlocks.has(block)) defaultMeasuredBlocks.add(projected)
   return projected
 }
 

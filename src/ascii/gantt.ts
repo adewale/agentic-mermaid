@@ -30,8 +30,7 @@ import { ganttTaskState } from '../gantt/task-state.ts'
 import { groupGanttTasksBySection } from '../gantt/task-groups.ts'
 import { applyResolvedGanttFrontmatterConfig, parseGanttModel, type ResolvedGanttFrontmatterConfig, resolveGanttFrontmatterConfig } from '../gantt/parser.ts'
 import { formatGanttInstant, resolveGanttSchedule } from '../gantt/schedule.ts'
-import { parseTodayMarkerStyle } from '../gantt/today-marker.ts'
-import type { EpochMs, GanttSchedule, ScheduledGanttTask } from '../gantt/types.ts'
+import { type GanttSchedule, midpointEpochMs, type ScheduledGanttTask } from '../gantt/types.ts'
 import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
 import { breakLineTags, displayText } from '../multiline-utils.ts'
 import { type InternalStyleFace, resolveRoleStyle } from '../scene/style-registry.ts'
@@ -67,7 +66,7 @@ function glyphsFor(useAscii: boolean): GanttGlyphs {
 function dateGutter(task: ScheduledGanttTask, schedule: GanttSchedule): string {
   const fmt = schedule.dateOnly ? '%m-%d' : '%m-%d %H:%M'
   if (task.tags.includes('milestone')) {
-    return formatGanttInstant(task.start + (task.renderEnd - task.start) / 2, fmt)
+    return formatGanttInstant(midpointEpochMs(task.start, task.renderEnd), fmt)
   }
   // The gutter names the DRAWN extent (renderEnd) so the dates always match
   // the bar; chain ends past trailing excluded days live in describe/analyze.
@@ -207,14 +206,14 @@ export function renderGanttTerminal(
   }
 
   const span = schedule.timeMax - schedule.timeMin
-  const colOf = (t: EpochMs): number => {
+  const colOf = (t: number): number => {
     const c = Math.round(((t - schedule.timeMin) / span) * plotWidth)
     return Math.max(0, Math.min(plotWidth, c))
   }
 
   const vertCols = new Set(vertTasks.map(v => Math.min(plotWidth - 1, colOf(v.start + (v.renderEnd - v.start) / 2))))
   const todayCol = schedule.today !== undefined && schedule.today >= schedule.timeMin && schedule.today <= schedule.timeMax ? Math.min(plotWidth - 1, colOf(schedule.today)) : undefined
-  const todayStyle = model.todayMarker?.style === undefined ? undefined : parseTodayMarkerStyle(model.todayMarker.style)
+  const todayStyle = model.todayMarker?.style
   const todayPaint = todayStyle?.applied.find(([property]) => property === 'stroke')?.[1]
   const todayOwner: TerminalOwner = { id: generated('today-marker'), kind: 'plot' }
   const todayGlyph = config.useAscii ? '|' : '╎'

@@ -4,7 +4,7 @@ import { describe, test, expect } from 'bun:test'
 import { parseRegisteredMermaid as parseMermaid, asEr, mutate, serializeMermaid, verifyMermaid, synthesizeFromGraph, renderMermaidSVG as renderDiagramSVG, renderMermaidASCII as renderDiagramASCII } from '../agent/index.ts'
 import { decodeXML } from 'entities'
 import { parseErDiagram } from '../er/parser.ts'
-import { erAttributeBlocks } from '../er/layout.ts'
+import { erAttributeBlocks } from '../basalt/families/er/place.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { renderMermaidSVG, renderMermaidASCII } from '../index.ts'
 import { escapeXml } from '../multiline-utils.ts'
@@ -284,6 +284,11 @@ describe('ER — mutate', () => {
     const dup = mutate(e, { kind: 'add_entity', id: 'A' })
     if (dup.ok) throw new Error()
     expect(dup.error.code).toBe('DUPLICATE_ENTITY')
+    // A subgraph's id names the subgraph alone.
+    const grouped = asEr(parse('erDiagram\nsubgraph G\nA\nend'))!
+    for (const op of [{ kind: 'add_entity', id: 'G' }, { kind: 'rename_entity', from: 'A', to: 'G' }] as const) {
+      expect(mutate(grouped, op)).toMatchObject({ ok: false, error: { code: 'DUPLICATE_ENTITY' } })
+    }
     const miss = mutate(e, { kind: 'remove_entity', id: 'Missing' })
     if (miss.ok) throw new Error()
     expect(miss.error.code).toBe('ENTITY_NOT_FOUND')
@@ -291,6 +296,18 @@ describe('ER — mutate', () => {
 })
 
 describe('ER — round-trip', () => {
+  test.each(['Billing domain', 'end', '1', 'accTitle', 'accDescr'])('a relationship end naming subgraph "%s" is written quoted', id => {
+    const relation = `"${id}" ||--|| C : x\nC ||--|| "${id}" : y`, block = `subgraph "${id}"\nA\nend`
+    for (const source of [`erDiagram\n${relation}\n${block}`, `erDiagram\n${block}\n${relation}`]) {
+      const written = serializeMermaid(parse(source))
+      expect(written).toContain(`  "${id}" ||--|| C : x\n  C ||--|| "${id}" : y\n`)
+      const { entities, relations, groups } = asEr(parse(written))!.body
+      expect(entities.map(entity => entity.id).sort()).toEqual(['A', 'C'])
+      expect(relations.map(({ from, to }) => [from, to])).toEqual([[id, 'C'], ['C', id]])
+      expect(groups!.map(group => group.id)).toEqual([id])
+    }
+  })
+
   test('serialize → parse → serialize is stable', () => {
     const src = `erDiagram
   CUSTOMER {

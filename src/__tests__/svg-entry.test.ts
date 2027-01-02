@@ -3,17 +3,16 @@ import { join } from 'node:path'
 import { knownBuiltinFamilies, getFamily } from '../agent/families.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt as complete } from '../index.ts'
 import { renderMermaidSVGWithReceipt as focused } from '../svg.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { withRenderStageObserver, type RenderStageSample } from '../render-stages.ts'
-import { convertToElkFormat, layoutGraphSync } from '../layout-engine.ts'
-import { elkLayoutSync } from '../elk-instance.ts'
-import { parseMermaid } from '../parser.ts'
 import { canonicalTextDigest } from '../render-contract.ts'
 import { FAMILY_CONFORMANCE_PROFILES } from './helpers/family-conformance-profiles.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 describe('focused SVG entry', () => {
   test('plain SVG does not hash unused output evidence, and consumed receipts hash it once', () => {
     const source = 'sequenceDiagram\n  Alice->>Bob: request'
-    // Complete first-use backend conformance before observing this request.
+    // Finish first-use work before observing this request.
     renderMermaidSVG(source)
     const stringify = JSON.stringify
     const serializedSvg: string[] = []
@@ -38,8 +37,9 @@ describe('focused SVG entry', () => {
 
   test('deferred receipts retain admitted evidence when optional prototype fields change after rendering', () => {
     const source = 'sequenceDiagram\n  Alice->>Bob: request'
-    const expected = focused(source).receipt
-    const artifact = focused(source)
+    // The whole receipt is compared, so both renders ask for its certificate.
+    const expected = withCertificationAsked('report', () => focused(source)).receipt
+    const artifact = withCertificationAsked('report', () => focused(source))
     const injected = {
       resolutionDiagnostics: [{ code: 'INJECTED_AFTER_RENDER' }],
       textMeasurement: { identity: { id: 'injected-after-render', version: '9.9.9' } },
@@ -72,10 +72,11 @@ describe('focused SVG entry', () => {
       for (const source of [getFamily(id)!.example, witness.source]) {
         const options = { ...witness.options, security: 'strict' as const, idPrefix: 'receipt-check-', embedFontImport: false }
         const callerOptions = { ...options }
-        const artifact = focused(source, callerOptions)
+        // Whole receipts are serialized, so every render asks for its certificate.
+        const artifact = withCertificationAsked('report', () => focused(source, callerOptions))
         callerOptions.idPrefix = 'changed-after-render-'
         const serialized = JSON.stringify(artifact)
-        expect(serialized, id).toBe(JSON.stringify(complete(source, options)))
+        expect(serialized, id).toBe(JSON.stringify(withCertificationAsked('report', () => complete(source, options))))
 
         // Independent FNV-1a reference over the actual final SVG's UTF-16
         // JSON code units; production uses two 32-bit halves.
@@ -89,7 +90,7 @@ describe('focused SVG entry', () => {
         Reflect.set(artifact.receipt, 'graphicalProjectionDigest', 'poisoned-receipt')
         const alternate = { ...options, idPrefix: 'other-receipt-', bg: options.bg === '#e0f2fe' ? '#f1f5f9' : '#e0f2fe' }
         expect(focused(source, alternate).receipt.graphicalProjectionDigest, id).not.toBe(digest)
-        expect(JSON.stringify(focused(source, options)), id).toBe(serialized)
+        expect(JSON.stringify(withCertificationAsked('report', () => focused(source, options))), id).toBe(serialized)
       }
     }
   }, 30_000)
@@ -100,22 +101,19 @@ describe('focused SVG entry', () => {
     expect(exitCode, stderr).toBe(0)
   })
 
-  test('places unconnected leaves identically to ELK without invoking its solver', () => {
+  test('places unconnected leaves at the padding without invoking ELK', () => {
     for (const direction of ['TD', 'BT', 'LR', 'RL'] as const) {
       for (const label of ['A[One]', 'A{Two lines<br>of text}', 'A((Round))']) {
-        const graph = parseMermaid(`flowchart ${direction}\n ${label}`)
         const options = { padding: 29, font: 'Inter' }
-        const reference = elkLayoutSync(convertToElkFormat(graph, options))
         const stages: RenderStageSample[] = []
-        const positioned = withRenderStageObserver(sample => stages.push(sample), () => layoutGraphSync(graph, options))
-        // ELK mirrors BT and RL by subtracting from the graph's extent, so a
-        // measured size with a long binary tail (the diamond's 125.541796875 at
-        // Inter advances) comes back at 29 - 1.4e-14; the leaf sits at the
-        // padding exactly. Identity is read to 1e-9px.
-        expect(positioned.nodes[0]!.x).toBeCloseTo(reference.children![0]!.x!, 9)
-        expect(positioned.nodes[0]!.y).toBeCloseTo(reference.children![0]!.y!, 9)
-        expect(positioned.width).toBeCloseTo(reference.width!, 9)
-        expect(positioned.height).toBeCloseTo(reference.height!, 9)
+        const positioned = withRenderStageObserver(sample => stages.push(sample), () => graphLayout(`flowchart ${direction}\n ${label}`, options).layout.positioned)
+        // A lone leaf sits at the padding in every direction and the canvas is
+        // the leaf plus the padding on each side. Identity is read to 1e-9px.
+        const leaf = positioned.nodes[0]!
+        expect(leaf.x).toBeCloseTo(options.padding, 9)
+        expect(leaf.y).toBeCloseTo(options.padding, 9)
+        expect(positioned.width).toBeCloseTo(leaf.width + 2 * options.padding, 9)
+        expect(positioned.height).toBeCloseTo(leaf.height + 2 * options.padding, 9)
         expect(positioned.edges).toEqual([])
         expect(stages.some(sample => sample.stage === 'elk')).toBe(false)
       }
@@ -127,7 +125,11 @@ describe('focused SVG entry', () => {
       const samples: RenderStageSample[] = []
       withRenderStageObserver(sample => samples.push(sample), () => focused(source))
       expect(samples.filter(sample => sample.stage === 'elk').length).toBeGreaterThan(0)
-      expect(samples.some(sample => sample.stage === 'paint-certification')).toBe(true)
+      // Certification is opt-in (plan decision 45): a render that asks runs it.
+      expect(samples.some(sample => sample.stage === 'paint-certification')).toBe(false)
+      const asked: RenderStageSample[] = []
+      withRenderStageObserver(sample => asked.push(sample), () => withCertificationAsked('refuse', () => focused(source)))
+      expect(asked.some(sample => sample.stage === 'paint-certification')).toBe(true)
     }
   })
 })

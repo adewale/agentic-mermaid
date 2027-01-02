@@ -3,7 +3,7 @@ import { encodeMermaidEntities, protectMermaidEntityPrepass, TERMINAL_CONTROL_RE
 import { generatedIds } from '../shared/generated-identity.ts'
 import {
   C4_VARIANTS, C4AmbiguousArgumentError, c4ArgumentFields, c4ArgumentsArePortable, c4BoundaryFields, c4DiagnosticMessage, c4DirectiveArgumentsArePortable, c4DirectiveCategory, c4DirectiveFields, c4ElementFields,
-  c4RecordSignature, c4RelationshipFields, emptyC4Body, readC4Source, resolveC4Directives,
+  c4RecordSignature, c4RelationshipFields, emptyC4Body, readC4Source, resolveC4Directives, writeC4Link,
 } from '../c4/parser.ts'
 import type {
   C4Argument, C4ArgumentInput, C4Body, C4Boundary, C4BoundaryInput, C4Directive,
@@ -46,6 +46,11 @@ function edgeWhitespace(text: string): string {
   return text.replace(/^\s+|\s+$/g, run => [...run].map(character => TERMINAL_CONTROL_RE.test(character) ? character : `#${character.codePointAt(0)};`).join(''))
 }
 
+/** A link is written for readC4Link (character references kept whole). */
+function linkQuote(value: string, reserved = ''): string {
+  return `"${edgeWhitespace(writeC4Link(value, run => encodeMermaidEntities(run, '"\\' + reserved)).replace(/%%\{/g, '%#37;{'))}"`
+}
+
 function alias(value: string, reserved = ''): string {
   return /^[A-Za-z_][A-Za-z_0-9]*$/.test(value) ? value : quote(value, reserved)
 }
@@ -60,7 +65,7 @@ function call(name: string, fields: Record<string, string | undefined>, slots: r
     }
     for (let index = required; index < slots.length; index++) {
       const key = slots[index]!, value = fields[key]
-      if (value !== undefined && value !== '') args.push(`$${key}=${['techn', 'descr', 'type'].includes(key) ? displayQuote(value, reserved) : quote(value, reserved)}`)
+      if (value !== undefined && value !== '') args.push(`$${key}=${['techn', 'descr', 'type'].includes(key) ? displayQuote(value, reserved) : key === 'link' ? linkQuote(value, reserved) : quote(value, reserved)}`)
     }
     return `${name}(${args.join(', ')})`
   })
@@ -421,7 +426,7 @@ function moveDeclaration(body: C4Body, record: C4Element | C4Boundary, parentId:
 }
 
 function inputObject<T>(value: T): T {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('C4 operation payload must be an object')
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('C4 operation payload must be an object')
   return value
 }
 
@@ -623,7 +628,6 @@ export function lintC4(body: C4Body, opts: VerifyOptions): LayoutWarning[] {
   }
   return warnings
 }
-export const verifyC4 = lintC4
 
 export function buildC4SourceMap(body: C4Body, canonicalSource: string): SourceMap {
   const result: SourceMap = { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }

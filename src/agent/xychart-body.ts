@@ -38,28 +38,15 @@ import { appendAccessibilityLines, statementAccessibilityConflicts } from './acc
 import { parseXYChart, renderXYChartText, xychartTextRejections } from '../xychart/parser.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { barBaselineValue } from '../xychart/axis-utils.ts'
+import { mermaidNumber } from '../shared/mermaid-number.ts'
 
 // ---- Number format ----------------------------------------------------------
 //
-// Mermaid 11.16 accepts decimal notation but not exponent notation. JavaScript
-// switches `String(number)` to exponents for large and small finite values, so
-// expand that shortest round-tripping representation back into a plain decimal.
-// This makes every finite value admitted by mutation serializable by the same
-// grammar that must reparse it.
+// Every finite value admitted by mutation is written in the decimal spelling
+// the grammar reads (mermaidNumber); -0 keeps its sign.
 
 function formatNumber(n: number): string {
-  if (!Number.isFinite(n)) throw new Error(`Cannot serialize non-finite XYChart number: ${String(n)}`)
-  if (Object.is(n, -0)) return '-0'
-  const source = String(n)
-  const match = source.match(/^(-?)(\d)(?:\.(\d+))?e([+-]?\d+)$/i)
-  if (!match) return source
-
-  const sign = match[1]!
-  const digits = match[2]! + (match[3] ?? '')
-  const decimalIndex = 1 + Number(match[4])
-  if (decimalIndex <= 0) return `${sign}0.${'0'.repeat(-decimalIndex)}${digits}`
-  if (decimalIndex >= digits.length) return `${sign}${digits}${'0'.repeat(decimalIndex - digits.length)}`
-  return `${sign}${digits.slice(0, decimalIndex)}.${digits.slice(decimalIndex)}`
+  return Object.is(n, -0) ? '-0' : mermaidNumber(n)
 }
 
 function isFiniteNumber(n: unknown): n is number {

@@ -19,7 +19,9 @@ import { mkCanvas } from './canvas.ts'
 import { classifyRoutes } from '../route-contracts.ts'
 import { displayText } from '../multiline-utils.ts'
 import { wrapText } from './wrap.ts'
-import { resolveNodeInlineStyle, resolveEdgeInlineStyle } from '../color-resolver.ts'
+import { resolveNodeInlineStyle, resolveGroupInlineStyle, resolveEdgeInlineStyle } from '../color-resolver.ts'
+import { graphEdgePublicIds } from '../shared/edge-selectors.ts'
+import { graphEdgeInk } from '../shared/edge-ink.ts'
 
 /**
  * Convert a parsed MermaidGraph into an AsciiGraph ready for grid layout.
@@ -108,7 +110,7 @@ export function convertToAsciiGraph(parsed: MermaidGraph, config: AsciiConfig, c
   // Build edges with resolved node references. Edges that target a subgraph id
   // route through a stable inner anchor for placement/pathfinding, then draw to
   // the container border instead of rendering a duplicate phantom node.
-  const edges: AsciiEdge[] = []
+  const edges: AsciiEdge[] = [], publicIds = graphEdgePublicIds(parsed)
   for (let edgeIndex = 0; edgeIndex < parsed.edges.length; edgeIndex++) {
     const mEdge = parsed.edges[edgeIndex]!
     const fromSubgraph = nodeMap.has(mEdge.source) ? undefined : subgraphById.get(mEdge.source)
@@ -119,10 +121,17 @@ export function convertToAsciiGraph(parsed: MermaidGraph, config: AsciiConfig, c
     const routeClass = routeClasses[edgeIndex]
     if (!routeClass) throw new Error(`ASCII route classification missing for edge ${edgeIndex}`)
 
+    const inlineStyle = resolveEdgeInlineStyle(edgeIndex, parsed)
+    // The SVG's decisions: a link whose stroke paints nothing (none,
+    // transparent, zero width; authored, or the Style's or theme's line
+    // colour) is drawn as a hidden link, caption kept; its markers are drawn
+    // while their colour (the link's, else the theme's arrow) paints, with
+    // the line or without it.
+    const ink = graphEdgeInk({ style: mEdge.style, inlineStyle, label: mEdge.label }, config.edgeStroke)
     edges.push({
-      id: mEdge.id ?? `edge#${edgeIndex}:${mEdge.source}->${mEdge.target}`,
+      id: publicIds[edgeIndex]!,
       sourceIndex: edgeIndex,
-      inlineStyle: resolveEdgeInlineStyle(edgeIndex, parsed),
+      inlineStyle,
       from,
       to,
       fromSubgraph,
@@ -133,9 +142,11 @@ export function convertToAsciiGraph(parsed: MermaidGraph, config: AsciiConfig, c
       startDir: { x: 0, y: 0 },
       endDir: { x: 0, y: 0 },
       routeClass,
-      style: mEdge.style,
-      hasArrowStart: mEdge.hasArrowStart,
-      hasArrowEnd: mEdge.hasArrowEnd,
+      style: ink.line || ink.markers ? mEdge.style : 'invisible',
+      ...(!ink.line && ink.markers ? { markersOnly: true as const } : {}),
+      // Heads the SVG paints nothing for are not drawn, beside a line or not.
+      hasArrowStart: ink.markers && mEdge.hasArrowStart,
+      hasArrowEnd: ink.markers && mEdge.hasArrowEnd,
       startMarker: mEdge.startMarker,
       endMarker: mEdge.endMarker,
     })
@@ -159,7 +170,7 @@ export function convertToAsciiGraph(parsed: MermaidGraph, config: AsciiConfig, c
     canvas.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `node:${node.name}:style:${property}`, message: `Node ${node.name} style ${property} projects to a terminal card with text and border ink; its graphical fill, typography and dimensions remain source data.` })
   }
   if (containerKind === 'subgraph') for (const group of subgraphs) {
-    for (const property of Object.keys(resolveNodeInlineStyle(group.id, parsed) ?? {})) {
+    for (const property of Object.keys(resolveGroupInlineStyle(group.id, parsed) ?? {})) {
       canvas.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `subgraph:${group.id}:style:${property}`, message: `Subgraph ${group.id} style ${property} is preserved in source. The terminal draws its title and cell border.` })
     }
   }

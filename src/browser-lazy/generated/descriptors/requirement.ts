@@ -185,7 +185,6 @@ const descriptorData = Object.freeze({
   "example": "requirementDiagram\n  requirement fast {\n    id: 1\n    text: Respond within 100ms\n    risk: high\n    verifymethod: test\n  }\n  element benchmark {\n    type: \"test\"\n  }\n  benchmark - verifies -> fast"
 } as const),
   detect: familyDetection.detectsRequirementFamily,
-  detectLoose: familyDetection.detectsRequirementFamily,
 })
 
 export default descriptorData

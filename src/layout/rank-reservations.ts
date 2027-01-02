@@ -1,5 +1,5 @@
-import type { ElkNode } from 'elkjs'
-import type { MermaidGraph, Point, PositionedEdge, PositionedNode } from '../types.ts'
+import type { PlacementTarget } from '../basalt/graph/place/target.ts'
+import type { MermaidGraph, Point } from '../types.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
@@ -7,11 +7,10 @@ import { edgeStrokeWidth, LABEL_PILL_PADDING, labelHaloExtension, VISIBLE_SHAFT 
 import { layoutFlow } from './geometry.ts'
 import { minimumLinkRankGap } from './link-rank-gap.ts'
 import { positionedEdgeFromAuthored } from './passes/elk-edges.ts'
-import { portLaneInkClear } from './passes/port-lanes.ts'
-import { measureLabelConflicts } from './label-conflicts.ts'
 import { CLEARANCE } from './route-geometry.ts'
-import { routeCandidateMarkersClear, routeMarkerPaintRegions } from './route-marker-clearance.ts'
+import { routeMarkerPaintRegions } from './route-marker-clearance.ts'
 import { ARRIVAL_SLOT_PITCH } from './terminal-assignment.ts'
+import type { PortLaneRead } from './passes/port-access.ts'
 
 export interface ParallelTracks {
   readonly face: number
@@ -22,16 +21,8 @@ export interface ParallelTracks {
   readonly tail: number
 }
 
-/** Reserve space before ELK sets the ranks. A global gap is safe for a
- * uniform run of unlabelled long links. Mixed constraints need the actual
- * ranks and keep honorLinkRankDistance's local propagation and fallback.
- *
- * For a single band of labelled duplicates (merman#176, mermaid-ascii#56)
- * both faces are private. Two staggered rows suffice when each lane clears
- * its neighbour's half-halo, and every second lane clears the full halo.
- * Keep curves, other endpoints, groups and custom-sized cards on the general
- * path. Never replace a caller's larger spacing. */
-export function reserveRankCorridors(elk: ElkNode, graph: MermaidGraph, style: ResolvedRenderStyle, forward: (index: number) => boolean): ParallelTracks | undefined {
+export function reservePlacementRankCorridors<Node, Edge>(root: Node, graph: MermaidGraph, style: ResolvedRenderStyle, forward: (index: number) => boolean, target: PlacementTarget<Node, Edge>): ParallelTracks | undefined {
+  const elk = target.node(root)
   const first = graph.edges[0]
   if (!first || graph.subgraphs.length) return undefined
   const spacing = 'elk.layered.spacing.nodeNodeBetweenLayers'
@@ -72,38 +63,45 @@ export function reserveRankCorridors(elk: ElkNode, graph: MermaidGraph, style: R
   const margin = Math.max(style.cornerRadius ?? 0, head, stroke / 2) + CLEARANCE
   const face = (count - 1) * pitch + 2 * margin
   // Avoid inflating small nodes to the size of a paragraph.
-  if (!elk.children?.every(node => face <= 2 * node[across]!)) return undefined
+  if (!target.children(root)?.every(node => face <= 2 * target.node(node)[across]!)) return undefined
   const gap = Math.max(distance, lead + 2 * row + CLEARANCE + tail)
   if (!Number.isFinite(gap + face)) return undefined
-  for (const node of elk.children) node[across] = Math.max(node[across]!, face)
+  for (const node of target.children(root)!) target.node(node)[across] = Math.max(target.node(node)[across]!, face)
   // Each centre-label dummy gets two rank gaps, one on either side.
-  const dummy = Math.max(0, ...elk.edges!.map(edge => edge.labels?.[0]?.[along] ?? 0))
+  const dummy = Math.max(0, ...target.edges(root)!.map(edge => target.edge(edge).labels?.[0]?.[along] ?? 0))
   widen((gap - dummy) / 2)
   return { face, pitch, gap, row, lead, tail }
 }
 
 /** Discharge the reservation against the actual faces after node movers.
  * A miss leaves every occurrence available to the usual lane search. */
-export function seatReservedTracks(plan: ParallelTracks, nodes: PositionedNode[], edges: PositionedEdge[], graph: MermaidGraph, style: ResolvedRenderStyle): boolean {
+export interface ReservedTrackProposal<Edge> { readonly edge: Edge; readonly points: Point[]; readonly label: Point }
+export interface ReservedTrackAccess<Node, Edge> extends Pick<PortLaneRead<Node, Edge, never>, 'nodes' | 'edges' | 'id' | 'shape' | 'edge'> {
+  admit(proposed: readonly ReservedTrackProposal<Edge>[]): boolean
+  publish(proposed: readonly ReservedTrackProposal<Edge>[]): void
+}
+
+/** The reserved-plan discharge uses the actual current faces. It does not
+ * renew construction or clear certificates when its numeric seats publish. */
+export function seatReservedTrackGeometry<Node, Edge>(plan: ParallelTracks, access: ReservedTrackAccess<Node, Edge>, graph: MermaidGraph): boolean {
+  const { nodes, edges } = access, shape = access.shape, data = access.edge
   const { main, cross, sign, isHorizontal } = layoutFlow(graph.direction)
-  const source = nodes.find(node => node.id === edges[0]?.source), target = nodes.find(node => node.id === edges[0]?.target)
-  if (!source || !target || edges.length !== graph.edges.length) return false
+  const first = edges[0]
+  if (first === undefined) return false
+  const source = nodes.find(node => access.id(node) === data(first).source), target = nodes.find(node => access.id(node) === data(first).target)
+  if (source === undefined || target === undefined || edges.length !== graph.edges.length) return false
   const across = isHorizontal ? 'height' : 'width', along = isHorizontal ? 'width' : 'height'
-  const start = source[main] + (sign > 0 ? source[along] : 0), end = target[main] + (sign < 0 ? target[along] : 0)
-  const lo = Math.max(source[cross], target[cross]), hi = Math.min(source[cross] + source[across], target[cross] + target[across])
+  const start = shape(source)[main] + (sign > 0 ? shape(source)[along] : 0), end = shape(target)[main] + (sign < 0 ? shape(target)[along] : 0)
+  const lo = Math.max(shape(source)[cross], shape(target)[cross]), hi = Math.min(shape(source)[cross] + shape(source)[across], shape(target)[cross] + shape(target)[across])
   if (hi - lo + 1e-6 < plan.face || (end - start) * sign + 1e-6 < plan.gap) return false
   const middle = (start + end + sign * (plan.lead - plan.tail)) / 2
-  const candidate = edges.map(edge => {
-    const index = edge.edgeIndex!
+  const proposed = edges.map(edge => {
+    const index = data(edge).edgeIndex!
     const lane = (lo + hi) / 2 + (index - (edges.length - 1) / 2) * plan.pitch
     const at = (along: number): Point => isHorizontal ? { x: along, y: lane } : { x: lane, y: along }
-    return { ...edge, points: [at(start), at(end)], labelPosition: at(middle + sign * (index % 2 - 0.5) * (plan.row + CLEARANCE)) }
+    return { edge, points: [at(start), at(end)], label: at(middle + sign * (index % 2 - 0.5) * (plan.row + CLEARANCE)) }
   })
-  if (!candidate.every((edge, i) => routeCandidateMarkersClear(edges[i]!, edge.points, candidate, style, edge))) return false
-  if (measureLabelConflicts({ nodes, edges: candidate }, style).total || !portLaneInkClear(nodes, candidate, nodes, edges, [], style)) return false
-  for (const [i, edge] of edges.entries()) {
-    edge.points = candidate[i]!.points
-    edge.labelPosition = candidate[i]!.labelPosition
-  }
+  if (!access.admit(proposed)) return false
+  access.publish(proposed)
   return true
 }

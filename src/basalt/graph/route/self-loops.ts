@@ -1,0 +1,83 @@
+import { liveBoxViews } from './data.ts'
+import { createSelfLoopGeometryRouter, type SelfLoopRouterRead } from '../../../layout/route-self-loops.ts'
+import { labelGeometryShafts } from '../../../layout/graph-paint-support.ts'
+import { measureLabelGeometryConflicts } from '../../../layout/label-conflicts.ts'
+import { geometryCandidateMarkerBlocker, geometryMarkerPeers, ownsLayoutRouteInputs, routeMarkerPaintRegions } from '../../../layout/route-marker-clearance.ts'
+import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
+import { labelRectangle } from '../../../shared/edge-label-geometry.ts'
+import { recordRevision, sameRevision } from '../../../shared/record-revision.ts'
+import type { Point, PortSide, RouteBlocker } from '../../../types.ts'
+import { type RouteStorage } from './model.ts'
+import type { RouteLaneInputs } from './lane-inputs.ts'
+
+type Metadata = RouteLaneInputs['edges'][number]['presentation'] & { labelBlock?: RouteLaneInputs['edges'][number]['labelBlock'] }
+type Subject = Query & { owner: number }
+type Member = number | Subject
+interface Query { readonly metadata: Metadata; readonly points: readonly Point[]; readonly label?: Point; readonly labelReference?: object }
+
+/** One real source14 invocation owns this persistent loop lifecycle. Whole
+ * trial rollback discards it; a retry creates a new factory, exactly as the
+ * source's private-copy invocation does. No certificate is produced here. */
+export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Set<number>(), markerBlockers: RouteBlocker[] = []): (edge: number) => PortSide | null {
+  const input = (state).lanes, producer = (state)
+  const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
+  const owner = (member: Member): number => typeof member === 'number' ? member : member.owner
+  const metadata = (member: Member): Metadata => typeof member === 'number' ? input.edges[member]!.data : member.metadata
+  const points = (member: Member): readonly Point[] => {
+    if (typeof member !== 'number') return member.points
+    return input.pathPoints(input.edges[member]!.path)
+  }
+  const label = (member: Member): Point | undefined => {
+    if (typeof member !== 'number') return member.label
+    const row = input.edges[member]!.label
+    if (row === undefined) return undefined
+    return input.point(row)
+  }
+  const labelReference = (member: Member): object | undefined => typeof member === 'number' ? input.sourceReferences(member).label : member.labelReference
+  const claim = (member: Member) => typeof member === 'number' ? input.edges[member]!.presentation.routeCertificate : member.metadata.routeCertificate
+  const hasClaim = (member: Member): boolean => 'routeCertificate' in (typeof member === 'number' ? input.edges[member]!.presentation : member.metadata)
+  const route = (member: Member) => ({ ...metadata(member), points: points(member), labelPosition: label(member) })
+  const shape = input.nodeShape
+  const id = (at: number) => input.nodes[at]!.source.id
+  const group = liveBoxViews(input.geometry, input.groups, (row, frame) => ({ ...frame, id: row.id, headerHeight: row.headerHeight, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle, labelBlock: row.labelBlock }))
+  const nodeMap = new Map(nodes.map(at => [id(at), at])), groupMap = new Map<string, number>()
+  const flatten = (at: number): void => { groupMap.set(input.groups[at]!.id, at); for (const child of input.groups[at]!.children) flatten(child) }
+  for (const at of input.groupRoots) flatten(at)
+  const groups = [...groupMap.values()]
+  const copy = (member: Member, changes: { points?: readonly Point[]; labelPosition?: Point }): Member => {
+    const value = typeof member === 'number' ? { ...input.edges[member]!.presentation, ...(input.edges[member]!.labelBlock ? { labelBlock: input.edges[member]!.labelBlock } : {}) } : { ...member.metadata }
+    const sourcePoints = points(member), sourceLabel = label(member)
+    const target: Subject = { owner: owner(member), metadata: value, points: changes.points ?? sourcePoints,
+      label: changes.labelPosition ?? sourceLabel, labelReference: changes.labelPosition ?? labelReference(member) }
+    return target
+  }
+  const revisionRecord = (member: Member) => {
+    const anchor = label(member)
+    return { ...metadata(member), ...(hasClaim(member) ? { routeCertificate: claim(member) } : {}), labelPosition: labelReference(member),
+      ...(anchor ? { labelX: anchor.x, labelY: anchor.y } : {}) }
+  }
+  const read: SelfLoopRouterRead<number, Member, number> = {
+    nodes, edges, groups, style: input.style, reserved, id, shape, group, data: metadata, points, label, copy,
+    hasNode: name => nodeMap.has(name), node: name => nodeMap.get(name), namedGroup: name => groupMap.get(name), nodeBlock: at => input.nodes[at]!.labelBlock,
+    owned: input.ownsInputs,
+    rectangle: member => labelRectangle(route(member), input.style), markers: member => routeMarkerPaintRegions(route(member), input.style),
+    blocker(member, candidate, peers) {
+      // The source builds this filtered/staged array here, not with its live
+      // extraction owner. Reuse genuine unregistered-roster eligibility.
+      const terminals = assignTerminalRoster(peers, metadata), markers = geometryMarkerPeers(peers, route, input.style, () => ownsLayoutRouteInputs(peers, input.style), terminals)
+      return geometryCandidateMarkerBlocker(member, route(member), candidate, markers, input.style)
+    },
+    conflicts(members, involved) {
+      return measureLabelGeometryConflicts({ nodes, edges: members, groups: [], id, shape, edge: metadata, points, label, group,
+        children: at => input.groups[at]!.children, ownsInputs: () => ownsLayoutRouteInputs(members, input.style) }, input.style, involved).total
+    },
+    shafts: () => labelGeometryShafts({ read: member => ({ ...route(member), routeCertificate: claim(member) }), owned: input.ownsInputs,
+      pointsReference: (_member, values) => values, anchorReference: labelReference, hasCertificate: hasClaim,
+      revision: member => recordRevision(revisionRecord(member)), sameRevision: (revision, member) => sameRevision(revision, revisionRecord(member)),
+    }, input.style),
+    setPoints(member, candidate) { producer.setRoute(owner(member), candidate) }, setLabel(member, position) { producer.setLabel(owner(member), position) },
+    reserve(member) { reserved.add(owner(member)) }, markerBlocker(blocker) { markerBlockers.push(blocker) },
+  }
+  const router = createSelfLoopGeometryRouter(read)
+  return router
+}

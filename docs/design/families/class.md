@@ -3,8 +3,9 @@
 ## Overview
 
 The class family follows the standard parse → layout → render pipeline:
-`src/class/parser.ts` → `src/class/layout.ts` (ELK layered) →
-`src/class/renderer.ts` (SceneGraph lowering + DefaultBackend). The agent
+`src/class/parser.ts` → Basalt's Class stages (`src/basalt/families/class`:
+ELK layered placement on the slab, finishing, marker admission) → Basalt's
+Class paint (direct marks, or SceneGraph lowering + a backend). The agent
 surface owns a separate structured body (`src/agent/class-body.ts`) with the
 structured-or-opaque contract: any line the body parser does not model makes
 the whole body a lossless opaque round-trip.
@@ -195,10 +196,10 @@ Namespaces lay out as ELK compound nodes — the flowchart-subgraph pattern:
 - each compound reserves a header band via top padding, so members clear the
   label by construction;
 - relationships are hosted on the lowest-common-ancestor compound and
-  extraction adds the host's absolute offset back (the exact
-  `extractEdgesRecursively` convention from `src/layout-engine.ts`);
+  extraction adds the host's absolute offset back (the convention
+  Basalt's graph extraction uses);
 - the direction→ELK mapping is `directionToElk`, imported from
-  `src/layout-engine.ts` — no parallel copy.
+  `src/layout/backend.ts` — no parallel copy.
 
 `PositionedClassDiagram.namespaces` is a flattened parent-first list with
 absolute coordinates; the renderer draws each as rect + header band + label
@@ -240,6 +241,13 @@ expose membership (`class X in namespace P.A`).
 and mapped through `directionToElk`. Default stays TB. RenderOptions
 `nodeSpacing`/`layerSpacing` thread into `elk.spacing.nodeNode` /
 `elk.layered.spacing.nodeNodeBetweenLayers` (defaults 40/60 unchanged).
+The layer gap is never less than a relationship's two drawn markers, as the
+look scales them, plus one visible shaft between them (`terminalDemands` in
+`src/basalt/families/class/place.ts`, from the same painted marker bounds the
+paint certificate pairs markers by), even when the caller sets a smaller
+`layerSpacing`: official Class #14 in `accessible-high-contrast` places
+Animal and Zebra 82px apart instead of 60px, so its two 2.6-wide inheritance
+heads stand one shaft apart instead of overlapping.
 
 The agent body does NOT model `direction` (a `direction` line keeps the body
 opaque); rendering honors it regardless because layout reads the render
@@ -254,7 +262,7 @@ The typed `class` frontmatter section (`ClassRuntimeConfig` in
   `nodeSpacing`/`layerSpacing` (explicit RenderOptions win), plus
   `hierarchicalNamespaces` → nested compounds (`true`) or compact sibling
   frames (`false`), via
-  `resolveClassRenderOptions` in `src/class/layout.ts`, applied on both the
+  `resolveClassRenderOptions` in `src/class/config.ts`, applied on both the
   render path (`render-family-hooks.ts`) and the verify layout path
   (`family-layouts.ts`).
 - **Lint** (`INEFFECTIVE_CONFIG`, Tier-3): <!-- BEGIN GENERATED: noop-keys:class -->`arrowMarkerAbsolute`, `defaultRenderer`, `diagramPadding`, `dividerMargin`, `hideEmptyMembersBox`, `htmlLabels`, `look`, `padding`, `textHeight`, `theme`, `titleTopMargin`<!-- END GENERATED: noop-keys:class --> —
@@ -287,8 +295,8 @@ nested compounds become compact sibling frames rather than merely producing a
 warning. Terminal output draws grapheme-aware nested namespace frames with
 explicit containment gates.
 
-Cardinality labels are allocated in `src/class/layout.ts`, not offset ad hoc in
-the renderer. The dense `c5-stress` property rejects cardinality/cardinality
+Cardinality labels are allocated by Basalt's Class finishing
+(`src/basalt/families/class/route.ts`), not offset ad hoc in the renderer. The dense `c5-stress` property rejects cardinality/cardinality
 and cardinality/node overlap before SVG lowering. These residual contracts are
 pinned by `class-residual-elevation.test.ts`, `class-ascii-namespaces.test.ts`,
 and `class-er-edge-quality.test.ts`.

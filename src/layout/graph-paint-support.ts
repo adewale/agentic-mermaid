@@ -1,5 +1,5 @@
-import { isImmutablePixelTextPart } from '../shared/prepared-text.ts'
-import { customTextMeasurementActive } from '../text-measurement-profile.ts'
+import { paintMetadataInputsStable } from '../shared/paint-metadata.ts'
+export { paintMetadataInputsStable } from '../shared/paint-metadata.ts'
 import { crossesHeaderBesideTitle } from '../graph-group-header.ts'
 /** Shared sufficient written paint supports. This is optional placement
  * admission, never a paint certificate or a new geometric exception. */
@@ -7,14 +7,15 @@ import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../
 import type { Geometry, MarkPaint } from '../scene/ir.ts'
 import { inflateRectangle, rectangleFromEdges, rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../shared/svg-number.ts'
-import { graphEdgePathProjection } from '../graph-connectors.ts'
+import { graphEdgePathProjection, type GraphRouteInput } from '../graph-connectors.ts'
 import { expandSceneBounds, paintedStrokeExtent, visitTypedPathSegments } from '../scene/bounds.ts'
 import { ownsLayoutRouteInputs, routeMarkerPaintRegions } from './route-marker-clearance.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
-import { pillMeetsGroupFrame } from './label-conflicts.ts'
+import { pillMeetsGeometryGroupFrame } from './label-conflicts.ts'
 import { labelRectangle, labelHaloExtension, labelHaloMeetsShaft, labelHaloRectangle } from '../shared/edge-label-geometry.ts'
 import { MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, type LabelMetricsStyle } from './route-geometry.ts'
 import { recordRevision, sameRevision, type RecordRevision } from '../shared/record-revision.ts'
+export type GraphPaintEdge = GraphRouteInput & Pick<PositionedEdge, 'animate' | 'label' | 'labelContent' | 'labelBlock' | 'labelPosition'>
 export type GraphPaintStyle = LabelMetricsStyle & { nodeLineWidth?: number; cornerRadius?: number; nodeFillColor?: string; nodeBorderColor?: string }
 // An optional move needs a sufficient separator, and boxesMeet's error term
 // already covers the renderer's decimal emission, so body and header ink is
@@ -31,9 +32,10 @@ export const boxesMeet = (a: Rectangle, b: Rectangle): boolean => {
   return !Number.isFinite(error) || a.x < b.right + error && b.x < a.right + error && a.y < b.bottom + error && b.y < a.bottom + error
 }
 
-function shaftPaint(edge: PositionedEdge, style: GraphPaintStyle): MarkPaint {
-  return { stroke: edge.inlineStyle?.stroke ?? style.edgeStrokeColor ?? 'var(--_line)',
-    strokeWidth: formatSvgNumericAttribute('stroke-width', edge.inlineStyle?.['stroke-width'] ?? String((style.lineWidth ?? 1) * (edge.style === 'thick' ? 2 : 1))) }
+/** The shaft's paint; callers return before an invisible link, which has none. */
+function shaftPaint(edge: GraphPaintEdge, style: GraphPaintStyle): MarkPaint {
+  const stroke = graphEdgeStroke(edge, style)!
+  return { stroke: stroke.color, strokeWidth: formatSvgNumericAttribute('stroke-width', stroke.width) }
 }
 
 /** Occupied paint on a continuous orthogonal shaft. SVG butt caps end at the
@@ -44,15 +46,15 @@ function shaftPaint(edge: PositionedEdge, style: GraphPaintStyle): MarkPaint {
  * route entering or leaving the group, edge to edge beside the title
  * (crossesHeaderBesideTitle). Placement admission reads this for every
  * staged shaft. */
-export function shaftBreaksHeader(shaft: Rectangle, band: Rectangle, group: PositionedGroup, points: readonly Point[], style: object): boolean {
+export function shaftBreaksHeader(shaft: Rectangle, band: Rectangle, group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'labelBlock'>, points: readonly Point[], style: object): boolean {
   return boxesMeet(shaft, band) && !(shaft.right - shaft.x < shaft.bottom - shaft.y && points.length > 1
     && crossesHeaderBesideTitle(group, points[0]!, points.at(-1)!, (shaft.x + shaft.right) / 2, shaft.y, shaft.bottom, style))
 }
 
-export function orthogonalShaftInk(edge: PositionedEdge, style: GraphPaintStyle): Rectangle[] | undefined {
+export function orthogonalShaftInk(edge: GraphPaintEdge, style: GraphPaintStyle): Rectangle[] | undefined {
   if (edge.style === 'invisible') return []
   if (edge.curve || style.edgeBendRadius || edge.animate || edge.style === 'dotted') return undefined
-  const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
+  const color = graphEdgeStrokeColor(edge, style)
   if (color && color !== 'none' && color !== 'transparent' && !tryParseCssColor(color)) return undefined
   const half = paintedStrokeExtent(shaftPaint(edge, style), false)
   if (half === undefined) return undefined
@@ -80,7 +82,7 @@ export function orthogonalShaftInk(edge: PositionedEdge, style: GraphPaintStyle)
 // Keep the projection in step with orthogonalShaftInk and shaftPaint.
 // A staged route can differ from edge.points. Even a frozen points array
 // may contain mutable coordinates.
-function shaftRevision(edge: PositionedEdge, points: Point[], style: GraphPaintStyle) {
+function shaftRevision(edge: GraphPaintEdge, points: readonly Point[], style: GraphPaintStyle) {
   const xy: number[] = []
   for (const point of points) xy.push(point.x, point.y)
   return { points, xy, paint: edge.style, curve: edge.curve, animate: edge.animate,
@@ -88,52 +90,75 @@ function shaftRevision(edge: PositionedEdge, points: Point[], style: GraphPaintS
     radius: style.edgeBendRadius, color: style.edgeStrokeColor, line: style.lineWidth }
 }
 
-function sameShaft(prior: ReturnType<typeof shaftRevision>, edge: PositionedEdge, style: GraphPaintStyle): boolean {
+function sameShaft(prior: ReturnType<typeof shaftRevision>, edge: GraphPaintEdge, style: GraphPaintStyle, points = prior.points): boolean {
   if (prior.paint !== edge.style || prior.curve !== edge.curve || prior.animate !== edge.animate
     || prior.stroke !== edge.inlineStyle?.stroke || prior.width !== edge.inlineStyle?.['stroke-width']
     || prior.radius !== style.edgeBendRadius || prior.color !== style.edgeStrokeColor || prior.line !== style.lineWidth
-    || prior.xy.length !== 2 * prior.points.length) return false
-  for (let i = 0; i < prior.points.length; i++) {
-    const point = prior.points[i]!
+    || prior.xy.length !== 2 * points.length) return false
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i]!
     if (!Object.is(prior.xy[2 * i], point.x) || !Object.is(prior.xy[2 * i + 1], point.y)) return false
   }
   return true
 }
 
-type Shaft = ReturnType<typeof shaftRevision> & {
+type Shaft<Reference, Anchor, Revision> = ReturnType<typeof shaftRevision> & {
+  reference: Reference
   ink?: Rectangle[]
-  revision?: RecordRevision
-  anchor?: Point
+  revision?: Revision
+  anchor?: Anchor
   certificate?: PositionedEdge['routeCertificate']
   hasCertificate: boolean
 }
 
-const shaftWork = (edge: PositionedEdge, points: Point[]) => 16 + 16 * points.length + 4 * (edge.inlineStyle?.['stroke-width']?.length ?? 0)
+export const shaftWork = (edge: GraphPaintEdge, points: readonly Point[]) => 16 + 16 * points.length + 4 * (edge.inlineStyle?.['stroke-width']?.length ?? 0)
 
 /** Caller-owned inputs are measured live. The two layout finishers replace
  * only routes, anchors and certificates. Preserve their original budget misses
  * even for changes that don't affect ink. With an arbitrary payment callback
  * keep the complete charge validator. */
 export function labelShafts(edges: readonly PositionedEdge[], style: GraphPaintStyle, pay?: (units: number) => boolean, writes?: 'route-finishing') {
-  const retained = ownsLayoutRouteInputs(edges, style) ? new Map<PositionedEdge, Shaft>() : undefined
-  return (edge: PositionedEdge, points = edge.points): Rectangle[] | undefined => {
-    const cache = retained && ownsLayoutRouteInputs(edges, style) ? retained : undefined
+  return labelGeometryShafts({ read: (edge: PositionedEdge) => edge, owned: () => ownsLayoutRouteInputs(edges, style),
+    pointsReference: (_edge, points) => points, anchorReference: edge => edge.labelPosition,
+    hasCertificate: edge => 'routeCertificate' in edge,
+    revision: edge => recordRevision(edge, 'points'), sameRevision: (revision, edge) => sameRevision(revision, edge, 'points'),
+  }, style, pay, writes)
+}
+
+/** Geometry and source reference decisions have separate owners. An opaque
+ * publication token must distinguish same-coordinate replacements and roll
+ * back with its real producer; it is never inferred from numeric equality. */
+export interface LabelShaftGeometry<Edge, Reference, Anchor, Revision> {
+  read(edge: Edge): GraphPaintEdge & Pick<PositionedEdge, 'routeCertificate'>
+  owned(): boolean
+  pointsReference(edge: Edge, points: readonly Point[]): Reference
+  anchorReference(edge: Edge): Anchor
+  hasCertificate(edge: Edge): boolean
+  revision(edge: Edge): Revision
+  sameRevision(revision: Revision, edge: Edge): boolean
+}
+
+export function labelGeometryShafts<Edge, Reference, Anchor, Revision>(access: LabelShaftGeometry<Edge, Reference, Anchor, Revision>, style: GraphPaintStyle, pay?: (units: number) => boolean, writes?: 'route-finishing') {
+  const retained = access.owned() ? new Map<Edge, Shaft<Reference, Anchor, Revision>>() : undefined
+  return (edge: Edge, points = access.read(edge).points): Rectangle[] | undefined => {
+    const data = access.read(edge), reference = access.pointsReference(edge, points)
+    const cache = retained && access.owned() ? retained : undefined
     const prior = cache?.get(edge)
-    const paid = prior?.points === points && (!pay || (prior.revision ? sameRevision(prior.revision, edge, 'points')
-      : prior.anchor === edge.labelPosition && prior.certificate === edge.routeCertificate && prior.hasCertificate === ('routeCertificate' in edge)))
-    if (paid && sameShaft(prior, edge, style)) return prior.ink
-    if (!paid && pay && !pay(shaftWork(edge, points))) return undefined
-    const ink = orthogonalShaftInk(points === edge.points ? edge : { ...edge, points }, style)
-    cache?.set(edge, { ...shaftRevision(edge, points, style), ink,
-      revision: pay && !writes ? recordRevision(edge, 'points') : undefined,
-      anchor: edge.labelPosition, certificate: edge.routeCertificate, hasCertificate: 'routeCertificate' in edge })
+    const paid = prior !== undefined && prior.reference === reference && (!pay || (prior.revision !== undefined ? access.sameRevision(prior.revision, edge)
+      : prior.anchor === access.anchorReference(edge) && prior.certificate === data.routeCertificate && prior.hasCertificate === access.hasCertificate(edge)))
+    if (paid && sameShaft(prior, data, style, points)) return prior.ink
+    if (!paid && pay && !pay(shaftWork(data, points))) return undefined
+    const ink = orthogonalShaftInk(points === data.points ? data : { ...data, points }, style)
+    cache?.set(edge, { ...shaftRevision(data, points, style), reference, ink,
+      revision: pay && !writes ? access.revision(edge) : undefined,
+      anchor: access.anchorReference(edge), certificate: data.routeCertificate, hasCertificate: access.hasCertificate(edge) })
     return ink
   }
 }
 /** Optional movement needs a sufficient separator, not another collision
  * certifier. Unknown paint/geometry or overlapping conservative supports keep
  * the original layout; every segment and endpoint resource is retained. */
-export function edgeInk(edge: PositionedEdge, style: GraphPaintStyle, work: () => boolean, writtenShafts?: Rectangle[]): { shafts: Rectangle[]; markers: NonNullable<ReturnType<typeof routeMarkerPaintRegions>>; label?: Rectangle } | undefined {
+export function edgeInk(edge: GraphPaintEdge, style: GraphPaintStyle, work: () => boolean, writtenShafts?: Rectangle[]): { shafts: Rectangle[]; markers: NonNullable<ReturnType<typeof routeMarkerPaintRegions>>; label?: Rectangle } | undefined {
   if (edge.style === 'invisible') return { shafts: [], markers: [] }
   if (edge.points.length > MAX_PREFERENCE_NODES * MAX_PREFERENCE_EDGES) return undefined
   if (style.edgeBendRadius !== undefined && !(Number.isFinite(style.edgeBendRadius) && style.edgeBendRadius >= 0)) return undefined
@@ -173,30 +198,16 @@ export function edgeInk(edge: PositionedEdge, style: GraphPaintStyle, work: () =
 
 
 import { shapeOutline } from '../shape-outline.ts'
-import { nodePaintBounds } from '../scene/bounds.ts'
+import { shapePaintBounds } from '../scene/bounds.ts'
+import type { ShapeRoutingInput } from '../shape-outline.ts'
 import { STROKE_WIDTHS } from '../styles.ts'
+import { graphEdgeStroke, graphEdgeStrokeColor } from '../shared/edge-ink.ts'
 
 /** Unowned callers can run code from a property read or write. Optional
  * paint-based moves require plain data throughout the geometry and style. */
 export function labelPaintInputsStable(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: GraphPaintStyle, pay?: (units: number) => boolean): boolean {
   if (ownsLayoutRouteInputs(edges, style)) return true
-  const pending: unknown[] = [nodes, edges, groups, style], seen = new Set<object>()
-  while (pending.length) {
-    if (pay && !pay(1)) return false
-    const value = pending.pop()
-    if (typeof value === 'function') return false
-    if (value === null || typeof value !== 'object' || seen.has(value)) continue
-    const prototype = Object.getPrototypeOf(value)
-    if (prototype !== null && prototype !== Object.prototype && prototype !== Array.prototype) return false
-    seen.add(value)
-    for (const key of Reflect.ownKeys(value)) {
-      if (pay && !pay(1)) return false
-      const field = Object.getOwnPropertyDescriptor(value, key)
-      if (!field || !('value' in field)) return false
-      pending.push(field.value)
-    }
-  }
-  return true
+  return paintMetadataInputsStable([nodes, edges, groups, style], pay)
 }
 
 /** A settled graph proposal owns this snapshot. Labels stay live; the route
@@ -210,90 +221,54 @@ function properCrossing(a: Rectangle, b: Rectangle): boolean {
   return through(a, b) || through(b, a)
 }
 
-type LabelDrawing = { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }
 type Payment = (units: number) => boolean
 
-/** Private C4 input, after terminal repair. The label policy reads detached
- * geometry and can only replace seats. The original records still carry the
- * exact alias graph (including anchors) charged by each stability walk. */
-export function fixedLabelGeometry(original: LabelDrawing, originalStyle: GraphPaintStyle) {
-  if (customTextMeasurementActive() || ownsLayoutRouteInputs(original.edges, originalStyle)
-    || !original.edges.some(edge => edge.label && edge.labelPosition && edge.points.length >= 2)
-    || original.edges.some(edge => edge.label && (!edge.labelBlock || !isImmutablePixelTextPart(edge.labelBlock)))) return undefined
-  const style = Object.freeze({ ...originalStyle })
-  const paintOf = (item: PositionedNode | PositionedGroup | PositionedEdge) => item.inlineStyle && Object.freeze({ ...item.inlineStyle })
-  const nodes = original.nodes.map(card => Object.freeze({
-    id: card.id, label: card.label, shape: card.shape, x: card.x, y: card.y, width: card.width, height: card.height, inlineStyle: paintOf(card),
-  }))
-  const frames = (source: PositionedGroup[]): PositionedGroup[] => {
-    const groups = source.map(frame => Object.freeze({
-      id: frame.id, label: frame.label, x: frame.x, y: frame.y, width: frame.width, height: frame.height,
-      headerHeight: frame.headerHeight, concurrencyRegion: frame.concurrencyRegion, inlineStyle: paintOf(frame), children: frames(frame.children),
-    }))
-    Object.freeze(groups)
-    return groups
-  }
-  const groups = frames(original.groups), writers = new Map<PositionedEdge, (point: Point) => void>()
-  const pointOf = ({ x, y }: Point) => Object.freeze({ x, y })
-  let changes = 0
-  const edges = original.edges.map(owner => {
-    const points = owner.points.map(pointOf)
-    Object.freeze(points)
-    let at = owner.labelPosition && pointOf(owner.labelPosition)
-    const edge = Object.freeze({
-      id: owner.id, edgeIndex: owner.edgeIndex, source: owner.source, target: owner.target, points,
-      style: owner.style, inlineStyle: paintOf(owner), curve: owner.curve, animate: owner.animate,
-      hasArrowStart: owner.hasArrowStart, hasArrowEnd: owner.hasArrowEnd, startMarker: owner.startMarker, endMarker: owner.endMarker,
-      label: owner.label, labelBlock: owner.label ? owner.labelBlock : undefined, get labelPosition() { return at },
-    })
-    writers.set(edge, point => { at = pointOf(point); owner.labelPosition = point; changes++ })
-    return edge
-  })
-  Object.freeze(nodes)
-  Object.freeze(edges)
-  const positioned = Object.freeze({ nodes, groups, edges })
-  const stable = (pay: Payment) => labelPaintInputsStable(original.nodes, original.edges, original.groups, originalStyle, pay)
-  const rescue = (pay: Payment) => {
-    if (!stable(pay)) return undefined
-    const retained = new Map<PositionedEdge, Rectangle[]>()
-    const shafts = (edge: PositionedEdge) => {
-      if (!writers.has(edge) || !pay(shaftWork(edge, edge.points))) return undefined
-      const prior = retained.get(edge)
-      if (prior) return prior
-      const ink = orthogonalShaftInk(edge, style)
-      if (ink) {
-        for (const box of ink) Object.freeze(box)
-        Object.freeze(ink)
-        retained.set(edge, ink)
-      }
-      return ink
-    }
-    // Rescue resets the last-coordinate cache for every subject. No staged
-    // routes or channel repairs are available through this view.
-    const measureClearance = () => measureLabelSeatPaint(nodes, edges, groups, style, pay, shafts, stable)?.clear
-    return { shafts, measureClearance }
-  }
-  return { positioned, style, rescue, commit: (edge: PositionedEdge, point: Point) => writers.get(edge)!(point), revision: () => changes }
+export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: (units: number) => boolean, measuredShafts?: ReturnType<typeof labelShafts>, fixedInputs?: boolean | 'graph-rescue') {
+  return measureLabelGeometryPaint(labelSeatGeometry(nodes, edges, groups, style), style, pay, measuredShafts, fixedInputs)
 }
 
-export function labelSeatPaintContext(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: (units: number) => boolean, measuredShafts?: ReturnType<typeof labelShafts>, pass?: 'graph-rescue') {
-  return measureLabelSeatPaint(nodes, edges, groups, style, pay, measuredShafts, pass)
+function labelSeatGeometry(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: GraphPaintStyle): LabelPaintGeometry<PositionedNode, PositionedEdge, PositionedGroup, RecordRevision> {
+  return { nodes, edges, groups, id: node => node.id, shape: node => node, edge: edge => edge,
+    group: group => group, children: group => group.children,
+    owned: () => ownsLayoutRouteInputs(edges, style),
+    revision: edge => recordRevision(edge, 'labelPosition'), sameRevision: (revision, edge) => sameRevision(revision, edge, 'labelPosition'),
+  }
 }
 
-function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: (units: number) => boolean, measuredShafts?: ReturnType<typeof labelShafts>, fixedInputs?: ((pay: Payment) => boolean) | 'graph-rescue') {
-  if (!pay(16) || !(typeof fixedInputs === 'function' ? fixedInputs(pay) : labelPaintInputsStable(nodes, edges, groups, style, pay))) return undefined
-  const bodies: Rectangle[] = [], headers: Rectangle[] = [], headerGroups: PositionedGroup[] = []
-  const routes = new Map<PositionedEdge, NonNullable<ReturnType<typeof edgeInk>>>()
-  const orthogonal = new Set<PositionedEdge>()
-  const owned = ownsLayoutRouteInputs(edges, style)
+export type LabelPaintRoute = GraphPaintEdge & Pick<PositionedEdge, 'routeCertificate' | 'source' | 'target' | 'id'>
+export type LabelPaintGroup = Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height' | 'headerHeight' | 'labelBlock' | 'concurrencyRegion' | 'inlineStyle'>
+export interface LabelPaintGeometry<Node, Edge, Group, Revision> {
+  readonly nodes: readonly Node[]
+  readonly edges: readonly Edge[]
+  readonly groups: readonly Group[]
+  id(node: Node): string
+  shape(node: Node): ShapeRoutingInput
+  edge(edge: Edge): LabelPaintRoute
+  group(group: Group): LabelPaintGroup
+  children(group: Group): readonly Group[]
+  owned(): boolean
+  revision(edge: Edge): Revision
+  sameRevision(revision: Revision, edge: Edge): boolean
+}
+
+/** Same sufficient paint supports and finite work policy over actual handles.
+ * The owner supplies stability/revision authority; a staged unregistered peer
+ * roster does not acquire the execution-owned fast path. */
+export function measureLabelGeometryPaint<Node, Edge, Group, Revision>(access: LabelPaintGeometry<Node, Edge, Group, Revision>, style: GraphPaintStyle & { groupLineWidth?: number; groupCornerRadius?: number }, pay: Payment, measuredShafts?: (edge: Edge, points: readonly Point[]) => Rectangle[] | undefined, fixedInputs?: boolean | 'graph-rescue') {
+  const { nodes, edges, groups } = access
+  if (!pay(16)) return undefined
+  const bodies: Rectangle[] = [], headers: Rectangle[] = [], headerGroups: Group[] = []
+  const routes = new Map<Edge, NonNullable<ReturnType<typeof edgeInk>>>()
+  const orthogonal = new Set<Edge>()
+  const owned = access.owned()
   // Graph rescue replaces only the anchor on a labelled edge. Its channel
   // repairs reroute unlabelled edges only. Keep the same last-coordinate
   // hits and charges; route shortening still needs the full revision.
   const fixedLabels = fixedInputs === 'graph-rescue' ? owned : !!fixedInputs
   type Measured = { x: number; y: number; box: Rectangle }
-  const labels = new Map<PositionedEdge, Measured | Measured & { revision: RecordRevision
+  const labels = new Map<Edge, Measured | Measured & { revision: Revision
     block?: PositionedEdge['labelBlock']; text?: string; paint: PositionedEdge['style']; width?: number
-    points: Point[]; certificate: PositionedEdge['routeCertificate'] }>()
+    points: readonly Point[]; certificate: PositionedEdge['routeCertificate'] }>()
   const geometryWork = (g: Geometry): boolean => {
     if (!pay(32)) return false
     if (g.kind === 'compound') return pay(g.children.length + 1) && g.children.every(geometryWork)
@@ -304,22 +279,24 @@ function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly
     // record slots and the shared bounds owner's fixed scalar visits first.
     return pay(8 * 384 + 32)
   }
-  for (const node of nodes) {
+  for (const at of nodes) {
+    const node = access.shape(at), id = access.id(at)
     const width = node.inlineStyle?.['stroke-width'] ?? String(style.nodeLineWidth ?? STROKE_WIDTHS.innerBox)
     // Canonical shape construction has a fixed finite vocabulary; its
     // constructed fields/path are charged separately before numeric/bounds work.
-    if (!pay(512 + width.length * 6 + node.id.length)) return undefined
+    if (!pay(512 + width.length * 6 + id.length)) return undefined
     const piece = shapeOutline(node, { fill: node.inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)', stroke: node.inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)', strokeWidth: formatSvgNumericAttribute('stroke-width', width) }, style.cornerRadius)
     if (!geometryWork(piece.geometry)) return undefined
     // A label obstacle covers the full border. Dashes can remove ink from this envelope.
-    const box = nodePaintBounds({ kind: 'shape', id: node.id, role: 'node', geometry: piece.geometry, paint: piece.paint, ...(piece.childPaints ? { childPaints: piece.childPaints } : {}) })
+    const box = shapePaintBounds(piece.geometry, piece.paint, piece.childPaints)
     if (!finiteBox(box)) return undefined
     bodies.push(box)
   }
   let frames = 0
-  const visit = (items: readonly PositionedGroup[], depth = 0): boolean => {
+  const visit = (items: readonly Group[], depth = 0): boolean => {
     if (depth > 64 || !pay(items.length + 1)) return false
-    for (const group of items) {
+    for (const at of items) {
+      const group = access.group(at)
       frames++
       const height = group.concurrencyRegion ? 0 : group.headerHeight ?? group.height
       const width = group.inlineStyle?.['stroke-width'] ?? String(style.groupLineWidth ?? STROKE_WIDTHS.innerBox)
@@ -331,28 +308,28 @@ function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly
         // reach is half the stroke width. Separately written rounded arcs can
         // lose tangent agreement; retain the generic miter support for those.
         let box: Rectangle | undefined
-        if (style.groupCornerRadius === 0) box = nodePaintBounds({ kind: 'shape', id: group.id, role: 'group-header', geometry, paint })
+        if (style.groupCornerRadius === 0) box = shapePaintBounds(geometry, paint)
         else {
           const extent = paintedStrokeExtent(paint, true)
-          const fill = nodePaintBounds({ kind: 'shape', id: group.id, role: 'group-header', geometry, paint: { fill: 'black', stroke: 'none' } })
+          const fill = shapePaintBounds(geometry, { fill: 'black', stroke: 'none' })
           if (extent === undefined || !finiteBox(fill)) return false
           box = expandSceneBounds(fill, extent)
         }
         if (!finiteBox(box)) return false
         headers.push(box)
-        headerGroups.push(group)
+        headerGroups.push(at)
       }
-      if (!visit(group.children, depth + 1)) return false
+      if (!visit(access.children(at), depth + 1)) return false
     }
     return true
   }
   if (!visit(groups)) return undefined
-  const refreshRoute = (owner: PositionedEdge, points = owner.points): boolean => {
-    const edge = points === owner.points ? owner : { ...owner, points }
+  const refreshRoute = (owner: Edge, points = access.edge(owner).points): boolean => {
+    const data = access.edge(owner), edge = points === data.points ? data : { ...data, points }
     if (edge.label && !edge.labelPosition) return false
     const width = edge.inlineStyle?.['stroke-width'] ?? ''
     const fields = edge.curve || (style.edgeBendRadius ?? 0) > 0 ? 18 : 4
-    const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor ?? ''
+    const color = graphEdgeStrokeColor(edge, style) ?? ''
     // Both shaft projection and markerView/factory traverse the route. Reserve
     // their independent numeric writes, contour/model slots and bounded resource
     // construction, including actual source/target/color suffix scans.
@@ -366,18 +343,19 @@ function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly
     return true
   }
   for (const edge of edges) if (!refreshRoute(edge)) return undefined
-  const label = (edge: PositionedEdge, point: Point): Rectangle | undefined => {
+  const label = (owner: Edge, point: Point): Rectangle | undefined => {
+    const edge = access.edge(owner)
     if (!pay(4)) return undefined
     // With a prepared immutable block, labelRect reads only its two
     // dimensions and the anchor. The halo adds the stroke class and width.
     // Keep route/certificate changes as misses for the existing work ledger.
-    const prior = labels.get(edge)
+    const prior = labels.get(owner)
     if (prior && prior.x === point.x && prior.y === point.y) {
       if (!('revision' in prior)) return prior.box
       if (prior.width === style.lineWidth) {
         if (owned && prior.block && prior.block === edge.labelBlock && prior.text === edge.label && prior.paint === edge.style
           && prior.points === edge.points && prior.certificate === edge.routeCertificate) return prior.box
-        if (sameRevision(prior.revision, edge, 'labelPosition')) return prior.box
+        if (access.sameRevision(prior.revision, owner)) return prior.box
       }
     }
     if (!pay(64 + (edge.label?.length ?? 0) * 12)) return undefined
@@ -386,21 +364,22 @@ function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly
     const halo = labelHaloRectangle(rect, labelHaloExtension(edge, style.lineWidth ?? 1))
     const box = rectangleFromEdges(halo.x, halo.y, halo.right, halo.bottom)
     if (!finiteBox(box) || !pay(6)) return undefined
-    if (fixedLabels) labels.set(edge, { x: point.x, y: point.y, box })
-    else labels.set(edge, { x: point.x, y: point.y, revision: recordRevision(edge, 'labelPosition'), box,
+    if (fixedLabels) labels.set(owner, { x: point.x, y: point.y, box })
+    else labels.set(owner, { x: point.x, y: point.y, revision: access.revision(owner), box,
       block: edge.labelBlock && Object.isFrozen(edge.labelBlock) ? edge.labelBlock : undefined,
       text: edge.label, paint: edge.style, width: style.lineWidth, points: edge.points, certificate: edge.routeCertificate })
     return box
   }
   // A caption's halo for labelHaloMeetsShaft, sized from its cached box.
   const haloOf = (box: Rectangle): Rectangle => rectangleFromSize(box.x, box.y, box.right - box.x, box.bottom - box.y)
-  const protectedHalos = (owner: PositionedEdge, blocker: PositionedEdge): Rectangle[] | undefined => {
+  const protectedHalos = (owner: Edge, blocker: Edge): Rectangle[] | undefined => {
     if (!orthogonal.has(blocker)) return undefined
     const shafts = routes.get(blocker)!.shafts, result = []
     for (const peer of edges) {
       if (!pay(1)) return undefined
-      if (!peer.label) continue
-      const box = label(peer, peer.labelPosition!)
+      const data = access.edge(peer)
+      if (!data.label) continue
+      const box = label(peer, data.labelPosition!)
       if (!box) return undefined
       const halo = haloOf(box)
       if (peer === owner || !shafts.some(shaft => labelHaloMeetsShaft(halo, shaft))) result.push(halo)
@@ -414,7 +393,7 @@ function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly
     for (const ink of routes.values()) if (!pay(1) || hitsMarker(box, ink)) return true
     return false
   }
-  const clear = (edge: PositionedEdge, point: Point, positions: ReadonlyMap<PositionedEdge, Point>, blocked?: Set<PositionedEdge>, ignoredLabel?: PositionedEdge | ReadonlySet<PositionedEdge>): boolean => {
+  const clear = (edge: Edge, point: Point, positions: ReadonlyMap<Edge, Point>, blocked?: Set<Edge>, ignoredLabel?: Edge | ReadonlySet<Edge>): boolean => {
     const box = label(edge, point)
     if (!box) return false
     const halo = haloOf(box)
@@ -423,8 +402,8 @@ function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly
     // Nor across a frame line, which the seat rule counts as a group
     // conflict: xmiksay#397's "Notify / page" was rescued off a route onto
     // zone-2's right frame.
-    const pill = labelRectangle({ ...edge, labelPosition: point }, style)
-    if (!pill || !pay(frames + 1) || pillMeetsGroupFrame(pill, groups)) return false
+    const pill = labelRectangle({ ...access.edge(edge), labelPosition: point }, style)
+    if (!pill || !pay(frames + 1) || pillMeetsGeometryGroupFrame(pill, groups, access.group, access.children)) return false
     let labelsClear = true
     for (const other of edges) {
       if (!pay(1)) return false
@@ -433,8 +412,8 @@ function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly
       if (other === edge) continue
       for (const shaft of ink.shafts) if (!pay(1) || (orthogonal.has(other) ? labelHaloMeetsShaft(halo, shaft) : boxesMeet(box, shaft))) return false
       if (ignoredLabel instanceof Set ? ignoredLabel.has(other) : other === ignoredLabel) continue
-      const center = positions.get(other) ?? other.labelPosition
-      if (!other.label || !center) continue
+      const data = access.edge(other), center = positions.get(other) ?? data.labelPosition
+      if (!data.label || !center) continue
       const peer = label(other, center)
       if (!peer) return false
       if (boxesMeet(box, peer)) {
@@ -452,8 +431,8 @@ function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly
   // With `crossings`, a shaft may cross a foreign shaft properly (each passes
   // through the other's interior at right angles, away from any bend): the
   // caller has proved the route adds no crossing.
-  const clearRoute = (edge: PositionedEdge, points: readonly Point[], retained: readonly Rectangle[] = [], crossings = false): boolean => {
-    const ink = routes.get(edge)
+  const clearRoute = (edge: Edge, points: readonly Point[], retained: readonly Rectangle[] = [], crossings = false): boolean => {
+    const ink = routes.get(edge), data = access.edge(edge)
     if (!ink || !orthogonal.has(edge) || ink.shafts.length !== 2 * points.length - 3) return false
     for (let index = 0; index < ink.shafts.length; index++) {
       const shaft = ink.shafts[index]!
@@ -463,8 +442,8 @@ function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly
         if (!pay(1) || !finiteBox(marker.bounds) || boxesMeet(shaft, marker.bounds)) return false
       }
       for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex++) {
-        const node = nodes[nodeIndex]!
-        if (node.id === edge.source && index === 0 || node.id === edge.target && index === ink.shafts.length - 1) continue
+        const id = access.id(nodes[nodeIndex]!)
+        if (id === data.source && index === 0 || id === data.target && index === ink.shafts.length - 1) continue
         if (!pay(1) || boxesMeet(shaft, bodies[nodeIndex]!)) return false
       }
       // A shaft entering or leaving a group may cross its header band edge to
@@ -472,7 +451,7 @@ function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly
       // with header paint is refused.
       for (let h = 0; h < headers.length; h++) {
         if (!pay(1)) return false
-        if (shaftBreaksHeader(shaft, headers[h]!, headerGroups[h]!, points, style)) return false
+        if (shaftBreaksHeader(shaft, headers[h]!, access.group(headerGroups[h]!), points, style)) return false
       }
       for (const peer of edges) {
         if (peer === edge) continue
@@ -482,14 +461,15 @@ function measureLabelSeatPaint(nodes: readonly PositionedNode[], edges: readonly
         // protects thick parallel shafts, whose paint can overlap while
         // their distinct centerlines have no proper crossing.
         for (const support of other.shafts) if (!pay(1) || boxesMeet(shaft, support) && !(crossings && properCrossing(shaft, support))) return false
-        if (peer.label) {
-          const box = label(peer, peer.labelPosition!)
+        const peerData = access.edge(peer)
+        if (peerData.label) {
+          const box = label(peer, peerData.labelPosition!)
           if (!box || !pay(1) || labelHaloMeetsShaft(haloOf(box), shaft)) return false
         }
       }
     }
     return true
   }
-  const routeShafts = (edge: PositionedEdge): readonly Rectangle[] => routes.get(edge)?.shafts ?? []
+  const routeShafts = (edge: Edge): readonly Rectangle[] => routes.get(edge)?.shafts ?? []
   return { clear, clearRoute, label, refreshRoute, markerContact, protectedHalos, routeShafts }
 }

@@ -220,7 +220,6 @@ const descriptorData = Object.freeze({
   "example": "gantt\n  title Plan\n  dateFormat YYYY-MM-DD\n  section Build\n  Implement :a1, 2026-01-05, 5d\n  Review :after a1, 2d"
 } as const),
   detect: familyDetection.detectsGanttFamily,
-  detectLoose: familyDetection.detectsGanttFamilyLoose,
 })
 
 export default descriptorData

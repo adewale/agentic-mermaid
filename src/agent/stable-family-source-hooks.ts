@@ -8,6 +8,7 @@ import { T as RequirementToken, TOKEN_NAMES as requirementTokenNames } from '../
 import { normalizeMermaidSource, preservedMermaidFamilySource, preservedMermaidFamilyText, type NormalizedMermaidSource } from '../mermaid-source.ts'
 import { parseKanbanDiagram } from '../kanban/parser.ts'
 import { sourceLineStarts, sourceSpan } from '../family-detection.ts'
+import { readOr } from '../shared/statement-reader.ts'
 import { cleanupMermaidSource } from '../shared/mermaid-cleanup.ts'
 import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
@@ -33,6 +34,11 @@ export function isStableFamilyBody(body: FamilyParsedBody): body is StableBody {
   return body.kind === 'packet' || body.kind === 'kanban' || body.kind === 'requirement' || body.kind === 'block' || body.kind === 'treemap' || body.kind === 'ishikawa'
 }
 
+/** As drawn, or as written where the render refuses the text. */
+function blockReadBackText(authored: string): string {
+  return readOr(() => blockDisplayText(authored), authored)
+}
+
 export function stableFamilyTree(body: StableBody): { nodes: { id: string; label: string; parentId?: string; value?: number }[]; edges: { from: string; to: string; label?: string; direction?: Exclude<ArrowheadDirection, 'forward'> }[] } {
   switch (body.kind) {
     case 'packet':
@@ -45,11 +51,11 @@ export function stableFamilyTree(body: StableBody): { nodes: { id: string; label
       return {
         nodes: blockEntries(body)
           .filter(entry => entry.node.type !== 'space')
-          .map(entry => ({ id: entry.node.id, label: entry.node.label === undefined ? entry.node.id : blockDisplayText(entry.node.label), ...(entry.parentId ? { parentId: entry.parentId } : {}) })),
+          .map(entry => ({ id: entry.node.id, label: entry.node.label === undefined ? entry.node.id : blockReadBackText(entry.node.label), ...(entry.parentId ? { parentId: entry.parentId } : {}) })),
         edges: body.edges.map(edge => {
           // The arrowheads the renderer draws: an end with a block marker.
           const direction = arrowheadDirection(`${edge.arrowTypeStart}:start` in blockMarkers, `${edge.arrowTypeEnd}:end` in blockMarkers)
-          return { from: edge.start!, to: edge.end!, ...(edge.label ? { label: blockDisplayText(edge.label) } : {}), ...(direction === 'forward' ? {} : { direction }) }
+          return { from: edge.start!, to: edge.end!, ...(edge.label ? { label: blockReadBackText(edge.label) } : {}), ...(direction === 'forward' ? {} : { direction }) }
         }),
       }
     case 'treemap':
@@ -78,7 +84,8 @@ export function stableFamilyCount(body: StableBody): { nodes: number; edges: num
   }
 }
 
-/** Domain read-back retains quantities, membership and ordered records. */
+/** Domain read-back retains quantities, membership and ordered records;
+ * text held as written reads as it is shown. */
 export function stableFamilyFacts(body: StableBody): string[] {
   const facts: string[] = []
   const text = (value: unknown) => JSON.stringify(value)
@@ -109,8 +116,8 @@ export function stableFamilyFacts(body: StableBody): string[] {
     case 'block':
       facts.push(`columns root ${body.root.columns ?? -1}`)
       for (const { node, parentId } of blockEntries(body))
-        facts.push(`block ${text(node.id)} parent ${text(parentId ?? null)} type ${node.type === 'na' ? 'square' : (node.type ?? 'square')} span ${node.widthInColumns ?? 1} columns ${node.columns ?? -1} label ${text(node.label ?? '')}${node.directions ? ` directions ${text(node.directions)}` : ''}`)
-      body.edges.forEach((edge, index) => facts.push(`edge#${index} ${text(edge.start)} -> ${text(edge.end)} label ${text(edge.label ?? '')} markers ${edge.arrowTypeStart ?? 'none'} ${edge.arrowTypeEnd ?? 'none'}`))
+        facts.push(`block ${text(node.id)} parent ${text(parentId ?? null)} type ${node.type === 'na' ? 'square' : (node.type ?? 'square')} span ${node.widthInColumns ?? 1} columns ${node.columns ?? -1} label ${text(node.label === undefined ? '' : blockReadBackText(node.label))}${node.directions ? ` directions ${text(node.directions)}` : ''}`)
+      body.edges.forEach((edge, index) => facts.push(`edge#${index} ${text(edge.start)} -> ${text(edge.end)} label ${text(edge.label === undefined ? '' : blockReadBackText(edge.label))} markers ${edge.arrowTypeStart ?? 'none'} ${edge.arrowTypeEnd ?? 'none'}`))
       break
     case 'treemap':
       body.nodes.forEach((node, index) => facts.push(`node#${index} ${node.id} parent ${node.parentId ?? 'root'} : ${text(node.label)}${node.value === undefined ? ' section' : ` value ${node.value}`}${node.className ? ` class ${node.className}` : ''}`))
@@ -195,7 +202,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
     const lexerSource = authored.replace(/^[^\r\n]*/, 'requirementDiagram')
     // The payload view has normalized CRLF once. Every remaining CR is a
     // separate authored break, including a retained CR immediately before LF.
-    const payloadRows = lexerSource.split(/[\r\n]/), positions = [0]
+    const positions = [0]
     for (let i = 0; i < lexerSource.length; i++) if (lexerSource[i] === '\r' || lexerSource[i] === '\n') positions.push(i + 1)
     const mappingRows = maskAccessibilityDirectivesForSourceMap(lexerSource).split(/[\r\n]/)
     const candidates = new Map<string, { rows: number[]; next: number }>()
@@ -206,7 +213,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
     }
     const canonicalRows = new Map<number, number>()
     let cursor = 0
-    for (let row = 0; row < payloadRows.length; row++) {
+    for (let row = 0; row < mappingRows.length; row++) {
       const wanted = mappingRows[row]!.trim()
       if (!wanted) continue
       const entry = candidates.get(wanted)
@@ -222,7 +229,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
       const raw = at(offset, positions), canonical = canonicalRows.get(raw.line)
       if (canonical === undefined) return raw
       const indent = (text: string) => text.length - text.trimStart().length
-      return { line: canonical, col: raw.col - indent(payloadRows[raw.line - 1]!) + indent(lines[canonical - 1]!) }
+      return { line: canonical, col: raw.col - indent(mappingRows[raw.line - 1]!) + indent(lines[canonical - 1]!) }
     }
     const labelEnds = new Map<string, SourceLocation>()
     const tokenLabel = (key: string, index: number): void => {
@@ -279,7 +286,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
     let statement: ParserObservation | undefined
     withParserObservation('kanban', event => {
       if (event.unit === 'statement') { statement = event; return }
-      if (event.unit !== 'mutation' || (event.kind !== 'add-column' && event.kind !== 'add-task') || !statement?.source || !event.value || typeof event.value !== 'object' || Array.isArray(event.value)) return
+      if (event.unit !== 'mutation' || (event.kind !== 'add-column' && event.kind !== 'add-task') || !statement?.source || typeof event.value !== 'object' || event.value === null || Array.isArray(event.value)) return
       const value = event.value as Record<string, unknown>
       const start = statement.source.offset, end = statement.source.endOffset
       if (typeof value.id !== 'string' || start === undefined || end === undefined) return
@@ -375,7 +382,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
         statement = event
         return
       }
-      if (event.unit !== 'mutation' || !statement?.source?.line || !event.value || typeof event.value !== 'object' || Array.isArray(event.value)) return
+      if (event.unit !== 'mutation' || !statement?.source?.line || typeof event.value !== 'object' || event.value === null || Array.isArray(event.value)) return
       const value = event.value as Record<string, unknown>
       if (typeof value.id !== 'string') return
       const id = value.id,
@@ -464,7 +471,7 @@ export const KANBAN_SOURCE_HOOKS = KANBAN_SOURCE_ADAPTER.operations
 export const REQUIREMENT_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('requirement', lines => parseRequirementBody(lines.slice(1)), renderRequirement, verifyRequirement, (text, source, accessibility) => parseRequirementBody(source ? preservedMermaidFamilyText(source, 'authored') : cleanupMermaidSource(text).authoredPayloadText, accessibility))
 export const REQUIREMENT_SOURCE_HOOKS = REQUIREMENT_SOURCE_ADAPTER.operations
 
-export const BLOCK_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('block', (lines, accessibility) => parseBlockBody(lines.slice(1), accessibility), renderBlock, verifyBlock, undefined, true)
+export const BLOCK_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('block', (lines, accessibility) => parseBlockBody(lines, accessibility), renderBlock, verifyBlock, undefined, true)
 // Mermaid builds blocks in statement order; a source-preserving edit keeps
 // each `style` and `class` below the block it names.
 export const BLOCK_SOURCE_HOOKS: Omit<FamilyOperations, 'mutate'> = { ...BLOCK_SOURCE_ADAPTER.operations, existingTargets: { targets: blockExistingTargets, premature: blockPrematureStatements } }

@@ -29,35 +29,36 @@ export interface ExternalDataSnapshotLimits {
 
 const MAX_EXTERNAL_OBJECT_PROPERTIES = 64
 const MAX_EXTERNAL_PROPERTY_KEY_BYTES = 256
-const MAX_EXTERNAL_AGGREGATE_PROPERTIES = SCENE_VALIDATION_LIMITS.maxNodes * 16
-const MAX_EXTERNAL_AGGREGATE_ARRAY_ENTRIES = SCENE_VALIDATION_LIMITS.maxNodes * 16
-const MAX_EXTERNAL_AGGREGATE_KEY_BYTES = SCENE_VALIDATION_LIMITS.maxTextBytes * 8
 
-/** Limits for authored declarative builder input. */
-export const EXTERNAL_SCENE_INPUT_SNAPSHOT_LIMITS: ExternalDataSnapshotLimits = Object.freeze({
-  maxObjects: SCENE_VALIDATION_LIMITS.maxNodes * 4,
-  maxTextBytes: SCENE_VALIDATION_LIMITS.maxTextBytes,
-  maxArrayEntries: SCENE_VALIDATION_LIMITS.maxNodes,
-  maxAggregateArrayEntries: MAX_EXTERNAL_AGGREGATE_ARRAY_ENTRIES,
-  maxDepth: SCENE_VALIDATION_LIMITS.maxDepth * 4,
-  maxPropertiesPerObject: MAX_EXTERNAL_OBJECT_PROPERTIES,
-  maxAggregateProperties: MAX_EXTERNAL_AGGREGATE_PROPERTIES,
-  maxPropertyKeyBytes: MAX_EXTERNAL_PROPERTY_KEY_BYTES,
-  maxAggregatePropertyKeyBytes: MAX_EXTERNAL_AGGREGATE_KEY_BYTES,
-})
+/** Limits for authored declarative builder input, from the Scene limits as
+ * they stand at this admission. */
+export function externalSceneInputSnapshotLimits(): ExternalDataSnapshotLimits {
+  const { maxNodes, maxTextBytes, maxDepth } = SCENE_VALIDATION_LIMITS
+  return {
+    maxObjects: maxNodes * 4,
+    maxTextBytes,
+    maxArrayEntries: maxNodes,
+    maxAggregateArrayEntries: maxNodes * 16,
+    maxDepth: maxDepth * 4,
+    maxPropertiesPerObject: MAX_EXTERNAL_OBJECT_PROPERTIES,
+    maxAggregateProperties: maxNodes * 16,
+    maxPropertyKeyBytes: MAX_EXTERNAL_PROPERTY_KEY_BYTES,
+    maxAggregatePropertyKeyBytes: maxTextBytes * 8,
+  }
+}
 
 /**
  * A compiled Scene has private backend serialization beside its authored
  * semantics, so its text allowance includes both semantic and SVG budgets.
  */
-export const EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS: ExternalDataSnapshotLimits = Object.freeze({
-  ...EXTERNAL_SCENE_INPUT_SNAPSHOT_LIMITS,
-  maxObjects: SCENE_VALIDATION_LIMITS.maxNodes * 8,
-  maxTextBytes:
-    SCENE_VALIDATION_LIMITS.maxTextBytes
-    + SCENE_VALIDATION_LIMITS.maxAggregateSerializationBytes
-    + SCENE_VALIDATION_LIMITS.maxFinalSvgBytes,
-})
+export function externalSceneDocumentSnapshotLimits(): ExternalDataSnapshotLimits {
+  const { maxNodes, maxTextBytes, maxAggregateSerializationBytes, maxFinalSvgBytes } = SCENE_VALIDATION_LIMITS
+  return {
+    ...externalSceneInputSnapshotLimits(),
+    maxObjects: maxNodes * 8,
+    maxTextBytes: maxTextBytes + maxAggregateSerializationBytes + maxFinalSvgBytes,
+  }
+}
 
 /**
  * Materialize a JSON-like external data graph exclusively from own enumerable
@@ -252,7 +253,7 @@ export function admitSceneDocumentWith(value: unknown, mode: 'internal' | 'exter
     return value as SceneDoc
   }
   const admitted = mode === 'internal' && typeof value === 'object' && value !== null && isOwnedScene(value)
-    ? value : snapshotBoundedExternalData(value, EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS, 'scene')
+    ? value : snapshotBoundedExternalData(value, externalSceneDocumentSnapshotLimits(), 'scene')
   if (internalOnly && sceneValidationMode(admitted) === 'external') refuseExternalBrowserScene()
   validate(admitted, mode, mode !== 'internal' || crossChecks)
   recordAdmittedScene(admitted as SceneDoc, mode ?? sceneValidationMode(admitted), requiredChecks)
